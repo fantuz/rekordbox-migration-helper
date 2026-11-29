@@ -44,6 +44,16 @@ See the [migration workflow](docs/MIGRATION.md), [format sources for v5/v6/v7 XM
 
 Use our [OneTagger bridge](docs/AUDIO-MATCHING-AND-ONETAGGER.md#onetagger-handoff) to select local files and review their tag changes. A compatible OneTagger build can load the JSON selection manifest and return a [versioned results report](docs/ONETAGGER-RESULTS.md) with provider evidence; Workbench independently reads the selected files before offering changes. The M3U and tag-rescan workflow remains available. Both tools must run on the same computer. OneTagger writes audio-file tags; Library Workbench stages only the fields you approve, preserving personal stars, cues and original file references.
 
+## Library format credits
+
+- Dylan Jones’s **pyrekordbox** supplies the desktop database helpers used by Workbench and documents the v6/v7 schema and ANLZ sections. **rbox** supplies the public v7 mixed USB export used to check how classic Device Library and OneLibrary catalogs coexist. [pyrekordbox](https://github.com/dylanljones/pyrekordbox) · [rbox fixture](https://github.com/dylanljones/rbox/tree/9677e21448fe3a8462111b7df099b5608efcba90/.testdata/RBv7/demo/export/PIONEER/rekordbox)
+- **rekordcrate** supplies public analysis fixtures and cue layouts. Robin McCorkell’s cue-comment correction clarified the UTF-16 terminator. **vdj-ui** documented the signed timing shift that Workbench reports alongside the raw beat timestamps. [rekordcrate](https://github.com/Holzhaus/rekordcrate) · [Cue-comment correction](https://github.com/RobinMcCorkell/rekordcrate/blob/85f25448950b8cb665449a305e71eb61d332df5b/src/anlz.rs#L285-L315) · [vdj-ui timing change](https://github.com/teknopaul/vdj-ui/commit/7b33c57344c4cb6bb745d8f84dea445c732bc2a1)
+- Adam Sardo’s **recordbox** provides the mood-specific phrase labels consulted by Workbench. The **fantuz recordbox** fork provides the sibling importer, grid and STEMS-cache implementations used in our cross-project checks. [Original recordbox](https://github.com/adamsardo/recordbox) · [fantuz recordbox](https://github.com/fantuz/recordbox) · [Workbench integrity review](docs/RECORDBOX-INTEGRITY-REVIEW.md)
+- The **SQLite** project documents database and write-ahead log framing. **SQLCipher** supplies the encrypted SQLite engine used via Workbench’s Python binding for desktop snapshots. [SQLite database and WAL format](https://www.sqlite.org/fileformat.html) · [SQLCipher](https://github.com/sqlcipher/sqlcipher)
+- **AlphaTheta** publishes the collection XML format list and the application manuals used to interpret XML exports and supported workflows. [XML format list](https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf) · [rekordbox developer documentation](https://rekordbox.com/en/support/developer/?lang=en)
+
+The format references identify the fields and fixtures behind individual checks. The compatibility guide records the desktop and USB operations that Workbench supports. [Format sources](docs/FORMAT-SOURCES.md) · [Compatibility guide](docs/COMPATIBILITY.md)
+
 ## Native collection views and saved investigations
 
 - Selecting a captured `master.db` supplies Collection statistics, Duplicate review, File references and Play history without an XML/ZIP workspace.

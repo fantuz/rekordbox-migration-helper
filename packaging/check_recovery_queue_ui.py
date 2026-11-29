@@ -10,7 +10,7 @@ def check_recovery_queue_ui(browser,base,sid,output):
     page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     staged=False;stage_requests=[]
     session={'id':'recovery-fixture','name':'Recovery fixture','metadata':{'name':'Recovery fixture','version':'7','input_check':'synthetic'},
-             'counts':{'tracks':2,'pairs':0,'xml_tracks':2,'ready':0,'auto':0},'events':[],
+             'counts':{'tracks':3,'pairs':0,'xml_tracks':3,'ready':0,'auto':0},'events':[],
              'policy':'newest','staged':0,'relocations':0,'metadata_override_fields':0}
     candidate={'path':'/Synthetic/Renamed.wav','export_uri':'file:///Synthetic/Renamed.wav',
                'size':42,'mtime_ns':1,'evidence':['tags_and_duration'],
@@ -20,10 +20,12 @@ def check_recovery_queue_ui(browser,base,sid,output):
         rows=[{'track_id':'unique','title':'Synthetic <img src=x>','artist':'DJ','status':'found','candidate_count':1,'candidates':[candidate],
                'staged_uri':candidate['export_uri'] if staged else None},
               {'track_id':'ambiguous','title':'Ambiguous','artist':'DJ','status':'ambiguous','candidate_count':2,
-               'candidates':[candidate,{**candidate,'path':'/Synthetic/Another.wav'}]}]
+               'candidates':[candidate,{**candidate,'path':'/Synthetic/Another.wav'}]},
+              {'track_id':'shared','title':'Shared target','artist':'DJ','status':'review','candidate_count':1,
+               'candidates':[candidate],'shared_target':True}]
         if status=='unresolved':rows=rows[1:]
         route.fulfill(json={'scan_id':'scan-one','advanced':True,'complete':True,'warnings':[],
-                            'counts':{'found':1,'ambiguous':1},'total':len(rows),'rows':rows,'file_count':2})
+                            'counts':{'found':1,'ambiguous':1,'review':1},'total':len(rows),'rows':rows,'file_count':2})
     def stage(route):
         nonlocal staged
         body=route.request.post_data_json;stage_requests.append(body)
@@ -47,6 +49,9 @@ def check_recovery_queue_ui(browser,base,sid,output):
         page.wait_for_selector('[data-inventory-ref="unique"]')
         assert page.locator('#inventory-list img').count()==0
         assert page.locator('[data-inventory-ref="ambiguous"]').is_disabled()
+        shared = page.locator('.inventory-row').filter(has=page.locator('[data-inventory-ref="shared"]'))
+        assert shared.locator('.inventory-status').inner_text() == 'Needs review'
+        assert shared.locator('[data-inventory-ref="shared"]').is_disabled()
         assert 'Tags and duration' in page.locator('#inventory-list').inner_text()
         page.locator('[data-inventory-ref="unique"]').click()
         page.wait_for_function('document.querySelector("[data-inventory-ref=unique]").textContent==="Undo"')
@@ -54,8 +59,9 @@ def check_recovery_queue_ui(browser,base,sid,output):
         page.wait_for_function('document.querySelector("[data-inventory-ref=unique]").textContent==="Stage reference"')
         assert [r['undo'] for r in stage_requests]==[False,True]
         page.select_option('#inventory-status','unresolved')
-        page.wait_for_function('document.querySelectorAll("[data-inventory-ref]").length===1')
+        page.wait_for_function('document.querySelectorAll("[data-inventory-ref]").length===2')
         assert page.locator('[data-inventory-ref="ambiguous"]').count()==1
+        assert shared.locator('[data-inventory-ref="shared"]').is_disabled()
         assert page.locator('#inventory-report').is_visible()
         page.set_viewport_size({'width':390,'height':850})
         page.locator('#inventory-list').scroll_into_view_if_needed()
@@ -198,6 +204,7 @@ def check_recovery_queue_ui(browser,base,sid,output):
         assert page.locator('[data-pilot-batch]').count()==3
         assert not errors,errors
         return {'recovery_staging_undo':True,'unresolved_filter':True,'candidate_escaping':True,
+                'shared_candidate_requires_review':True,
                 'stacked_previews':3,'queue_survives_reload':True,'completed_rows_retained':True,
                 'current_library_required':True,'automatic_local_preparation':True,'loading_visible':True,
                 'category_request_deduplication':True,'category_retry':True,'sticky_notice_and_dismissal':True,

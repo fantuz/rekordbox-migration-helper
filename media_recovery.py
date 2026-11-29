@@ -159,6 +159,8 @@ def scan(tracks, mappings, progress):
             tags[normalized(tag['title']), normalized(tag['artist']), int(seconds)].append(record)
     complete = not warning_count
     matches, referenced = {}, set()
+    playable_paths = set()
+    candidate_claims = defaultdict(list)
     matching_stopped = False
     for n, (identity, track) in enumerate(tracks.items()):
         if n % 100 == 0:
@@ -206,6 +208,7 @@ def scan(tracks, mappings, progress):
         referenced.update(candidates)
         if current:
             referenced.add(str(current))
+            playable_paths.add(os.path.normcase(str(current)))
             status = 'available'
         elif len(rows) > 1:
             status = 'ambiguous'
@@ -216,6 +219,15 @@ def scan(tracks, mappings, progress):
         matches[identity] = {'status': status, 'recorded_status': state,
                              'evidence': rows[0]['evidence'][0] if rows else None,
                              'candidates': rows[:20], 'candidate_count': len(rows)}
+        if status == 'found':
+            candidate_claims[os.path.normcase(rows[0]['path'])].append(identity)
+    # Evaluate claims across the collection before any candidate can be staged.
+    # Recordbox also holds shared targets rather than assigning by row order.
+    for path, identities in candidate_claims.items():
+        if len(identities) > 1 or path in playable_paths:
+            for identity in identities:
+                matches[identity].update(status='review', shared_target=True)
+
     complete = not warning_count
     if not complete:
         for match in matches.values():
@@ -227,7 +239,7 @@ def scan(tracks, mappings, progress):
             'warning_count': warning_count, 'matches': matches,
             'orphans': [r for r in files.values() if r['path'] not in referenced],
             'counts': dict(Counter(r['status'] for r in matches.values())),
-            'note': 'Suggestions describe only the selected folders. A unique candidate is not proof of audio identity. No result means gone forever.'}
+            'note': 'Suggestions describe only the selected folders. A unique candidate is not proof of audio identity. An unresolved reference describes only this scan.'}
 
 
 def stage_candidate(inventory, match):

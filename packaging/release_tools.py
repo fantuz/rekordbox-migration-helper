@@ -11,6 +11,7 @@ import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+RELEASE_BODY_MAX_BYTES = 120_000
 VERSION_PATTERN = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?")
 PACKAGE_FORMATS = {'windows-x64': '.zip', 'macos-x86_64': '.zip', 'macos-arm64': '.zip', 'linux-x86_64': '.tar.gz', 'linux-source': '.tar.gz'}
 
@@ -110,20 +111,9 @@ def release_notes(version, commit, changelog, history=None, previous_tag=None):
             ('linux-x86_64','Linux x86-64 portable','Extract TAR.GZ; open **Library Workbench** (Python included)'),
             ('linux-source','Linux source','Extract TAR.GZ; run **start.sh** with Python 3.13+')))
     downloads+='| Checksums | [SHA256SUMS]('+asset+'SHA256SUMS) | Verify the five archives |\n'
-    history_notes=''
     if history is not None:
         downloads+='| Complete commit history | [COMMIT-LOG.txt]('+asset+'COMMIT-LOG.txt) | All '+str(len(history))+' commits and full messages |\n'
-        def subject(record):
-            value=escape(record['message'].split('\n',1)[0],quote=False).replace('@','&#64;')
-            return re.sub(r'([\\\[\]_*`])',r'\\\1',value)
-        history_notes='\n### Full commit log\n\nAll '+str(len(history))+' commits reachable from this release, oldest first. The attached [COMMIT-LOG.txt]('+asset+'COMMIT-LOG.txt) includes author, date and complete messages.\n\n'
-        if previous_tag:
-            from urllib.parse import quote
-            history_notes+='[Changes since '+escape(previous_tag)+']('+base+'/compare/'+quote(previous_tag,safe='')+'...v'+version+')\n\n'
-        history_notes+='<details>\n<summary>Show all '+str(len(history))+' commits</summary>\n\n'
-        history_notes+=''.join('- [`'+r['sha'][:7]+'`]('+base+'/commit/'+r['sha']+') '+subject(r)+'\n' for r in history)
-        history_notes+='\n</details>\n'
-    return ("Library Workbench "+version+"\n\n"+intro+"\n\n"
+    notes = ("Library Workbench "+version+"\n\n"+intro+"\n\n"
             "### Downloads\n\n"+downloads+"\n"
             "- Windows x64: extract the complete ZIP and open Library Workbench.exe. Python and dependencies are bundled.\n"
             "- macOS: choose arm64 (Apple Silicon) or x86_64 (Intel), extract and open Library Workbench.app. These applications are ad-hoc signed, not notarized.\n"
@@ -131,7 +121,42 @@ def release_notes(version, commit, changelog, history=None, previous_tag=None):
             "- Linux source: extract the source archive and run start.sh with Python 3.13 or newer.\n\n"
             "All packages passed their native CI runtime checks and share the release source. SHA256SUMS lists the five archives.\n\n"
             "Keep an untouched rekordbox Backup Library backup before transformation. Native ZIP restore inside rekordbox remains experimental; validate in an isolated library first.\n\n"
-            "Source commit: [`"+commit[:7]+"`]("+base+"/commit/"+commit+")\n"+history_notes)
+            "Source commit: [`"+commit[:7]+"`]("+base+"/commit/"+commit+")\n")
+
+    if history is not None:
+        total = len(history)
+        notes += (f'\n### Full commit log\n\nThe attached [COMMIT-LOG.txt]({asset}COMMIT-LOG.txt) '
+                  f'includes all {total} reachable commits, oldest first, with authors, dates and full messages.\n\n')
+        if previous_tag:
+            from urllib.parse import quote
+            notes += f'[Changes since {escape(previous_tag)}]({base}/compare/{quote(previous_tag, safe="")}...v{version})\n\n'
+    budget = RELEASE_BODY_MAX_BYTES - len(notes.encode('utf-8'))
+    if budget < 0:
+        raise ValueError('Release notes exceed the release body size budget; shorten the changelog section')
+    if not history:
+        return notes
+
+    def opening(label):
+        return f'<details>\n<summary>{label}</summary>\n\n'
+
+    closing = '\n</details>\n'
+    # Reserve enough space for either label and keep the newest contiguous rows.
+    budget -= len(opening(f'Show the latest {total} of {total} commits')) + len(closing)
+    rows = []
+    for record in reversed(history):
+        subject = escape(record['message'].split('\n', 1)[0], quote=False).replace('@', '&#64;')
+        subject = re.sub(r'([\\\[\]_*`])',r'\\\1', subject)
+        sha = record['sha']
+        row = f'- [`{sha[:7]}`]({base}/commit/{sha}) {subject}\n'
+        size = len(row.encode('utf-8'))
+        if size > budget:
+            break
+        rows.append(row)
+        budget -= size
+    if not rows:
+        return notes
+    label = f'Show all {total} commits' if len(rows) == total else f'Show the latest {len(rows)} of {total} commits'
+    return notes + opening(label) + ''.join(reversed(rows)) + closing
 
 
 def reject_library_payloads(names):
