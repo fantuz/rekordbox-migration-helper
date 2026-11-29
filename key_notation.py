@@ -50,15 +50,39 @@ def parse(value):
     return ALIASES.get(normalized(value))
 
 
+def camelot_sort_key(value):
+    key=KEYS.get(value) if isinstance(value,str) else None
+    if key is None:key=KEYS.get(parse(value))
+    if key is not None:
+        position=key['camelot']
+        return int(position[:-1]),position[-1]
+
+
 def group(value):
     return parse(value) or (MISSING if unknown_text(value) else UNRECOGNIZED)
 
 
+def is_group(value):
+    return isinstance(value,str) and (value in KEYS or value in (MISSING,UNRECOGNIZED))
+
+
 def selected_group(value):
     if not isinstance(value,str):raise ValueError('Choose a saved musical key')
-    if value.startswith('key:') and value not in KEYS and value not in (MISSING,UNRECOGNIZED):
-        raise ValueError('Choose a recognized key group')
-    return value if value in KEYS or value in (MISSING,UNRECOGNIZED) else group(value)
+    if is_group(value):return value
+    if value.startswith('key:'):raise ValueError('Choose a recognized key group')
+    return group(value)
+
+
+def nearby(value):
+    """Return the anchor, relative key and same-mode wheel neighbors in order."""
+    anchor=selected_group(value)
+    if anchor not in KEYS:raise ValueError('Choose a recognized key group')
+    camelot=KEYS[anchor]['camelot']
+    number,ring=int(camelot[:-1]),camelot[-1]
+    relative_ring='B' if ring=='A' else 'A'
+    previous=(number-2)%12+1
+    following=number%12+1
+    return [anchor,parse(f'{number}{relative_ring}'),parse(f'{previous}{ring}'),parse(f'{following}{ring}')]
 
 
 def label(identity,mode):

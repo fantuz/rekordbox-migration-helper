@@ -84,6 +84,25 @@ class InsightEvidenceTests(unittest.TestCase):
         undated={'tracks':[song('x',last_played='2020-01-01',play_count=1)],'capabilities':{}}
         r=ranking(InsightIndex(undated),{'perspective':'rediscover'});self.assertFalse(r['rediscovery_date_available']);self.assertEqual(r['total'],0)
 
+    def test_track_sort_respects_typed_values_before_pagination(self):
+        tracks=[song('10',tonality='1m',date_added='20260103',last_played='2026-01-02',manual_cues=10),
+                song('2',tonality='8B',date_added='2026-01-01T12:00:00Z',last_played='2026-01-03',manual_cues=2),
+                song('1',tonality='12A',date_added='2026-01-02',last_played='20260101',manual_cues=0),
+                song('legacy-1',tonality='unspecified',date_added='invalid',last_played=None,manual_cues=None)]
+        index=InsightIndex({'tracks':tracks})
+        cases=(('id','asc',['1','2','10','legacy-1']),
+               ('tonality','asc',['10','2','1','legacy-1']),
+               ('tonality','desc',['1','2','10','legacy-1']),
+               ('date_added','asc',['2','1','10','legacy-1']),
+               ('evidence_last_date','desc',['2','10','1','legacy-1']),
+               ('manual_cues','asc',['1','2','10','legacy-1']))
+        for field,direction,expected in cases:
+            with self.subTest(field=field,direction=direction):
+                args={'perspective':'all','sort':field,'direction':direction}
+                self.assertEqual([t['id'] for t in ranking(index,args,all_rows=True)['rows']],expected)
+                page=ranking(index,{**args,'offset':1},limit=1)
+                self.assertEqual([t['id'] for t in page['rows']],expected[1:2])
+
     def test_uniform_and_genre_balanced_sampling_are_reproducible_and_unique(self):
         source=snapshot();source['tracks']=[song(str(i),genre='House' if i<200 else 'Techno') for i in range(205)]
         index=InsightIndex(source);args={'perspective':'random','sample':10,'seed':'one','random_mode':'balanced'}

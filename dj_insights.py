@@ -185,15 +185,23 @@ class InsightIndex:
                 bounds[field]=value
         for low,high in (('bpm_min','bpm_max'),('min','max')):
             if low in bounds and high in bounds and bounds[low]>bounds[high]:raise ValueError('A filter minimum exceeds its maximum')
+        anchor=args.get('nearby_key')
+        nearby_keys=key_notation.nearby(anchor) if anchor not in (None,'') else []
+        tone=args.get('tone')
+        tone_group=None
+        if not nearby_keys and tone is not None and (notation!='source' or key_notation.is_group(tone)):
+            tone_group=key_notation.selected_group(tone)
         result=[]
         for source in self.rows:
             if args.get('track_id') is not None and source['id']!=str(args['track_id']):continue
             if search and not any(search in value for value in source['_search']):continue
             if family and source['family']!=family:continue
             if genre is not None and source['genre']!=genre:continue
-            if args.get('tone') is not None:
-                if notation=='source' and source['tonality']!=args['tone']:continue
-                if notation!='source' and key_notation.group(source['tonality'])!=key_notation.selected_group(args['tone']):continue
+            if nearby_keys:
+                if key_notation.parse(source['tonality']) not in nearby_keys:continue
+            elif tone_group is not None:
+                if key_notation.group(source['tonality'])!=tone_group:continue
+            elif tone is not None and source['tonality']!=tone:continue
             if args.get('colour') is not None and source['color_key']!=args['colour']:continue
             if prep and (source['analysed'] is not True if prep=='analysed' else source['preparation']!=prep):continue
             if any(source.get(field) is None or (source[field]<value if lower else source[field]>value)
@@ -225,6 +233,7 @@ class InsightIndex:
                  'reference_date':self.reference.isoformat() if self.reference else None,'breadcrumbs':breadcrumbs,
                  'history_unresolved_entries':self.unresolved,'history_undated_entries':self.undated_entries,
                  'key_notation':notation,'hide_unknown':hidden,'note':NOTE}
+        if nearby_keys:context['nearby_keys']=nearby_keys
         return result,context
 
     @staticmethod
@@ -279,7 +288,7 @@ def public_track(t,reason=''):
 
 
 def ranking(index,args,all_rows=False,limit=50):
-    from result_order import ordered,TRACK_FIELDS
+    from result_order import natural_text_key,ordered,TRACK_FIELDS
     from track_flags import flags,checked_flag,FLAGS
     quality=checked_flag(args.get('quality',''))
     rows,context=index.scope(args);scope=statistics(rows);mode=args.get('perspective','most')
@@ -333,10 +342,16 @@ def ranking(index,args,all_rows=False,limit=50):
         elif mode=='last_used':order=lambda t:(-(t['_evidence_last'] or date.min).toordinal(),t['title'].casefold(),t['id'])
         else:order=lambda t:(t['title'].casefold(),t['artist'].casefold(),t['id'])
         selected.sort(key=order)
-    if args.get('sort')=='file_status':
+    sort_field=args.get('sort','')
+    if sort_field=='file_status':
         selected=[{**t,'file_status':args.get('_file_statuses',{}).get(t['id'])} for t in selected]
-    selected=ordered(selected,args.get('sort',''),args.get('direction','asc'),
-                     (*TRACK_FIELDS,'family','plays','preparation','evidence_last_date','date_added'))
+    value_keys={'id':lambda t:natural_text_key(t['id']),'tonality':lambda t:key_notation.camelot_sort_key(t['tonality']),
+                'date_added':lambda t:t['_added'],'evidence_last_date':lambda t:t['_evidence_last'],
+                'preparation':lambda t:t['preparation'] if t['preparation']!='unknown' else None,
+                'analysed':lambda t:t['analysed'],
+                'manual_cues':lambda t:t['manual_cues'],'auto_cues':lambda t:t['auto_cues']}
+    selected=ordered(selected,sort_field,args.get('direction','asc'),(*TRACK_FIELDS,'family','plays',*value_keys),
+                     value_key=value_keys.get(sort_field))
     def reason(t):
         return {'missing_mix':'BPM or saved musical key is missing or unknown',
                 'played_unprepared':'Positive usage in the selected evidence and zero recorded manual cues',
