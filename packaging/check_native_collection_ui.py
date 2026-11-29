@@ -192,6 +192,7 @@ def check_native_collection_ui(browser, base, data, output, root):
         page.locator('#view-reference .native-collection [data-native-sort=current_path]').click()
         page.wait_for_function('document.querySelector("#view-reference .native-collection th[aria-sort=ascending] [data-native-sort=current_path]")!==null')
         references = page.locator('#view-reference .reference-browser')
+        assert references.locator('th [data-native-sort]').count() == 6
         references.locator('select[name=group_by]').select_option('folder')
         references.get_by_role('button', name='Apply', exact=True).click()
         page.wait_for_function('document.querySelector("[data-reference-group]")?.textContent.includes("/Synthetic · 120")')

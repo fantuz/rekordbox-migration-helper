@@ -1,6 +1,13 @@
 /* Quick edits remain local; each colour has a text label and selected state. */
 #track-detail-dialog .track-rating-editor,#track-detail-dialog .track-colour-editor,#track-detail-dialog .track-working-recap{border-top:1px solid var(--line);padding-top:14px;margin-top:18px}
 #track-detail-dialog h3{font-size:14px;line-height:1.5;margin:0 0 8px}
+#track-detail-metadata{gap:8px;margin-block:10px 14px;font-variant-numeric:tabular-nums}
+#track-detail-metadata>div{
+  min-inline-size:0;padding:7px 9px;display:grid;align-content:start;gap:2px;
+  border:1px solid var(--line);border-radius:5px;background:var(--panel2);
+  overflow-wrap:anywhere;
+}
+#track-detail-metadata .musical-key-badge{justify-self:start}
 .track-rating-palette{display:flex;flex-wrap:wrap;gap:7px}
 .track-rating-choice{min-height:40px;min-width:48px;flex:1 1 48px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);cursor:pointer;font:inherit;font-size:13px;font-weight:600}
 .track-rating-choice[aria-pressed=true]{border:2px solid var(--accent);background:var(--soft-blue);color:var(--accent)}

@@ -17,6 +17,17 @@ from workbench_store import Store, encoded
 KIND = 'collection cleanup'
 MAX_TRACKS = 250_000
 ID = re.compile(r'[a-f0-9]{32}')
+SORT_COLUMNS = {
+    'title': "nullif(json_extract(payload,'$.title'),'') COLLATE NOCASE",
+    'volume': "nullif(json_extract(payload,'$.volume'),'') COLLATE NOCASE",
+    'status': "nullif(json_extract(payload,'$.status'),'')",
+    'recorded_size': "CASE WHEN json_type(payload,'$.recorded_size')='integer' "
+                     "THEN json_extract(payload,'$.recorded_size') END",
+    'evidence': "coalesce(json_extract(payload,'$.proof'), "
+                "(SELECT value FROM json_each(report_rows.payload,'$.reasons') "
+                "WHERE value NOT IN ('host_review_only','save_snapshot') ORDER BY key LIMIT 1), "
+                "json_extract(payload,'$.signals[0]'))",
+}
 
 
 def _identity(value):
@@ -56,6 +67,14 @@ def _report_page(store, identity, source_key, args):
         raise ValueError('Choose a valid cleanup report page.') from None
     if not 0 <= offset <= MAX_TRACKS or not 1 <= limit <= 100:
         raise ValueError('Choose a valid cleanup report page.')
+    sort, direction = args.get('sort', ''), args.get('direction', 'asc')
+    if sort not in ('', *SORT_COLUMNS) or direction not in ('asc', 'desc'):
+        raise ValueError('Choose a supported collection sort')
+    if sort:
+        column = SORT_COLUMNS[sort]
+        ordering = f'{column} IS NULL, {column} {direction.upper()}, ordinal'
+    else:
+        ordering = 'ordinal'
     section = args.get('candidate', '')
     if section not in ('', 'eligible', 'protected', 'missing', 'duplicate'):
         raise ValueError('Choose a supported cleanup filter.')
@@ -98,10 +117,11 @@ def _report_page(store, identity, source_key, args):
             abort(404, 'Cleanup report not found for this source.')
         where = ' AND '.join(clauses)
         count = db.execute('SELECT count(*) FROM report_rows WHERE ' + where, params).fetchone()[0]
-        page = db.execute('SELECT payload FROM report_rows WHERE ' + where + ' ORDER BY ordinal LIMIT ? OFFSET ?',
+        page = db.execute('SELECT payload FROM report_rows WHERE ' + where + ' ORDER BY ' + ordering + ' LIMIT ? OFFSET ?',
                           (*params, limit, offset))
         return dict(id=identity, created=record['created'], summary=json.loads(record['summary']),
-                    rows=[json.loads(row[0]) for row in page], total=count, offset=offset, limit=limit)
+                    rows=[json.loads(row[0]) for row in page], total=count, offset=offset, limit=limit,
+                    sort=sort, direction=direction)
 
 
 def register(owner):

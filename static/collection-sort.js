@@ -7,6 +7,8 @@ window.CollectionSort=(()=>{
     table.dataset.sortScope='server';
     const choices=fields.flat().filter(Boolean),current=args(key);
     const controls=document.createElement('div');controls.className='filter-actions collection-sort';
+    controls.dataset.tableSort=key;
+    if(table.previousElementSibling?.dataset.tableSort===key)table.previousElementSibling.remove();
     const select=document.createElement('select');select.setAttribute('aria-label',I18n.t('Sort all results by'));
     for(const field of ['',...new Set(choices)]){
       const option=document.createElement('option');option.value=field;
@@ -27,11 +29,19 @@ window.CollectionSort=(()=>{
       controls.title=I18n.t('Last saved File health scan; unchecked tracks sort last');
     }
     headers.forEach((th,index)=>{
-      const field=Array.isArray(fields[index])?fields[index][0]:fields[index];if(!field)return;
+      const available=[fields[index]].flat().filter(Boolean);if(!available.length)return;
+      const active=available.includes(current.sort),field=active?current.sort:available[0];
       const button=document.createElement('button');button.type='button';button.className='result-sort-button';
-      button.textContent=th.textContent+(current.sort===field?(current.direction==='asc'?' ↑':' ↓'):' ↕');
-      th.replaceChildren(button);th.setAttribute('aria-sort',current.sort===field?(current.direction==='asc'?'ascending':'descending'):'none');
-      button.onclick=wrap(()=>change(field));
+      button.textContent=th.textContent;
+      button.dataset.collectionSort=String(index);
+      button.title=I18n.t('Sort all results by')+' '+I18n.field(field);
+      button.setAttribute('aria-label',I18n.t('Sort all results by')+' '+th.textContent.trim());
+      th.scope='col';th.replaceChildren(button);th.setAttribute('aria-sort',active?(current.direction==='asc'?'ascending':'descending'):'none');
+      button.onclick=wrap(async()=>{
+        await change(field);
+        if(document.activeElement===document.body)
+          root.querySelector('thead [data-collection-sort="'+index+'"]')?.focus({preventScroll:true});
+      });
     });
   }
   function list(selector,key,fields,reload){

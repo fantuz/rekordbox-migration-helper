@@ -48,12 +48,13 @@ window.GridNudge=(()=>{
       ['First beat (ms)',data.first_ms],
       ['Last beat (ms)',data.last_ms]
     ];
-    const table='<div class="lab-table"><table data-result-sort="off"><thead><tr>'+
+    const table='<div class="lab-table"><table><thead><tr>'+
       ['Grid shift','Before','After'].map(label=>'<th scope="col">'+I18n.html(label)+'</th>').join('')+
       '</tr></thead><tbody>'+timings.map(([label,time])=>'<tr><th scope="row">'+I18n.html(label)+'</th><td>'+
         esc(I18n.number(time))+'</td><td>'+esc(I18n.number(time+data.offset_ms))+'</td></tr>').join('')+'</tbody></table></div>';
     const changed=data.files.filter(file=>file.changed).map(file=>file.name).join(', ');
-    result.innerHTML='<strong dir="auto">'+esc(data.title || data.track_id)+'</strong>'+
+    result.innerHTML='<strong class="track-cell-title" dir="auto">'+esc(data.title || I18n.t('Untitled track'))+'</strong>'+
+      '<div class="track-cell-meta">'+trackIdentifier(data.track_id)+'</div>'+
       '<div class="subtle">'+I18n.html('Recorded path')+' · <bdi dir="auto">'+esc(data.media_path)+'</bdi></div>'+table+
       '<p>'+I18n.html('Beats: {count}',{count:data.beats})+' · '+I18n.html('Changed files: {files}',{files:changed})+'</p>'+
       (data.cleared_entries?'<p>'+I18n.html('Secondary beat entries cleared: {count}',{count:data.cleared_entries})+'</p>':'');

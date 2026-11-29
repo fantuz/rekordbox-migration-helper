@@ -53,6 +53,7 @@ window.CollectionCleanup = (() => {
   let active = false, knownContext = '';
   const contextKey = detail => JSON.stringify([detail?.source || '',detail?.scope_key || '']);
   let report = '', page = null, offset = 0, preview = null, result = null, working = false;
+  let sort = '', direction = 'asc';
   const canCopy = () => Boolean(hostInfo?.can_apply && page?.summary.can_apply && source.startsWith('snapshot:')
     && hostInfo.host === page.summary.host);
   const selectable = row => Boolean(row.candidate && !row.protected);
@@ -81,6 +82,8 @@ window.CollectionCleanup = (() => {
     resetPreview();
     page = null;
     offset = 0;
+    sort = '';
+    direction = 'asc';
     clearFilters();
     setOptions('volume','All locations',[]);
     setOptions('status','All statuses',[]);
@@ -202,7 +205,16 @@ window.CollectionCleanup = (() => {
     renderRows();
   }
   function renderRows() {
-    const headers = ['Track','Drive or volume','File status','File size','Evidence'];
+    const columns = [
+      ['title','Track'],['volume','Drive or volume'],['status','File status'],
+      ['recorded_size','File size','Recorded size'],['evidence','Evidence']
+    ];
+    const headers = columns.map(([field,title,criterion=title])=>{
+      const order = page.sort === field ? (page.direction === 'asc' ? 'ascending' : 'descending') : 'none';
+      const note = html('Sort all results by')+' '+html(criterion);
+      return '<th scope="col" aria-sort="'+order+'"><button type="button" class="result-sort-button" data-cleanup-sort="'+field+
+        '" title="'+note+'" aria-label="'+note+'">'+html(title)+'</button></th>';
+    }).join('');
     const sizeText = size => Number.isInteger(size) && size >= 0 ? bytes(size) : text('Unknown / not captured');
     const detail = row => {
       const labels = [
@@ -212,19 +224,31 @@ window.CollectionCleanup = (() => {
       ];
       return [...new Set(labels)].filter(value=>value!==label(statuses,row.status)).join(' · ');
     };
-    node('rows').innerHTML = page.rows.length ? '<table data-result-sort="off"><thead><tr>'+headers.map(n=>'<th scope="col">'+html(n)+'</th>').join('')+
+    node('rows').innerHTML = page.rows.length ? '<table data-sort-scope="server"><thead><tr>'+headers+
       '</tr></thead><tbody>'+page.rows.map(row=>{
         const title = row.title || text('Untitled');
-        const input = canCopy() && selectable(row) ? '<input type="checkbox" value="'+esc(row.id)+'" aria-label="'+esc(title+' · '+row.id)+'"> ' : '';
+        const input = canCopy() && selectable(row) ? '<input type="checkbox" value="'+esc(row.id)+'" aria-label="'+esc(title+' · '+row.id)+'">' : '';
         const finding = row.protected ? text('Protected') : row.candidate ? label(candidates,row.candidate) : '';
         const badge = finding ? '<span class="cc-finding">'+esc(finding)+'</span>' : '';
-        const keeper = row.keeper_id != null ? '<span class="cc-keeper">'+html('Keeper')+' · '+esc(row.keeper_id)+'</span><code>'+esc(row.keeper_path)+'</code>' : '';
+        const keeper = row.keeper_id != null ? '<div class="cc-keeper track-cell-meta"><span>'+html('Keeper')+'</span>'+
+          trackIdentifier(row.keeper_id)+'</div><code>'+esc(row.keeper_path)+'</code>' : '';
         const sizes = '<dl class="cc-file-sizes"><dt>'+html('Recorded size')+'</dt><dd>'+esc(sizeText(row.recorded_size))+
           '</dd><dt>'+html('Observed file size')+'</dt><dd>'+esc(sizeText(row.observed_size))+'</dd></dl>';
-        return '<tr data-track-id="'+esc(row.id)+'"><td>'+input+'<strong>'+esc(title)+'</strong><small> · '+esc(row.id)+'</small>'+
-          (row.artist?'<br>'+esc(row.artist):'')+'<code>'+esc(row.path)+'</code></td><td>'+esc(row.volume)+'</td><td>'+esc(label(statuses,row.status))+
+        return '<tr data-track-id="'+esc(row.id)+'"><td data-sort-value="'+esc(row.title||row.artist)+'"><div class="track-cell-line">'+input+
+          '<strong class="track-cell-title" dir="auto">'+esc(title)+'</strong></div><div class="track-cell-meta">'+
+          (row.artist?'<bdi>'+esc(row.artist)+'</bdi>':'')+trackIdentifier(row.id)+'</div><code>'+esc(row.path)+
+          '</code></td><td>'+esc(row.volume)+'</td><td>'+esc(label(statuses,row.status))+
           '</td><td>'+sizes+'</td><td>'+badge+esc(detail(row))+keeper+'</td></tr>';
       }).join('')+'</tbody></table>' : '<p class="subtle">'+html('No matching references')+'</p>';
+    for(const button of node('rows').querySelectorAll('[data-cleanup-sort]'))button.onclick=wrap(async()=>{
+      if(!node('filters').reportValidity())return;
+      const field=button.dataset.cleanupSort;
+      direction=field===sort&&direction==='asc'?'desc':'asc';
+      sort=field;offset=0;
+      await loadPage();
+      if(document.activeElement===document.body)
+        node('rows').querySelector('[data-cleanup-sort="'+field+'"]')?.focus({preventScroll:true});
+    });
     node('page').textContent = num(page.total) + ' ' + text('results') + (page.total?' · '+num(page.offset+1)+'–'+num(page.offset+page.rows.length):'');
     node('prev').disabled = page.offset === 0;
     node('next').disabled = page.offset + page.rows.length >= page.total;
@@ -242,7 +266,7 @@ window.CollectionCleanup = (() => {
     }
     const args = new URLSearchParams({source,os,volume,status:node('status').value,candidate:node('candidate').value,
       reason:node('reason').value,signal:node('signal').value,proof:node('proof').value,size_min,size_max,
-      q:node('search').value.trim(),offset:String(offset),limit:String(pageSize)});
+      q:node('search').value.trim(),offset:String(offset),limit:String(pageSize),sort,direction});
     const next = await api(base+'/'+encodeURIComponent(report)+'?'+args,{feedback:false});
     if(!current(at) || request !== pageRequest || next.id !== report || next.source !== source) return;
     const sameReport = page?.id === next.id;
@@ -330,9 +354,11 @@ window.CollectionCleanup = (() => {
     node('confirm-source').textContent = text('Source snapshot')+' · '+node('source').selectedOptions[0].textContent;
     node('preview-counts').textContent = I18n.t('The new snapshot will omit {selected} references and keep {remaining} of {before}. The source snapshot stays available for recovery.',
       {selected:num(preview.selected_count),remaining:num(preview.after_count),before:num(preview.before_count)});
-    node('preview-rows').innerHTML = preview.selected.map(row=>'<li><strong>'+esc(row.title || text('Untitled'))+'</strong> · '+esc(row.id)+
-      ' · '+esc(label(candidates,row.candidate))+'<code>'+esc(row.path)+'</code>'+
-      (row.keeper_id != null?'<span>'+html('Keeper')+' · '+esc(row.keeper_id)+'</span><code>'+esc(row.keeper_path)+'</code>':'')+'</li>').join('');
+    node('preview-rows').innerHTML = preview.selected.map(row=>'<li><strong class="track-cell-title" dir="auto">'+esc(row.title || text('Untitled'))+
+      '</strong><div class="track-cell-meta">'+trackIdentifier(row.id)+'<span>'+esc(label(candidates,row.candidate))+
+      '</span></div><code>'+esc(row.path)+'</code>'+
+      (row.keeper_id != null?'<div class="cc-keeper track-cell-meta"><span>'+html('Keeper')+'</span>'+trackIdentifier(row.keeper_id)+
+        '</div><code>'+esc(row.keeper_path)+'</code>':'')+'</li>').join('');
     node('phrase-label').textContent = I18n.t('Type {phrase} to confirm the selected references.',{phrase:preview.confirmation});
     if(!node('confirm-dialog').open) {
       node('confirm-dialog').showModal();

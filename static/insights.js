@@ -21,20 +21,20 @@ function insightFilterMarkup(prefix){
   const field=(name,key,control,cls='')=>'<label class="'+cls+'">'+I18n.html(key)+control.replaceAll('@@ID@@',prefix+'-'+name)+'</label>';
   const number=(attributes='')=>input(' type="number" min="0"'+attributes,'Any');
   const modes=[['most','Most played'],['least','Least played · positive counts'],['zero','No recorded plays'],['ready','Prepared, no recorded plays'],['gems','Highly rated, underplayed'],['rediscover','Rediscover past rotation'],['recent','Recently added'],['last_used','Recently used'],['preparation','Preparation opportunities'],['random','Random discovery'],['all','All matching tracks'],['missing_mix','Missing BPM or key'],['played_unprepared','Played but unprepared'],['favourites_prepare','Favourites needing cues'],['long_tracks','Long tracks / mixes']];
-  return '<form id="'+prefix+'-filter-form">'+(prefix==='dj'?field('perspective','Perspective',select(modes))+field('quality','Metadata flags',select([['','All records'],['zero_duration','Zero duration'],['zero_size','Zero recorded size']])):'')+
+  const tone=field('tone','Saved tonality',select([['','All keys / unknown']]));
+  const tempo=field('bpm-min','Minimum BPM',number(' step="any"'))+field('bpm-max','Maximum BPM',number(' step="any"'));
+  const actions='<div class="insight-filter-actions"><button type="submit" class="button">'+I18n.html('Apply filters')+'</button><button type="button" class="text-button" id="'+prefix+'-filter-reset">'+I18n.html('Reset')+'</button></div>';
+  const common=(prefix==='dj'?field('perspective','Perspective',select(modes))+field('quality','Metadata flags',select([['','All records'],['zero_duration','Zero duration'],['zero_size','Zero recorded size']])):'')+
     field('basis','Usage evidence',select([['saved','Saved play count'],['history','Captured history entries'],['sessions','Distinct captured sessions']]))+
     field('family','Genre family',select([['','All families']]))+
     field('genre','Saved genre tag',select([['','All saved tags']]))+
-    field('tone','Saved tonality',select([['','All keys / unknown']]))+
+    (prefix==='tonal'?'':tone)+
     field('colour','Saved track colour',select([['','All colours / unknown']]))+
     field('usage','Recorded usage',select([['','Any / unknown'],['zero','Known zero'],['low','Low · 1–3'],['played','Positive count'],['unknown','Unknown count']]))+
     field('search','Title, artist, album or genre',input(' autocomplete="off"','Search captured tags'),'insight-filter-wide')+
     CloudAnalysis.control(prefix+'-provider')+
-    field('preparation','Preparation',select([['','Any preparation'],['manual','Manual cues'],['mixed','Mixed manual / auto cues'],['auto','Only automatic cues'],['none','No cues'],['unknown','Cue status unknown'],['analysed','Saved as analyzed']]))+
-    '<div class="insight-filter-actions"><button type="submit" class="button">'+I18n.html('Apply filters')+'</button><button type="button" class="text-button" id="'+prefix+'-filter-reset">'+I18n.html('Reset')+'</button></div>'+
-    '<details id="'+prefix+'-more-criteria"><summary>'+I18n.html('More criteria · BPM, length, stars and session dates')+'</summary><div class="insight-extra-grid">'+
-    field('bpm-min','Minimum BPM',number(' step="0.1"'))+field('bpm-max','Maximum BPM',number(' step="0.1"'))+
-    field('min','Minimum minutes',number(' step="0.1"'))+field('max','Maximum minutes',number(' step="0.1"'))+
+    field('preparation','Preparation',select([['','Any preparation'],['manual','Manual cues'],['mixed','Mixed manual / auto cues'],['auto','Only automatic cues'],['none','No cues'],['unknown','Cue status unknown'],['analysed','Saved as analyzed']]));
+  const extra=field('min','Minimum minutes',number(' step="0.1"'))+field('max','Maximum minutes',number(' step="0.1"'))+
     field('rating-min','Minimum personal stars',select([['','Any / unknown'],['1','1+'],['2','2+'],['3','3+'],['4','4+'],['5','5']]))+
     field('from','History sessions from',input(' type="date" disabled'))+field('to','History sessions through',input(' type="date" disabled'))+
     (prefix==='dj'?field('stars','Underplayed: minimum stars',input(' type="number" min="0" max="5" value="3"'))+
@@ -42,17 +42,46 @@ function insightFilterMarkup(prefix){
       field('days','Rediscover: days since recorded use',input(' type="number" min="1" max="36500" value="180"'))+
       field('random-mode','Random selection',select([['balanced','Balance genre families'],['uniform','Uniform across entries']]))+
       field('sample','Random sample size',input(' type="number" min="1" max="100" value="20"'))+
-      field('seed','Repeatable random seed',input(' value="next-set-1" maxlength="100"')):'')+
-    '</div><p class="subtle">'+I18n.html(CloudAnalysis.note)+' '+I18n.html('Session dates apply only to captured-history evidence. Least played excludes zero and unknown counts. Prepared means a saved analyzed flag and at least one manual cue. Captured metadata is used; staged edits remain separate.')+'</p></details></form>';
+      field('seed','Repeatable random seed',input(' value="next-set-1" maxlength="100"')):'');
+  const form='<form id="'+prefix+'-filter-form">',details='<details id="'+prefix+'-more-criteria">';
+  const footnote='</div><p class="subtle">'+I18n.html(CloudAnalysis.note)+' '+I18n.html('Session dates apply only to captured-history evidence. Least played excludes zero and unknown counts. Prepared means a saved analyzed flag and at least one manual cue. Captured metadata is used; staged edits remain separate.')+'</p></details></form>';
+  if(prefix==='tonal'){
+    const matching=field('key-matching','Key matching',select([['exact','Exact key'],['nearby','Nearby keys']]).replace('<select','<select disabled aria-describedby="tonal-matching-help"'));
+    return form+'<div class="tonal-quick-controls">'+tone+matching+tempo+'</div>'+
+      '<p class="tonal-matching-help subtle" id="tonal-matching-help">'+I18n.html('Choose a key to include its relative key and adjacent Camelot keys.')+'</p>'+actions+
+      details+'<summary>'+I18n.html('More filters · genre, colour, usage and preparation')+'</summary><div class="insight-extra-grid">'+common+extra+footnote;
+  }
+  return form+common+actions+details+'<summary>'+I18n.html('More criteria · BPM, length, stars and session dates')+'</summary><div class="insight-extra-grid">'+tempo+extra+footnote;
 }
 for(const prefix of ['dj','bubble','tonal']){
   $('#'+prefix+'-filters').innerHTML=insightFilterMarkup(prefix);
   if(prefix==='bubble')compactBubbleFilters();
   $('#'+prefix+'-filter-form').onsubmit=wrap(async event=>{event.preventDefault();await applyInsightFilters(prefix,true,ResultNavigation.after(event));});
-  $('#'+prefix+'-filter-reset').onclick=wrap(async event=>{$('#'+prefix+'-filter-form').reset();insightBasisControls(prefix);window.BrowseState?.remember();await applyInsightFilters(prefix,true,ResultNavigation.after(event));});
+  $('#'+prefix+'-filter-reset').onclick=wrap(async event=>{$('#'+prefix+'-filter-form').reset();insightBasisControls(prefix);if(prefix==='tonal')updateTonalMatching();window.BrowseState?.remember();await applyInsightFilters(prefix,true,ResultNavigation.after(event));});
   $('#'+prefix+'-basis').onchange=()=>insightBasisControls(prefix);
   $('#'+prefix+'-family').onchange=()=>{$('#'+prefix+'-genre').value='';};
   $('#'+prefix+'-snapshot').onchange=wrap(async()=>{insightLastSnapshot=$('#'+prefix+'-snapshot').value;await insightSnapshotOptions(prefix);await applyInsightFilters(prefix);});
+}
+$('#tonal-tone').onchange=updateTonalMatching;
+
+function updateTonalMatching(){
+  const mode=$('#tonal-key-matching'),value=$('#tonal-tone').value;
+  mode.disabled=!value || !Object.hasOwn(window.WORKBENCH_KEY_NOTATION.keys,JSON.parse(value));
+  if(mode.disabled && mode.value!=='exact'){
+    mode.value='exact';
+    window.BrowseState?.set(mode.id,mode.value);
+  }
+}
+
+function tonalMissingOptions(recorded){
+  const captured=new Set(recorded.map(key=>key.key));
+  const available=Object.entries(window.WORKBENCH_KEY_NOTATION.keys).filter(([identity])=>!captured.has(identity));
+  if(!available.length)return '';
+  const order=new Intl.Collator(I18n.language,{numeric:true,sensitivity:'base'});
+  available.sort(([left],[right])=>order.compare(DisplayPreferences.groupLabel(left),DisplayPreferences.groupLabel(right)));
+  return '<optgroup label="'+esc(I18n.t('Keys with no saved tracks'))+'">'+available.map(([identity])=>
+    '<option value="'+esc(JSON.stringify(identity))+'">'+esc(DisplayPreferences.groupLabel(identity))+' · '+num(0)+'</option>'
+  ).join('')+'</optgroup>';
 }
 function bubbleFilterValues(){return [...$('#bubble-filter-form').querySelectorAll('input,select')].map(node=>({id:node.id,value:node.value,disabled:node.disabled}));}
 function bubbleFilterSummary(values){
@@ -119,10 +148,12 @@ async function insightSnapshotOptions(prefix,{restore=true}={}){
   if(options.genres.some(g=>JSON.stringify(g)===oldGenre))genre.value=oldGenre;
   const tone=$('#'+prefix+'-tone'),oldTone=tone.value,colour=$('#'+prefix+'-colour'),oldColour=colour.value;
   tone.innerHTML=("<option value=\"\">"+esc(I18n.t("All keys / unknown"))+"</option>")+options.tonality_options.map(key=>'<option value="'+esc(JSON.stringify(key.key))+'">'+esc(key.known?key.label:I18n.t(key.label))+' · '+num(key.tracks)+'</option>').join('');
-  if(oldTone){let selected;try{selected=JSON.parse(oldTone);}catch{}const identity=DisplayPreferences.group(selected);if(options.tonality_options.some(key=>key.key===identity))tone.value=JSON.stringify(identity);}
+  if(prefix==='tonal')tone.insertAdjacentHTML('beforeend',tonalMissingOptions(options.tonality_options));
+  if(oldTone){let selected;try{selected=JSON.parse(oldTone);}catch{}const identity=JSON.stringify(DisplayPreferences.group(selected));if([...tone.options].some(option=>option.value===identity))tone.value=identity;}
   colour.innerHTML=("<option value=\"\">"+esc(I18n.t("All colours / unknown"))+"</option>")+options.colours.map(c=>'<option value="'+esc(JSON.stringify(c.key))+'">'+esc(c.status==='unknown'?I18n.t('Colour not captured'):c.status==='unassigned'?I18n.t('No assigned colour'):c.label)+' · '+num(c.tracks)+'</option>').join('');
   if(options.colours.some(c=>JSON.stringify(c.key)===oldColour))colour.value=oldColour;
   if(restore)window.BrowseState?.restore($('#'+prefix+'-filter-form'));
+  if(prefix==='tonal')updateTonalMatching();
   for(const basis of ['history',"sessions"])$('#'+prefix+'-basis option[value="'+basis+'"]').disabled=!options.history_available;
   if(!options.history_available)$('#'+prefix+'-basis').value='saved';insightBasisControls(prefix);
   $('#'+prefix+'-snapshot-note').textContent=num(options.entries)+" "+I18n.t("captured entries ·")+" "+(options.snapshot.captured?I18n.t("Snapshot")+" "+date(options.snapshot.captured):I18n.t("Capture date unavailable"))+' · '+(options.reference_date?I18n.t("Rediscovery reference")+" "+options.reference_date:I18n.t("Rediscovery date unavailable"))+' · '+(options.history_available?num(options.history_sessions)+" "+I18n.t("saved sessions"):I18n.t("Native session history unavailable"))+'. '+I18n.t('Source files stay unchanged')+'.';
@@ -145,6 +176,10 @@ function insightArgs(prefix,values=null){
   }
   if(get('genre')!=='')args.genre=JSON.parse(get('genre'));
   for(const name of ['tone','colour'])if(get(name)!=='')args[name]=JSON.parse(get(name));
+  if(prefix==='tonal' && get('key-matching')==='nearby' && Object.hasOwn(window.WORKBENCH_KEY_NOTATION.keys,args.tone)){
+    args.nearby_key=args.tone;
+    delete args.tone;
+  }
   if(args.basis!=='saved')for(const name of ['from','to'])if(get(name))args[name]=get(name);
   if(prefix==='dj')for(const [name,key] of [['perspective','perspective'],['quality','quality'],['stars','stars'],['max-plays','max_plays'],['days','days'],['random-mode','random_mode'],['sample','sample'],['seed','seed']])args[key]=$('#dj-'+name).value;
   else {if(prefix==='bubble')args.path=JSON.stringify(insightState.bubble.path);args.perspective='all';}
@@ -187,9 +222,39 @@ function insightTempoLine(stats){
   const decimal=v=>insightUnknown(v)?I18n.t("Unknown"):Number(v).toLocaleString(I18n.language,{maximumFractionDigits:1});
   return [[I18n.t("Mean BPM"),decimal(stats.bpm_mean)],[I18n.t("Median BPM"),decimal(stats.bpm_median)],[I18n.t("BPM range"),insightUnknown(stats.bpm_min)?I18n.t("Unknown"):decimal(stats.bpm_min)+'–'+decimal(stats.bpm_max)],[I18n.t("Average length"),insightDuration(stats.duration_mean)],[I18n.t("Median length"),insightDuration(stats.duration_median)]].filter(([,value])=>!DisplayPreferences.get().hide_unknown||value!==I18n.t("Unknown")).map(([label,value])=>'<div><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('')+'<small>'+num(stats.bpm_known)+" "+I18n.t("known BPM ·")+" "+num(stats.bpm_unknown)+(" "+esc(I18n.t("unknown. Each entry has equal weight; full track length is not time played."))+"</small>");
 }
-function insightTrackTable(rows,basis){
-  if(!rows.length)return ("<p class=\"subtle\">"+esc(I18n.t("No entries match this perspective and these filters. Unknown usage, dates and preparation are not silently treated as known zero."))+"</p>");
-  return ("<table><thead><tr><th>"+esc(I18n.t("Track / artist"))+"</th><th>"+esc(I18n.t("Saved genre"))+"</th><th>")+esc(I18n.t(basis))+("</th><th>"+esc(I18n.t("Personal stars"))+"</th><th>"+esc(I18n.t("Preparation"))+"</th><th>"+esc(I18n.t("BPM / length"))+"</th><th>"+esc(I18n.t("Recorded dates"))+"</th></tr></thead><tbody>")+rows.map(t=>'<tr><td><button class="insight-track-title text-button" data-insight-open="'+esc(t.id)+'">'+esc(t.title || I18n.t("Untitled track"))+'</button>'+MetadataFlags.badges(t)+'<span class="insight-track-artist">'+esc(t.artist || I18n.t("Artist unavailable"))+'</span>'+(t.reason && !["All matching tracks","Most played","Least played · positive counts"].includes(t.reason)?'<small class="insight-reason">'+esc(I18n.t(t.reason))+'</small>':'')+'</td><td>'+esc(t.genre || I18n.t('(blank tag)'))+'<span class="insight-track-note">'+esc(t.family)+'</span></td><td><span class="insight-play-value">'+esc(insightValue(t.plays))+'</span></td><td>'+InlineRating.render(t.id,t.rating)+'</td><td>'+esc({get manual(){return I18n.t("Manual cues");},get mixed(){return I18n.t("Manual + auto");},get auto(){return I18n.t("Only auto");},get none(){return I18n.t("No cues");},get unknown(){return I18n.t("Unknown");}}[t.preparation])+'<span class="insight-track-note">'+insightValue(t.manual_cues)+(" "+I18n.t("Manual cues")+" \u00b7 ")+(t.analysed===true?I18n.t("Analyzed"):t.analysed===false?I18n.t("Not marked analyzed"):I18n.t("Analysis unknown"))+'</span></td><td>'+esc(insightValue(t.bpm))+' BPM '+DisplayPreferences.keyBadge(t.tonality)+'<span class="insight-track-note">'+esc(insightDuration(t.duration))+("</span></td><td>"+esc(I18n.t("Last evidence:"))+" ")+esc(t.evidence_last_date || I18n.t("Unknown"))+(t.evidence_date_after_snapshot?("<span class=\"insight-track-note\">"+esc(I18n.t("Date is after snapshot · review"))+"</span>"):'')+("<span class=\"insight-track-note\">"+esc(I18n.t("Added:"))+" ")+esc(t.date_added || I18n.t("Unknown"))+'</span></td></tr>').join('')+'</tbody></table>';
+function insightTrackTable(rows,basis,separateKey){
+  if(!rows.length)return '<p class="subtle">'+esc(I18n.t('No entries match this perspective and these filters. Unknown usage, dates and preparation are not silently treated as known zero.'))+'</p>';
+  const labels=['Track / artist','Saved genre',basis,'Personal stars','Preparation','BPM / length',...(separateKey?['Tonality']:[]),'Recorded dates'];
+  const headers=labels.map(label=>'<th>'+esc(I18n.t(label))+'</th>').join('');
+  const preparation={manual:'Manual cues',mixed:'Manual + auto',auto:'Only auto',none:'No cues',unknown:'Unknown'};
+  const rendered=rows.map(track=>{
+    const showReason=track.reason && !['All matching tracks','Most played','Least played · positive counts'].includes(track.reason);
+    const key=DisplayPreferences.keyBadge(track.tonality);
+    const analysis=track.analysed===true?'Analyzed':track.analysed===false?'Not marked analyzed':'Analysis unknown';
+    return `<tr>
+      <td><button class="insight-track-title text-button" data-insight-open="${esc(track.id)}">${esc(track.title || I18n.t('Untitled track'))}</button>${MetadataFlags.badges(track)}
+        <span class="insight-track-artist"><bdi>${esc(track.artist || I18n.t('Artist unavailable'))}</bdi>${trackIdentifier(track.id)}</span>
+        ${showReason?`<small class="insight-reason">${esc(I18n.t(track.reason))}</small>`:''}</td>
+      <td>${esc(track.genre || I18n.t('(blank tag)'))}<span class="insight-track-note">${esc(track.family)}</span></td>
+      <td><span class="insight-play-value">${esc(insightValue(track.plays))}</span></td><td>${InlineRating.render(track.id,track.rating)}</td>
+      <td>${esc(I18n.t(preparation[track.preparation]))}<span class="insight-track-note">${esc(insightValue(track.manual_cues))} ${esc(I18n.t('Manual cues'))} · ${esc(I18n.t(analysis))}</span></td>
+      <td><span class="insight-track-tempo">${esc(insightValue(track.bpm))}${insightUnknown(track.bpm)?'':' BPM'}</span>${separateKey?'':key}
+        <span class="insight-track-note">${esc(insightDuration(track.duration))}</span></td>
+      ${separateKey?`<td>${key}</td>`:''}
+      <td>${esc(I18n.t('Last evidence:'))} ${esc(track.evidence_last_date || I18n.t('Unknown'))}
+        ${track.evidence_date_after_snapshot?`<span class="insight-track-note">${esc(I18n.t('Date is after snapshot · review'))}</span>`:''}
+        <span class="insight-track-note">${esc(I18n.t('Added:'))} ${esc(track.date_added || I18n.t('Unknown'))}</span></td>
+    </tr>`;
+  }).join('');
+  return '<table><thead><tr>'+headers+'</tr></thead><tbody>'+rendered+'</tbody></table>';
+}
+function renderInsightTracks(prefix,result,snapshot,reload){
+  const key=prefix+'-tracks',selector='#'+key,separateKey=prefix==='tonal';
+  const tempoFields=separateKey?[['bpm','duration'],'tonality']:[['bpm','duration','tonality']];
+  const fields=[['title','artist','id'],['genre','family'],'plays','rating',['preparation','manual_cues','analysed'],...tempoFields,['evidence_last_date','date_added'],'file_status'];
+  $(selector).innerHTML=insightTrackTable(result.rows,result.context.basis_label,separateKey);
+  bindTrackDetails(selector,snapshot);
+  CollectionSort.bind(selector,key,fields,result.rows,async()=>{insightState[prefix].offset=0;await reload();});
 }
 async function loadDJData(reveal){
   const state=insightState.dj,revision=++state.revision;if(!state.options){state.result=null;$('#dj-tracks').innerHTML=("<p>"+esc(I18n.t("Save or choose a collection snapshot to begin."))+"</p>");for(const id of ['dj-quality-quick','dj-summary','dj-balance','dj-tempo-stats','dj-result-note','dj-count'])$('#'+id).innerHTML='';$('#dj-result-title').textContent=I18n.t("Choose a collection snapshot");$('#dj-evidence').textContent='';$('#dj-csv').hidden=true;$('#dj-save-report').disabled=true;$('#dj-prev').disabled=true;$('#dj-next').disabled=true;return;}
@@ -202,7 +267,8 @@ async function loadDJData(reveal){
     }));
     $('#dj-result-title').textContent=insightModes[r.perspective] || r.title;$('#dj-evidence').textContent=insightEvidence(r.context);
     CloudAnalysis.paint($('#dj-provider'),r.context.provider_counts);
-    $('#dj-summary').innerHTML=insightCards(r.result_stats);$('#dj-tempo-stats').innerHTML=insightTempoLine(r.result_stats);$('#dj-tracks').innerHTML=insightTrackTable(r.rows,r.context.basis_label);bindTrackDetails('#dj-tracks',args.snapshot);CollectionSort.bind('#dj-tracks','dj-tracks',[['title','artist'],'genre','plays','rating','preparation',['bpm','duration'],['date_added','evidence_last_date'],'file_status'],r.rows,async()=>{insightState.dj.offset=0;await loadDJData();});
+    $('#dj-summary').innerHTML=insightCards(r.result_stats);$('#dj-tempo-stats').innerHTML=insightTempoLine(r.result_stats);
+    renderInsightTracks('dj',r,args.snapshot,loadDJData);
     $('#dj-result-note').textContent=num(r.scope_stats.entries)+" "+I18n.t("entries in the filtered collection ·")+" "+num(r.eligible)+" "+I18n.t("eligible for this perspective")+(r.seed?' · '+num(r.total)+" "+I18n.t("sampled using seed “")+r.seed+'”':'')+(r.scope_stats.top_ten_play_share!==null?" "+I18n.t("· Top ten entries account for")+" "+num(r.scope_stats.top_ten_play_share)+I18n.t("% of recorded usage in that filtered collection."):'.')+(r.perspective==='rediscover' && !r.rediscovery_date_available?" "+I18n.t("A reliable snapshot reference date is unavailable."):'');
     $('#dj-count').textContent=num(r.total)+(" "+I18n.t("entries")+" \u00b7 ")+(r.total?num(state.offset+1)+'–'+num(Math.min(state.offset+50,r.total)):'0');$('#dj-prev').disabled=!state.offset;$('#dj-next').disabled=state.offset+50>=r.total;
     $('#dj-csv').hidden=false;$('#dj-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(insightArgs('dj'));$('#dj-save-report').disabled=false;
@@ -266,8 +332,8 @@ async function loadBubbleData({applied=false}={}){
     state.appliedFilters=filterValues;bubbleFilterSummary(filterValues);
     CloudAnalysis.paint($('#bubble-provider'),r.context.provider_counts);$('#bubble-summary').innerHTML=insightCards(r.summary,true);$('#bubble-evidence').textContent=insightEvidence(r.context);
     renderBubbleBreadcrumbs(r.context.breadcrumbs);renderColourLegend();renderBubbleMap();
-    $('#bubble-tracks').innerHTML=insightTrackTable(tracks.rows,tracks.context.basis_label);$('#bubble-track-count').textContent=num(tracks.total)+(" "+I18n.t("entries")+" \u00b7 ")+(tracks.total?num(state.offset+1)+'–'+num(Math.min(state.offset+50,tracks.total)):'0');
-    bindTrackDetails('#bubble-tracks',args.snapshot);CollectionSort.bind('#bubble-tracks','bubble-tracks',[['title','artist'],'genre','plays','rating','preparation',['bpm','duration'],['date_added','evidence_last_date'],'file_status'],tracks.rows,async()=>{insightState.bubble.offset=0;await loadBubbleData();});
+    renderInsightTracks('bubble',tracks,args.snapshot,()=>loadBubbleData({applied:true}));
+    $('#bubble-track-count').textContent=num(tracks.total)+(" "+I18n.t("entries")+" \u00b7 ")+(tracks.total?num(state.offset+1)+'–'+num(Math.min(state.offset+50,tracks.total)):'0');
     $('#bubble-tracks-prev').disabled=!state.offset;$('#bubble-tracks-next').disabled=state.offset+50>=tracks.total;
     $('#bubble-csv').hidden=false;$('#bubble-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(args);
     $('#bubble-key-sources').innerHTML=r.dimension==='tone'?keySourceSummary(r.key_source_counts):'';
@@ -505,20 +571,53 @@ $('#colour-meanings-form').onsubmit=wrap(async event=>{
 });
 $('#bubble-colour-cloud').onclick=wrap(async()=>{const s=insightState.bubble;s.path=[];s.dimension='colour';s.offset=0;s.groupOffset=0;$('#bubble-color').value='saved';$('#bubble-metric').value='tracks';await loadBubbleData();});
 
+function renderTonalKeys(keys){
+  const headers=['Saved tonality','Entries','Recorded usage','Mean BPM','Median BPM'].map((label,index)=>
+    '<th'+(index?' data-sort-type="number"':'')+'>'+esc(I18n.t(label))+'</th>'
+  ).join('');
+  const cell=(value,digits)=>'<td data-sort-value="'+esc(value)+'">'+
+    esc(insightUnknown(value)?I18n.t('Unknown'):I18n.number(value,{maximumFractionDigits:digits}))+'</td>';
+  return '<table><thead><tr>'+headers+'</tr></thead><tbody>'+keys.map((key,index)=>
+    '<tr><td><button class="text-button" data-tonality-index="'+index+'">'+DisplayPreferences.keyBadge(key.tonality)+'</button></td>'+
+    cell(key.entries,0)+cell(key.recorded_plays,0)+cell(key.bpm_mean,1)+cell(key.bpm_median,1)+'</tr>'
+  ).join('')+'</tbody></table>';
+}
+
+function renderNearbyKeys(keys=[],args={}){
+  const summary=$('#tonal-nearby-summary');
+  summary.hidden=!keys.length;
+  if(!keys.length){summary.replaceChildren();return;}
+  const min=args.bpm_min,max=args.bpm_max;
+  const bpm=min && max?num(min)+'–'+num(max):min?'≥ '+num(min):max?'≤ '+num(max):'';
+  summary.innerHTML='<strong>'+esc(I18n.t('Nearby keys'))+'</strong>'+keys.map(DisplayPreferences.keyBadge).join('')+
+    (bpm?'<span class="tonal-nearby-bpm">'+esc(bpm)+' BPM</span>':'');
+}
+
 async function loadTonalData(reveal){
-  const state=insightState.tonal,revision=++state.revision;if(!state.options){state.result=null;$('#tonal-evidence').textContent=I18n.t("Choose or save a collection snapshot to inspect its keys and tempo.");for(const id of ['tonal-summary','tonal-tempo-stats','tonal-histogram','tonal-keys','tonal-tracks','tonal-count','tonal-key-sources'])$('#'+id).innerHTML='';$('#tonal-csv').hidden=true;$('#tonal-prev').disabled=true;$('#tonal-next').disabled=true;return;}
+  const state=insightState.tonal,revision=++state.revision;if(!state.options){state.result=null;$('#tonal-evidence').textContent=I18n.t("Choose or save a collection snapshot to inspect its keys and tempo.");for(const id of ['tonal-summary','tonal-tempo-stats','tonal-histogram','tonal-keys','tonal-tracks','tonal-count','tonal-key-sources'])$('#'+id).innerHTML='';renderNearbyKeys();$('#tonal-csv').hidden=true;$('#tonal-prev').disabled=true;$('#tonal-next').disabled=true;return;}
   const args=insightArgs('tonal'),[r,tracks]=await Promise.all([api('/api/insights/tonality?'+new URLSearchParams(args)),api('/api/insights/tracks?'+new URLSearchParams({...args,offset:state.offset}))]);
   if(revision!==state.revision)return;state.result=r;
   $('#tonal-evidence').textContent=insightEvidence(r.context);$('#tonal-tempo-stats').innerHTML=insightTempoLine(r.summary);
+  renderNearbyKeys(r.context.nearby_keys,args);
   $('#tonal-summary').innerHTML=[[I18n.t("Tracks"),r.summary.entries],[I18n.t("Known tonality"),r.summary.tonality_known],[I18n.t("Unknown tonality"),r.summary.tonality_unknown],[I18n.t("Colour tagged"),r.summary.coloured],[I18n.t("Colour not captured"),r.summary.colour_unknown]].filter(([label])=>!DisplayPreferences.get().hide_unknown||![I18n.t("Unknown tonality"),I18n.t("Colour not captured")].includes(label)).map(([label,value])=>'<div><span>'+esc(label)+'</span><strong>'+num(value)+'</strong></div>').join('');
   const max=Math.max(1,...r.bpm_histogram.map(b=>b.tracks));
   $('#tonal-histogram').innerHTML=r.bpm_histogram.map((b,i)=>'<button class="tempo-band" data-tempo-band="'+i+'"><span>'+esc(b.minimum+'–'+b.maximum)+'</span><span class="hist-bar"><i style="width:'+100*b.tracks/max+'%"></i></span><b>'+num(b.tracks)+'</b></button>').join('')+'<p class="subtle">'+(DisplayPreferences.get().hide_unknown?I18n.t('{count} unknown hidden',{count:num(r.summary.bpm_unknown)}):num(r.summary.bpm_unknown)+" "+I18n.t("entries without known BPM."))+(r.bpm_bands_total>200?" "+I18n.t("First 200 bands shown; narrow the BPM range to inspect unusual values."):'')+'</p>';
-  $('#tonal-keys').innerHTML=("<table><thead><tr><th>"+esc(I18n.t("Saved tonality"))+"</th><th>"+esc(I18n.t("Entries"))+"</th><th>"+esc(I18n.t("Recorded usage"))+"</th><th>"+esc(I18n.t("Mean / median BPM"))+"</th></tr></thead><tbody>")+r.tonalities.map((key,i)=>'<tr><td><button class="text-button" data-tonality-index="'+i+'">'+DisplayPreferences.keyBadge(key.tonality)+'</button></td><td>'+num(key.entries)+'</td><td>'+num(key.recorded_plays)+'</td><td>'+esc(key.bpm_mean===null?I18n.t("Unknown"):key.bpm_mean.toFixed(1))+' / '+esc(key.bpm_median===null?I18n.t("Unknown"):Number(key.bpm_median).toFixed(1))+'</td></tr>').join('')+'</tbody></table>';
-  CloudAnalysis.paint($('#tonal-provider'),r.context.provider_counts);$('#tonal-note').textContent=I18n.t('Key display only; original tags stay unchanged.')+(r.excluded_unknown?' '+I18n.t('{count} unknown hidden',{count:num(r.excluded_unknown)}):'');$('#tonal-key-sources').innerHTML=keySourceSummary(r.key_source_counts);$('#tonal-tracks').innerHTML=insightTrackTable(tracks.rows,tracks.context.basis_label);bindTrackDetails('#tonal-tracks',args.snapshot);CollectionSort.bind('#tonal-tracks','tonal-tracks',[['title','artist'],'genre','plays','rating','preparation',['bpm','duration'],['date_added','evidence_last_date'],'file_status'],tracks.rows,async()=>{insightState.tonal.offset=0;await loadTonalData();});
+  $('#tonal-keys').innerHTML=renderTonalKeys(r.tonalities);
+  CloudAnalysis.paint($('#tonal-provider'),r.context.provider_counts);$('#tonal-note').textContent=I18n.t('Key display only; original tags stay unchanged.')+(r.excluded_unknown?' '+I18n.t('{count} unknown hidden',{count:num(r.excluded_unknown)}):'');$('#tonal-key-sources').innerHTML=keySourceSummary(r.key_source_counts);
+  renderInsightTracks('tonal',tracks,args.snapshot,loadTonalData);
   $('#tonal-count').textContent=num(tracks.total)+(" "+I18n.t("entries")+" \u00b7 ")+(tracks.total?num(state.offset+1)+'–'+num(Math.min(state.offset+50,tracks.total)):'0');$('#tonal-prev').disabled=!state.offset;$('#tonal-next').disabled=state.offset+50>=tracks.total;
   $('#tonal-csv').hidden=false;$('#tonal-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(args);
-  $$('[data-tonality-index]').forEach(b=>b.onclick=wrap(async()=>{$('#tonal-tone').value=JSON.stringify(r.tonalities[Number(b.dataset.tonalityIndex)].tonality);await applyInsightFilters('tonal');}));
-  $$('[data-tempo-band]').forEach(b=>b.onclick=wrap(async()=>{const band=r.bpm_histogram[Number(b.dataset.tempoBand)];$('#tonal-bpm-min').value=band.minimum;$('#tonal-bpm-max').value=band.maximum;await applyInsightFilters('tonal');}));
+  $$('[data-tonality-index]').forEach(b=>b.onclick=wrap(async event=>{
+    const key=r.tonalities[Number(b.dataset.tonalityIndex)].tonality;
+    $('#tonal-tone').value=JSON.stringify(DisplayPreferences.group(key));
+    $('#tonal-key-matching').value='exact';updateTonalMatching();window.BrowseState?.remember();
+    await applyInsightFilters('tonal',false,ResultNavigation.after(event));
+  }));
+  $$('[data-tempo-band]').forEach(b=>b.onclick=wrap(async event=>{
+    const band=r.bpm_histogram[Number(b.dataset.tempoBand)];
+    $('#tonal-bpm-min').value=band.minimum;$('#tonal-bpm-max').value=band.maximum;window.BrowseState?.remember();
+    await applyInsightFilters('tonal',false,ResultNavigation.after(event));
+  }));
   ResultNavigation.commit($('#tonal-tracks'),args.snapshot);
   reveal?.($('#tonal-tracks'),{label:'Tonality and tempo'});
 }

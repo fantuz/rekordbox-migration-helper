@@ -14,7 +14,7 @@ window.AudioPaths=(()=>{
     local_root:r.querySelector('[data-audio-local]').value.trim()
   })).filter(r=>r.recorded_root||r.local_root);}
   function showExamples(host,rows){
-    host.querySelector('[data-audio-examples]').innerHTML='<table data-result-sort="off"><thead><tr>'+
+    host.querySelector('[data-audio-examples]').innerHTML='<table><thead><tr>'+
       ['Recorded path','Local path','File status'].map(k=>'<th>'+esc(t(k))+'</th>').join('')+'</tr></thead><tbody>'+
       rows.map(r=>'<tr><td><code>'+esc(r.recorded)+'</code></td><td><code>'+esc(r.local||t('Unverified'))+'</code></td><td>'+esc(t(({playable:'Accessible',missing:'Missing',inaccessible:'Inaccessible',unverified:'Unverified'})[r.status]))+'</td></tr>').join('')+'</tbody></table>';
   }

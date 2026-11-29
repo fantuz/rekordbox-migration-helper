@@ -1,0 +1,121 @@
+"""Exercise the optional Tonality & Tempo filter with a real saved snapshot."""
+import csv
+from io import StringIO
+from urllib.parse import parse_qs, urlsplit
+
+from ui_navigation import select_collection
+
+
+def check_nearby_keys_ui(browser, base, store, output, original_sid):
+    from playwright.sync_api import expect
+
+    examples = [
+        ('2', 'A · Exact', 'Am', 121.2),
+        ('3', 'B · Outside tempo', '8A', 119.9),
+        ('10', 'C · Relative', 'C', 122.9),
+        ('11', 'D · Previous', '7A', 120.05),
+        ('12', 'E · Next', '2m', 123.95),
+        ('13', 'F · Unrelated', '10A', 120.1),
+        ('14', 'G · No BPM', '9A', None),
+        ('15', 'H · Wraparound', '12A', 120.7),
+    ]
+    tracks = [dict(id=identity, title=title, tonality=key, bpm=bpm, artist='Synthetic artist')
+              for identity, title, key, bpm in examples]
+    saved = store.save_snapshot({'scope_key': 'synthetic:nearby-keys', 'source_kind': 'Synthetic UI fixture',
+                                 'tracks': tracks, 'playlists': [], 'capabilities': {}}, 'Synthetic nearby keys')
+    identity = saved['id']
+    before = store.snapshot(identity)
+    context = browser.new_context(locale='en-US', viewport={'width': 1440, 'height': 1000})
+    context.add_init_script("""localStorage.setItem('library-workbench.language.v1','en');
+        localStorage.setItem('library-workbench.display.v1','{"key_notation":"camelot"}');""")
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    results = page.locator('#tonal-tracks [data-insight-open]')
+    scope = page.locator('#tonal-nearby-summary')
+    key = page.locator('#tonal-tone')
+    matching = page.locator('#tonal-key-matching')
+
+    def expect_rows(identities):
+        page.wait_for_function('''ids=>JSON.stringify([...document.querySelectorAll('#tonal-tracks [data-insight-open]')]
+            .map(button=>button.dataset.insightOpen))===JSON.stringify(ids)''', arg=identities)
+
+    def apply_filters():
+        page.locator('#tonal-filter-form [type=submit]').click()
+
+    try:
+        page.goto(base, wait_until='networkidle')
+        page.locator('.nav[data-view="tonality"]').click()
+        select_collection(page, '#tonal-snapshot', identity)
+        page.wait_for_function('(sid)=>insightState.tonal.result?.snapshot.id===sid', arg=identity)
+        expect(results).to_have_count(len(tracks))
+        expect(matching).to_be_disabled()
+        expect(scope).to_be_hidden()
+        key.select_option('"key:9:minor"')
+        expect(matching).to_have_value('exact')
+        page.fill('#tonal-bpm-min', '120.05')
+        page.fill('#tonal-bpm-max', '123.95')
+        apply_filters()
+        expect_rows(['2'])
+
+        matching.select_option('nearby')
+        expect(scope).to_be_hidden()
+        apply_filters()
+        expect_rows(['2', '10', '11', '12'])
+        expect(scope.locator('[data-key-badge]')).to_have_text(['8A', '8B', '7A', '9A'])
+        expect(scope).to_contain_text('120.05–123.95 BPM')
+        expect(page.locator('#tonal-summary strong').first).to_have_text('4')
+        csv_path = page.locator('#tonal-csv').get_attribute('href')
+        query = parse_qs(urlsplit(csv_path).query)
+        assert query['nearby_key'] == ['key:9:minor'] and 'tone' not in query
+        response = context.request.get(base + csv_path)
+        assert response.ok, response.status
+        rows = list(csv.DictReader(StringIO(response.text().lstrip('\ufeff'))))
+        assert [row['id'] for row in rows] == ['2', '10', '11', '12']
+        for selector in ('#tonal-keys', '#tonal-tracks'):
+            expect(page.locator(selector + ' th button')).to_have_count(page.locator(selector + ' th').count())
+
+        median_header = page.locator('#tonal-keys th').last
+        median_header.locator('button').click()
+        expect(median_header).to_have_attribute('aria-sort', 'ascending')
+        expect(page.locator('#tonal-keys tbody [data-key-badge]').first).to_have_text('7A')
+        tonality_header = page.locator('#tonal-tracks').get_by_role('columnheader').filter(has_text='Tonality')
+        tonality_header.locator('button').press('Enter')
+        expect_rows(['11', '2', '10', '12'])
+        expect(tonality_header).to_have_attribute('aria-sort', 'ascending')
+        expect(tonality_header.locator('button')).to_be_focused()
+        page.locator('#tonal-tracks select').first.select_option('id')
+        expect_rows(['2', '10', '11', '12'])
+        expect(page.locator('#tonal-tracks tr').nth(1).locator('.track-id')).to_have_text('2')
+
+        # A key outside the snapshot can anchor the adjacent 12↔1 transition.
+        expect(key.locator('optgroup option[value=\'"key:8:minor"\']')).to_have_text('1A · 0')
+        key.select_option('"key:8:minor"')
+        apply_filters()
+        expect_rows(['15'])
+        expect(scope.locator('[data-key-badge]')).to_have_text(['1A', '1B', '12A', '2A'])
+        page.reload(wait_until='networkidle')
+        expect_rows(['15'])
+        expect(key).to_have_value('"key:8:minor"')
+        expect(matching).to_have_value('nearby')
+
+        page.set_viewport_size({'width': 390, 'height': 844})
+        key.scroll_into_view_if_needed()
+        expect(key).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+        page.locator('#tonal-filter-form').screenshot(path=str(output / 'tonality-nearby-keys-mobile.png'))
+        page.locator('#tonal-filter-reset').click()
+        expect(results).to_have_count(len(tracks))
+        expect(matching).to_be_disabled()
+        expect(scope).to_be_hidden()
+        assert store.snapshot(identity) == before
+        assert not errors, errors
+        return {'bpm_boundaries': True, 'canonical_aliases': True, 'relative_and_adjacent': True,
+                'uncaptured_anchor_wraparound': True, 'csv_matches_filter': True, 'columns_sortable': True,
+                'keyboard_sort_focus': True, 'track_id_sort': True, 'reload': True, 'narrow_layout': True}
+    except Exception:
+        page.screenshot(path=str(output / 'tonality-nearby-keys-failure.png'))
+        raise
+    finally:
+        page.evaluate('(id)=>Journeys.selectContext("snapshot:"+id,true)', original_sid)
+        context.close()

@@ -19,6 +19,7 @@ BATCH_SIZE=100
 STATUS=('playable','missing','inaccessible','unverified')
 ORDER={'artist':'artist COLLATE NOCASE, title COLLATE NOCASE, track_id',
        'title':'title COLLATE NOCASE, artist COLLATE NOCASE, track_id',
+       'cloud_location':'CASE WHEN provider_checked=0 THEN NULL WHEN providers=0 THEN 4 ELSE providers END, artist COLLATE NOCASE, title COLLATE NOCASE, track_id',
        'status':"CASE status WHEN 'playable' THEN 0 WHEN 'missing' THEN 1 WHEN 'inaccessible' THEN 2 ELSE 3 END, artist COLLATE NOCASE, track_id",
        'checked':'checked_at, track_id',
        'playability':"CASE status WHEN 'playable' THEN 0 WHEN 'missing' THEN 1 WHEN 'inaccessible' THEN 1 ELSE 2 END, artist COLLATE NOCASE, track_id"}
@@ -98,13 +99,13 @@ def register(owner):
             elif provider=='unknown':where+=' AND provider_checked=0'
             if query:where+=' AND instr(search_text,?)>0';params.append(query)
             matched=db.execute('SELECT count(*) FROM file_health_records WHERE '+where,params).fetchone()[0]
-            order=ORDER[sorting]
             # Whitelisted clauses only: no SQL fragments from request values.
             # Reverse only the selected primary key; stable secondary keys
             # make successive pages deterministic.
-            if direction=='desc':
-                first,separator,tail=order.partition(', ')
-                order=first+' DESC'+(separator+tail if separator else '')
+            first,tail=ORDER[sorting].split(', ',1)
+            order=first+(' DESC' if direction=='desc' else '')
+            if sorting=='cloud_location':order+=' NULLS LAST'
+            order+=', '+tail
             sql='SELECT track_id,title,artist,genre,status,checked_at,providers,provider_checked,cloud_state,logical_size,filename,provider_evidence FROM file_health_records WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?'
             rows=[dict(r) for r in db.execute(sql,[*params,PAGE_SIZE,offset])]
             for row in rows:

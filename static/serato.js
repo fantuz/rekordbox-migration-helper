@@ -7,7 +7,9 @@ window.SeratoDraft=(()=>{
   function buttons(){node('serato-export').disabled=!report?.export_ready || !node('serato-ack').checked;}
   function render(){
     if(!report)return;
-    const rows=(labels,values)=>'<div class="lab-table"><table><thead><tr>'+labels.map(label=>'<th>'+esc(t(label))+'</th>').join('')+'</tr></thead><tbody>'+values.map(row=>'<tr>'+row.map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+    const rows=(labels,values)=>'<div class="lab-table"><table><thead><tr>'+labels.map(label=>'<th>'+esc(t(label))+'</th>').join('')+
+      '</tr></thead><tbody>'+values.map(row=>'<tr>'+row.map((value,column)=>'<td>'+
+        (labels[column]==='Track ID'?trackIdentifier(value):esc(value))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
     const section=(label,count,html)=>'<details><summary>'+esc(t(label))+' · '+num(count)+'</summary>'+html+'</details>';
     node('serato-report').innerHTML='<p class="callout">'+esc(t('Readback passed; Serato import remains unverified.'))+'</p>'+labSummary({[t('Tracks')]:report.tracks_written,[t('Crates')]:report.crates_total,[t('Omitted records')]:report.omitted_total,[t('Omitted playlist entries')]:report.omitted_playlist_entries_total})+
       '<p><strong>'+esc(t('Target Serato path profile'))+':</strong> '+esc(t(report.target_profile.target==='windows'?'Windows paths':'macOS paths'))+(report.target_profile.simulated?' · '+esc(t('Simulated path profile')):' · '+esc(t('Native path convention')))+' · '+esc(report.target_profile.target_volume_root)+'</p>'+      '<p>'+esc(t('Preview shows up to 100 rows per section. The ZIP manifest contains every detail.'))+'</p>'+

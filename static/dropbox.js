@@ -109,17 +109,19 @@ window.DropboxConnector=(()=>{
     const data=await api('/api/dropbox/files?'+new URLSearchParams({source:selected,offset:String(offset),q:node('search').value,status:node('status').value,...window.DisplayPreferences?.args()}),{feedback:false});
     if(generation!==filesRevision||selected!==node('source').value)return;
     const rows=data.rows||[],table=document.createElement('table'),head=document.createElement('thead'),body=document.createElement('tbody');
-    head.innerHTML='<tr>'+['Track','Artist','File status','Size','Actions'].map(key=>'<th>'+esc((key==='File status'?'Dropbox · ':'')+t(key))+'</th>').join('')+'</tr>';
+    head.innerHTML='<tr>'+['Track','Artist','File status','Size','Actions'].map(key=>'<th scope="col"'+
+      (key==='Size'?' data-sort-type="number"':key==='Actions'?' data-result-sort="off"':'')+'>'+esc((key==='File status'?'Dropbox · ':'')+t(key))+'</th>').join('')+'</tr>';
     for(const row of rows){
       const tr=document.createElement('tr');
       const name=document.createElement('td'),title=document.createElement('strong'),path=document.createElement('small');
-      title.textContent=row.title||row.filename||row.track_id;
+      title.textContent=row.title||row.filename||t('Untitled track');
       name.innerHTML=TrackPlayback.button(selected.startsWith('snapshot:')?selected.slice(9):selected,row.track_id,'',row.status==='present'&&row.downloadable===true?selected:'');
       name.append(title);path.className='subtle dropbox-path';path.textContent=row.remote_path||row.filename||'';name.append(path);name.insertAdjacentHTML('beforeend',mappingDetails(row));
+      name.dataset.sortValue=title.textContent;name.insertAdjacentHTML('beforeend','<div class="track-cell-meta">'+trackIdentifier(row.track_id)+'</div>');
       const artist=document.createElement('td');artist.textContent=row.artist||'—';
       const state=document.createElement('td'),badge=document.createElement('span');badge.className='dropbox-evidence dropbox-evidence-'+(Object.hasOwn(statusNames,row.status)?row.status:'unverified');badge.textContent=t(statusNames[row.status]||'Unverified');state.append(badge);
       if(row.status==='unverified'&&row.unresolved_reason){const note=document.createElement('small');note.className='dropbox-path subtle';note.textContent=t('This file was not covered by the incomplete Dropbox listing. Verify a narrower folder before checking again.');state.append(note);}
-      const size=document.createElement('td');size.innerHTML=sizeEvidence(row);
+      const size=document.createElement('td');size.dataset.sortValue=row.remote_size??row.size??'';size.innerHTML=sizeEvidence(row);
       const action=document.createElement('td');
       if(row.downloadable===true){const button=document.createElement('button');button.type='button';button.className='button secondary small';button.dataset.dropboxDownload=row.track_id;button.textContent=t('Download this track');button.onclick=wrap(()=>prepareDownload(selected,row.track_id));action.append(button);}
       else if(row.local_state==='online_only')action.textContent=t('Open cloud-managed audio');

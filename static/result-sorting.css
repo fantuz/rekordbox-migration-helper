@@ -1,9 +1,11 @@
 /* Low-noise column sorting shared by bounded result pages. */
 .result-sortable{position:relative}
-.result-sort-button{display:inline-flex;align-items:center;gap:5px;width:100%;min-width:0;padding:2px 0;text-align:inherit;border:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;cursor:pointer}
-.result-sort-button::after{content:'↕';font-size:11px;opacity:.48;line-height:1}
+.result-sort-button{display:inline-flex;align-items:center;gap:6px;width:100%;min-width:0;padding:2px 0;text-align:start;border:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;cursor:pointer}
+.result-sort-button::after{content:'↕';flex:none;inline-size:1em;margin-inline-start:auto;text-align:center;font-size:11px;opacity:.58;line-height:1}
 th[aria-sort="ascending"] .result-sort-button::after{content:'↑';opacity:1;color:var(--accent)}
 th[aria-sort="descending"] .result-sort-button::after{content:'↓';opacity:1;color:var(--accent)}
+th[data-result-server-order="ascending"] .result-sort-button::after{content:'↑'}
+th[data-result-server-order="descending"] .result-sort-button::after{content:'↓'}
 .result-sort-button:hover{color:var(--accent)}
 .result-sort-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
 .file-health-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
@@ -17,7 +19,7 @@ th[aria-sort="descending"] .result-sort-button::after{content:'↓';opacity:1;co
 .file-health-counts button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #file-health-results .native-table thead th{background:var(--panel2);vertical-align:middle;font-size:12px;font-weight:650}
 #file-health-results .result-sort-button{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 4px;line-height:1.35;min-inline-size:max-content;white-space:nowrap}
-#file-health-results .result-sort-button::after{flex:none;margin-left:auto;font-size:12px}
+#file-health-results .result-sort-button::after{font-size:12px}
 .file-health-note{font-size:12px;line-height:1.5;color:var(--muted)}
 .file-health-state{font-size:12px;min-height:20px}
 #file-health-results .track-play{vertical-align:middle}
