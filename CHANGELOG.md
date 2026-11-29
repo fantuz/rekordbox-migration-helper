@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.3.4 — 2026-11-29
+
+This release improves collection review, file recovery and feedback while Workbench scans or exports a library.
+
+- In Advanced relocate, review any candidate that two missing entries claim or that already plays for another entry. These candidates stay out of the staging action.
+- GitHub release notes retain the download table and link the complete commit log. Long histories show the newest commits that fit on the release page.
+
 - Tighten the workspace layout with clearer active navigation, restrained contrast, and compact result panels in both themes.
 - Reveal fresh results after explicit filters and refreshes while preserving keyboard input and respecting reduced motion.
 - Break down recorded sizes by format and open File Health at the selected scan status.

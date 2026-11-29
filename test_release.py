@@ -227,6 +227,33 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('/releases/download/v1.0.0/SHA256SUMS',notes)
         self.assertIn('&#64;mention',notes);self.assertIn('&lt;tag&gt;',notes);self.assertIn(r'\[links\]',notes)
 
+    def test_large_inline_history_keeps_newest_commits_and_full_attachment(self):
+        version = '1.0.0'
+        changelog = '## 1.0.0 — 2026-11-29\n\nRelease highlights.\n'
+        history = [
+            {'sha': f'{index:040x}', 'author': 'Fixture author', 'date': '2026-11-29',
+             'message': f'Commit {index} ' + '🎧' * 10_000 + '\nFull message body.\n'}
+            for index in range(1, 5)
+        ]
+        notes = release.release_notes(version, self.commit, changelog, history, 'v0.9.0')
+        self.assertLessEqual(len(notes.encode('utf-8')), release.RELEASE_BODY_MAX_BYTES)
+        self.assertIn('Show the latest 2 of 4 commits', notes)
+        self.assertIn('Release highlights.', notes)
+        self.assertIn('SHA256SUMS', notes)
+        self.assertIn('COMMIT-LOG.txt', notes)
+        self.assertIn('/compare/v0.9.0...v1.0.0', notes)
+        self.assertNotIn('/commit/' + history[0]['sha'], notes)
+        self.assertLess(notes.index('/commit/' + history[2]['sha']), notes.index('/commit/' + history[3]['sha']))
+        attachment = release.full_commit_log(version, self.commit, history)
+        for record in history:
+            self.assertIn(record['sha'], attachment)
+            self.assertIn(record['message'], attachment)
+
+    def test_oversized_authored_notes_fail_before_publication(self):
+        changelog = '## 1.0.0 — 2026-11-29\n\n' + '🎧' * 31_000
+        with self.assertRaisesRegex(ValueError, 'shorten the changelog section'):
+            release.release_notes('1.0.0', self.commit, changelog)
+
     def test_partial_history_and_unchecked_refs_cannot_be_published_as_full(self):
         with patch.object(release.subprocess,'run',return_value=SimpleNamespace(stdout='true\n')):
             with self.assertRaisesRegex(ValueError,'complete checkout'):release.commit_history(self.commit,self.root)

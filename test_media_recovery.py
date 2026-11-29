@@ -80,6 +80,30 @@ class RecoveryTests(unittest.TestCase):
         self.track['current_path']=str(self.audio)
         self.assertEqual(self.scan()['matches']['a']['status'],'available')
 
+    def test_relocation_holds_one_file_claimed_by_two_missing_entries(self):
+        other = {**self.track, 'track_id': 'b', 'current_path': 'D:/Music/Another lost file.wav'}
+        roots = [{'root': str(self.music), 'export_uri': 'file://localhost/D:/Music'}]
+        for tracks in ({'a': self.track, 'b': other}, {'b': other, 'a': self.track}):
+            result = scan(tracks, roots, lambda *_: None)
+            self.assertTrue(result['complete'])
+            self.assertEqual(result['counts'], {'review': 2})
+            for match in result['matches'].values():
+                self.assertTrue(match['shared_target'])
+                self.assertEqual(match['candidate_count'], 1)
+                with self.assertRaises(ValueError):
+                    stage_candidate(result, match)
+
+    def test_relocation_holds_candidate_already_playable_for_another_entry(self):
+        existing = {**self.track, 'track_id': 'b', 'current_path': str(self.audio)}
+        roots = [{'root': str(self.music), 'export_uri': 'file://localhost/D:/Music'}]
+        result = scan({'a': self.track, 'b': existing}, roots, lambda *_: None)
+        self.assertEqual(result['matches']['b']['status'], 'available')
+        match = result['matches']['a']
+        self.assertEqual(match['status'], 'review')
+        self.assertTrue(match['shared_target'])
+        with self.assertRaises(ValueError):
+            stage_candidate(result, match)
+
     def test_overlap_is_deduplicated_and_conflicting_destinations_are_held(self):
         mappings=[{'root':str(self.music)},{'root':str(self.music)}]
         result=scan({'a':self.track},mappings,lambda *_:None)
