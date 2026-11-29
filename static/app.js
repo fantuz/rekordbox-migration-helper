@@ -363,12 +363,14 @@ function renderDetail() {
   const names=["A","B"];
   const trackCards=r.tracks.map((t,i)=>`
     <article class="sibling ${chosen===t.track_id?"chosen":""}" data-keeper="${esc(t.track_id)}" tabindex="0" role="button" aria-label="${esc(I18n.t("Choose sibling {id}",{id:names[i]}))}">
-      <div class="sibling-top">${esc(I18n.t("Sibling"))} ${names[i]}<span>${chosen===t.track_id?esc(I18n.t("◉ KEEPER")):"○"}</span></div>
+      <div class="sibling-top">
+        <div>${esc(I18n.t("Sibling"))} ${names[i]}${t.tonality?' '+DisplayPreferences.keyBadge(t.tonality):''}</div>
+        <span>${chosen===t.track_id?esc(I18n.t("◉ KEEPER")):"○"}</span>
+      </div>
       <div class="title">${TrackPlayback.button('',t.track_id,session.id)}${esc(t.title)}</div>
       ${InlineRating.render(t.track_id,t.rating,'session:'+session.id)}
       <dl>
         <dt>${esc(I18n.t("Album"))}</dt><dd>${esc(t.album || I18n.t("Unknown"))}</dd>
-        ${t.tonality?'<dt>'+esc(I18n.t("Tonality"))+'</dt><dd>'+DisplayPreferences.keyBadge(t.tonality)+'</dd>':''}
         <dt>${esc(I18n.t("Cues"))}</dt><dd>${num(t.cue_summary.auto)} ${esc(I18n.t("Auto cues"))} · ${num(t.cue_summary.other)} ${esc(I18n.t("Other cues"))}</dd>
         <dt>${esc(I18n.t("Added"))}</dt><dd>${esc(date(t.date_added))}</dd>
         <dt>${esc(I18n.t("Last played"))}</dt><dd>${esc(date(t.last_played))}</dd>

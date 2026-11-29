@@ -34,8 +34,11 @@
 .review-workspace[data-review-compact=true]{display:block;height:auto;min-height:0}
 .review-workspace[data-review-compact=true]>.review-candidates{height:min(850px,90dvh);min-height:580px}
 .review-drawer{inset-block:0;inset-inline-start:auto;inset-inline-end:0;margin:0;padding:0;width:min(760px,98vw);max-width:98vw;height:100dvh;max-height:100dvh;border:0;border-radius:14px 0 0 14px;overflow:hidden;background:var(--panel);color:var(--text)}
-.review-drawer[open]{display:flex;animation:review-enter .16s ease-out}
-.review-drawer .review-inspector{width:100%;height:100%;border:0;border-radius:0}
+.review-drawer[open]{display:flex;flex-direction:column;animation:review-enter .16s ease-out}
+.review-drawer .review-inspector{width:100%;flex:1;border:0;border-radius:0}
+.review-drawer > :is(#toast,#request-activity):not([hidden]){
+  flex:none;margin:0;border-radius:0;max-height:min(32dvh,260px);overflow:auto
+}
 .review-workspace .review-drawer .review-panel-heading .review-close{display:inline-block}
 .review-drawer::backdrop{background:#122c4677;backdrop-filter:blur(2px)}
 html:has(.review-drawer[open]){overflow:hidden}

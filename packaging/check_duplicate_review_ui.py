@@ -158,7 +158,7 @@ def check_duplicate_review_ui(browser,base,output):
         assert any({'files_found_both','duration_differs'}<=set(query.split(',')) for query in evidence_queries)
         assert 'Recorded durations differ by more than 2 seconds' in page.locator('.conflict-note').inner_text()
         assert 'USABC2400123' in page.locator('.sibling dl').first.inner_text()
-        key_badges=page.locator('.sibling .musical-key-badge')
+        key_badges=page.locator('.sibling-top .musical-key-badge')
         assert key_badges.all_text_contents()==['Am','Am']
         assert key_badges.evaluate_all("badges=>badges.every(badge=>badge.dataset.keyWheel==='8')")
 
@@ -206,7 +206,15 @@ def check_duplicate_review_ui(browser,base,output):
         assert second['y']>=first['y']+first['height'] and abs(second['x']-first['x'])<2,(first,second)
         assert first['width']>=detail['width']*.8
         page.locator('.sibling-cards').scroll_into_view_if_needed()
-        assert page.locator('#stage-pair').evaluate('(e)=>{const r=e.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight}')
+        stage_layout=page.locator('#stage-pair').evaluate('''stage=>({
+            stage:stage.getBoundingClientRect().toJSON(),
+            dock:stage.closest('.review-action-dock').getBoundingClientRect().toJSON(),
+            inspector:stage.closest('.review-inspector').getBoundingClientRect().toJSON(),
+            drawer:stage.closest('.review-drawer').getBoundingClientRect().toJSON(),
+            viewport:innerHeight
+        })''')
+        assert abs(stage_layout['inspector']['width']-stage_layout['drawer']['width'])<=1,stage_layout
+        assert 0<=stage_layout['stage']['top']<=stage_layout['stage']['bottom']<=stage_layout['viewport'],stage_layout
         page.screenshot(path=str(output/'duplicate-review-narrow.png'))
         page.keyboard.press('Escape');page.wait_for_selector('.review-drawer[open]',state='hidden')
         assert page.locator('[data-pair="synthetic-pair"]').evaluate('(e)=>e===document.activeElement')
