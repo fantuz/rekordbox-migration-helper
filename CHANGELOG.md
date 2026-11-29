@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Install Workbench for your Windows account with a Start menu shortcut and a regular uninstall entry. Setup uses the tested portable payload and keeps the workspace across upgrades and removal. The portable ZIP remains available.
+- Open **Continue after an update** in Workflow map to resume a saved session or review which past investigations can be archived.
+
 ## 1.3.4 — 2026-11-29
 
 This release improves collection review, file recovery and feedback while Workbench scans or exports a library.

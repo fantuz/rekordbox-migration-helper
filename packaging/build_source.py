@@ -17,6 +17,9 @@ def main():
     files+=list((ROOT/"static").glob("*"))
     files+=list((ROOT/"packaging").glob("*.txt"))
     files+=list((ROOT/"packaging").glob("*.py"))+list((ROOT/"packaging").glob("*.c"))
+    installer_sources = ROOT / "packaging/installers"
+    for suffix in ("*.py", "*.iss", "*.txt"):
+        files += list(installer_sources.glob(suffix))
     files+=list((ROOT/"docs").glob("*.md"))
     files+=list((ROOT/"docs").glob("*.json"))
     files.append(ROOT/"docs"/"screenshots"/"cloud-library-locations.png")

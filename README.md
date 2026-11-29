@@ -279,9 +279,9 @@ sudo apt install python3.13-venv
 
 The launcher can repair missing pip inside its existing `.venv` using `ensurepip`, without deleting that environment or installing system packages. For an older checkout reporting **No module named pip**, run `./.venv/bin/python -m ensurepip --upgrade`, then `./start.sh`. Debian 12's default Python 3.11 is too old for Workbench; use a supported Python or the Linux portable package with Python included.
 
-Windows users extract the complete portable ZIP and double-click **Library Workbench.exe**. Python and dependencies are included.
+On Windows x64, choose **Windows x64 installer** from the release downloads when available, then open **Library Workbench** from Start. Setup works for your Windows account and keeps saved work across upgrades and uninstall. To run without installing, extract the complete portable ZIP and double-click **Library Workbench.exe**. Both options include Python and dependencies. See the [Windows setup guide](docs/WINDOWS-SETUP.md).
 
-**Windows first launch:** the executable is currently unsigned. If Microsoft Defender SmartScreen shows **Windows protected your PC**, and you downloaded this copy from this project’s [GitHub Releases](https://github.com/fantuz/rekordbox-migration-helper/releases), click **More info**, check that the app is **Library Workbench.exe**, then click **Run anyway**. **Unknown publisher** is expected for the unsigned build. If your organization prevents this option, follow its software approval process. You do not need to disable SmartScreen.
+**Windows first launch:** Setup and the portable launcher are currently unsigned. If Microsoft Defender SmartScreen shows **Windows protected your PC**, and you downloaded this copy from this project’s [GitHub Releases](https://github.com/fantuz/rekordbox-migration-helper/releases), click **More info**, check that the file is the versioned Workbench setup or **Library Workbench.exe**, then choose whether to continue. **Unknown publisher** is expected for the unsigned build. If your organization prevents this option, follow its software approval process. You do not need to disable SmartScreen.
 
 Mac users choose the Apple Silicon (`arm64`) or Intel (`x86_64`) archive, extract it and open **Library Workbench.app**. Mac applications are ad-hoc signed, not Developer ID signed or notarized; macOS may restrict opening them. Source checkout remains available for developers.
 
@@ -370,7 +370,7 @@ See [the Windows restore procedure](docs/RESTORE-TEST.md) before testing transfo
 
 ## Releases and security
 
-Every pull request and push to `main` automatically tests and builds Windows x64, Mac Intel, Mac Apple Silicon, Linux x86-64 portable and Linux source archives. Download development packages from the run's **Artifacts** section; the final check summary lists the correct artifact for each platform. Development artifacts are retained for 14 days.
+Every pull request and push to `main` automatically tests and builds Windows x64, Mac Intel, Mac Apple Silicon, Linux x86-64 portable and Linux source archives, plus Windows x64 Setup. Download development packages from the run's **Artifacts** section; the final check summary lists the correct artifact for each platform. Development artifacts are retained for 14 days.
 
 For a release, use **Actions → Create release → Run workflow** on `main`, enter a version and choose draft or publication. The workflow builds and validates all five archives, adds the matching changelog entry, direct-download table, complete commit log and installation guidance, then creates the version tag automatically. No local push/tag or personal token is needed. Pushing a `v<version>` tag for a commit already merged into `main` also builds and publishes automatically, as in entropy-service. Plain versions become the latest stable release; alpha/beta/rc versions remain previews. Release downloads remain available separately from temporary CI artifacts. See [release instructions](docs/RELEASING.md).
 
