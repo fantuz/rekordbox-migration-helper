@@ -204,7 +204,12 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
             select_collection(page,selector,'snapshot:'+sid if view=='file-health' else sid)
             assert page.locator(selector).count()==1
             if view=='insights':
-                expect(page.locator('#dj-tracks [data-key-group="key:9:minor"]')).to_have_count(3)
+                # The default rotation view excludes saved zero and unknown plays.
+                # Select the full result so all three source aliases are included.
+                page.select_option('#dj-perspective','all')
+                page.wait_for_function('(id)=>insightState.dj.result?.snapshot.id===id && insightState.dj.result.perspective==="all"',arg=sid)
+                badges=page.locator('#dj-tracks [data-key-group="key:9:minor"]')
+                expect(badges).to_have_text(['Am','Am','Am'])
         # A provider-only filter is useful without connecting an account or opening media.
         page.locator('#file-health-scan').click()
         page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("complete")')
