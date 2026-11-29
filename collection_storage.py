@@ -11,7 +11,10 @@ from workbench_store import Store, encoded
 
 
 OBSERVED_LOCATIONS = ('current', 'alternate', 'mapped', 'placeholder')
+LOCAL_STATES = ('playable', 'missing', 'inaccessible', 'unverified', 'cloud_only')
 STREAMING = {'apple_music', 'spotify', 'other_streaming'}
+FORMATS = {'AAC', 'AIFC', 'AIFF', 'ALAC', 'FLAC', 'M4A', 'MP3', 'MP4', 'OGG', 'OPUS', 'WAV', 'WMA'}
+FORMAT_ALIASES = {'AIF': 'AIFF', 'WAVE': 'WAV', 'APPLE LOSSLESS': 'ALAC'}
 
 
 def captured_size(track):
@@ -28,11 +31,18 @@ def measure(values):
 def recorded_storage(selected):
     recorded, cloud, streaming = [], [], []
     paths = defaultdict(set)
+    formats = defaultdict(list)
     for track, evidence in selected:
         size = captured_size(track)
         recorded.append(size)
         value = next((track[field] for field in PATH_FIELDS if track.get(field)), None)
         path = recorded_path(value)
+        extension = path.suffix[1:] if path is not None else ''
+        format_name = str(extension or track.get('format') or '').strip().upper()
+        format_name = FORMAT_ALIASES.get(format_name, format_name)
+        if format_name and format_name not in FORMATS:
+            format_name = 'other'
+        formats[format_name or 'unknown'].append(size)
         if path is not None:
             sizes = paths[path]
             if size is not None:
@@ -46,8 +56,11 @@ def recorded_storage(selected):
             streaming.append(size)
     unique = measure([next(iter(sizes)) if len(sizes) == 1 else None for sizes in paths.values()])
     unique['conflicts'] = sum(len(sizes) > 1 for sizes in paths.values())
+    by_format = [{'format': name, **measure(sizes)} for name, sizes in formats.items()]
+    by_format.sort(key=lambda row: (row['format'] not in FORMATS, -(row['bytes'] or 0),
+                                    -row['total'], row['format']))
     return {'recorded': measure(recorded), 'unique_paths': unique,
-            'cloud': measure(cloud), 'streaming': measure(streaming)}
+            'cloud': measure(cloud), 'streaming': measure(streaming), 'formats': by_format}
 
 
 def capture_revision(owner, source):
@@ -91,16 +104,18 @@ def observed_storage(owner, source, tracks, mappings):
         results = {kind: {'bytes': None, 'recorded_bytes': None, 'entries': 0,
                           'paired': 0, 'paired_bytes': None, 'mismatches': 0}
                    for kind in OBSERVED_LOCATIONS}
-        checked = 0
+        states = dict.fromkeys(LOCAL_STATES, 0)
         for row in db.execute(
-            'SELECT track_id, logical_size, observed_location, cloud_state '
+            'SELECT track_id, logical_size, observed_location, cloud_state, status '
             'FROM file_health_records WHERE source=?', (source,)
         ):
             if row['track_id'] not in recorded:
                 continue
-            checked += 1
+            placeholder = row['cloud_state'] == 'online_only'
+            state = 'cloud_only' if placeholder else row['status']
+            states[state if state in states else 'unverified'] += 1
             actual = byte_count(row['logical_size'])
-            kind = 'placeholder' if row['cloud_state'] == 'online_only' else row['observed_location']
+            kind = 'placeholder' if placeholder else row['observed_location']
             if actual is None or kind not in results:
                 continue
             result = results[kind]
@@ -112,5 +127,7 @@ def observed_storage(owner, source, tracks, mappings):
                 result['recorded_bytes'] = (result['recorded_bytes'] or 0) + expected
                 result['paired_bytes'] = (result['paired_bytes'] or 0) + actual
                 result['mismatches'] += actual != expected
-    return {'state': scan['state'], 'checked_at': scan['checked_at'],
+    checked = sum(states.values())
+    states['unchecked'] = len(tracks) - checked
+    return {'state': scan['state'], 'checked_at': scan['checked_at'], 'statuses': states,
             'checked': checked, 'total': len(tracks), 'locations': results}

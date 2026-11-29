@@ -126,7 +126,7 @@ window.CollectionCleanup = (() => {
     report = reports.some(r => r.id === chosen) ? chosen : (reports[0]?.id || '');
     node('report').value = report;
   }
-  async function loadSource(value, chosenReport = '') {
+  async function loadSource(value, chosenReport = '', reveal) {
     const at = resetSource(value);
     node('source').value = value;
     const info = await api(base + '?' + new URLSearchParams({source:value}), {feedback:false});
@@ -140,7 +140,7 @@ window.CollectionCleanup = (() => {
     node('save-hint').hidden = !source || source.startsWith('snapshot:');
     node('message').textContent = !value ? text('Choose a collection') : !report ? text('Not checked') : '';
     refreshControls();
-    if(report) await loadPage();
+    if(report) await loadPage(reveal);
   }
   async function openPage() {
     const at = resetSource('');
@@ -230,7 +230,7 @@ window.CollectionCleanup = (() => {
     node('next').disabled = page.offset + page.rows.length >= page.total;
     refreshControls();
   }
-  async function loadPage() {
+  async function loadPage(reveal) {
     if(!report) return;
     if(!node('filters').reportValidity()) return;
     const at = generation, request = ++pageRequest;
@@ -249,6 +249,8 @@ window.CollectionCleanup = (() => {
     page = next;
     if(sameReport) renderRows();
     else renderReport();
+    ResultNavigation.commit(node('rows'),source+':'+report);
+    reveal?.(node('rows'),{reset:true,label:'Collection cleanup'});
   }
   async function run(work) {
     if(working || !source) return;
@@ -258,18 +260,21 @@ window.CollectionCleanup = (() => {
     try { await work(at); }
     finally { if(current(at)) { working = false;refreshControls(); } }
   }
-  node('scan').onclick = wrap(()=>run(async at=>{
-    const compare = !node('compare-label').hidden && node('compare').checked;
-    selected.clear();resetPreview();
-    const {job} = await post('/scan',{source,compare_bytes:compare,local_only:compare});
-    const made = await poll(job);
-    if(current(at)) await loadSource(source,made.id);
-  }));
-  node('report').onchange = wrap(async()=>{
+  node('scan').onclick = wrap(event=>{
+    const reveal=ResultNavigation.after(event);
+    return run(async at=>{
+      const compare = !node('compare-label').hidden && node('compare').checked;
+      selected.clear();resetPreview();
+      const {job} = await post('/scan',{source,compare_bytes:compare,local_only:compare});
+      const made = await poll(job);
+      if(current(at)) await loadSource(source,made.id,reveal);
+    });
+  });
+  node('report').onchange = wrap(async event=>{
     const next = node('report').value;
     resetReport();
     report = next;
-    await loadPage();
+    await loadPage(ResultNavigation.after(event));
   });
   node('source').onchange = wrap(async()=>{
     const value = node('source').value;
@@ -279,7 +284,7 @@ window.CollectionCleanup = (() => {
     await Promise.all([loading,syncing]);
   });
   node('save').onclick = wrap(()=>LibraryPreparation.open(source,'collection-cleanup'));
-  node('recipe').onchange = wrap(()=>{
+  node('recipe').onchange = wrap(event=>{
     const recipe = node('recipe').value;
     clearFilters();
     const values = recipes[recipe]?.filters || {};
@@ -287,17 +292,17 @@ window.CollectionCleanup = (() => {
     node('recipe').value = recipe;
     node('advanced').open = advancedFilters.some(id=>id in values);
     offset = 0;
-    return loadPage();
+    return loadPage(ResultNavigation.after(event));
   });
-  node('reset-filters').onclick = wrap(()=>{
+  node('reset-filters').onclick = wrap(event=>{
     clearFilters();
     offset = 0;
-    return loadPage();
+    return loadPage(ResultNavigation.after(event));
   });
-  node('filters').onsubmit = wrap(event=>{event.preventDefault();offset=0;return loadPage();});
+  node('filters').onsubmit = wrap(event=>{event.preventDefault();offset=0;return loadPage(ResultNavigation.after(event));});
   for(const id of filters) {
     const control = node(id);
-    if(control.matches('select')) control.onchange = wrap(()=>{node('recipe').value='';offset=0;return loadPage();});
+    if(control.matches('select')) control.onchange = wrap(event=>{node('recipe').value='';offset=0;return loadPage(ResultNavigation.after(event));});
     else control.oninput = ()=>{node('recipe').value='';};
   }
   node('prev').onclick = wrap(()=>{offset=Math.max(0,page.offset-pageSize);return loadPage();});

@@ -2,6 +2,8 @@
 
 
 def check_activity_ui(browser,base,output):
+    from playwright.sync_api import expect
+
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
     page=context.new_page();errors=[];held={}
@@ -50,6 +52,79 @@ def check_activity_ui(browser,base,output):
         page.wait_for_selector('#request-activity',state='visible')
         page.evaluate('waitAbort.abort()')
         page.wait_for_function('window.waitResults.abort && document.querySelector("#request-activity").hidden')
+        # Show a failed non-JSON response inside its owning dialog. The
+        # diagnostic clipboard includes no request parameter or response body.
+        page.evaluate('''() => {
+            Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+                writeText:async text=>{window.copiedActivityDetails=text;}
+            }});
+            document.querySelector('#sessions-dialog').showModal();
+            void wrap(()=>api('/api/status?wait-check=private-diagnostic-filename'))();
+        }''')
+        page.wait_for_selector('#sessions-dialog #request-activity',state='visible')
+        held['private-diagnostic-filename'].fulfill(status=502,content_type='text/html',
+                                                    body='<p>secret-upstream-token</p>')
+        notification=page.locator('#sessions-dialog #toast')
+        expect(notification).to_contain_text('The application returned an unreadable response.')
+        expect(notification).not_to_contain_text('secret-upstream-token')
+        notification.locator('summary').click()
+        notification.get_by_role('button',name='Copy diagnostics').click()
+        expect(notification).to_contain_text('Diagnostics copied')
+        copied=page.evaluate('window.copiedActivityDetails')
+        assert 'GET · HTTP 502' in copied and 'Library Workbench' in copied
+        assert 'private-diagnostic-filename' not in copied and 'secret-upstream-token' not in copied
+        page.evaluate('document.querySelector("#sessions-dialog").close()')
+        notice=page.locator('body > #toast')
+        expect(notice).to_be_visible()
+        notice.get_by_role('button',name='Dismiss').click()
+        expect(notice).to_be_hidden()
+        # A failed cancellation leaves the foreground controls available for
+        # a retry, without losing progress ownership or unlocking the app.
+        page.evaluate('''() => {
+            document.querySelector('#theme').focus();
+            window.cancelAttempts=0;
+            progress(35,'Synthetic cancellable operation',()=>{
+                if(++cancelAttempts===1)throw Activity.failure('/api/tasks/synthetic/cancel','POST','response',503);
+                finishProgress();
+            });
+        }''')
+        assert page.evaluate('document.querySelector("main").inert && document.querySelector(".sidebar").inert')
+        page.evaluate('document.querySelector("#theme").focus()')
+        assert page.evaluate('document.activeElement.id==="progress-title"')
+        background=page.locator('.nav[data-view="start"]').bounding_box()
+        assert background
+        page.mouse.click(background['x']+background['width']/2,background['y']+background['height']/2)
+        assert page.locator('#view-start').is_hidden()
+        page.keyboard.press('Escape')
+        expect(page.locator('#progress')).to_be_visible()
+        page.keyboard.press('Tab')
+        assert page.evaluate('document.querySelector("#progress").contains(document.activeElement)')
+        cancel=page.locator('#progress-cancel')
+        cancel.click()
+        failure=page.locator('#progress #toast')
+        expect(failure).to_contain_text('Operation failed')
+        expect(cancel).to_be_enabled()
+        expect(page.locator('#progress-bar')).to_have_attribute('value','35')
+        failure.get_by_role('button',name='Dismiss').click()
+        cancel.click()
+        expect(page.locator('#progress')).to_be_hidden()
+        assert page.evaluate('!document.querySelector("main").inert && !document.querySelector(".sidebar").inert')
+        assert page.evaluate('document.activeElement.id==="theme"')
+        # Completing the most recent foreground task restores earlier pending
+        # work and releases the busy state only after both tasks have settled.
+        context.route('**/api/tasks/activity-older',lambda route:held.update({'activity-older':route}))
+        context.route('**/api/tasks/activity-newer',lambda route:route.fulfill(json={'status':'complete','result':{}}))
+        page.evaluate('''() => {void poll('activity-older').then(()=>waitResults.older=true);}''')
+        page.wait_for_selector('#progress #request-activity',state='visible')
+        page.evaluate('''() => {void poll('activity-newer').then(()=>waitResults.newer=true);}''')
+        page.wait_for_function('window.waitResults.newer')
+        expect(page.locator('#progress')).to_be_visible()
+        assert page.evaluate('busy && document.querySelector("main").inert')
+        held['activity-older'].fulfill(json={'status':'complete','result':{}})
+        page.wait_for_function('window.waitResults.older && !busy')
+        expect(page.locator('#progress')).to_be_hidden()
+        context.unroute('**/api/tasks/activity-older')
+        context.unroute('**/api/tasks/activity-newer')
         # Unchanged backend reports must not restart the waiting clock. A genuine
         # update does, while total elapsed time continues and cancellation works.
         page.evaluate('''() => {window.activityCancelled=false;progress(40,'Synthetic analysis step',()=>{activityCancelled=true;finishProgress();});window.repeatProgress=setInterval(()=>progress(40,'Synthetic analysis step'),300);}''')
@@ -81,6 +156,10 @@ def check_activity_ui(browser,base,output):
         held['modal'].continue_();page.wait_for_function('window.waitResults.modal && document.querySelector("#request-activity").hidden')
         page.evaluate('document.querySelector("#sessions-dialog").close()')
         assert not errors,errors
-        return {'navigation':True,'concurrent_requests':True,'fast_requests_quiet':True,'background_quiet':True,'error_and_abort_cleanup':True,'unchanged_progress_waits':True,'progress_updates_reset_wait':True,'long_wait_notice':True,'cancellation':True,'modal_mobile_rtl':True,'reduced_motion':True,'show_after_ms':200,'wait_after_ms':1000,'synthetic':True}
+        return {'navigation':True,'concurrent_requests':True,'fast_requests_quiet':True,'background_quiet':True,
+                'error_and_abort_cleanup':True,'unchanged_progress_waits':True,'progress_updates_reset_wait':True,
+                'long_wait_notice':True,'cancellation':True,'inert_overlay_and_restored_focus':True,
+                'cancel_retry':True,'overlapping_progress':True,'safe_diagnostics':True,
+                'modal_mobile_rtl':True,'reduced_motion':True,'show_after_ms':200,'wait_after_ms':1000,'synthetic':True}
     finally:
         context.close()

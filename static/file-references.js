@@ -122,14 +122,12 @@ window.FileReferences=(()=>{
       state.provider=form.elements.provider.value;
       state.offset=0;
     }
-    form.onsubmit=wrap(async event=>{event.preventDefault();capture();await load();panel.querySelector('[type=submit]')?.focus({preventScroll:true});});
+    form.onsubmit=wrap(async event=>{event.preventDefault();capture();await load(ResultNavigation.after(event));});
     for(const button of panel.querySelectorAll('[data-reference-mode]')){
-      button.onclick=wrap(async()=>{
-        const mode=button.dataset.referenceMode;
-        form.elements.mode.value=mode;
+      button.onclick=wrap(async event=>{
+        form.elements.mode.value=button.dataset.referenceMode;
         capture();
-        await load();
-        panel.querySelector('[data-reference-mode="'+mode+'"]')?.focus({preventScroll:true});
+        await load(ResultNavigation.after(event));
       });
     }
     for(const button of panel.querySelectorAll('[data-native-sort]')){
@@ -160,7 +158,7 @@ window.FileReferences=(()=>{
     }
   }
 
-  async function load(){
+  async function load(reveal){
     const host=$('#view-reference');
     setup(host);
     const panel=host.querySelector('.reference-browser');
@@ -176,7 +174,12 @@ window.FileReferences=(()=>{
     panel.setAttribute('aria-busy','true');
     try{
       const data=await api('/api/collection/references?'+new URLSearchParams({source,...state,...DisplayPreferences.args()}));
-      if(request===revision&&current===identity(scope()))render(panel,data,source);
+      if(request===revision&&current===identity(scope())){
+        render(panel,data,source);
+        const results=panel.querySelector('.native-table');
+        ResultNavigation.commit(results,current);
+        reveal?.(results,{reset:true,label:'File references'});
+      }
     }finally{
       if(request===revision)panel.removeAttribute('aria-busy');
     }

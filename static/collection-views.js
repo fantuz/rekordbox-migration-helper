@@ -75,7 +75,7 @@ window.NativeCollection=(()=>{
         </section>
       </div>`;
   }
-  async function load(){
+  async function load(reveal){
     setup();const panel=$('#view-review .native-collection'),old=$('#view-review .workspace-collection');
     if(!panel)return;
     panel.hidden=!active();old.hidden=active();if(!active())return;
@@ -101,8 +101,9 @@ window.NativeCollection=(()=>{
     const filters=document.createElement('div');filters.className='native-metadata-filters';filters.innerHTML=MetadataFlags.controls(r.flag_counts,values.flag);
     panel.querySelector('.native-review-note').insertAdjacentHTML('beforeend','<p>'+text('Filter groups containing flagged records. Keep all siblings visible for comparison.')+'</p>');
     panel.querySelector('.native-filter').after(filters);
-    filters.querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async()=>{
-      values.flag=button.dataset.metadataFlag;values.offset=0;BrowseState.set('native-zero-filter',values.flag);await load();
+    filters.querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async event=>{
+      values.flag=button.dataset.metadataFlag;values.offset=0;BrowseState.set('native-zero-filter',values.flag);
+      await load(ResultNavigation.after(event));
     }));
     const providerControl=panel.querySelector('[data-cloud-analysis-provider]');CloudAnalysis.paint(providerControl,r.cloud?.counts);
     const display=document.createElement('div');
@@ -123,7 +124,7 @@ window.NativeCollection=(()=>{
       const fields=e.target.elements;
       Object.assign(values,{q:fields.query.value,provider:fields.provider.value,basis:fields.mode.value,
         criterion:fields.criterion.value,review_status:fields.review_status.value,offset:0});
-      await load();
+      await load(ResultNavigation.after(e));
     });
     panel.querySelectorAll('[data-native-sort]').forEach(button=>button.onclick=wrap(async()=>{
       const field=button.dataset.nativeSort;
@@ -136,6 +137,9 @@ window.NativeCollection=(()=>{
     panel.querySelector('[data-native-next]').onclick=wrap(async()=>{values.offset+=50;await load();});
     ReviewWorkspace.refresh(panel.querySelector('.review-workspace'),panel.querySelector('.native-detail'),[],false);
     panel.querySelectorAll('[data-native-group]').forEach(b=>{b.setAttribute('aria-controls','native-review-detail');b.setAttribute('aria-current','false');b.onclick=wrap(()=>detail(b.dataset.nativeGroup,0,b));});
+    const results=panel.querySelector('.native-table');
+    ResultNavigation.commit(results,scope);
+    reveal?.(results,{reset:true,label:'Duplicate review'});
   }
   async function detail(id,offset=0,trigger=null){
     const scope=source(),revision=++revisions.review,basis=state.review.basis;
@@ -192,7 +196,7 @@ window.NativeCollection=(()=>{
       const card=event.target.closest('[data-file-track]');if(!card || !fileStates.includes(event.detail?.status))return;
       current={...current,[card.dataset.fileTrack]:event.detail.status};paintEvidence();
     });
-    async function loadEvidence(refreshNow=false){
+    async function loadEvidence(refreshNow=false,reveal){
       const ids=r.rows.map(t=>String(t.id));
       if(!ids.length)return;
       refresh.disabled=true;
@@ -209,12 +213,13 @@ window.NativeCollection=(()=>{
         }
         evidence.querySelector('.native-file-summary').innerHTML=fileStates.map(k=>fileBadge(k)+' '+num(counts[k])).join(' · ');
         selector.onchange();
+        reveal?.(cards,{label:'Compare captured records'});
       }catch{
         // Local-only access may be unavailable in a remote browser.
         evidence.querySelector('.native-file-summary').textContent=I18n.t('File evidence unavailable');
       }finally{refresh.disabled=false;}
     }
-    refresh.onclick=wrap(()=>loadEvidence(true));
+    refresh.onclick=wrap(event=>loadEvidence(true,ResultNavigation.after(event)));
     void loadEvidence();
     if(hadFocus)host.querySelector('.review-panel-heading h3').focus({preventScroll:true});
   }

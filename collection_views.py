@@ -177,7 +177,8 @@ def register(owner):
     def cloud_context():return cloud_analysis.context(owner,request.args.get('source',''))
     def cloud_signature():return cloud_analysis.signature(cloud_context())
     def statistics_signature():
-        return [cloud_signature(), collection_storage.observation_signature(owner, request.args.get('source',''))]
+        return ['storage-formats-and-coverage-v1', cloud_signature(),
+                collection_storage.observation_signature(owner, request.args.get('source',''))]
 
     @app.get('/api/collection/statistics')
     @cached_collection(owner,vary=statistics_signature)

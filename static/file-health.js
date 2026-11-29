@@ -3,7 +3,7 @@
  * and applies to the whole scanned set, not only the 50 rendered rows.
  */
 window.FileHealth=(()=>{
-  let source='',offset=0,sort='artist',direction='asc',revision=0,contextSource=null,requestedSource='',requestedAudioFolders=false;
+  let source='',offset=0,sort='artist',direction='asc',revision=0,contextSource=null,requested=null;
   const states=['playable','missing','inaccessible','unverified'];
   const label=key=>I18n.t(key),stateNames={playable:'Accessible',missing:'Missing',inaccessible:'Inaccessible',unverified:'Unverified'};
   const node=id=>document.getElementById('file-health-'+id);
@@ -45,14 +45,14 @@ window.FileHealth=(()=>{
   }
   function renderProviders(data){
     node('providers').innerHTML=Object.entries(providerNames).map(([value,name])=>'<button type="button" class="cloud-provider cloud-provider-'+value+'" data-file-provider="'+value+'" aria-pressed="'+(node('provider').value===value)+'">'+esc(['dropbox','google_drive'].includes(value)?name:label(name))+' · '+num(data.provider_counts?.[value]||0)+'</button>').join('');
-    for(const button of node('providers').querySelectorAll('[data-file-provider]'))button.onclick=()=>{node('provider').value=button.dataset.fileProvider;window.BrowseState?.set('file-health-provider',button.dataset.fileProvider);offset=0;void loadResults();};
+    for(const button of node('providers').querySelectorAll('[data-file-provider]'))button.onclick=event=>{node('provider').value=button.dataset.fileProvider;window.BrowseState?.set('file-health-provider',button.dataset.fileProvider);offset=0;void loadResults(ResultNavigation.after(event));};
     node('legacy').hidden=!data.provider_counts?.unknown;
   }
   function renderCounts(data){
     const buttons=[['all',data.checked,label('Checked')],['not_playable',data.unavailable_count ?? data.counts.missing+data.counts.inaccessible,label('Unavailable')],...states.map(s=>[s,data.counts[s],label(stateNames[s])]),['cloud_only',data.cloud_counts?.online_only||0,label('Online-only placeholder')],['cloud_not_local',data.cloud_counts?.not_local||0,label('Not available locally')]];
     node('counts').innerHTML=buttons.map(([value,count,name])=>'<button type="button" data-file-status="'+esc(value)+'" aria-pressed="'+(node('status').value===value)+'">'+esc(name)+' · '+num(count)+'</button>').join('')+
       '<span>'+esc(label('Unchecked'))+' · '+num(data.unchecked)+'</span>';
-    for(const b of node('counts').querySelectorAll('[data-file-status]'))b.onclick=()=>{node('status').value=b.dataset.fileStatus;offset=0;void loadResults();};
+    for(const b of node('counts').querySelectorAll('[data-file-status]'))b.onclick=event=>{node('status').value=b.dataset.fileStatus;offset=0;void loadResults(ResultNavigation.after(event));};
   }
   function renderRows(data){
     const columns=[['artist','Artist'],['title','Track'],['','Cloud location'],['playability','Local access'],['','Cloud presence'],['status','File status'],['checked','Last checked']];
@@ -80,10 +80,11 @@ window.FileHealth=(()=>{
     node('next').disabled=offset+50>=data.total;
     node('page').textContent=num(data.total)+' '+label('results')+' · '+(data.total?num(offset+1)+'–'+num(Math.min(offset+50,data.total)):'0');
   }
-  async function loadResults(){
+  async function loadResults(reveal){
     const request=++revision,selected=chosen();
     source=selected;
     await AudioPaths.load(node('audio-paths'),selected);
+    if(request!==revision || selected!==chosen())return;
     node('scan').disabled=!selected;
     if(!selected){node('results').replaceChildren();node('counts').replaceChildren();node('providers').replaceChildren();node('cloud-state').replaceChildren();node('cloud-state').hidden=true;node('legacy').hidden=true;node('state').textContent=label('Choose a saved collection snapshot');return;}
     const args=new URLSearchParams({source:selected,status:node('status').value,provider:node('provider').value,q:node('search').value,sort,direction,offset:String(offset),hide_metadata_sidecars:DisplayPreferences.args().hide_metadata_sidecars});
@@ -94,6 +95,8 @@ window.FileHealth=(()=>{
       renderCounts(r);renderProviders(r);renderCloudChecks(r);renderRows(r);
       const time=r.scan_time?snapshotMoment(new Date(r.scan_time*1000).toISOString()):label('Not checked');
       node('state').textContent=label('Scan local files')+': '+label(r.scan_state)+' · '+label('Last checked')+': '+time+(r.sidecars?.enabled?' · '+DisplayPreferences.sidecarNote(r):'');
+      ResultNavigation.commit(node('results'),selected);
+      reveal?.(node('results'),{label:'File health'});
     }catch(e){if(request===revision)node('state').textContent=e.message;}
   }
   async function load(){
@@ -106,29 +109,38 @@ window.FileHealth=(()=>{
     node('source').innerHTML='<option value="">'+esc(label('Choose a saved collection snapshot'))+'</option>'+options.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.label)+' · '+esc(snapshotMoment(s.created))+'</option>').join('');
     // Keep an explicit per-tool selection on return from cloud verification;
     // a later change to Collection context still deliberately changes scope.
-    const changedContext=contextSource===null||contextSource!==current;
-    const requested=requestedSource,openAudioFolders=requestedAudioFolders;requestedSource='';requestedAudioFolders=false;
-    const wanted=requested?(options.some(s=>s.id===requested)?requested:''):[changedContext?current:null,old,current].find(v=>options.some(s=>s.id===v)) || options[0]?.id || '';
+    const changedContext=contextSource!==null&&contextSource!==current;
+    const handoff=requested;requested=null;
+    const wanted=handoff?(options.some(s=>s.id===handoff.source)?handoff.source:''):[changedContext?current:null,old,current].find(v=>options.some(s=>s.id===v)) || options[0]?.id || '';
     contextSource=current;
     node('source').value=wanted;
+    if(wanted&&handoff?.status){
+      node('status').value=handoff.status;
+      node('provider').value='all';
+      node('search').value='';
+    }
     if(source!==wanted)offset=0;await loadResults();
-    if(openAudioFolders&&wanted===chosen()&&!node('results').closest('.view').hidden){const panel=node('audio-paths').querySelector('.audio-path-panel');if(panel){panel.open=true;panel.querySelector('summary').focus({preventScroll:true});panel.scrollIntoView({block:'nearest'});}}
+    if(handoff?.audioFolders&&wanted===chosen()&&!node('results').closest('.view').hidden){const panel=node('audio-paths').querySelector('.audio-path-panel');if(panel){panel.open=true;panel.querySelector('summary').focus({preventScroll:true});panel.scrollIntoView({block:'nearest'});}}
   }
   node('source').onchange=wrap(async()=>{offset=0;await loadResults();});
-  node('status').onchange=wrap(async()=>{offset=0;await loadResults();});
-  node('provider').onchange=wrap(async()=>{offset=0;await loadResults();});
-  node('find').onclick=wrap(async()=>{offset=0;await loadResults();});
-  node('search').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();offset=0;void loadResults();}};
+  const apply=wrap(event=>{offset=0;return loadResults(ResultNavigation.after(event));});
+  node('status').onchange=apply;
+  node('provider').onchange=apply;
+  node('find').onclick=apply;
+  node('search').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void apply(event);}};
   node('prev').onclick=wrap(async()=>{offset=Math.max(0,offset-50);await loadResults();});
   node('next').onclick=wrap(async()=>{offset+=50;await loadResults();});
-  node('scan').onclick=wrap(async()=>{
+  node('scan').onclick=wrap(async event=>{
     const selected=chosen();if(!selected)return;
+    const reveal=ResultNavigation.after(event);
+    let complete=false;
     node('scan').disabled=true;
     try{
       const job=await api('/api/file-health/scan',{method:'POST',body:JSON.stringify({source:selected,force:true})});
       await poll(job.job);
+      complete=true;
     }finally{
-      if(node('source').value)await loadResults();
+      if(chosen())await loadResults(complete&&selected===chosen()?reveal:undefined);
       node('scan').disabled=!node('source').value;
     }
   });
@@ -139,6 +151,10 @@ window.FileHealth=(()=>{
   window.addEventListener('workbench-cloud-evidence',event=>{if(event.detail?.source===chosen()&&!node('results').closest('.view').hidden)void loadResults();});
   for(const button of document.querySelectorAll('#view-file-health [data-view]'))
     if(['cloud-connect','dropbox','google-drive'].includes(button.dataset.view))button.onclick=()=>openCloud(button.dataset.view);
-  function forSource(value,{audioFolders=false}={}){if(!/^(?:snapshot|capture):[0-9a-f]{32}$/u.test(value||''))return false;requestedSource=value;requestedAudioFolders=audioFolders;revision++;offset=0;return true;}
+  function forSource(value,{audioFolders=false,status}={}){
+    if(!/^(?:snapshot|capture):[0-9a-f]{32}$/u.test(value||''))return false;
+    if(status!==undefined && ![...node('status').options].some(option=>option.value===status))return false;
+    requested={source:value,audioFolders,status};revision++;offset=0;return true;
+  }
   return {load,forSource};
 })();

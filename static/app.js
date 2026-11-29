@@ -80,74 +80,113 @@ function $$(s) {return [...document.querySelectorAll(s)];}
 async function api(url, options = {}) {
   const {feedback=true,download=false,...requestOptions}=options;
   const finish=feedback?Activity.begin():()=>{};
-  const mutation=options.method && options.method!=='GET';if(mutation)mutatingRequests++;
+  const method=options.method || 'GET',mutation=method!=='GET';if(mutation)mutatingRequests++;
   try{
     const workspace=session?{id:session.id,revision:session.revision}:null;
     const res = await fetch(url, { ...requestOptions, headers: {"Content-Type":"application/json","X-Workbench-Token":token,
-      ...(workspace?{"X-Workbench-Workspace":workspace.id,"X-Workbench-Revision":workspace.revision||''}:{}),...(options.headers || {})}});
+      ...(workspace?{"X-Workbench-Workspace":workspace.id,"X-Workbench-Revision":workspace.revision||''}:{}),...(options.headers || {})}})
+      .catch(error=>{
+        if(error.name==='AbortError')throw error;
+        throw Activity.failure(url,method,'network');
+      });
     if(res.ok && mutation && session?.id===workspace?.id && session?.revision===workspace?.revision &&
        res.headers.get('X-Workbench-Workspace')===workspace?.id)
       session.revision=res.headers.get('X-Workbench-Revision');
     if(res.ok && download)return await res.blob();
-    const body = await res.json();
+    const body = await res.json().catch(error=>{
+      if(error.name==='AbortError')throw error;
+      throw Activity.failure(url,method,'format',res.status);
+    });
     if (!res.ok) {
-      if(res.status===409 && body.conflict==='workspace')window.dispatchEvent(new CustomEvent('workbench-stale',{detail:{url}}));
-      throw new Error(body.error ? I18n.error(body.error) : I18n.t("The action could not be completed"));
+      if(res.status===409 && body?.conflict==='workspace')window.dispatchEvent(new CustomEvent('workbench-stale',{detail:{url}}));
+      throw Activity.failure(url,method,'response',res.status,typeof body?.error==='string'?I18n.error(body.error):'');
     }
     return body;
   }finally{if(mutation)mutatingRequests--;finish();}
 }
 function notify(text, error=false) {
-  const toast = $("#toast");
-  toast.textContent = text;
-  toast.style.borderColor = error ? "#a66464" : "#5b6257";
-  toast.hidden = false;
-  clearTimeout(toast.timeout);
-  toast.timeout = setTimeout(() => toast.hidden = true, error ? 9000 : 4500);
+  Activity.notify(text,error);
 }
-function wrap(fn) { return async e => {const finish=Activity.begin();try {await fn(e);} catch(error) {notify(error.message,error.name!=='OperationCancelled');}finally{finish();}}; }
-let progressCancel=null,progressOwner=null;
-function progress(n, text, cancel, cloud=null) {
-  const dialog=$("#progress"),measured=window.CloudOperations?.render(cloud);
+function notifyError(error){notify(error,true);}
+function wrap(fn) {
+  return async e => {
+    const finish=Activity.begin();
+    try{await fn(e);}
+    catch(error){notify(error,error?.name!=='OperationCancelled');}
+    finally{finish();}
+  };
+}
+const cancellingLabel='Cancelling at the next safe checkpoint';
+const activePolls=new Map();
+let progressCancel=null,progressOwner=null,progressCancelling=false,pollBusyBaseline=false;
+function progress(n, text, cancel, cloud=null, cancelRequested=false) {
+  const cancelButton=$("#progress-cancel");
+  if(cancel && cancel!==progressCancel){progressCancel=cancel;progressCancelling=false;cancelButton.disabled=false;}
+  if(cancelRequested){progressCancelling=true;cancelButton.disabled=true;}
+  const measured=window.CloudOperations?.render(progressCancelling&&cloud?{...cloud,phase:cancellingLabel}:cloud);
   const value=measured?measured.percent:Number.isFinite(n)?Math.max(0,Math.min(100,n)):null;
-  if(cancel){progressCancel=cancel;$("#progress-cancel").hidden=false;$("#progress-cancel").disabled=false;}
-  dialog.hidden=false;if(!dialog.open)dialog.showModal();
-  document.documentElement.dataset.operationBusy='true';
-  const label=measured?measured.label:text;
+  cancelButton.hidden=!progressCancel;
+  Activity.openProgress();
+  const label=measured?measured.label:progressCancelling?I18n.t(cancellingLabel):text;
   if($("#progress-label").textContent!==label)$("#progress-label").textContent=label;
   $("#progress-percent").textContent=value===null?'—':I18n.number(measured?Math.floor(value):Math.round(value))+'%';
   if(value===null)$("#progress-bar").removeAttribute('value');else $("#progress-bar").value=value;
   Activity.progress(value,measured?measured.activity:label);
 }
 function finishProgress(){
-  const dialog=$("#progress");if(dialog.open)dialog.close();dialog.hidden=true;
-  document.documentElement.dataset.operationBusy='false';progressCancel=null;$("#progress-cancel").hidden=true;
+  progressCancel=null;progressCancelling=false;$("#progress-cancel").hidden=true;
   progressOwner=null;window.CloudOperations?.render(null);
   Activity.finishProgress();
 }
 $("#progress").addEventListener('cancel',event=>event.preventDefault());
-$("#progress-stop").onclick=()=>openCleanupDialog();
-$("#progress-cancel").onclick=wrap(async()=>{$("#progress-cancel").disabled=true;if(progressCancel)await progressCancel();});
-async function poll(job,cloud=null,owner=job) {
-  const wasBusy=busy;busy=true;
+$("#progress-stop").onclick=wrap(()=>openCleanupDialog());
+$("#progress-cancel").onclick=wrap(async()=>{
+  const cancel=progressCancel,button=$("#progress-cancel");
+  if(!cancel || button.disabled)return;
+  const label=$("#progress-label"),previous=label.textContent;
+  button.disabled=true;
+  progressCancelling=true;
+  label.textContent=I18n.t(cancellingLabel);
+  try{await cancel();}
+  catch(error){
+    if(progressCancel===cancel){progressCancelling=false;button.disabled=false;label.textContent=previous;}
+    throw error;
+  }
+});
+function renderPoll(entry) {
+  if(progressOwner!==entry.owner)return;
+  entry.presented=true;
+  const state=entry.state,detail=state?.cloud_progress || entry.cloud;
+  if(!detail || !state || state.status==='running'){
+    progress(state?.progress,state?.message || I18n.t("Working"),entry.cancel,detail,state?.cancel_requested);
+  }
+}
+async function poll(job,cloud=null,owner=Symbol()) {
+  const url='/api/tasks/'+encodeURIComponent(job);
+  const entry={owner,cloud,presented:false,state:null,cancel:()=>api(url+'/cancel',{method:'POST',body:'{}'})};
+  if(!activePolls.size)pollBusyBaseline=busy;
+  activePolls.set(owner,entry);
+  busy=true;
   if(!cloud)progressOwner=owner;
-  if(progressOwner===owner)progress(null,I18n.t("Working"),async()=>{
-    await api('/api/tasks/'+encodeURIComponent(job)+'/cancel',{method:'POST',body:'{}'});
-    $('#progress-label').textContent=I18n.t('Cancelling at the next safe checkpoint');
-  },cloud);
+  renderPoll(entry);
   try {
     while (true) {
-      const state=await api("/api/tasks/"+job,{feedback:false});
-      const detail=state.cloud_progress||cloud;
-      if(progressOwner===owner&&(!detail||state.status==='running')){
-        progress(state.progress,state.message,null,state.cancel_requested&&detail?{...detail,phase:'Cancelling at the next safe checkpoint'}:detail);
-      }
-      if (state.status==="error") throw new Error(state.message);
+      const state=entry.state=await api(url,{feedback:false});
+      if (state.status==="error") throw Activity.failure(url,'GET','task',null,state.message);
       if (state.status==="cancelled") {const error=new Error(I18n.t('Operation cancelled. Completed reports and decisions are kept.'));error.name='OperationCancelled';throw error;}
       if (state.status==="complete") return state.result;
+      renderPoll(entry);
       await new Promise(resolve=>setTimeout(resolve,900));
     }
-  } finally { busy=wasBusy;if(progressOwner===owner)finishProgress(); }
+  } finally {
+    activePolls.delete(owner);
+    if(!activePolls.size)busy=pollBusyBaseline;
+    if(progressOwner===owner){
+      const previous=[...activePolls.values()].filter(item=>item.presented).at(-1);
+      if(previous){progressOwner=previous.owner;renderPoll(previous);}
+      else finishProgress();
+    }
+  }
 }
 function renderSession() {
   $('#report-download').href='/api/report?'+new URLSearchParams({workspace:session?.id||''});
@@ -262,7 +301,7 @@ async function loadWorkspace() {
   $("#export-history").innerHTML=history;
   bindExportCopies();renderWorkflow();
 }
-async function loadPairs() {
+async function loadPairs(reveal) {
   if (!session || window.NativeCollection?.active()) return;
   const revision=++pairLoadRevision,workspaceId=session.id;
   const scope=new URLSearchParams({...scopeValues(),filter,offset,view:groupMode?"groups":"pairs",...CollectionSort.args("pairs")});
@@ -283,6 +322,8 @@ async function loadPairs() {
     const cues=groupMode?r.track_count+" "+I18n.t("siblings"):r.cue_equal?I18n.t("Same cue set"):r.cue_a.total+" ↔ "+r.cue_b.total+" "+I18n.t("cues");
     return '<button class="pair-row '+((groupMode?currentGroup?.id:selected?.id)===r.id?"selected":"")+'" data-pair="'+esc(r.id)+'"><div style="min-width:0"><div class="pair-title">'+esc(r.title || I18n.t("Untitled"))+'</div><div class="pair-artist">'+esc(r.artist || I18n.t("Artist unknown"))+'</div></div><span class="cue-evidence">'+esc(cues)+'</span><span class="badge '+state+'">'+label+'</span></button>';
   }).join("") || ("<div class=\"empty-state\"><h3>"+esc(I18n.t("A clear view."))+"</h3><p>"+esc(I18n.t("No candidate pairs match these filters."))+"</p></div>");
+  ResultNavigation.commit($("#pair-list"),'workspace:'+workspaceId);
+  reveal?.($("#pair-list"),{reset:true,label:'Duplicate review'});
   $$("#pair-list [data-pair]").forEach(b=>b.onclick=wrap(async()=>{await (groupMode?selectGroup(result.rows.find(r=>r.id===b.dataset.pair)):selectPair(b.dataset.pair));ReviewWorkspace.present($("#view-review .review-layout"),b);}));
   const previous=groupMode?currentGroup?.id:selected?.id;
   if (groupMode && result.rows.length) {
@@ -383,32 +424,31 @@ function showView(view) {
     const current=n.dataset.view===view;n.classList.toggle("active",current);
     if(current)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');
   });
-  if(view==='journeys')GuidedJourneys.load().catch(error=>notify(error.message,true));
-  if (view==="statistics") renderStatistics().catch(error=>notify(error.message,true));
-  if (view==="inventory") loadInventory().catch(error=>notify(error.message,true));
+  if(view==='journeys')GuidedJourneys.load().catch(notifyError);
+  if (view==="statistics") renderStatistics().catch(notifyError);
+  if (view==="inventory") loadInventory().catch(notifyError);
   window.CollectionCleanup?.enter(view);
-  if (view==="file-health") window.FileHealth?.load().catch(error=>notify(error.message,true));
-  if (view==="analyzer") loadAnalyzer().catch(error=>notify(error.message,true));
-  if (view==="storage") loadStorageInfo().catch(error=>notify(error.message,true));
-  if (view==="quick") loadQuickExports().catch(error=>notify(error.message,true));
-  if(view==='musicbrainz')loadMusicBrainz().catch(error=>notify(error.message,true));
-  if(view==='onetagger')window.OneTaggerBridge?.load().catch(error=>notify(error.message,true));
-  if(view==='dropbox')window.DropboxConnector?.load().catch(error=>notify(error.message,true));
-  if(view==='google-drive')window.GoogleDriveConnector?.load().catch(error=>notify(error.message,true));
-  if(view==='cloud-connect')window.CloudConnections?.load().catch(error=>notify(error.message,true));
-  if (view==="lab") loadLab().catch(error=>notify(error.message,true));
-  if (view==="history") loadHistory().catch(error=>notify(error.message,true));
-  if (view==="insights") loadDJInsights().catch(error=>notify(error.message,true));
-  if (view==="bubbles") loadBubbleExplorer().catch(error=>notify(error.message,true));
-  if (view==="tonality") loadTonalityInsights().catch(error=>notify(error.message,true));
-  if (view==="docs" && typeof loadDocumentation==='function') loadDocumentation().catch(error=>notify(error.message,true));
-  if (view==="intelligence") Intelligence.load().catch(error=>notify(error.message,true));
-  if ((view==="files" || view==="start") && window.Journeys) Journeys.load().catch(error=>notify(error.message,true));
-  if (view==="files" || view==="exports") loadWorkspace().catch(error=>notify(error.message,true));
+  if (view==="file-health") window.FileHealth?.load().catch(notifyError);
+  if (view==="analyzer") loadAnalyzer().catch(notifyError);
+  if (view==="storage") loadStorageInfo().catch(notifyError);
+  if (view==="quick") loadQuickExports().catch(notifyError);
+  if(view==='musicbrainz')loadMusicBrainz().catch(notifyError);
+  if(view==='onetagger')window.OneTaggerBridge?.load().catch(notifyError);
+  if(view==='dropbox')window.DropboxConnector?.load().catch(notifyError);
+  if(view==='google-drive')window.GoogleDriveConnector?.load().catch(notifyError);
+  if(view==='cloud-connect')window.CloudConnections?.load().catch(notifyError);
+  if (view==="lab") loadLab().catch(notifyError);
+  if (view==="history") loadHistory().catch(notifyError);
+  if (view==="insights") loadDJInsights().catch(notifyError);
+  if (view==="bubbles") loadBubbleExplorer().catch(notifyError);
+  if (view==="tonality") loadTonalityInsights().catch(notifyError);
+  if (view==="docs" && typeof loadDocumentation==='function') loadDocumentation().catch(notifyError);
+  if (view==="intelligence") Intelligence.load().catch(notifyError);
+  if ((view==="files" || view==="start") && window.Journeys) Journeys.load().catch(notifyError);
+  if (view==="files" || view==="exports") loadWorkspace().catch(notifyError);
   $("#collection-metrics").hidden=["start","files","analyzer","storage","inventory","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
   $(".dataset-bar").hidden=["start","analyzer","storage","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
   $("#page-title").textContent={get start(){return I18n.t("Workflow map");},get files(){return I18n.t("Library preparation");},get analyzer(){return I18n.t("Source analysis");},get storage(){return I18n.t("Cloud and local storage");},get quick(){return I18n.t("Offline metadata export");},get review(){return I18n.t("Duplicate review");},get reference(){return I18n.t("File references");},get activity(){return I18n.t("Activity and reports");},get statistics(){return I18n.t("Collection statistics");},get inventory(){return I18n.t("Media inventory");},get exports(){return I18n.t("Library export");}}[view];
-  window.scrollTo(0,0);
   if(view==='musicbrainz')$('#page-title').textContent=I18n.t('MusicBrainz');
   if(view==='onetagger')$('#page-title').textContent=I18n.t('OneTagger bridge');
   if(view==='dropbox')$('#page-title').textContent=I18n.t('Dropbox connector');
@@ -425,8 +465,9 @@ function showView(view) {
   if(view==='journeys'){$('#page-title').textContent=I18n.t('Library journeys');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
   if (view==='quick') $('#page-title').textContent=I18n.t('Share & offline summary');
   if (view==='docs'){$('#page-title').textContent=I18n.t('Documentation');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
-  if(view==='investigations'){$('#page-title').textContent=I18n.t('Saved investigations');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;Investigations.load().catch(e=>notify(e.message,true));}
+  if(view==='investigations'){$('#page-title').textContent=I18n.t('Saved investigations');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;Investigations.load().catch(notifyError);}
   window.NativeCollection?.update(view);
+  if(!ResultNavigation.restore(view))window.scrollTo(0,0);
   window.HeaderInformation?.refresh(view);
 }
 async function example() {
@@ -438,7 +479,9 @@ async function uploadFile(file,url) {
   progress(null,I18n.t("Loading")+" "+file.name);
   return new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest();
-    activeUploads.add(xhr);xhr.onloadend=()=>activeUploads.delete(xhr);xhr.onabort=()=>reject(new Error(I18n.t("Upload cancelled")));
+    activeUploads.add(xhr);xhr.onloadend=()=>activeUploads.delete(xhr);xhr.onabort=()=>{
+      const error=new Error(I18n.t("Upload cancelled"));error.name='OperationCancelled';reject(error);
+    };
     progress(null,I18n.t('Loading')+' '+file.name,()=>xhr.abort());
     xhr.open("PUT",url);
     xhr.setRequestHeader("X-Workbench-Token",token);
@@ -446,10 +489,13 @@ async function uploadFile(file,url) {
     xhr.upload.onprogress=e=>progress(e.lengthComputable?100*e.loaded/e.total:null,I18n.t("Loading")+" "+file.name);
     xhr.onload=()=>{
       let body;
-      try {body=JSON.parse(xhr.responseText);} catch {reject(new Error(I18n.t("Upload interrupted")));return;}
-      if (xhr.status>=400) reject(new Error(body.error || I18n.t("Upload failed"))); else resolve(body);
+      try {body=JSON.parse(xhr.responseText);}
+      catch {reject(Activity.failure(url,'PUT','format',xhr.status,I18n.t("Upload interrupted")));return;}
+      if(xhr.status>=400)reject(Activity.failure(url,'PUT','response',xhr.status,
+        typeof body?.error==='string'?I18n.error(body.error):I18n.t("Upload failed")));
+      else resolve(body);
     };
-    xhr.onerror=()=>reject(new Error(I18n.t("Upload connection was interrupted")));
+    xhr.onerror=()=>reject(Activity.failure(url,'PUT','network',null,I18n.t("Upload connection was interrupted")));
     xhr.send(file);
   });
 }
@@ -505,8 +551,15 @@ $("#local-import-form").onsubmit=wrap(async e=>{
   await poll(started.job);selected=null;currentGroup=null;offset=0;await refresh();showView("review");notify(I18n.t("Existing files analyzed · no input copy created"));await window.LibraryPreparation?.loaded("workspace");
 });
 $$("[data-view]").forEach(b=>b.onclick=()=>showView(b.dataset.view));
-$$("[data-filter]").forEach(b=>b.onclick=wrap(async()=>{filter=b.dataset.filter;offset=0;$$(".tab").forEach(t=>t.classList.toggle("active",t===b));await loadPairs();}));
+$$("[data-filter]").forEach(b=>b.onclick=wrap(async event=>{filter=b.dataset.filter;offset=0;$$(".tab").forEach(t=>t.classList.toggle("active",t===b));await loadPairs(ResultNavigation.after(event));}));
 $("#search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(wrap(async()=>{offset=0;await loadPairs();}),250);};
+$("#search").onkeydown=event=>{
+  if(event.key!=='Enter')return;
+  event.preventDefault();
+  clearTimeout(searchTimer);offset=0;
+  const reveal=ResultNavigation.after(event);
+  void wrap(()=>loadPairs(reveal))();
+};
 $("#prev").onclick=wrap(async()=>{offset=Math.max(0,offset-40);await loadPairs();});
 $("#next").onclick=wrap(async()=>{offset+=40;await loadPairs();});
 $("#policy").onchange=wrap(async e=>{
@@ -566,7 +619,7 @@ applyTheme(preferences.get("workbench-theme") || "dark");
 $("#theme").onchange=e=>applyTheme(e.target.value);
 matchMedia("(prefers-color-scheme: light)").addEventListener("change",()=>{if ($("#theme").value==="system") applyTheme("system");});
 let statsRevision=0;
-async function renderStatistics() {
+async function renderStatistics(reveal) {
   const revision=++statsRevision;
   CloudAnalysis.statisticsSetup();
   const preferences=window.DisplayPreferences;
@@ -576,10 +629,11 @@ async function renderStatistics() {
   if (!session && !native){for(const id of ['stats-cards','length-histogram','added-histogram','release-histogram','genre-histogram','stats-omitted'])$('#'+id).innerHTML='';window.CollectionStorage.render(null);if($('#stats-source-note'))$('#stats-source-note').hidden=true;if($('#statistics-release-order'))$('#statistics-release-order').disabled=true;$('#stats-cohort').disabled=false;return;}
   const params=new URLSearchParams({min:$("#stats-min").value || "0",max:$("#stats-max").value,cohort:$("#stats-cohort").value,provider:$('#stats-provider').value,...preferences.args()});
   const selectedSource=window.NativeCollection?.source();
+  const workspaceId=session?.id;
   if(native)params.set('source',selectedSource);
   $('#stats-cohort').disabled=!!native;
   const data=await api((native?'/api/collection/statistics?':'/api/statistics?')+params);
-  if(revision!==statsRevision || selectedSource!==window.NativeCollection?.source())return;
+  if(revision!==statsRevision || selectedSource!==window.NativeCollection?.source() || !native&&workspaceId!==session?.id)return;
   CloudAnalysis.statisticsPaint(data);
   window.CollectionStorage.render(data.storage, native ? selectedSource : '');
   $("#review-scope").textContent=I18n.t("Review scope ·")+" "+($("#stats-min").value || "0")+"–"+($("#stats-max").value || I18n.t("Unlimited"))+" "+I18n.t("Minutes")+" · "+($("#stats-cohort").value==="xml"?I18n.t("XML siblings"):I18n.t("All backup tracks"));
@@ -610,6 +664,8 @@ async function renderStatistics() {
   renderReleaseYearChart(data.charts.release_year);
   let note=$('#stats-source-note');if(!note){note=document.createElement('p');note.id='stats-source-note';note.className='callout';$('#stats-cards').before(note);}
   note.hidden=!native;if(native)note.textContent=data.note;
+  ResultNavigation.commit($('#stats-cards'),native?selectedSource:'workspace:'+workspaceId);
+  reveal?.($('#stats-cards'),{label:'Collection statistics'});
 }
 function renderReleaseYearChart(chart){
   const host=$('#release-histogram');let order=$('#statistics-release-order');
@@ -631,13 +687,13 @@ function renderCollectionChart(chart){
   const max=Math.max(1,...chart.rows.map(row=>row.count));
   return chart.rows.map(row=>'<div class="hist-row" data-chart-unknown="'+Boolean(row.unknown)+'"><span>'+esc(row.unknown?I18n.t('Unknown'):row.other?I18n.t('Other saved genres')+' · '+num(row.categories)+' '+I18n.t('Categories'):row.label)+'</span><div class="hist-bar"><i style="width:'+100*row.count/max+'%"></i></div><b>'+num(row.count)+'</b></div>').join('')+'<p class="chart-exclusion-note">'+num(chart.displayed)+' / '+num(chart.total)+' '+I18n.t('entries')+(chart.excluded?' · '+I18n.t('{count} unknown hidden',{count:num(chart.excluded)}):'')+'</p>';
 }
-window.addEventListener('workbench-display-preferences',()=>{if(!$('#view-statistics').hidden)renderStatistics().catch(error=>notify(error.message,true));});
-$("#stats-apply").onclick=wrap(async()=>{await renderStatistics();offset=0;await loadPairs();});
-$("#stats-cohort").onchange=wrap(async()=>{await renderStatistics();offset=0;await loadPairs();});
+window.addEventListener('workbench-display-preferences',()=>{if(!$('#view-statistics').hidden)renderStatistics().catch(notifyError);});
+$("#stats-apply").onclick=wrap(async event=>{await renderStatistics(ResultNavigation.after(event));offset=0;await loadPairs();});
+$("#stats-cohort").onchange=wrap(async event=>{await renderStatistics(ResultNavigation.after(event));offset=0;await loadPairs();});
 $("#stats-preset").onchange=wrap(async e=>{
   const range={all:["0",""],music:["1","15"],sets:["30",""],samples:["0","1"]}[e.target.value];
   $("#stats-min").value=range[0];$("#stats-max").value=range[1];
-  await renderStatistics();offset=0;await loadPairs();
+  await renderStatistics(ResultNavigation.after(e));offset=0;await loadPairs();
 });
 $("#export-zip").onclick=wrap(async()=>generateExport("zip"));
 
@@ -647,9 +703,9 @@ $("#undo-batch").onclick=wrap(async()=>{
   session=result.session;renderSession();await loadPairs();notify(num(result.count)+" "+I18n.t("batch decisions undone"));
 });
 
-$("#feature-filter").onchange=wrap(async()=>{offset=0;await loadPairs();});
+$("#feature-filter").onchange=wrap(async event=>{offset=0;await loadPairs(ResultNavigation.after(event));});
 
-$("#clear-evidence").onclick=wrap(async()=>{evidenceSelected.clear();offset=0;await loadPairs();});
+$("#clear-evidence").onclick=wrap(async event=>{evidenceSelected.clear();offset=0;await loadPairs(ResultNavigation.after(event));});
 async function loadPresets() {
   const result=await api("/api/presets");
   const current=$("#saved-filter").value;
@@ -670,9 +726,10 @@ $("#saved-filter").onchange=wrap(async e=>{
   $("#stats-cohort").value=values.cohort || "all";
   evidenceSelected=new Set((values.evidence || "").split(",").filter(Boolean));
   metadataFields.forEach(k=>$("#filter-"+k).value=values[k] || "");
-  offset=0;await renderStatistics();await loadPairs();
+  const reveal=ResultNavigation.after(e);
+  offset=0;await renderStatistics();await loadPairs(reveal);
 });
-$("#apply-metadata").onclick=wrap(async()=>{offset=0;await loadPairs();});
+$("#apply-metadata").onclick=wrap(async event=>{offset=0;await loadPairs(ResultNavigation.after(event));});
 $("#open-sessions").onclick=wrap(async()=>{
   const result=await api("/api/sessions");
   $("#sessions-list").innerHTML=result.sessions.map(s=>'<div class="session-option"><div>'+esc(s.name)+'<small>'+num(s.staged)+(" "+I18n.t("Staged")+" \u00b7 ")+esc(new Date(s.updated*1000).toLocaleString(I18n.language))+(s.available?'':" "+I18n.t("· temporary inputs cleaned or originals unavailable"))+'</small></div><button class="button secondary small" '+(s.available?'data-resume':'data-reattach')+'="'+esc(s.id)+'">'+(s.available?I18n.t("Resume"):I18n.t("Reattach originals"))+'</button></div>').join("") || ("<p>"+esc(I18n.t("No saved workspace yet. Load a matching ZIP and XML to begin."))+"</p>");

@@ -161,7 +161,11 @@ Files & workflow presents compact Rekordbox and Serato cards side by side, stack
 
 The sidebar separates sources, analysis/insights, cleanup/migration, and exports/help. Menu labels use larger text without decorative icons; uppercase group captions identify scope. Its width selector remembers Compact, Standard or Wide locally. Small screens show the groups above the workspace instead of hiding their labels. The shared header places a compact informational notice between the title and selectors. Its first line explains that source files remain unchanged; on Play history, Collection statistics and Library lab it also presents the relevant page guidance and an expandable Details control. The original translated explanations and their documentation links remain available there, without full-width repeated banners. On smaller screens the note wraps beneath the controls.
 
-Uploads, analysis and transformations show a centred progress dialog. Navigation is inactive while it is open. Escape does not dismiss an active operation; wait for completion or use **Stop and clean up** to open the normal cleanup confirmation. The optional MusicBrainz run has a Cancel action. Indeterminate transfers show activity without a fabricated percentage.
+Uploads, analysis and transformations show a centred progress dialog above a dimmed workspace. Wait for the current phase to finish or use the available Cancel or **Stop and clean up** action. Escape leaves the active operation in view. Indeterminate transfers show activity until measured progress is available.
+
+When a request fails, the notification includes the error and offers **Details** when diagnostic information is available. **Copy diagnostics** copies the operation area, request method, result category and HTTP status when known. The diagnostic text uses a fixed set of fields so it can be shared independently of the task and its inputs.
+
+Applying filters or refreshing results brings the updated list or summary into view on supported collection pages. The interface preserves focus in an edited field when possible and follows the system's reduced-motion preference. Reloading restores the previous scroll position after results from the same source are ready.
 
 Summary cards balance totals with larger labels and evidence notes. Native ZIP copy and verification progress updates during large members, while unchanged compressed analysis data is streamed through. Completed outputs are published only after validation.
 

@@ -45,6 +45,11 @@ records, and use the size mismatch count to decide what to inspect. Reachable
 files and placeholders contribute their observed logical sizes. Previously
 saved scans may need refreshing to supply the path origin and byte evidence.
 
+Expand **Recorded size by format** to see entry counts and known sizes for the
+current statistics filters. **Scan coverage** breaks down the last scan by
+status, including entries still unchecked. Choose a linked status to open
+that filter in File Health for the full saved source.
+
 Cloud-referenced totals sum the known recorded sizes of tracks with provider
 path hints. A record with multiple provider hints counts once in that subtotal.
 Online-only placeholders have separate evidence. Streaming references can carry

@@ -48,8 +48,8 @@ function insightFilterMarkup(prefix){
 for(const prefix of ['dj','bubble','tonal']){
   $('#'+prefix+'-filters').innerHTML=insightFilterMarkup(prefix);
   if(prefix==='bubble')compactBubbleFilters();
-  $('#'+prefix+'-filter-form').onsubmit=wrap(async event=>{event.preventDefault();await applyInsightFilters(prefix,true);});
-  $('#'+prefix+'-filter-reset').onclick=wrap(async()=>{$('#'+prefix+'-filter-form').reset();insightBasisControls(prefix);window.BrowseState?.remember();await applyInsightFilters(prefix,true);});
+  $('#'+prefix+'-filter-form').onsubmit=wrap(async event=>{event.preventDefault();await applyInsightFilters(prefix,true,ResultNavigation.after(event));});
+  $('#'+prefix+'-filter-reset').onclick=wrap(async event=>{$('#'+prefix+'-filter-form').reset();insightBasisControls(prefix);window.BrowseState?.remember();await applyInsightFilters(prefix,true,ResultNavigation.after(event));});
   $('#'+prefix+'-basis').onchange=()=>insightBasisControls(prefix);
   $('#'+prefix+'-family').onchange=()=>{$('#'+prefix+'-genre').value='';};
   $('#'+prefix+'-snapshot').onchange=wrap(async()=>{insightLastSnapshot=$('#'+prefix+'-snapshot').value;await insightSnapshotOptions(prefix);await applyInsightFilters(prefix);});
@@ -150,17 +150,24 @@ function insightArgs(prefix,values=null){
   else {if(prefix==='bubble')args.path=JSON.stringify(insightState.bubble.path);args.perspective='all';}
   return {...args,...CollectionSort.args(prefix+'-tracks')};
 }
-async function applyInsightFilters(prefix,collapse=false){
+async function applyInsightFilters(prefix,collapse=false,reveal){
   const state=insightState[prefix];state.offset=0;
   if(prefix==='bubble'){
     const form=$('#bubble-filter-form'),submit=form.querySelector('[type=submit]'),values=JSON.stringify(bubbleFilterValues());
     state.path=[];state.groupOffset=0;$('#bubble-track-detail').hidden=true;
     form.setAttribute('aria-busy','true');submit.disabled=true;$('#bubble-filter-feedback').textContent=I18n.t('Applying filters…');
-    try{const applied=await loadBubbleData();if(collapse&&applied&&JSON.stringify(bubbleFilterValues())===values){$('#bubble-filter-panel').open=false;$('#bubble-filter-panel>summary').focus({preventScroll:true});}}
+    try{
+      const applied=await loadBubbleData();
+      if(collapse&&applied&&JSON.stringify(bubbleFilterValues())===values){
+        $('#bubble-filter-panel').open=false;
+        $('#bubble-filter-panel>summary').focus({preventScroll:true});
+        reveal?.($('#library-bubbles').closest('figure'),{focus:false});
+      }
+    }
     finally{form.removeAttribute('aria-busy');submit.disabled=false;}
   }
-  else if(prefix==='tonal')await loadTonalData();
-  else await loadDJData();
+  else if(prefix==='tonal')await loadTonalData(reveal);
+  else await loadDJData(reveal);
 }
 function insightEvidence(context){
   return I18n.t(context.basis_label)+(context.selected_sessions!==null?' · '+num(context.selected_sessions)+" "+I18n.t("sessions")+(context.from?' '+I18n.t('from')+' '+context.from:'')+(context.to?' '+I18n.t('through')+' '+context.to:''):" "+I18n.t("· Lifetime scope of the saved counter; reset history may be incomplete"))+
@@ -184,7 +191,7 @@ function insightTrackTable(rows,basis){
   if(!rows.length)return ("<p class=\"subtle\">"+esc(I18n.t("No entries match this perspective and these filters. Unknown usage, dates and preparation are not silently treated as known zero."))+"</p>");
   return ("<table><thead><tr><th>"+esc(I18n.t("Track / artist"))+"</th><th>"+esc(I18n.t("Saved genre"))+"</th><th>")+esc(I18n.t(basis))+("</th><th>"+esc(I18n.t("Personal stars"))+"</th><th>"+esc(I18n.t("Preparation"))+"</th><th>"+esc(I18n.t("BPM / length"))+"</th><th>"+esc(I18n.t("Recorded dates"))+"</th></tr></thead><tbody>")+rows.map(t=>'<tr><td><button class="insight-track-title text-button" data-insight-open="'+esc(t.id)+'">'+esc(t.title || I18n.t("Untitled track"))+'</button>'+MetadataFlags.badges(t)+'<span class="insight-track-artist">'+esc(t.artist || I18n.t("Artist unavailable"))+'</span>'+(t.reason && !["All matching tracks","Most played","Least played · positive counts"].includes(t.reason)?'<small class="insight-reason">'+esc(I18n.t(t.reason))+'</small>':'')+'</td><td>'+esc(t.genre || I18n.t('(blank tag)'))+'<span class="insight-track-note">'+esc(t.family)+'</span></td><td><span class="insight-play-value">'+esc(insightValue(t.plays))+'</span></td><td>'+InlineRating.render(t.id,t.rating)+'</td><td>'+esc({get manual(){return I18n.t("Manual cues");},get mixed(){return I18n.t("Manual + auto");},get auto(){return I18n.t("Only auto");},get none(){return I18n.t("No cues");},get unknown(){return I18n.t("Unknown");}}[t.preparation])+'<span class="insight-track-note">'+insightValue(t.manual_cues)+(" "+I18n.t("Manual cues")+" \u00b7 ")+(t.analysed===true?I18n.t("Analyzed"):t.analysed===false?I18n.t("Not marked analyzed"):I18n.t("Analysis unknown"))+'</span></td><td>'+esc(insightValue(t.bpm))+' BPM<span class="insight-track-note">'+esc(insightDuration(t.duration))+("</span></td><td>"+esc(I18n.t("Last evidence:"))+" ")+esc(t.evidence_last_date || I18n.t("Unknown"))+(t.evidence_date_after_snapshot?("<span class=\"insight-track-note\">"+esc(I18n.t("Date is after snapshot · review"))+"</span>"):'')+("<span class=\"insight-track-note\">"+esc(I18n.t("Added:"))+" ")+esc(t.date_added || I18n.t("Unknown"))+'</span></td></tr>').join('')+'</tbody></table>';
 }
-async function loadDJData(){
+async function loadDJData(reveal){
   const state=insightState.dj,revision=++state.revision;if(!state.options){state.result=null;$('#dj-tracks').innerHTML=("<p>"+esc(I18n.t("Save or choose a collection snapshot to begin."))+"</p>");for(const id of ['dj-quality-quick','dj-summary','dj-balance','dj-tempo-stats','dj-result-note','dj-count'])$('#'+id).innerHTML='';$('#dj-result-title').textContent=I18n.t("Choose a collection snapshot");$('#dj-evidence').textContent='';$('#dj-csv').hidden=true;$('#dj-save-report').disabled=true;$('#dj-prev').disabled=true;$('#dj-next').disabled=true;return;}
   const args={...insightArgs('dj'),offset:state.offset};$('#dj-tracks').classList.add('insight-loading');
   try{
@@ -200,6 +207,8 @@ async function loadDJData(){
     $('#dj-count').textContent=num(r.total)+(" "+I18n.t("entries")+" \u00b7 ")+(r.total?num(state.offset+1)+'–'+num(Math.min(state.offset+50,r.total)):'0');$('#dj-prev').disabled=!state.offset;$('#dj-next').disabled=state.offset+50>=r.total;
     $('#dj-csv').hidden=false;$('#dj-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(insightArgs('dj'));$('#dj-save-report').disabled=false;
     $$('[data-dj-preset]').forEach(b=>b.classList.toggle('selected',b.dataset.djPreset===r.perspective));renderGenreBalance();
+    ResultNavigation.commit($('#dj-tracks'),args.snapshot);
+    reveal?.($('#dj-tracks'),{label:'DJ insights'});
   }finally{if(revision===state.revision)$('#dj-tracks').classList.remove('insight-loading');}
 }
 function renderGenreBalance(){
@@ -209,10 +218,10 @@ function renderGenreBalance(){
   $('#dj-balance').innerHTML=groups.slice(0,10).map(g=>'<button class="balance-row" data-balance-family="'+esc(g.family)+'"><span>'+esc(g.family)+'<b>'+num(g.entries)+'</b></span><div class="balance-rails"><i class="balance-library" style="width:'+Math.min(100,g.library_share || 0)+'%"></i><i class="balance-plays" style="width:'+Math.min(100,g.play_share || 0)+'%"></i></div><small>'+num(g.recorded_plays)+(" "+I18n.t("Recorded usage")+" \u00b7 ")+num(g.known_usage)+(" "+I18n.t("known counters")+" / ")+num(g.entries)+" "+I18n.t("entries")+(order==='gap'?(g.exploration_gap===null?" "+I18n.t("· insufficient play data"):" "+I18n.t("· gap")+" "+g.exploration_gap.toFixed(1)+" "+I18n.t("percentage points")):'')+'</small></button>').join('') || ("<p class=\"subtle\">"+esc(I18n.t("No groups in this scope."))+"</p>");
   $$('[data-balance-family]').forEach(b=>b.onclick=wrap(async()=>{$('#dj-family').value=b.dataset.balanceFamily;$('#dj-genre').value='';await applyInsightFilters('dj');}));
 }
-$$('[data-dj-preset]').forEach(b=>b.onclick=wrap(async()=>{
+$$('[data-dj-preset]').forEach(b=>b.onclick=wrap(async event=>{
   $('#dj-perspective').value=b.dataset.djPreset;BrowseState.set('dj-perspective',b.dataset.djPreset);
   if(b.dataset.djPreset==='random')$('#dj-seed').value=Array.from(crypto.getRandomValues(new Uint32Array(2))).map(v=>v.toString(16)).join('-');
-  await applyInsightFilters('dj');
+  await applyInsightFilters('dj',false,ResultNavigation.after(event));
 }));
 $('#dj-perspective').onchange=wrap(()=>applyInsightFilters('dj'));
 $('#dj-quality').onchange=wrap(()=>applyInsightFilters('dj'));
@@ -262,6 +271,7 @@ async function loadBubbleData({applied=false}={}){
     $('#bubble-tracks-prev').disabled=!state.offset;$('#bubble-tracks-next').disabled=state.offset+50>=tracks.total;
     $('#bubble-csv').hidden=false;$('#bubble-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(args);
     $('#bubble-key-sources').innerHTML=r.dimension==='tone'?keySourceSummary(r.key_source_counts):'';
+    ResultNavigation.commit($('#library-bubbles').closest('figure'),args.snapshot);
     return true;
   }catch(error){
     if(revision===state.revision){state.result=null;$('#bubble-groups').replaceChildren();$('#bubble-selected').replaceChildren();bubblePlaceholder(I18n.t('The action could not be completed'),'error');}
@@ -495,7 +505,7 @@ $('#colour-meanings-form').onsubmit=wrap(async event=>{
 });
 $('#bubble-colour-cloud').onclick=wrap(async()=>{const s=insightState.bubble;s.path=[];s.dimension='colour';s.offset=0;s.groupOffset=0;$('#bubble-color').value='saved';$('#bubble-metric').value='tracks';await loadBubbleData();});
 
-async function loadTonalData(){
+async function loadTonalData(reveal){
   const state=insightState.tonal,revision=++state.revision;if(!state.options){state.result=null;$('#tonal-evidence').textContent=I18n.t("Choose or save a collection snapshot to inspect its keys and tempo.");for(const id of ['tonal-summary','tonal-tempo-stats','tonal-histogram','tonal-keys','tonal-tracks','tonal-count','tonal-key-sources'])$('#'+id).innerHTML='';$('#tonal-csv').hidden=true;$('#tonal-prev').disabled=true;$('#tonal-next').disabled=true;return;}
   const args=insightArgs('tonal'),[r,tracks]=await Promise.all([api('/api/insights/tonality?'+new URLSearchParams(args)),api('/api/insights/tracks?'+new URLSearchParams({...args,offset:state.offset}))]);
   if(revision!==state.revision)return;state.result=r;
@@ -509,6 +519,8 @@ async function loadTonalData(){
   $('#tonal-csv').hidden=false;$('#tonal-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(args);
   $$('[data-tonality-index]').forEach(b=>b.onclick=wrap(async()=>{$('#tonal-tone').value=JSON.stringify(r.tonalities[Number(b.dataset.tonalityIndex)].tonality);await applyInsightFilters('tonal');}));
   $$('[data-tempo-band]').forEach(b=>b.onclick=wrap(async()=>{const band=r.bpm_histogram[Number(b.dataset.tempoBand)];$('#tonal-bpm-min').value=band.minimum;$('#tonal-bpm-max').value=band.maximum;await applyInsightFilters('tonal');}));
+  ResultNavigation.commit($('#tonal-tracks'),args.snapshot);
+  reveal?.($('#tonal-tracks'),{label:'Tonality and tempo'});
 }
 window.addEventListener('workbench-display-preferences',()=>{
   const view=document.querySelector('.view:not([hidden])')?.id,prefix={'view-bubbles':'bubble','view-insights':'dj','view-tonality':'tonal'}[view];

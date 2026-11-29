@@ -199,6 +199,15 @@ def check_native_collection_ui(browser, base, data, output, root):
         page.wait_for_function('document.querySelectorAll("#view-reference [data-reference-track]").length===2')
         assert references.locator('[data-reference-group]').inner_text().strip() == '/Synthetic · 2 tracks'
         assert references.locator('[data-reference-mode=shared_path]').get_attribute('aria-pressed') == 'true'
+        search = references.get_by_label('Quick search')
+        search.fill('Sort 058')
+        search.evaluate('field=>field.setSelectionRange(4,4)')
+        search.press('Enter')
+        page.wait_for_function('''() => {
+          const field=document.querySelector("#reference-filters [name=query]");
+          return document.querySelector("#view-reference [data-reference-track] strong")?.textContent==="Sort 058"
+            && document.activeElement===field && field.selectionStart===4;
+        }''')
         references.get_by_role('button', name='File health', exact=True).click()
         page.wait_for_function('(id)=>document.querySelector("#file-health-source")?.value==="snapshot:"+id',arg=sorted_snapshot['id'])
         assert not errors, errors
