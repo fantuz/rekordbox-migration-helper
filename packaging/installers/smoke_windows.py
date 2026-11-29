@@ -151,7 +151,8 @@ def application_environment(data):
     env = dict(os.environ)
     for name in ('PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV', '__PYVENV_LAUNCHER__'):
         env.pop(name, None)
-    root = Path(env['SystemRoot'])
+    # Use the case-insensitive Windows environment mapping before copying it.
+    root = Path(os.environ['SystemRoot'])
     env.update(PATH=os.pathsep.join((str(root / 'System32'), str(root))),
                LIBRARY_WORKBENCH_DATA_DIR=str(data), LIBRARY_WORKBENCH_NO_BROWSER='1',
                LIBRARY_WORKBENCH_DISABLE_MUSICBRAINZ='1')
