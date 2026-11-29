@@ -1,5 +1,6 @@
 """Qualify the Windows setup executable using a disposable runner workspace."""
 import argparse
+from base64 import b64decode
 from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
@@ -60,13 +61,16 @@ def check_shortcut(launcher):
     shortcuts = shortcut_files()
     require(len(shortcuts) == 1, 'Expected exactly one Workbench Start menu shortcut')
     powershell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
-    command = ('[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); '
-               '(New-Object -ComObject WScript.Shell).CreateShortcut($env:WORKBENCH_TEST_SHORTCUT).TargetPath')
-    target = subprocess.check_output([str(powershell), '-NoProfile', '-NonInteractive', '-Command', command],
-                                     env={**os.environ, 'WORKBENCH_TEST_SHORTCUT': str(shortcuts[0])},
-                                     encoding='utf-8', timeout=15).strip()
-    require(bool(target) and Path(target).resolve() == launcher.resolve(),
-            'Start menu shortcut must target the installed version')
+    # An ASCII envelope prevents Windows PowerShell's output code page from
+    # changing the Unicode shortcut target before Python can compare it.
+    command = ('$target=(New-Object -ComObject WScript.Shell).CreateShortcut($env:WORKBENCH_TEST_SHORTCUT).TargetPath; '
+               '[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes([string]$target))')
+    encoded = subprocess.check_output([str(powershell), '-NoProfile', '-NonInteractive', '-Command', command],
+                                      env={**os.environ, 'WORKBENCH_TEST_SHORTCUT': str(shortcuts[0])},
+                                      timeout=15).strip()
+    target = b64decode(encoded, validate=True).decode('utf-16-le')
+    require(bool(target) and Path(target).is_file() and launcher.samefile(target),
+            f'Start menu shortcut targets {target!r}, expected {str(launcher)!r}')
 
 
 def install(setup, root, version, log):
@@ -93,10 +97,13 @@ def uninstall(root, log):
     subprocess.run([str(uninstaller), *SILENT, '/LOG=' + str(log)], timeout=120, check=True)
     # Inno removes the uninstall launcher after its process has exited.
     deadline = time.monotonic() + 15
-    while (root.exists() or registration() is not None or shortcut_files()) and time.monotonic() < deadline:
+    while (uninstaller.exists() or registration() is not None or shortcut_files()) and time.monotonic() < deadline:
         time.sleep(.2)
-    require(not root.exists() and registration() is None and not shortcut_files(),
-            'Uninstall left installed files, a registry entry or a Start menu shortcut')
+    # Earlier portable runtimes may have generated new Python bytecode after
+    # Setup recorded the files it owns. The installer does not own those files.
+    leftovers = inventory(root, allow_generated_cache=True)
+    require(not leftovers and registration() is None and not shortcut_files(),
+            f'Uninstall left program files or registration: {list(leftovers)[:5]}')
 
 
 def inventory(folder, *, allow_generated_cache=False):

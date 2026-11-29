@@ -746,7 +746,7 @@ async function openSavedSessions() {
   }));
   $("#sessions-dialog").showModal();
 }
-for(const button of $("[data-open-sessions]"))button.onclick=wrap(openSavedSessions);
+for(const button of $$("[data-open-sessions]"))button.onclick=wrap(openSavedSessions);
 $("#review-mode").onchange=wrap(async e=>{
   groupMode=e.target.value==="groups";currentGroup=null;selected=null;offset=0;await loadPairs();
 });
