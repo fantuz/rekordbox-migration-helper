@@ -104,15 +104,15 @@ async function api(url, options = {}) {
     return body;
   }finally{if(mutation)mutatingRequests--;finish();}
 }
-function notify(text, error=false) {
-  Activity.notify(text,error);
+function notify(text, error=false, origin) {
+  Activity.notify(text,error,origin);
 }
 function notifyError(error){notify(error,true);}
 function wrap(fn) {
   return async e => {
-    const finish=Activity.begin();
+    const origin=e?.submitter || e?.currentTarget || document.activeElement,finish=Activity.begin();
     try{await fn(e);}
-    catch(error){notify(error,error?.name!=='OperationCancelled');}
+    catch(error){notify(error,error?.name!=='OperationCancelled',origin);}
     finally{finish();}
   };
 }
@@ -368,6 +368,7 @@ function renderDetail() {
       ${InlineRating.render(t.track_id,t.rating,'session:'+session.id)}
       <dl>
         <dt>${esc(I18n.t("Album"))}</dt><dd>${esc(t.album || I18n.t("Unknown"))}</dd>
+        ${t.tonality?'<dt>'+esc(I18n.t("Tonality"))+'</dt><dd>'+DisplayPreferences.keyBadge(t.tonality)+'</dd>':''}
         <dt>${esc(I18n.t("Cues"))}</dt><dd>${num(t.cue_summary.auto)} ${esc(I18n.t("Auto cues"))} · ${num(t.cue_summary.other)} ${esc(I18n.t("Other cues"))}</dd>
         <dt>${esc(I18n.t("Added"))}</dt><dd>${esc(date(t.date_added))}</dd>
         <dt>${esc(I18n.t("Last played"))}</dt><dd>${esc(date(t.last_played))}</dd>

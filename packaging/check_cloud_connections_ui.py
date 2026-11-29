@@ -214,11 +214,21 @@ def main():
                 old_cache=fixture.root/'Previous Google cache'
                 fixture.google_cache.rename(old_cache)
                 (fixture.google_cache/'Album').mkdir(parents=True)
-                page.locator('#cloud-setup-attach').click()
-                expect(page.locator('#toast')).to_contain_text(re.compile('changed|again|expired',re.I))
+                with page.expect_response(lambda response:urlsplit(response.url).path=='/api/cloud-setup/attach'
+                                          and response.request.method=='POST') as rejected:
+                    page.locator('#cloud-setup-attach').click()
+                assert rejected.value.status==400
+                stale_notice=page.locator('#toast')
+                expect(stale_notice.get_by_role('alert')).to_contain_text(
+                    'The cloud attachment folder changed. Verify it again.')
                 assert not get('cloud-setup/status?source='+fixture.source)['attachments']['google_drive']
                 (fixture.google_cache/'Album').rmdir();fixture.google_cache.rmdir();old_cache.rename(fixture.google_cache)
-                page.locator('#cloud-setup-previous').click();preview(61)
+                page.locator('#cloud-setup-previous').click()
+                # Keep the stale evidence visible while exercising the retry
+                # control. A full preview replaces the previous notification.
+                expect(stale_notice).to_be_visible()
+                preview(61)
+                expect(stale_notice).to_be_hidden()
                 page.locator('#cloud-setup-attach').click()
                 expect(page.locator('#cloud-setup-attached .cloud-attached-card')).to_have_count(2)
                 both=get('cloud-setup/status?source='+fixture.source)

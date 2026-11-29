@@ -26,6 +26,11 @@ Playlist membership is a separate capability from playlist ordering. If a native
   and differing path platforms. Group the filtered results by folder, volume,
   extension, cloud location or platform. Use File Health to check actual availability.
 
+Choose a counted **Quick key filter** in File References or enter a standalone
+`key:8A` or `key:Am` in Quick Search. Both select the saved A minor group. You
+can then combine that key with text, evidence or provider filters. Key badges use
+the selected notation, with text labels for unknown and unrecognized values.
+
 The **Save a snapshot for insight tools** button creates a retained snapshot from
 the selected source and selects it in the shared header. This is an explicit action,
 not a new snapshot created on every visit. Merging and staging path changes for a

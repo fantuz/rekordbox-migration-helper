@@ -29,8 +29,9 @@ html[data-operation-busy=true] body > :is(main,.sidebar){pointer-events:none;use
 }
 .progress-actions{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:7px 16px}
 
-#toast[data-severity=error]{position:fixed;inset-block: auto 18px;inset-inline:auto 18px;transform:none;
-  width:min(430px,calc(100vw - 36px));max-height:calc(100dvh - 36px);box-sizing:border-box;overflow:auto;
+#toast[data-severity=status]{pointer-events:none}
+#toast[data-severity=error]{position:static;inset:auto;transform:none;
+  grid-column:1/-1;width:100%;max-width:none;margin-block:10px;box-sizing:border-box;
   border-color:#c47878;border-inline-start-width:4px;background:var(--panel);color:var(--text);text-align:start}
 [data-theme=light] #toast[data-severity=error]{border-color:#a74747}
 #toast > p{margin:5px 0;overflow-wrap:anywhere}
@@ -38,6 +39,7 @@ html[data-operation-busy=true] body > :is(main,.sidebar){pointer-events:none;use
 #toast summary{cursor:pointer;color:var(--accent)}
 #toast pre{margin-block:8px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 #toast details > small:not(:empty){display:block;margin-block-start:6px}
-#toast .notification-actions{display:flex;justify-content:flex-end}
+#toast .notification-actions{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#toast .notification-actions strong{min-width:0;overflow-wrap:anywhere}
 dialog #toast:not([hidden]){position:static;inset:auto;transform:none;width:100%;max-width:100%;
   margin-block-start:12px;box-sizing:border-box;box-shadow:none}

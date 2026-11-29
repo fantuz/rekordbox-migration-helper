@@ -5,6 +5,7 @@
 - Tighten the workspace layout with clearer active navigation, restrained contrast, and compact result panels in both themes.
 - Reveal fresh results after explicit filters and refreshes while preserving keyboard input and respecting reduced motion.
 - Break down recorded sizes by format and open File Health at the selected scan status.
+- Show bold, colored saved keys and filter File References by key across supported notations.
 - Dim and block the workspace during foreground file operations. Show concise errors and copyable diagnostics with operation and response information.
 
 - Group and search File references across the selected collection, with quick filters for shared, changed, empty and cross-platform paths.

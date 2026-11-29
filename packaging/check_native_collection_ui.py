@@ -162,7 +162,8 @@ def check_native_collection_ui(browser, base, data, output, root):
             for sibling in range(2):
                 many.append({'id': f'sort-{i:03}-{sibling}', 'title': f'Sort {59-i:03}',
                              'artist': 'Synthetic', 'current_path': f'/Synthetic/{i:03}.mp3',
-                             'duration': 120 + sibling})
+                             'duration': 120 + sibling,
+                             'tonality': ('8A', 'A minor')[sibling] if i == 0 else ('C' if i == 1 else '')})
         sorted_snapshot = Store(data/'workbench-sidecar.sqlite3').save_snapshot(
             {'schema':1, 'scope_key':'synthetic:native-global-sort', 'tracks': many,
              'playlists': [], 'source_kind': 'test', 'capabilities': {}}, 'Browser sort fixture')
@@ -193,6 +194,31 @@ def check_native_collection_ui(browser, base, data, output, root):
         references = page.locator('#view-reference .reference-browser')
         references.locator('select[name=group_by]').select_option('folder')
         references.get_by_role('button', name='Apply', exact=True).click()
+        page.wait_for_function('document.querySelector("[data-reference-group]")?.textContent.includes("/Synthetic · 120")')
+        key_filter = references.get_by_label('Quick key filter')
+        assert key_filter.locator('option[value="key:9:minor"]').inner_text() == 'Am · 2'
+        key_filter.select_option('key:9:minor')
+        page.wait_for_function('''() =>
+          [...document.querySelectorAll("#view-reference td.reference-key")].map(cell=>cell.textContent).join(",")==="Am,Am"
+        ''')
+        references.get_by_label('Key notation').select_option('camelot')
+        page.wait_for_function('''() =>
+          [...document.querySelectorAll("#view-reference td.reference-key")].map(cell=>cell.textContent).join(",")==="8A,8A"
+            && document.querySelector("#reference-key-filter").value==="key:9:minor"
+            && document.querySelector('#reference-key-filter option[value="key:9:minor"]').textContent==="8A · 2"
+        ''')
+        badge = references.locator('td.reference-key [data-key-wheel="8"]').first
+        assert badge.evaluate('node=>Number(getComputedStyle(node).fontWeight)>=600')
+        key_filter.select_option('')
+        page.wait_for_function('document.querySelector("[data-reference-group]")?.textContent.includes("/Synthetic · 120")')
+        references.get_by_label('Quick search').fill('key:Am')
+        references.get_by_label('Quick search').press('Enter')
+        page.wait_for_function('''() =>
+          document.querySelector("#reference-key-filter").value==="key:9:minor"
+          && document.querySelector("#reference-filters [name=query]").value===""
+          && document.querySelectorAll("#view-reference [data-reference-track]").length===2
+        ''')
+        key_filter.select_option('')
         page.wait_for_function('document.querySelector("[data-reference-group]")?.textContent.includes("/Synthetic · 120")')
         references.get_by_label('Quick search').fill('Sort 059')
         references.locator('[data-reference-mode=shared_path]').click()

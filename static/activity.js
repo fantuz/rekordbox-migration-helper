@@ -4,7 +4,8 @@ window.Activity=(()=>{
   const pending=new Map();let timer=null,operation=null;
   const toast=document.getElementById('toast');
   const overlay=document.getElementById('progress');
-  let toastTimer=null,toastFocus=null,overlayFocus=null,locked=[];
+  const workspaceHeader=document.querySelector('main > .topbar');
+  let toastTimer=null,toastFocus=null,toastAnchor=null,overlayFocus=null,locked=[];
   const diagnostics=new WeakMap();
   const areas={
     analyzer:'Source analysis',import:'Library preparation',upload:'Library preparation',
@@ -25,10 +26,23 @@ window.Activity=(()=>{
   const title=banner.querySelector('strong'),hint=banner.querySelector('p'),elapsed=banner.querySelector('small');
   const put=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
   const frontDialog=()=>document.activeElement?.closest('dialog[open]') || [...document.querySelectorAll('dialog[open]')].at(-1);
+  function placeNotice(modal){
+    if(toast.hidden)return;
+    if(!modal && toast.dataset.severity==='error'){
+      // A persistent notification belongs in the document flow, clear of
+      // workspace controls. Keep it near the initiating action when visible.
+      const anchor=toastAnchor?.isConnected && !toastAnchor.closest('[hidden],details:not([open])')
+        ? toastAnchor : workspaceHeader;
+      if(anchor.nextElementSibling!==toast)anchor.after(toast);
+      return;
+    }
+    const parent=modal || document.body;
+    if(toast.parentElement!==parent)parent.append(toast);
+  }
   function render(){
     const now=performance.now(),entries=[...pending.values()],modal=frontDialog();
     const parent=modal || document.body;
-    if(!toast.hidden && toast.parentElement!==parent)parent.append(toast);
+    placeNotice(modal);
     const inProgress=modal?.id==='progress' && operation;
     const entry=inProgress?operation:entries.reduce((old,row)=>!old || row.started<old.started?row:old,null);
     if(!entry || now-entry.started<SHOW_AFTER){banner.hidden=true;return;}
@@ -113,8 +127,9 @@ window.Activity=(()=>{
     toast.hidden=true;
     if(focus)focusIfVisible(toastFocus);
   }
-  function notify(value,error){
-    toastFocus=document.activeElement;
+  function notify(value,error,origin){
+    toastFocus=origin instanceof HTMLElement?origin:document.activeElement;
+    toastAnchor=toastFocus?.closest('main form,main article');
     toast.dataset.severity=error?'error':'status';
     toast.replaceChildren();
     const message=String(value instanceof Error?value.message:value ?? '');
@@ -132,8 +147,8 @@ window.Activity=(()=>{
       const dismiss=notificationElement('button',I18n.t('Dismiss'),'text-button');
       dismiss.type='button';dismiss.onclick=()=>hideToast(true);
       const tools=notificationElement('div','','notification-actions');
-      tools.append(dismiss);
-      toast.append(heading,content,tools);
+      tools.append(heading,dismiss);
+      toast.append(tools,content);
       if(details){
         const report=[I18n.t(details.area),details.verb+(details.status===null?'':' · HTTP '+details.status),I18n.t(kinds[details.kind])].join('\n');
         const panel=document.createElement('details');

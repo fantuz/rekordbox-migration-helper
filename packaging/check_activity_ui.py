@@ -74,8 +74,9 @@ def check_activity_ui(browser,base,output):
         assert 'GET · HTTP 502' in copied and 'Library Workbench' in copied
         assert 'private-diagnostic-filename' not in copied and 'secret-upstream-token' not in copied
         page.evaluate('document.querySelector("#sessions-dialog").close()')
-        notice=page.locator('body > #toast')
+        notice=page.locator('main > .topbar + #toast')
         expect(notice).to_be_visible()
+        assert notice.evaluate('e=>getComputedStyle(e).position==="static"')
         notice.get_by_role('button',name='Dismiss').click()
         expect(notice).to_be_hidden()
         # A failed cancellation leaves the foreground controls available for

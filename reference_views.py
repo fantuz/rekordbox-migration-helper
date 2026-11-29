@@ -3,13 +3,14 @@ from collections import Counter
 from pathlib import PureWindowsPath
 
 import cloud_analysis
+import key_notation
 import metadata_sidecars
 from cloud_file_status import lexical_path, PROVIDERS
 from export_references import decoded_path
 
 MODES = ('all', 'changed', 'missing_path', 'shared_path', 'missing_analysis', 'cross_platform')
 GROUPS = ('none', 'folder', 'volume', 'format', 'cloud', 'platform')
-FIELDS = ('id', 'title', 'artist', 'current_path', 'original_path', 'analysis_path', 'xml_location', 'size')
+FIELDS = ('id', 'title', 'artist', 'tonality', 'current_path', 'original_path', 'analysis_path', 'xml_location', 'size')
 
 
 def recorded_path(value):
@@ -97,7 +98,7 @@ def reference_group(grouping, row, path, location):
     return key, value, False
 
 
-def reference_rows(snapshot, matches, mode, grouping, provider, configuration, hide_sidecars):
+def reference_rows(snapshot, matches, mode, grouping, provider, configuration, hide_sidecars, selected_key=''):
     if mode not in MODES or grouping not in GROUPS:
         raise ValueError('Choose a reference filter or grouping')
     provider = cloud_analysis.checked_provider(provider)
@@ -107,17 +108,26 @@ def reference_rows(snapshot, matches, mode, grouping, provider, configuration, h
     matching, sidecars = metadata_sidecars.select((track for track in tracks if matches(track)), hide_sidecars)
     locations, selected_locations, rows = [], [], []
     counts = dict.fromkeys(MODES, 0)
+    key_counts = Counter()
     for track in matching:
+        musical_key = key_notation.group(track.get('tonality'))
+        matches_key = not selected_key or musical_key == selected_key
         location = cloud_analysis.classify(track, configuration)
-        locations.append(location)
+        if matches_key:
+            locations.append(location)
         if not cloud_analysis.matches(location, provider):
             continue
         path = recorded_path(track.get('current_path'))
         flags = reference_flags(track, path, shared, analysis_captured)
+        matches_mode = mode == 'all' or mode in flags
+        if matches_mode:
+            key_counts[musical_key] += 1
+        if not matches_key:
+            continue
         counts['all'] += 1
         for flag in flags:
             counts[flag] += 1
-        if mode != 'all' and mode not in flags:
+        if not matches_mode:
             continue
         selected_locations.append(location)
         row = {field: track.get(field) for field in FIELDS}
@@ -130,7 +140,7 @@ def reference_rows(snapshot, matches, mode, grouping, provider, configuration, h
         counts['missing_analysis'] = None
     cloud = {'provider': provider, 'counts': cloud_analysis.counts(locations),
              'selected_counts': cloud_analysis.counts(selected_locations), 'note': cloud_analysis.NOTE}
-    return rows, counts, sidecars, cloud
+    return rows, counts, sidecars, cloud, key_counts
 
 
 def group_references(rows, grouping):

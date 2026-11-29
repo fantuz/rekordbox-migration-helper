@@ -32782,6 +32782,35 @@
       "ar": "أعاد التطبيق استجابة غير قابلة للقراءة.",
       "pt-PT": "A aplicação devolveu uma resposta ilegível.",
       "pt-BR": "O aplicativo retornou uma resposta ilegível."
+    },
+    "Quick key filter": {
+      "de": "Schnellfilter für Tonart",
+      "fr": "Filtre rapide par tonalité",
+      "it": "Filtro rapido per tonalità",
+      "es": "Filtro rápido por tonalidad",
+      "el": "Γρήγορο φίλτρο τονικότητας",
+      "pl": "Szybki filtr tonacji",
+      "cs": "Rychlý filtr podle tóniny",
+      "ru": "Быстрый фильтр по тональности",
+      "ja": "キーのクイックフィルター",
+      "ar": "تصفية سريعة حسب المقام الموسيقي",
+      "pt-PT": "Filtro rápido por tonalidade",
+      "pt-BR": "Filtro rápido por tonalidade"
+    },
+    "A filter minimum exceeds its maximum": {
+      "en": "Set the minimum to a value no greater than the maximum.",
+      "de": "Wählen Sie einen Mindestwert, der höchstens so groß wie der Höchstwert ist.",
+      "fr": "Choisissez une valeur minimale inférieure ou égale à la valeur maximale.",
+      "it": "Imposta un valore minimo inferiore o uguale a quello massimo.",
+      "es": "Establece un valor mínimo menor o igual que el máximo.",
+      "el": "Ορίστε ελάχιστη τιμή μικρότερη ή ίση με τη μέγιστη.",
+      "pl": "Ustaw wartość minimalną nie większą od maksymalnej.",
+      "cs": "Nastavte minimální hodnotu nejvýše na hodnotu maxima.",
+      "ru": "Укажите минимальное значение, не превышающее максимальное.",
+      "ja": "最小値を最大値以下に設定してください。",
+      "ar": "عيّن قيمة دنيا لا تتجاوز القيمة القصوى.",
+      "pt-PT": "Defina um valor mínimo menor ou igual ao máximo.",
+      "pt-BR": "Defina um valor mínimo menor ou igual ao máximo."
     }
   }
 }
