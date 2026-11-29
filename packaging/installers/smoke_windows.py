@@ -1,6 +1,5 @@
 """Qualify the Windows setup executable using a disposable runner workspace."""
 import argparse
-from base64 import b64decode
 from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
@@ -13,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest.mock import patch
 import urllib.request
 from urllib.parse import urlencode, urlsplit
 
@@ -57,20 +57,25 @@ def shortcut_files():
     return list(programs.rglob(APP_NAME + '.lnk'))
 
 
-def check_shortcut(launcher):
-    shortcuts = shortcut_files()
-    require(len(shortcuts) == 1, 'Expected exactly one Workbench Start menu shortcut')
-    powershell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
-    # An ASCII envelope prevents Windows PowerShell's output code page from
-    # changing the Unicode shortcut target before Python can compare it.
-    command = ('$target=(New-Object -ComObject WScript.Shell).CreateShortcut($env:WORKBENCH_TEST_SHORTCUT).TargetPath; '
-               '[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes([string]$target))')
-    encoded = subprocess.check_output([str(powershell), '-NoProfile', '-NonInteractive', '-Command', command],
-                                      env={**os.environ, 'WORKBENCH_TEST_SHORTCUT': str(shortcuts[0])},
-                                      timeout=15).strip()
-    target = b64decode(encoded, validate=True).decode('utf-16-le')
-    require(bool(target) and Path(target).is_file() and launcher.samefile(target),
-            f'Start menu shortcut targets {target!r}, expected {str(launcher)!r}')
+def running_executable(pid):
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                ctypes.POINTER(wintypes.DWORD)]
+    kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = wintypes.DWORD(len(buffer))
+        if not kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(length)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return Path(buffer.value)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def install(setup, root, version, log):
@@ -83,7 +88,6 @@ def install(setup, root, version, log):
     installed = root / 'versions' / version
     require((installed / 'VERSION').read_text(encoding='utf-8').strip() == version,
             'Installed VERSION does not match installer metadata')
-    check_shortcut(installed / (APP_NAME + '.exe'))
     return installed
 
 
@@ -159,8 +163,12 @@ def application(installed, data, expect_mutex):
     environment = application_environment(data)
     instance = data / 'instance.json'
     require(not instance.exists(), 'The isolated Workbench workspace is already active')
-    subprocess.run([str(installed / (APP_NAME + '.exe'))], cwd=installed, env=environment,
-                   timeout=15, check=True)
+    shortcuts = shortcut_files()
+    require(len(shortcuts) == 1, 'Expected exactly one Workbench Start menu shortcut')
+    # Exercise the shell link directly. Legacy readers can lose characters
+    # from its target in paths outside the runner's ANSI code page.
+    with patch.dict(os.environ, environment, clear=True):
+        os.startfile(str(shortcuts[0]), 'open', cwd=str(installed))
     # The Windows GUI launcher starts the bundled Python process and exits.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     base = token = None
@@ -177,7 +185,8 @@ def application(installed, data, expect_mutex):
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             try:
-                base = json.loads(instance.read_text(encoding='utf-8'))['url']
+                info = json.loads(instance.read_text(encoding='utf-8'))
+                base = info['url']
                 url = urlsplit(base)
                 require(url.scheme == 'http' and url.netloc == f'127.0.0.1:{url.port}'
                         and not (url.path or url.query or url.fragment), 'Expected an isolated loopback app')
@@ -188,6 +197,9 @@ def application(installed, data, expect_mutex):
             except (OSError, ValueError, KeyError):
                 time.sleep(.2)
         require(token, 'Installed Workbench did not start; inspect its application log')
+        image = running_executable(info['pid'])
+        require((installed / 'runtime/pythonw.exe').samefile(image),
+                f'Start menu shortcut launched {str(image)!r} instead of the installed version')
         require(Path(request('/api/workspace')['root']).resolve() == data, 'App opened a different workspace')
         if expect_mutex:
             require(installer_mutex_exists(), 'Running Workbench did not hold the installer mutex')
