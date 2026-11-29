@@ -39,7 +39,7 @@ def review_fixture():
             'rating':4 if sibling=='a' else 2,
             'cue_summary':{'auto':1,'other':1},'date_added':'2026-10-17','last_played':'2026-10-20',
             'play_count':12,'size_bytes':28_000_000,'october_xml':True,'duration_seconds':360 if sibling=='a' else 364,
-            'isrc':'USABC2400123',
+            'isrc':'USABC2400123','tonality':'8A' if sibling=='a' else 'Am',
             'xml_location':'file://localhost/C:/Synthetic%20Music/Dropbox/Long%20collection%20folder/'+('nested%20folder/'*5)+sibling+'.flac',
             'cues':[{'Comment':'Cue(auto)','InMsec':0},{'Comment':'Synthetic manual cue','InMsec':65_000}],
         })
@@ -158,6 +158,9 @@ def check_duplicate_review_ui(browser,base,output):
         assert any({'files_found_both','duration_differs'}<=set(query.split(',')) for query in evidence_queries)
         assert 'Recorded durations differ by more than 2 seconds' in page.locator('.conflict-note').inner_text()
         assert 'USABC2400123' in page.locator('.sibling dl').first.inner_text()
+        key_badges=page.locator('.sibling-top .musical-key-badge')
+        assert key_badges.all_text_contents()==['Am','Am']
+        assert key_badges.evaluate_all("badges=>badges.every(badge=>badge.dataset.keyWheel==='8')")
 
         candidates=page.locator('#view-review .list-panel').bounding_box()
         detail=page.locator('#detail-panel').bounding_box()
@@ -203,7 +206,15 @@ def check_duplicate_review_ui(browser,base,output):
         assert second['y']>=first['y']+first['height'] and abs(second['x']-first['x'])<2,(first,second)
         assert first['width']>=detail['width']*.8
         page.locator('.sibling-cards').scroll_into_view_if_needed()
-        assert page.locator('#stage-pair').evaluate('(e)=>{const r=e.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight}')
+        stage_layout=page.locator('#stage-pair').evaluate('''stage=>({
+            stage:stage.getBoundingClientRect().toJSON(),
+            dock:stage.closest('.review-action-dock').getBoundingClientRect().toJSON(),
+            inspector:stage.closest('.review-inspector').getBoundingClientRect().toJSON(),
+            drawer:stage.closest('.review-drawer').getBoundingClientRect().toJSON(),
+            viewport:innerHeight
+        })''')
+        assert abs(stage_layout['inspector']['width']-stage_layout['drawer']['width'])<=1,stage_layout
+        assert 0<=stage_layout['stage']['top']<=stage_layout['stage']['bottom']<=stage_layout['viewport'],stage_layout
         page.screenshot(path=str(output/'duplicate-review-narrow.png'))
         page.keyboard.press('Escape');page.wait_for_selector('.review-drawer[open]',state='hidden')
         assert page.locator('[data-pair="synthetic-pair"]').evaluate('(e)=>e===document.activeElement')

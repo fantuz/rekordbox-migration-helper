@@ -19,7 +19,7 @@ window.CloudAnalysis=(()=>{
     const label=wrapper.firstElementChild;document.getElementById('stats-apply').before(label);
     const caption=document.createElement('p');caption.className='subtle cloud-analysis-note';caption.dataset.i18n=note;caption.textContent=I18n.t(note);
     document.getElementById('stats-apply').closest('.stats-controls').after(caption);
-    label.querySelector('select').onchange=wrap(async()=>{paint(label.querySelector('select'));await renderStatistics();});
+    label.querySelector('select').onchange=wrap(async event=>{paint(label.querySelector('select'));await renderStatistics(ResultNavigation.after(event));});
   }
   function statisticsPaint(data){paint(document.getElementById('stats-provider'),data.cloud?.counts);}
   function cards(){return [['dropbox_paths',I18n.t('Dropbox paths'),I18n.t(note)],['google_drive_paths',I18n.t('Google Drive paths'),I18n.t(note)]];}

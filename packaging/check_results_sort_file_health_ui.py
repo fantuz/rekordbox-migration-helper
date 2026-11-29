@@ -31,6 +31,25 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
         page.wait_for_function('document.querySelector("#file-health-results th[data-file-health-sort=title]")?.getAttribute("aria-sort")==="ascending"')
         assert 'source=' not in page.locator('#file-health-state').inner_text()
         page.screenshot(path=str(output/'file-health-explorer.png'))
+        page.emulate_media(reduced_motion='reduce')
+        page.set_viewport_size({'width':1440,'height':600})
+        page.locator('#file-health-find').click()
+        page.wait_for_function('''() => {
+          const results=document.querySelector("#file-health-results");
+          const top=results.getBoundingClientRect().top;
+          return document.activeElement===results && top>=0 && top<innerHeight;
+        }''')
+        position=page.evaluate('''() => {
+          window.scrollTo({top:320,behavior:'instant'});
+          return window.scrollY;
+        }''')
+        assert position>0,position
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_function('''position =>
+          document.querySelector("#file-health-state").textContent.includes("complete")
+          && Math.abs(window.scrollY-position)<2
+        ''',arg=position)
+        page.set_viewport_size({'width':1440,'height':980})
 
         # Reusable column sorting works for any bounded result table.
         # These labels and counts are invented; no external files are read.
@@ -76,7 +95,7 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
         assert page.locator('#lab-pilot-start').is_disabled()
 
         assert not errors,errors
-        return {'scanned_rows':rows,'global_filter':True,'global_sort':True,
+        return {'scanned_rows':rows,'global_filter':True,'global_sort':True,'scroll_after_apply_and_reload':True,
                 'visible_rows_sort':True,'aria_sort':True,'quick_targets':True,'no_page_errors':True}
     finally:
         context.close()

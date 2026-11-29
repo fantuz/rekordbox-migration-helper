@@ -37,6 +37,31 @@ class RecordedStorageTests(TestCase):
         self.assertEqual(result['unique_paths'], {'bytes': 115, 'known': 4, 'total': 8, 'conflicts': 1})
         self.assertEqual(result['cloud'], {'bytes': 50, 'known': 1, 'total': 1})
         self.assertEqual(result['streaming'], {'bytes': 300, 'known': 1, 'total': 2})
+        self.assertEqual(result['formats'], [
+            {'format': 'MP3', 'bytes': 250, 'known': 8, 'total': 11},
+            {'format': 'unknown', 'bytes': 300, 'known': 1, 'total': 2},
+        ])
+
+    def test_format_sizes_combine_aliases_and_fold_unrecognized_labels(self):
+        tracks = [
+            {'current_path': '/Music/A.aif', 'size': 20},
+            {'current_path': '/Music/B.AIFF', 'size': 15},
+            {'current_path': '/Music/Container.m4a', 'format': 'ALAC', 'size': 5},
+            {'format': 'Apple Lossless', 'size': 10},
+            {'current_path': '/Music/Lossless.flac', 'size': 0},
+            {'format': 'Unknown file kind with arbitrary text', 'size': 1000},
+            {'current_path': 'spotify:track:example'},
+        ]
+        selected, _ = select_with_evidence(tracks)
+        result = recorded_storage(selected)
+        self.assertEqual(result['formats'], [
+            {'format': 'AIFF', 'bytes': 35, 'known': 2, 'total': 2},
+            {'format': 'ALAC', 'bytes': 10, 'known': 1, 'total': 1},
+            {'format': 'M4A', 'bytes': 5, 'known': 1, 'total': 1},
+            {'format': 'FLAC', 'bytes': None, 'known': 0, 'total': 1},
+            {'format': 'other', 'bytes': 1000, 'known': 1, 'total': 1},
+            {'format': 'unknown', 'bytes': None, 'known': 0, 'total': 1},
+        ])
 
 
 class StorageObservationTests(TestCase):
@@ -106,6 +131,8 @@ class StorageObservationTests(TestCase):
             self.assertEqual(result.headers['X-Workbench-Cache'], 'miss')
             observed = result.json['storage']['observed']
             self.assertEqual((observed['checked'], observed['total'], observed['state']), (5, 5, 'complete'))
+            self.assertEqual(observed['statuses'], {'playable': 3, 'missing': 1, 'inaccessible': 0,
+                                                   'unverified': 0, 'cloud_only': 1, 'unchecked': 0})
             locations = observed['locations']
             self.assertEqual(locations['current']['bytes'], 4)
             self.assertEqual(locations['current']['recorded_bytes'], 7)
@@ -116,6 +143,8 @@ class StorageObservationTests(TestCase):
             self.assertEqual(result.json['storage']['cloud'], {'bytes': 11, 'known': 2, 'total': 2})
             scoped = self.statistics(min='2', provider='dropbox').json['storage']['observed']
             self.assertEqual((scoped['checked'], scoped['total']), (2, 2))
+            self.assertEqual(scoped['statuses']['playable'], 1)
+            self.assertEqual(scoped['statuses']['cloud_only'], 1)
             self.assertIsNone(scoped['locations']['current']['bytes'])
 
         self.current.write_bytes(b'1234567')

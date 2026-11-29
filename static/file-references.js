@@ -15,7 +15,7 @@ window.FileReferences=(()=>{
     unrecognized:'Relative or unrecognized path',unknown:'Unknown',other:'No cloud match',
     dropbox:'Dropbox',google_drive:'Google Drive',multiple:'Multiple cloud hints'
   };
-  const state={offset:0,provider:'all',mode:'all',group_by:'none',q:'',sort:'title',direction:'asc'};
+  const state={offset:0,provider:'all',mode:'all',group_by:'none',key:'',q:'',sort:'title',direction:'asc'};
   let revision=0,previousScope='';
 
   const scope=()=>window.Journeys?.context()?.source || (session?'workspace':'');
@@ -35,6 +35,17 @@ window.FileReferences=(()=>{
   function options(labels,selected){
     return Object.entries(labels).map(([value,label])=>'<option value="'+value+'"'+
       (value===selected?' selected':'')+'>'+text(label)+'</option>').join('');
+  }
+
+  function keyOptions(counts){
+    const available={...counts};
+    if(state.key&&!Object.hasOwn(available,state.key))available[state.key]=0;
+    const entries=Object.entries(available).map(([key,count])=>({key,count,label:DisplayPreferences.groupLabel(key)}));
+    const unknown=key=>Number(key==='key:missing'||key==='key:unrecognized');
+    entries.sort((a,b)=>unknown(a.key)-unknown(b.key)||a.label.localeCompare(b.label,I18n.language,{numeric:true}));
+    entries.unshift({key:'',label:I18n.t('All keys / unknown'),count:entries.reduce((total,row)=>total+row.count,0)});
+    return entries.map(({key,count,label})=>'<option value="'+esc(key)+'"'+(key===state.key?' selected':'')+'>'+
+      esc(label)+' · '+num(count)+'</option>').join('');
   }
 
   function heading(field,label){
@@ -63,11 +74,12 @@ window.FileReferences=(()=>{
     const size=Number.isSafeInteger(row.size)&&row.size>=0?num(row.size):text('Unknown');
     return '<tr data-reference-track="'+esc(row.id)+'"><td>'+play+'<strong>'+esc(row.title||I18n.t('Untitled'))+'</strong><br>'+
       '<span>'+esc(row.artist||'')+'</span><br><small class="subtle"><bdi>'+esc(row.id)+'</bdi></small>'+
-      (flags?'<div class="reference-row-flags">'+flags+'</div>':'')+action+'</td>'+paths+'<td>'+size+'</td></tr>';
+      (flags?'<div class="reference-row-flags">'+flags+'</div>':'')+action+'</td><td class="reference-key">'+
+      DisplayPreferences.keyBadge(row.tonality)+'</td>'+paths+'<td>'+size+'</td></tr>';
   }
 
   function tableBodies(rows,source){
-    if(!rows.length)return '<tbody><tr><td colspan="5">'+text('No matching references')+'</td></tr></tbody>';
+    if(!rows.length)return '<tbody><tr><td colspan="6">'+text('No matching references')+'</td></tr></tbody>';
     if(state.group_by==='none')return '<tbody>'+rows.map(row=>trackRow(row,source)).join('')+'</tbody>';
     const groups=new Map();
     for(const row of rows){
@@ -78,7 +90,7 @@ window.FileReferences=(()=>{
     return [...groups.values()].map(group=>{
       const {label,translated,count}=group[0].group;
       const title=translated?text(groupValues[label]||'Unknown'):label?esc(label):text('Unknown');
-      return '<tbody><tr class="reference-group-row"><th scope="rowgroup" colspan="5" data-reference-group>'+
+      return '<tbody><tr class="reference-group-row"><th scope="rowgroup" colspan="6" data-reference-group>'+
         '<bdi>'+title+'</bdi> · '+num(count)+' '+text('tracks')+'</th></tr>'+
         group.map(row=>trackRow(row,source)).join('')+'</tbody>';
     }).join('');
@@ -97,19 +109,21 @@ window.FileReferences=(()=>{
     const workspace=source==='workspace';
     const title=workspace?'File references':'Captured file references';
     const action=workspace?'Open Media inventory':'File health';
-    const columns=[['title','Track'],['current_path','Current path'],['original_path','Original path'],['analysis_path','Analysis path']];
+    const pathColumns=[['current_path','Current path'],['original_path','Original path'],['analysis_path','Analysis path']];
     panel.innerHTML='<article class="wide-card"><div class="section-heading"><h2>'+text(title)+'</h2>'+
       '<button type="button" class="button secondary" data-reference-evidence>'+text(action)+'</button></div>'+
       '<form class="native-filter" id="reference-filters"><label>'+text('Quick search')+
       '<input type="search" name="query" value="'+esc(state.q)+'" placeholder="'+text('Search by title, artist, track ID or path')+'"></label>'+
+      '<label>'+text('Quick key filter')+'<select id="reference-key-filter" name="key">'+keyOptions(data.key_counts)+'</select></label>'+
       '<label>'+text('Evidence')+'<select name="mode">'+options(filterLabels,state.mode)+'</select></label>'+
       '<label>'+text('Group by')+'<select name="group_by">'+options(groupLabels,state.group_by)+'</select></label>'+
       CloudAnalysis.control('native-reference-provider',state.provider)+
-      DisplayPreferences.controls({keys:false,unknown:false,sidecars:true})+
+      DisplayPreferences.controls({unknown:false,sidecars:true})+
       '<button type="submit" class="button">'+text('Apply')+'</button></form>'+
       quickFilters(data.counts)+
       '<p class="subtle cloud-analysis-note">'+[I18n.t(CloudAnalysis.note),DisplayPreferences.sidecarNote(data)].filter(Boolean).map(esc).join(' · ')+'</p>'+
-      '<div class="native-table"><table data-sort-scope="server"><thead><tr>'+columns.map(args=>heading(...args)).join('')+
+      '<div class="native-table"><table data-sort-scope="server"><thead><tr>'+heading('title','Track')+
+      '<th scope="col" class="reference-key">'+text('Saved tonality')+'</th>'+pathColumns.map(args=>heading(...args)).join('')+
       '<th scope="col">'+text('Recorded size (bytes)')+'</th></tr></thead>'+tableBodies(data.rows,source)+'</table></div>'+
       pager(data)+'</article>';
     CloudAnalysis.paint(panel.querySelector('[data-cloud-analysis-provider]'),data.cloud.counts);
@@ -117,19 +131,19 @@ window.FileReferences=(()=>{
     const form=panel.querySelector('form');
     function capture(){
       state.q=form.elements.query.value.trim();
+      state.key=form.elements.key.value;
       state.mode=form.elements.mode.value;
       state.group_by=form.elements.group_by.value;
       state.provider=form.elements.provider.value;
       state.offset=0;
     }
-    form.onsubmit=wrap(async event=>{event.preventDefault();capture();await load();panel.querySelector('[type=submit]')?.focus({preventScroll:true});});
+    form.onsubmit=wrap(async event=>{event.preventDefault();capture();await load(ResultNavigation.after(event));});
+    form.elements.key.onchange=wrap(async event=>{capture();await load(ResultNavigation.after(event));});
     for(const button of panel.querySelectorAll('[data-reference-mode]')){
-      button.onclick=wrap(async()=>{
-        const mode=button.dataset.referenceMode;
-        form.elements.mode.value=mode;
+      button.onclick=wrap(async event=>{
+        form.elements.mode.value=button.dataset.referenceMode;
         capture();
-        await load();
-        panel.querySelector('[data-reference-mode="'+mode+'"]')?.focus({preventScroll:true});
+        await load(ResultNavigation.after(event));
       });
     }
     for(const button of panel.querySelectorAll('[data-native-sort]')){
@@ -160,7 +174,7 @@ window.FileReferences=(()=>{
     }
   }
 
-  async function load(){
+  async function load(reveal){
     const host=$('#view-reference');
     setup(host);
     const panel=host.querySelector('.reference-browser');
@@ -170,13 +184,21 @@ window.FileReferences=(()=>{
     if(!source)return;
     if(current!==previousScope){
       state.offset=0;
+      state.key='';
       panel.innerHTML='<p role="status">'+text('Loading')+'</p>';
       previousScope=current;
     }
     panel.setAttribute('aria-busy','true');
     try{
       const data=await api('/api/collection/references?'+new URLSearchParams({source,...state,...DisplayPreferences.args()}));
-      if(request===revision&&current===identity(scope()))render(panel,data,source);
+      if(request===revision&&current===identity(scope())){
+        state.key=data.key;
+        if(data.key_query)state.q='';
+        render(panel,data,source);
+        const results=panel.querySelector('.native-table');
+        ResultNavigation.commit(results,current);
+        reveal?.(results,{reset:true,label:'File references'});
+      }
     }finally{
       if(request===revision)panel.removeAttribute('aria-busy');
     }

@@ -63,14 +63,21 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         assert page.locator('#bubble-filter-form details').count()==0
         expected=['basis','family','genre','tone','colour','usage','search','preparation','bpm-min','bpm-max','min','max','rating-min','from','to']
         assert all(page.locator('#bubble-'+name).count()==1 for name in expected)
-        panel=page.locator('#bubble-filter-panel');panel.locator('summary').click() if not panel.evaluate('node=>node.open') else None
+        panel=page.locator('#bubble-filter-panel')
+        filter_toggle=panel.locator(':scope > summary')
+        if not panel.evaluate('node=>node.open'):
+            filter_toggle.click()
         page.fill('#bubble-search','Synthetic track');page.locator('#bubble-filter-form [type=submit]').click()
         expect(panel).not_to_have_attribute('open','')
         expect(page.locator('#bubble-filter-summary')).to_contain_text('Synthetic track')
-        panel.locator('summary').click();page.fill('#bubble-bpm-min','180');page.fill('#bubble-bpm-max','100')
+        filter_toggle.click();page.fill('#bubble-bpm-min','180');page.fill('#bubble-bpm-max','100')
         with page.expect_response(lambda response:'/api/insights/bubbles?' in response.url and response.status==400):
             page.locator('#bubble-filter-form [type=submit]').click()
         expect(panel).to_have_attribute('open','')
+        range_error=page.locator('#toast')
+        expect(range_error.get_by_role('alert')).to_have_text('Set the minimum to a value no greater than the maximum.')
+        range_error.get_by_role('button',name='Dismiss',exact=True).click()
+        expect(range_error).to_be_hidden()
         page.locator('#bubble-filter-reset').click();expect(panel).not_to_have_attribute('open','')
         page.select_option('#bubble-dimension','tone')
         page.wait_for_function('insightState.bubble.result?.dimension==="tone"')
@@ -97,7 +104,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         assert page.evaluate('insightState.bubble.result.summary.entries')==3
         page.locator('#bubble-reset').click()
         page.wait_for_function('insightState.bubble.result?.context.breadcrumbs.length===0')
-        page.locator('#bubble-filter-panel>summary').click()
+        filter_toggle.click()
         # New input during a pending successful apply must keep the panel expanded.
         page.evaluate('''() => {const form=document.querySelector('#bubble-filter-form');form.requestSubmit();const input=document.querySelector('#bubble-search');input.value='Changed while applying';input.dispatchEvent(new Event('input',{bubbles:true}));}''')
         page.wait_for_function('!document.querySelector("#bubble-filter-form").hasAttribute("aria-busy")')
@@ -109,7 +116,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         assert page.evaluate('insightState.bubble.result.summary.entries')==7
         expect(page.locator('#bubble-filter-feedback')).to_contain_text('Changes not applied')
         page.locator('#bubble-filter-reset').click();expect(panel).not_to_have_attribute('open','')
-        panel.locator('summary').click()
+        filter_toggle.click()
         expect(page.locator('#toast')).to_be_hidden(timeout=12000)
         page.screenshot(path=str(output/'compact-bubble-filters.png'))
         for width in (1440,820,430):
@@ -130,7 +137,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         assert page.locator('#bubble-expanded').evaluate('node=>node.open')
         page.keyboard.press('Escape');page.wait_for_selector('#bubble-expanded',state='hidden')
         expect(page.locator('main>.workspace-toolbar>#collection-navigation')).to_have_count(1)
-        panel.locator('summary').click()
+        filter_toggle.click()
         navigate('statistics');page.wait_for_selector('#genre-histogram .hist-row')
         expect(page.locator('#view-statistics [data-hide-unknown]')).to_be_checked()
         assert page.locator('#release-histogram [data-chart-unknown=true]').count()==0
@@ -154,12 +161,33 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         navigate('tonality');page.wait_for_function('(id)=>insightState.tonal.result?.snapshot.id===id',arg=sid)
         page.select_option('#view-tonality [data-key-notation]','open_key')
         page.wait_for_function('insightState.tonal.result?.key_notation==="open_key"')
-        expect(page.locator('#tonal-keys')).to_contain_text('1m')
+        key_group = page.locator('#tonal-keys [data-key-group="key:9:minor"]')
+        expect(key_group).to_have_text('1m')
+        expect(page.locator('#tonal-tracks [data-key-group="key:9:minor"]')).to_have_count(3)
+        expect(page.locator('#tonal-tracks [data-key-group="key:unrecognized"]')).to_have_text('C/D')
+        expect(page.locator('#tonal-tracks [data-key-group="key:missing"]')).to_have_attribute('data-key-wheel','')
+        for theme in ('light','dark'):
+            page.select_option('#theme',theme)
+            palette=page.locator('#tonal-keys [data-key-wheel]:not([data-key-wheel=""])').evaluate_all(r'''nodes=>{
+                const luminance=color=>color.match(/[\d.]+/g).slice(0,3).map(f=>Number(f)/255)
+                    .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+                    .reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+                return nodes.map(node=>{
+                    const css=getComputedStyle(node),a=luminance(css.color),b=luminance(css.backgroundColor);
+                    return {background:css.backgroundColor,weight:Number(css.fontWeight),contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+                });
+            }''')
+            assert len(palette)==2 and len({item['background'] for item in palette})==2, (theme,palette)
+            assert all(item['weight']>=700 and item['contrast']>=4.5 for item in palette), (theme,palette)
+        page.select_option('#theme','light')
         page.locator('#tonal-tracks [data-insight-open="display-0"]').click();page.wait_for_selector('#track-detail-dialog[open]')
-        expect(page.locator('#track-key-value b')).to_have_text('1m')
+        detail_key = page.locator('#track-key-value .musical-key-badge')
+        expect(detail_key).to_have_text('1m')
+        expect(detail_key).to_have_attribute('data-key-wheel','8')
         page.fill('#track-comment-text','Unsaved local draft')
         page.select_option('#track-key-preferences [data-key-notation]','camelot')
-        expect(page.locator('#track-key-value b')).to_have_text('8A')
+        expect(detail_key).to_have_text('8A')
+        expect(detail_key).to_have_attribute('data-key-wheel','8')
         expect(page.locator('#track-comment-text')).to_have_value('Unsaved local draft')
         assert not page.locator('#track-detail-unlock').is_checked()
         page.locator('#track-detail-dialog .close-dialog').click()
@@ -175,6 +203,13 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
             assert not page.locator('#collection-snapshot-toggle').evaluate('node=>node.open')
             select_collection(page,selector,'snapshot:'+sid if view=='file-health' else sid)
             assert page.locator(selector).count()==1
+            if view=='insights':
+                # The default rotation view excludes saved zero and unknown plays.
+                # Select the full result so all three source aliases are included.
+                page.select_option('#dj-perspective','all')
+                page.wait_for_function('(id)=>insightState.dj.result?.snapshot.id===id && insightState.dj.result.perspective==="all"',arg=sid)
+                badges=page.locator('#dj-tracks [data-key-group="key:9:minor"]')
+                expect(badges).to_have_text(['Am','Am','Am'])
         # A provider-only filter is useful without connecting an account or opening media.
         page.locator('#file-health-scan').click()
         page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("complete")')

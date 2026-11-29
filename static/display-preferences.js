@@ -13,10 +13,27 @@ window.DisplayPreferences=(()=>{
   function group(raw){if(Object.hasOwn(data.keys,raw)||['key:missing','key:unrecognized'].includes(raw))return raw;return keyGroup(raw)||(data.unknown.includes(String(raw??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase())?'key:missing':'key:unrecognized');}
   function key(raw){const identity=keyGroup(raw);return identity?data.keys[identity][state.key_notation]:String(raw??'');}
   function groupLabel(identity){return Object.hasOwn(data.keys,identity)?data.keys[identity][state.key_notation]:text(identity==='key:missing'?'Unknown / not captured':'Unrecognized key');}
+  function badgeLabel(raw,identity){
+    return identity==='key:unrecognized' && raw!==identity?String(raw):groupLabel(identity);
+  }
+  function keyBadge(raw){
+    const identity=group(raw);
+    // A wheel number is stable across notation and is only sourced from the trusted key table.
+    const wheel=Object.hasOwn(data.keys,identity)?data.keys[identity].camelot.slice(0,-1):'';
+    const source=String(raw??'');
+    const title=source && source!==identity?text('Captured:')+' '+source:'';
+    return '<b class="musical-key-badge" data-key-badge="'+esc(source)+'" data-key-group="'+esc(identity)+'" data-key-wheel="'+wheel+'"'+
+      (title?' title="'+esc(title)+'"':'')+'>'+esc(badgeLabel(source,identity))+'</b>';
+  }
   function sync(){
     for(const node of document.querySelectorAll('[data-key-notation]'))node.value=state.key_notation;
     for(const node of document.querySelectorAll('[data-hide-unknown]'))node.checked=state.hide_unknown;
     for(const node of document.querySelectorAll('[data-hide-metadata-sidecars]'))node.checked=state.hide_metadata_sidecars;
+    for(const node of document.querySelectorAll('[data-key-badge]')){
+      const raw=node.dataset.keyBadge,identity=node.dataset.keyGroup;
+      node.textContent=badgeLabel(raw,identity);
+      if(node.hasAttribute('title'))node.title=text('Captured:')+' '+raw;
+    }
   }
   function update(patch){
     if(patch.key_notation!==undefined&&!['alpha','camelot','open_key'].includes(patch.key_notation))return;
@@ -34,5 +51,5 @@ window.DisplayPreferences=(()=>{
     if(event.target.matches('[data-hide-metadata-sidecars]'))update({hide_metadata_sidecars:event.target.checked});
   });
   window.addEventListener('workbench-language',()=>{sync();});
-  return {controls,sync,key,keyGroup,group,groupLabel,update,sidecarNote,get:()=>({...state}),args:()=>({key_notation:state.key_notation,hide_unknown:state.hide_unknown?'1':'0',hide_metadata_sidecars:state.hide_metadata_sidecars?'1':'0'})};
+  return {controls,sync,key,keyGroup,group,groupLabel,keyBadge,update,sidecarNote,get:()=>({...state}),args:()=>({key_notation:state.key_notation,hide_unknown:state.hide_unknown?'1':'0',hide_metadata_sidecars:state.hide_metadata_sidecars?'1':'0'})};
 })();

@@ -10,6 +10,39 @@ window.CollectionStorage = (() => {
       '</span><strong>' + size(row.bytes) + '</strong><small>' + coverage(row.known, row.total) + conflicts + '</small></article>';
   }
 
+  function formats(rows, open) {
+    if (!rows?.length) return '';
+    const body = rows.map(item => {
+      const name = item.format === 'other' ? label('Other') : item.format === 'unknown' ? label('Unknown') : esc(item.format);
+      const missing = item.known < item.total ? '<br><small class="subtle">' + coverage(item.known, item.total) + '</small>' : '';
+      return '<tr data-storage-format="' + esc(item.format) + '"><th scope="row"><bdi>' + name +
+        '</bdi></th><td>' + esc(num(item.total)) + '</td><td>' + size(item.bytes) + missing + '</td></tr>';
+    }).join('');
+    return '<details id="stats-storage-formats"' + (open ? ' open' : '') + '><summary>' +
+      label('Recorded size by format') + '</summary><p class="subtle">' +
+      label('The format uses the recorded path extension or saved format. Totals include entries with known sizes.') +
+      '</p><div class="native-table"><table><thead><tr><th scope="col">' + label('Format') +
+      '</th><th scope="col">' + label('Entries') + '</th><th scope="col">' + label('Recorded total') +
+      '</th></tr></thead><tbody>' + body + '</tbody></table></div></details>';
+  }
+
+  function scanCoverage(observed) {
+    if (!observed.statuses) return '';
+    const statusLabels = {playable: 'Accessible', missing: 'Missing', inaccessible: 'Inaccessible',
+      cloud_only: 'Online-only placeholder', unverified: 'Unverified', unchecked: 'Unchecked'};
+    const actionable = new Set(['playable', 'missing', 'inaccessible', 'cloud_only']);
+    const items = Object.entries(statusLabels).map(([status, title]) => {
+      const count = observed.statuses[status];
+      const text = label(title) + ' · ' + esc(num(count));
+      return count && actionable.has(status)
+        ? '<button type="button" data-storage-status="' + status + '">' + text + '</button>'
+        : '<span>' + text + '</span>';
+    }).join('');
+    return '<div class="file-health-counts" role="group" aria-label="' + label('Scan coverage') + '">' +
+      '<strong>' + label('Scan coverage') + '</strong>' + items + '</div><p class="subtle">' +
+      label('File health applies the status to the full saved source.') + '</p>';
+  }
+
   function measurements(observed) {
     const names = {current: 'Found at current path', alternate: 'Found at an alternate recorded path',
       mapped: 'Found through an audio folder mapping', placeholder: 'Online-only placeholder'};
@@ -23,8 +56,10 @@ window.CollectionStorage = (() => {
         sameEntries + '</td><td>' + mismatches + '</td></tr>';
     }).join('');
     const when = snapshotMoment(new Date(observed.checked_at * 1000).toISOString());
-    return '<p class="subtle">' + label('Last checked') + ' · ' + esc(when) + ' · ' + label('Checked') + ' ' +
+    return '<p class="subtle">' + label('Last checked') + ' · ' + esc(when) + ' · ' +
+      label(observed.state) + ' · ' + label('Checked') + ' ' +
       esc(num(observed.checked)) + ' / ' + esc(num(observed.total)) + '</p>' +
+      scanCoverage(observed) +
       '<div class="native-table"><table><thead><tr><th scope="col">' + label('Location') +
       '</th><th scope="col">' + label('Logical size') + ' · ' + label('Entries') +
       '</th><th scope="col">' + label('Recorded size for these entries') +
@@ -38,6 +73,7 @@ window.CollectionStorage = (() => {
       host.replaceChildren();
       return;
     }
+    const openFormats = host.querySelector('#stats-storage-formats')?.open;
     const observed = storage.observed;
     const messages = {
       workspace: 'Local observations come from the last File health scan. Capture a snapshot to check the loaded workspace.',
@@ -51,12 +87,15 @@ window.CollectionStorage = (() => {
       card('unique-paths', 'Distinct recorded paths', storage.unique_paths) +
       card('cloud', 'Recorded cloud-location size', storage.cloud) +
       card('streaming', 'Streaming references', storage.streaming) + '</div>' +
+      formats(storage.formats, openFormats) +
       (observed.locations ? measurements(observed) : '<p class="subtle">' + label(messages[observed.state]) + '</p>') +
       '<button type="button" class="button secondary small" id="stats-file-health">' + label('File health') + '</button>';
-    host.querySelector('#stats-file-health').onclick = () => {
-      if (source) window.FileHealth?.forSource(source);
-      showView('file-health');
-    };
+    for (const button of host.querySelectorAll('#stats-file-health, [data-storage-status]')) {
+      button.onclick = () => {
+        if (source) window.FileHealth?.forSource(source, {status: button.dataset.storageStatus});
+        showView('file-health');
+      };
+    }
   }
 
   return {render};

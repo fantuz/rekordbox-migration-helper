@@ -75,7 +75,7 @@ window.NativeCollection=(()=>{
         </section>
       </div>`;
   }
-  async function load(){
+  async function load(reveal){
     setup();const panel=$('#view-review .native-collection'),old=$('#view-review .workspace-collection');
     if(!panel)return;
     panel.hidden=!active();old.hidden=active();if(!active())return;
@@ -101,8 +101,9 @@ window.NativeCollection=(()=>{
     const filters=document.createElement('div');filters.className='native-metadata-filters';filters.innerHTML=MetadataFlags.controls(r.flag_counts,values.flag);
     panel.querySelector('.native-review-note').insertAdjacentHTML('beforeend','<p>'+text('Filter groups containing flagged records. Keep all siblings visible for comparison.')+'</p>');
     panel.querySelector('.native-filter').after(filters);
-    filters.querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async()=>{
-      values.flag=button.dataset.metadataFlag;values.offset=0;BrowseState.set('native-zero-filter',values.flag);await load();
+    filters.querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async event=>{
+      values.flag=button.dataset.metadataFlag;values.offset=0;BrowseState.set('native-zero-filter',values.flag);
+      await load(ResultNavigation.after(event));
     }));
     const providerControl=panel.querySelector('[data-cloud-analysis-provider]');CloudAnalysis.paint(providerControl,r.cloud?.counts);
     const display=document.createElement('div');
@@ -123,7 +124,7 @@ window.NativeCollection=(()=>{
       const fields=e.target.elements;
       Object.assign(values,{q:fields.query.value,provider:fields.provider.value,basis:fields.mode.value,
         criterion:fields.criterion.value,review_status:fields.review_status.value,offset:0});
-      await load();
+      await load(ResultNavigation.after(e));
     });
     panel.querySelectorAll('[data-native-sort]').forEach(button=>button.onclick=wrap(async()=>{
       const field=button.dataset.nativeSort;
@@ -136,6 +137,9 @@ window.NativeCollection=(()=>{
     panel.querySelector('[data-native-next]').onclick=wrap(async()=>{values.offset+=50;await load();});
     ReviewWorkspace.refresh(panel.querySelector('.review-workspace'),panel.querySelector('.native-detail'),[],false);
     panel.querySelectorAll('[data-native-group]').forEach(b=>{b.setAttribute('aria-controls','native-review-detail');b.setAttribute('aria-current','false');b.onclick=wrap(()=>detail(b.dataset.nativeGroup,0,b));});
+    const results=panel.querySelector('.native-table');
+    ResultNavigation.commit(results,scope);
+    reveal?.(results,{reset:true,label:'Duplicate review'});
   }
   async function detail(id,offset=0,trigger=null){
     const scope=source(),revision=++revisions.review,basis=state.review.basis;
@@ -148,7 +152,7 @@ window.NativeCollection=(()=>{
     const hadFocus=host.contains(document.activeElement);
     const fields=[['duration','Duration (seconds)'],['size','Recorded size (bytes)'],['rating','Rating'],
       ['play_count','Play count'],['manual_cues','Manual cues'],['auto_cues','Automatic cues'],['isrc','ISRC']];
-    host.innerHTML='<article class="wide-card"><p class="native-review-scope">'+text('Review notes are saved locally. Merging and path edits require the XML + ZIP export workspace.')+'</p><div class="native-compare-records">'+r.rows.map(t=>'<article class="native-compare-record" data-file-track="'+esc(t.id)+'"><header>'+track(t)+'<span class="native-file-status">'+fileBadge('unverified')+'</span>'+MetadataFlags.badges(t)+'</header><dl>'+fields.map(([field,label])=>'<div><dt>'+text(label)+'</dt><dd>'+(field==='rating'?InlineRating.render(t.id,t.rating,scope):esc(t[field] ?? I18n.t('Unknown')))+'</dd></div>').join('')+'</dl><div class="native-record-path"><span>'+text('Current path')+'</span><code>'+esc(t.current_path || '')+'</code></div></article>').join('')+'</div>'+pager('detail',r)+'<div class="native-review-actions"><label>'+text('Review status')+'<select class="native-status">'+Object.entries(labels).map(([v,l])=>'<option value="'+v+'" '+(v===r.review?'selected':'')+'>'+text(l)+'</option>').join('')+'</select></label><button class="button native-save">'+text('Save review')+'</button></div></article>';
+    host.innerHTML='<article class="wide-card"><p class="native-review-scope">'+text('Review notes are saved locally. Merging and path edits require the XML + ZIP export workspace.')+'</p><div class="native-compare-records">'+r.rows.map(t=>'<article class="native-compare-record" data-file-track="'+esc(t.id)+'"><header>'+track(t)+'<span class="native-file-status">'+fileBadge('unverified')+'</span>'+MetadataFlags.badges(t)+'</header><dl>'+fields.map(([field,label])=>'<div><dt>'+text(label)+'</dt><dd>'+(field==='rating'?InlineRating.render(t.id,t.rating,scope):esc(t[field] ?? I18n.t('Unknown')))+'</dd></div>').join('')+(t.tonality?'<div><dt>'+text('Tonality')+'</dt><dd>'+DisplayPreferences.keyBadge(t.tonality)+'</dd></div>':'')+'</dl><div class="native-record-path"><span>'+text('Current path')+'</span><code>'+esc(t.current_path || '')+'</code></div></article>').join('')+'</div>'+pager('detail',r)+'<div class="native-review-actions"><label>'+text('Review status')+'<select class="native-status">'+Object.entries(labels).map(([v,l])=>'<option value="'+v+'" '+(v===r.review?'selected':'')+'>'+text(l)+'</option>').join('')+'</select></label><button class="button native-save">'+text('Save review')+'</button></div></article>';
     host.querySelector('[data-native-prev]').onclick=wrap(()=>detail(id,Math.max(0,offset-50)));
     host.querySelector('[data-native-next]').onclick=wrap(()=>detail(id,offset+50));
     host.querySelector('.native-save').onclick=wrap(async()=>{
@@ -192,7 +196,7 @@ window.NativeCollection=(()=>{
       const card=event.target.closest('[data-file-track]');if(!card || !fileStates.includes(event.detail?.status))return;
       current={...current,[card.dataset.fileTrack]:event.detail.status};paintEvidence();
     });
-    async function loadEvidence(refreshNow=false){
+    async function loadEvidence(refreshNow=false,reveal){
       const ids=r.rows.map(t=>String(t.id));
       if(!ids.length)return;
       refresh.disabled=true;
@@ -209,12 +213,13 @@ window.NativeCollection=(()=>{
         }
         evidence.querySelector('.native-file-summary').innerHTML=fileStates.map(k=>fileBadge(k)+' '+num(counts[k])).join(' · ');
         selector.onchange();
+        reveal?.(cards,{label:'Compare captured records'});
       }catch{
         // Local-only access may be unavailable in a remote browser.
         evidence.querySelector('.native-file-summary').textContent=I18n.t('File evidence unavailable');
       }finally{refresh.disabled=false;}
     }
-    refresh.onclick=wrap(()=>loadEvidence(true));
+    refresh.onclick=wrap(event=>loadEvidence(true,ResultNavigation.after(event)));
     void loadEvidence();
     if(hadFocus)host.querySelector('.review-panel-heading h3').focus({preventScroll:true});
   }

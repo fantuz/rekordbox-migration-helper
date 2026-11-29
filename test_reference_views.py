@@ -115,3 +115,44 @@ class ReferenceViewsTests(unittest.TestCase):
         self.assertEqual(result['rows'][0]['xml_location'], track['xml_location'])
         self.assertEqual(result['rows'][0]['size'], 100000)
         self.assertEqual(session['relocations'], {'a': 'file://localhost/D:/Reviewed/a.mp3'})
+
+    def test_key_filter_canonicalizes_aliases_before_grouping_and_paging(self):
+        aliases = ('A minor', '8A', '1m')
+        tracks = [
+            {'id': str(index), 'title': f'Track {index:03}', 'tonality': aliases[index % len(aliases)],
+             'current_path': f'/Users/DJ/Dropbox/{index}.flac'}
+            for index in range(53)
+        ]
+        tracks.extend([
+            {'id': 'c', 'tonality': 'C major', 'current_path': '/Users/DJ/Google Drive/c.flac'},
+            {'id': 'unknown', 'current_path': '/Music/unknown.mp3'},
+            {'id': 'custom', 'title': 'Key: Literal title', 'tonality': 'nonstandard tag',
+             'current_path': '/Music/custom.mp3'},
+        ])
+        source = self.source(tracks)
+        before = self.store.snapshot(source[9:])
+        result = self.get(source, key='8A', group_by='folder', key_notation='camelot')
+        self.assertEqual(result['key'], 'key:9:minor')
+        self.assertEqual(result['key_counts'],
+                         {'key:9:minor': 53, 'key:0:major': 1, 'key:missing': 1, 'key:unrecognized': 1})
+        self.assertEqual(result['total'], 53)
+        self.assertEqual(result['counts']['all'], 53)
+        self.assertEqual(result['cloud']['counts']['dropbox'], 53)
+        self.assertEqual(result['cloud']['counts']['google_drive'], 0)
+        self.assertEqual(len(result['rows']), 50)
+        self.assertEqual({row['group']['count'] for row in result['rows']}, {53})
+        tail = self.get(source, q='key:Am', group_by='folder', offset=50, key_notation='open_key')
+        self.assertTrue(tail['key_query'])
+        self.assertEqual(tail['key'], result['key'])
+        self.assertEqual([row['id'] for row in tail['rows']], ['50', '51', '52'])
+        self.assertEqual({row['tonality'] for row in tail['rows']}, set(aliases))
+        narrowed = self.get(source, key='8A', q='Track 052', provider='dropbox')
+        self.assertEqual([row['id'] for row in narrowed['rows']], ['52'])
+        self.assertEqual(narrowed['key_counts'], {'key:9:minor': 1})
+        self.assertEqual(self.get(source, key='key:missing')['rows'][0]['id'], 'unknown')
+        self.assertEqual(self.get(source, key='key:unrecognized')['rows'][0]['id'], 'custom')
+        self.assertEqual(self.get(source, q='Key: Literal title')['rows'][0]['id'], 'custom')
+        self.assertEqual(self.store.snapshot(source[9:]), before)
+        invalid = self.client.get('/api/collection/references',
+                                  query_string={'source': source, 'key': 'key:12:minor'})
+        self.assertEqual(invalid.status_code, 400)

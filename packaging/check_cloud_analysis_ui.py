@@ -45,20 +45,31 @@ def check_cloud_analysis_ui(browser,base,store,output):
         expect(page.locator('#stats-cards [data-cloud-provider=google_drive] strong')).to_have_text('1')
         expect(page.locator('[data-storage-card="recorded"] strong')).to_have_text('7 KiB')
         expect(page.locator('[data-storage-card="cloud"] strong')).to_have_text('3 KiB')
+        page.locator('#stats-storage-formats summary').click()
+        expect(page.locator('[data-storage-format="MP3"]')).to_contain_text('7 KiB')
+        expect(page.locator('[data-storage-format="unknown"]')).to_contain_text('0 of 1 entries with size evidence')
         expect(page.locator('[data-storage-location="mapped"]')).to_contain_text('1 / 1')
         expect(page.locator('[data-storage-location="placeholder"]')).to_contain_text('2 KiB')
+        expect(page.locator('#stats-storage .file-health-counts')).to_contain_text('Unchecked · 2')
+        expect(page.locator('[data-storage-status="cloud_only"]')).to_contain_text('Online-only placeholder · 1')
         with page.expect_response(lambda r:'/api/collection/statistics?' in r.url and 'provider=dropbox' in r.url):
             page.select_option('#stats-provider','dropbox')
         expect(page.locator('#stats-cards .stat-card').first.locator('strong')).to_have_text('1')
         expect(page.locator('#stats-provider')).to_have_class('cloud-provider-dropbox')
         expect(page.locator('#genre-histogram')).to_contain_text('House')
         expect(page.locator('[data-storage-card="recorded"] strong')).to_have_text('1 KiB')
+        expect(page.locator('[data-storage-format="MP3"]')).to_be_visible()
+        expect(page.locator('[data-storage-format="MP3"]')).to_contain_text('1 KiB')
+        expect(page.locator('[data-storage-format="unknown"]')).to_have_count(0)
         expect(page.locator('[data-storage-location="placeholder"]')).to_contain_text('Unknown')
         page.screenshot(path=str(output/'cloud-location-statistics.png'))
         with page.expect_response(lambda r:'/api/collection/statistics?' in r.url and 'provider=all' in r.url):
             page.select_option('#stats-provider','all')
-        page.locator('#stats-file-health').click()
+        page.locator('[data-storage-status="cloud_only"]').click()
         expect(page.locator('#file-health-source')).to_have_value(source)
+        expect(page.locator('#file-health-status')).to_have_value('cloud_only')
+        expect(page.locator('#file-health-results [data-file-track]')).to_have_count(1)
+        expect(page.locator('#file-health-results [data-file-track]')).to_have_attribute('data-file-track','drive')
         for view,prefix,state in [('insights','dj','dj'),('bubbles','bubble','bubble'),('tonality','tonal','tonal')]:
             navigate(view)
             page.wait_for_function('(args)=>insightState[args.state].result?.snapshot.id===args.sid',arg={'state':state,'sid':sid})
@@ -94,6 +105,7 @@ def check_cloud_analysis_ui(browser,base,store,output):
         assert store.snapshot(sid)==before
         return {'statistics_provider_counters':True,'statistics_provider_filter':True,'insights_bubbles_tonality_filters':True,
                 'native_group_keeps_all_siblings':True,'references_unknown_filter':True,
-                'storage_evidence_and_file_health_link':True,'cloud_queries_and_downloads':0,'source_preserved':True}
+                'storage_formats_and_scan_coverage':True,'storage_evidence_and_file_health_link':True,
+                'cloud_queries_and_downloads':0,'source_preserved':True}
     finally:
         context.close()

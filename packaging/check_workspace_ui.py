@@ -8,6 +8,28 @@ from check_duplicate_review_ui import check_duplicate_review_ui
 from check_track_details_ui import check_track_details_ui
 
 
+def check_workspace_contrast(page):
+    return page.locator('#stats-apply').evaluate('''button=>{
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext('2d');
+        function luminance(color){
+            context.clearRect(0,0,1,1);
+            context.fillStyle = color;
+            context.fillRect(0,0,1,1);
+            const [r,g,b] = [...context.getImageData(0,0,1,1).data].slice(0,3).map(channel=>{
+                const value = channel / 255;
+                return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+            });
+            return .2126*r + .7152*g + .0722*b;
+        }
+        const style = getComputedStyle(button);
+        const a = luminance(style.color);
+        const b = luminance(style.backgroundColor);
+        return (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
+    }''')
+
+
 def check_workspace_ui(browser,page,base,sid,output,offline):
     with urllib.request.urlopen(base+'/api/lab') as response:lab=json.load(response)
     page.select_option('#language','en');page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"')
@@ -17,6 +39,8 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
     assert local.inner_text()=='Use local library'
     for theme in ('light','dark'):
         page.select_option('#theme',theme)
+        assert check_workspace_contrast(page)>=4.5,theme
+        assert page.locator('.sidebar').evaluate('(el)=>getComputedStyle(el).backgroundColor!==getComputedStyle(document.body).backgroundColor')
         assert local.evaluate('(el)=>getComputedStyle(el).backgroundColor!==getComputedStyle(document.body).backgroundColor')
         page.screenshot(path=str(output/('local-library-entry-'+theme+'.png')))
     local.click();assert page.locator('#view-analyzer').is_visible()
@@ -95,7 +119,13 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
     page.locator('#bubble-empty [data-insight-capture]').click()
     page.wait_for_selector('#preparation-dialog[open]')
     page.locator('#preparation-form button[type="submit"]').click();page.wait_for_selector('#progress[open]')
-    box=page.locator('#progress').bounding_box()
+    box=page.locator('#progress').evaluate('''node=>{
+        const {x,y,width,height} = node.getBoundingClientRect();
+        const feedback = node.querySelector('#request-activity:not([hidden])');
+        const added = feedback ? feedback.getBoundingClientRect().height +
+            parseFloat(getComputedStyle(feedback).marginBlockStart) : 0;
+        return {x,y,width,height:height-added};
+    }''')
     viewport=page.evaluate('({width:document.documentElement.clientWidth,height:document.documentElement.clientHeight,left:document.documentElement.getBoundingClientRect().left})')
     assert abs(box['x']+box['width']/2-viewport['left']-viewport['width']/2)<3
     assert abs(box['y']+box['height']/2-viewport['height']/2)<3

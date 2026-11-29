@@ -177,7 +177,8 @@ def register(owner):
     def cloud_context():return cloud_analysis.context(owner,request.args.get('source',''))
     def cloud_signature():return cloud_analysis.signature(cloud_context())
     def statistics_signature():
-        return [cloud_signature(), collection_storage.observation_signature(owner, request.args.get('source',''))]
+        return ['storage-formats-and-coverage-v1', cloud_signature(),
+                collection_storage.observation_signature(owner, request.args.get('source',''))]
 
     @app.get('/api/collection/statistics')
     @cached_collection(owner,vary=statistics_signature)
@@ -270,28 +271,36 @@ def register(owner):
         return jsonify(saved=True, source_writes=False)
 
     @app.get('/api/collection/references')
-    @cached_collection(owner, vary=lambda: ['reference-groups-v1', cloud_signature()])
+    @cached_collection(owner, vary=lambda: ['reference-groups-v2', cloud_signature()])
     def collection_references():
+        import key_notation
         from reference_views import group_references, reference_rows
 
         key, snapshot = source()
         mode = request.args.get('mode', 'all')
         grouping = request.args.get('group_by', 'none')
-        query = normalized(request.args.get('q', '')).replace('\\', '/')
+        raw_query = request.args.get('q', '').strip()
+        prefix, _, value = raw_query.partition(':')
+        shortcut = key_notation.parse(value) if prefix.casefold() == 'key' else None
+        selected_key = shortcut or request.args.get('key', '')
+        if selected_key:
+            selected_key = key_notation.selected_group(selected_key)
+        query = normalized('' if shortcut else raw_query).replace('\\', '/')
         fields = ('id', 'title', 'artist', 'current_path', 'original_path', 'analysis_path', 'xml_location')
 
         def search(track):
             return not query or query in normalized(' '.join(str(track.get(field) or '') for field in fields)).replace('\\', '/')
 
-        rows, counts, sidecars, cloud = reference_rows(
+        rows, counts, sidecars, cloud, key_counts = reference_rows(
             snapshot, search, mode, grouping, request.args.get('provider', 'all'),
-            cloud_context(), request.args.get('hide_metadata_sidecars', False)
+            cloud_context(), request.args.get('hide_metadata_sidecars', False), selected_key
         )
         sorting = request.args.get('sort', 'title')
         direction = request.args.get('direction', 'asc')
         rows = group_references(sort_collection_rows(rows, 'references', sorting, direction), grouping)
         return jsonify(source=key, **page(rows), sidecars=sidecars, sort=sorting, direction=direction,
                        mode=mode, group_by=grouping, counts=counts, tracks=len(rows),
+                       key=selected_key, key_counts=key_counts, key_query=bool(shortcut),
                        source_tracks=len(snapshot['tracks']), cloud=cloud,
                        changed=sum('changed' in row['flags'] for row in rows),
                        missing_path=sum('missing_path' in row['flags'] for row in rows),

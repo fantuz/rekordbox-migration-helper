@@ -26,6 +26,11 @@ Playlist membership is a separate capability from playlist ordering. If a native
   and differing path platforms. Group the filtered results by folder, volume,
   extension, cloud location or platform. Use File Health to check actual availability.
 
+Choose a counted **Quick key filter** in File References or enter a standalone
+`key:8A` or `key:Am` in Quick Search. Both select the saved A minor group. You
+can then combine that key with text, evidence or provider filters. Key badges use
+the selected notation, with text labels for unknown and unrecognized values.
+
 The **Save a snapshot for insight tools** button creates a retained snapshot from
 the selected source and selects it in the shared header. This is an explicit action,
 not a new snapshot created on every visit. Merging and staging path changes for a
@@ -44,6 +49,11 @@ and through a mapping. Compare recorded and measured totals for the same observe
 records, and use the size mismatch count to decide what to inspect. Reachable
 files and placeholders contribute their observed logical sizes. Previously
 saved scans may need refreshing to supply the path origin and byte evidence.
+
+Expand **Recorded size by format** to see entry counts and known sizes for the
+current statistics filters. **Scan coverage** breaks down the last scan by
+status, including entries still unchecked. Choose a linked status to open
+that filter in File Health for the full saved source.
 
 Cloud-referenced totals sum the known recorded sizes of tracks with provider
 path hints. A record with multiple provider hints counts once in that subtotal.
