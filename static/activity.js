@@ -87,6 +87,8 @@ window.Activity=(()=>{
     overlayFocus=document.activeElement;
     overlay.hidden=false;
     overlay.showModal();
+    overlay.style.setProperty('--progress-opening-top',overlay.getBoundingClientRect().top+'px');
+    overlay.dataset.positioned='true';
     locked=[...document.querySelectorAll('body > main, body > .sidebar')].filter(node=>!node.inert);
     for(const node of locked)node.inert=true;
     document.documentElement.dataset.operationBusy='true';
@@ -99,6 +101,8 @@ window.Activity=(()=>{
     locked=[];
     if(wasOpen)overlay.close();
     overlay.hidden=true;
+    delete overlay.dataset.positioned;
+    overlay.style.removeProperty('--progress-opening-top');
     document.documentElement.dataset.operationBusy='false';
     if(wasOpen && restore)focusIfVisible(overlayFocus);
     overlayFocus=null;

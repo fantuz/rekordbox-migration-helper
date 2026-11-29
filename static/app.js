@@ -126,11 +126,11 @@ function progress(n, text, cancel, cloud=null, cancelRequested=false) {
   const measured=window.CloudOperations?.render(progressCancelling&&cloud?{...cloud,phase:cancellingLabel}:cloud);
   const value=measured?measured.percent:Number.isFinite(n)?Math.max(0,Math.min(100,n)):null;
   cancelButton.hidden=!progressCancel;
-  Activity.openProgress();
   const label=measured?measured.label:progressCancelling?I18n.t(cancellingLabel):text;
   if($("#progress-label").textContent!==label)$("#progress-label").textContent=label;
   $("#progress-percent").textContent=value===null?'—':I18n.number(measured?Math.floor(value):Math.round(value))+'%';
   if(value===null)$("#progress-bar").removeAttribute('value');else $("#progress-bar").value=value;
+  Activity.openProgress();
   Activity.progress(value,measured?measured.activity:label);
 }
 function finishProgress(){

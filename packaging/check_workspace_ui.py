@@ -119,7 +119,13 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
     page.locator('#bubble-empty [data-insight-capture]').click()
     page.wait_for_selector('#preparation-dialog[open]')
     page.locator('#preparation-form button[type="submit"]').click();page.wait_for_selector('#progress[open]')
-    box=page.locator('#progress').bounding_box()
+    box=page.locator('#progress').evaluate('''node=>{
+        const {x,y,width,height} = node.getBoundingClientRect();
+        const feedback = node.querySelector('#request-activity:not([hidden])');
+        const added = feedback ? feedback.getBoundingClientRect().height +
+            parseFloat(getComputedStyle(feedback).marginBlockStart) : 0;
+        return {x,y,width,height:height-added};
+    }''')
     viewport=page.evaluate('({width:document.documentElement.clientWidth,height:document.documentElement.clientHeight,left:document.documentElement.getBoundingClientRect().left})')
     assert abs(box['x']+box['width']/2-viewport['left']-viewport['width']/2)<3
     assert abs(box['y']+box['height']/2-viewport['height']/2)<3

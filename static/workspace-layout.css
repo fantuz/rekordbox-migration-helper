@@ -20,7 +20,12 @@ dialog #request-activity{position:static;width:100%;max-width:100%;margin-top:16
 
 html[data-operation-busy=true]{overflow:hidden;overscroll-behavior:none}
 html[data-operation-busy=true] body > :is(main,.sidebar){pointer-events:none;user-select:none}
-.operation-progress{box-sizing:border-box;max-height:min(85vh,calc(100dvh - 26px));overscroll-behavior:contain}
+.operation-progress{box-sizing:border-box;max-height:min(85vh,calc(100dvh - 26px));
+  overscroll-behavior:contain;scrollbar-gutter:stable both-edges}
+/* Centre the initial dialog and grow beneath its controls as feedback arrives. */
+.operation-progress[data-positioned]{--progress-inset:clamp(8px,var(--progress-opening-top),max(8px,calc(100dvh - 230px)));
+  inset-block:var(--progress-inset) auto;margin-block:0;
+  max-height:min(85vh,calc(100dvh - var(--progress-inset) - 12px))}
 .operation-progress::backdrop{background:#070d16d9;backdrop-filter:blur(5px)}
 [data-theme=light] .operation-progress::backdrop{background:#162338bf}
 @media(prefers-reduced-motion:no-preference){

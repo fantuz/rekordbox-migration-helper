@@ -88,6 +88,7 @@ def check_activity_ui(browser,base,output):
                 if(++cancelAttempts===1)throw Activity.failure('/api/tasks/synthetic/cancel','POST','response',503);
                 finishProgress();
             });
+            window.cancelBeforeWait=document.querySelector('#progress-cancel').getBoundingClientRect().top;
         }''')
         assert page.evaluate('document.querySelector("main").inert && document.querySelector(".sidebar").inert')
         page.evaluate('document.querySelector("#theme").focus()')
@@ -101,13 +102,17 @@ def check_activity_ui(browser,base,output):
         page.keyboard.press('Tab')
         assert page.evaluate('document.querySelector("#progress").contains(document.activeElement)')
         cancel=page.locator('#progress-cancel')
+        expect(page.locator('#progress #request-activity strong')).to_have_text('Waiting…')
+        assert cancel.evaluate('e=>Math.abs(e.getBoundingClientRect().top-window.cancelBeforeWait)<1')
         cancel.click()
+        page.wait_for_function('window.cancelAttempts===1')
         failure=page.locator('#progress #toast')
         expect(failure).to_contain_text('Operation failed')
         expect(cancel).to_be_enabled()
         expect(page.locator('#progress-bar')).to_have_attribute('value','35')
         failure.get_by_role('button',name='Dismiss').click()
         cancel.click()
+        page.wait_for_function('window.cancelAttempts===2')
         expect(page.locator('#progress')).to_be_hidden()
         assert page.evaluate('!document.querySelector("main").inert && !document.querySelector(".sidebar").inert')
         assert page.evaluate('document.activeElement.id==="theme"')

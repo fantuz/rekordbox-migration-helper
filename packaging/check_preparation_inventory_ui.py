@@ -90,7 +90,7 @@ def check_preparation_inventory_ui(browser, base, store, root, output):
         for code in LANGUAGES:
             page.select_option('#language', code)
             page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"')
-            expect(page.locator('#view-start .eyebrow')).to_have_text(messages[code]['Workflow map'])
+            expect(page.locator('#page-title')).to_have_text(messages[code]['Workflow map'])
         page.select_option('#language', 'en')
         page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"')
         page.set_viewport_size({'width':390, 'height':900})
