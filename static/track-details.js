@@ -91,8 +91,8 @@ async function openTrackDetails(snapshot,trackId){
   const record=await api('/api/lab/track?'+new URLSearchParams({snapshot,track_id:trackId}));
   if(revision!==trackDetailRevision)return;
   const s=trackDetailState={snapshot,trackId,record,saving:false};const t=record.original;
-  $('#track-detail-title').innerHTML='<span class="track-cell-line">'+TrackPlayback.button(snapshot,trackId)+
-    '<bdi class="track-cell-title">'+esc(t.title || I18n.t("Untitled track"))+'</bdi></span>';
+  $('#track-detail-title').innerHTML=TrackPlayback.button(snapshot,trackId)+
+    '<bdi class="track-cell-title">'+esc(t.title || I18n.t("Untitled track"))+'</bdi>';
   $('#track-detail-scope').textContent=record.snapshot_label+' · '+record.scope+' · '+(record.scope.startsWith('session:')?I18n.t("Working edits attach to prepared XML/ZIP copies from this workspace."):I18n.t("Source-snapshot edits remain local to this scope; they do not attach to a different XML/ZIP workspace."));
   const unknown=I18n.t('Unknown');
   const metadata=[
