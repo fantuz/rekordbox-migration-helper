@@ -125,6 +125,7 @@ window.Activity=(()=>{
     clearTimeout(toastTimer);
     const focus=restore && toast.contains(document.activeElement);
     toast.hidden=true;
+    if(toast.parentElement!==document.body)document.body.append(toast);
     if(focus)focusIfVisible(toastFocus);
   }
   function notify(value,error,origin){

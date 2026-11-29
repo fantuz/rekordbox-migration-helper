@@ -63,11 +63,14 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         assert page.locator('#bubble-filter-form details').count()==0
         expected=['basis','family','genre','tone','colour','usage','search','preparation','bpm-min','bpm-max','min','max','rating-min','from','to']
         assert all(page.locator('#bubble-'+name).count()==1 for name in expected)
-        panel=page.locator('#bubble-filter-panel');panel.locator('summary').click() if not panel.evaluate('node=>node.open') else None
+        panel=page.locator('#bubble-filter-panel')
+        filter_toggle=panel.locator(':scope > summary')
+        if not panel.evaluate('node=>node.open'):
+            filter_toggle.click()
         page.fill('#bubble-search','Synthetic track');page.locator('#bubble-filter-form [type=submit]').click()
         expect(panel).not_to_have_attribute('open','')
         expect(page.locator('#bubble-filter-summary')).to_contain_text('Synthetic track')
-        panel.locator('summary').click();page.fill('#bubble-bpm-min','180');page.fill('#bubble-bpm-max','100')
+        filter_toggle.click();page.fill('#bubble-bpm-min','180');page.fill('#bubble-bpm-max','100')
         with page.expect_response(lambda response:'/api/insights/bubbles?' in response.url and response.status==400):
             page.locator('#bubble-filter-form [type=submit]').click()
         expect(panel).to_have_attribute('open','')
@@ -101,7 +104,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         assert page.evaluate('insightState.bubble.result.summary.entries')==3
         page.locator('#bubble-reset').click()
         page.wait_for_function('insightState.bubble.result?.context.breadcrumbs.length===0')
-        page.locator('#bubble-filter-panel>summary').click()
+        filter_toggle.click()
         # New input during a pending successful apply must keep the panel expanded.
         page.evaluate('''() => {const form=document.querySelector('#bubble-filter-form');form.requestSubmit();const input=document.querySelector('#bubble-search');input.value='Changed while applying';input.dispatchEvent(new Event('input',{bubbles:true}));}''')
         page.wait_for_function('!document.querySelector("#bubble-filter-form").hasAttribute("aria-busy")')
@@ -113,7 +116,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         assert page.evaluate('insightState.bubble.result.summary.entries')==7
         expect(page.locator('#bubble-filter-feedback')).to_contain_text('Changes not applied')
         page.locator('#bubble-filter-reset').click();expect(panel).not_to_have_attribute('open','')
-        panel.locator('summary').click()
+        filter_toggle.click()
         expect(page.locator('#toast')).to_be_hidden(timeout=12000)
         page.screenshot(path=str(output/'compact-bubble-filters.png'))
         for width in (1440,820,430):
@@ -134,7 +137,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         assert page.locator('#bubble-expanded').evaluate('node=>node.open')
         page.keyboard.press('Escape');page.wait_for_selector('#bubble-expanded',state='hidden')
         expect(page.locator('main>.workspace-toolbar>#collection-navigation')).to_have_count(1)
-        panel.locator('summary').click()
+        filter_toggle.click()
         navigate('statistics');page.wait_for_selector('#genre-histogram .hist-row')
         expect(page.locator('#view-statistics [data-hide-unknown]')).to_be_checked()
         assert page.locator('#release-histogram [data-chart-unknown=true]').count()==0
