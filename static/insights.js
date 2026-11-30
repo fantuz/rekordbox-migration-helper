@@ -60,7 +60,7 @@ for(const prefix of ['dj','bubble','tonal']){
   $('#'+prefix+'-filter-reset').onclick=wrap(async event=>{$('#'+prefix+'-filter-form').reset();insightBasisControls(prefix);if(prefix==='tonal')updateTonalMatching();window.BrowseState?.remember();await applyInsightFilters(prefix,true,ResultNavigation.after(event));});
   $('#'+prefix+'-basis').onchange=()=>insightBasisControls(prefix);
   $('#'+prefix+'-family').onchange=()=>{$('#'+prefix+'-genre').value='';};
-  $('#'+prefix+'-snapshot').onchange=wrap(async()=>{insightLastSnapshot=$('#'+prefix+'-snapshot').value;await insightSnapshotOptions(prefix);await applyInsightFilters(prefix);});
+  $('#'+prefix+'-snapshot').onchange=wrap(async()=>{insightLastSnapshot=$('#'+prefix+'-snapshot').value;if(await insightSnapshotOptions(prefix)!==false)await applyInsightFilters(prefix);});
 }
 $('#tonal-tone').onchange=updateTonalMatching;
 
@@ -165,7 +165,17 @@ async function insightSnapshotOptions(prefix,{restore=true}={}){
   }
 }
 async function loadDJInsights(){if(await insightSource('dj')!==false)await loadDJData();}
-async function loadBubbleExplorer(){if(await insightSource('bubble')!==false)await loadBubbleData();}
+async function loadBubbleExplorer(){
+  if($('#view-bubbles').hidden)return;
+  document.addEventListener('mousemove',inspectBubblePointer,{passive:true});
+  if(await insightSource('bubble')!==false)await loadBubbleData();
+}
+function suspendBubbleExplorer(){
+  const state=insightState.bubble;
+  state.revision++;state.sourceRevision=(state.sourceRevision || 0)+1;state.optionsRevision=(state.optionsRevision || 0)+1;
+  document.removeEventListener('mousemove',inspectBubblePointer);
+  bubbleLoading();
+}
 async function loadTonalityInsights(anchor){
   const focused=document.activeElement;
   if(anchor)insightState.tonal.revision++;
@@ -220,7 +230,7 @@ async function applyInsightFilters(prefix,collapse=false,reveal){
     state.path=[];state.groupOffset=0;$('#bubble-track-detail').hidden=true;
     form.setAttribute('aria-busy','true');submit.disabled=true;$('#bubble-filter-feedback').textContent=I18n.t('Applying filters…');
     try{
-      const applied=await loadBubbleData();
+      const applied=await loadBubbleData({apply:true});
       if(collapse&&applied&&JSON.stringify(bubbleFilterValues())===values){
         $('#bubble-filter-panel').open=false;
         $('#bubble-filter-panel>summary').focus({preventScroll:true});
@@ -340,7 +350,9 @@ function bubbleSourceAvailability(available){
   if($('#bubble-empty'))$('#bubble-empty').hidden=available;
 }
 function bubblePlaceholder(message,state){
+  invalidateBubbleLabels();
   const svg=$('#library-bubbles');svg.replaceChildren();svg.setAttribute('viewBox','0 0 940 680');svg.dataset.state=state;
+  if(!message)return;
   const text=svgNode('text',{x:470,y:320,'text-anchor':'middle',fill:'currentColor','font-size':20});
   bubbleLabelLines(message,65).forEach((line,i)=>{const span=svgNode('tspan',{x:470,dy:i?'1.3em':0});span.textContent=line;text.append(span);});
   svg.append(text);
@@ -350,30 +362,93 @@ bubbleDimensionOptions();bubbleSourceAvailability(false);
 $('#bubble-choose-source')?.addEventListener('click',()=>{
   const group=$('#collection-snapshot-toggle');if(group)group.open=true;const select=$('#bubble-snapshot');select.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});select.focus({preventScroll:true});
 });
-async function loadBubbleData({applied=false}={}){
-  const state=insightState.bubble,revision=++state.revision;
-  bubbleDimensionOptions();bubbleSourceAvailability(Boolean(state.options));
-  if(!state.options){state.result=null;$('#bubble-evidence').textContent=I18n.t("Save or choose a collection snapshot to draw the map.");$('#bubble-svg').disabled=true;const svg=$('#library-bubbles');svg.replaceChildren();svg.setAttribute('viewBox','0 0 940 680');svg.dataset.state='no-source';for(const id of ['bubble-groups','bubble-summary','bubble-tracks','bubble-breadcrumbs','bubble-group-count','bubble-track-count','bubble-selected','bubble-map-note','bubble-color-note','bubble-key-sources'])$('#'+id).innerHTML='';for(const id of ['bubble-groups-prev','bubble-groups-next','bubble-tracks-prev','bubble-tracks-next'])$('#'+id).disabled=true;$('#bubble-csv').hidden=true;$('#bubble-colour-meanings').hidden=true;return;}
-  const filterValues=applied&&state.appliedFilters?state.appliedFilters:bubbleFilterValues(),args=insightArgs('bubble',filterValues);$('#library-bubbles').setAttribute('aria-busy','true');$('#bubble-groups').classList.add('insight-loading');$('#bubble-svg').disabled=true;
-  state.result=null;
-  bubblePlaceholder(I18n.t('Loading'),'loading');
+function bubbleLoading(map=false,table=false){
+  const state=insightState.bubble,svg=$('#library-bubbles'),tracks=$('#bubble-tracks'),waiting=map||table;
+  for(const [node,active] of [[svg,map],[tracks,table]]){
+    if(active)node.setAttribute('aria-busy','true');else node.removeAttribute('aria-busy');
+    node.classList.toggle('insight-loading',active);
+  }
+  $('#bubble-groups').classList.toggle('insight-loading',map);
+  const result=state.result,page=state.trackPage;
+  for(const id of ['bubble-dimension','bubble-metric','bubble-colour-cloud','bubble-reset'])$('#'+id).disabled=waiting || !state.options;
+  $('#bubble-groups-prev').disabled=waiting || !result?.group_offset;
+  $('#bubble-groups-next').disabled=waiting || !result || result.group_offset+60>=result.groups_total;
+  $('#bubble-tracks-prev').disabled=waiting || !page?.offset;
+  $('#bubble-tracks-next').disabled=waiting || !page || page.offset+50>=page.total;
+  $('#bubble-svg').disabled=map || !result?.groups.length;
+}
+function clearBubbleResults(status,evidence){
+  const state=insightState.bubble;state.result=null;state.trackPage=null;
+  bubbleNodes=[];bubbleButtons=[];bubbleSelection=-1;
+  bubblePlaceholder(status==='error'?I18n.t('The action could not be completed'):null,status);
+  for(const id of ['bubble-groups','bubble-summary','bubble-tracks','bubble-breadcrumbs','bubble-group-count','bubble-track-count','bubble-selected','bubble-map-note','bubble-color-note','bubble-key-sources','bubble-provider'])$('#'+id).replaceChildren();
+  $('#bubble-evidence').textContent=evidence;
+  $('#bubble-csv').hidden=true;$('#bubble-csv').removeAttribute('href');$('#bubble-colour-meanings').hidden=true;
+}
+function renderBubbleTrackPage(tracks,args){
+  const state=insightState.bubble;
+  state.offset=tracks.offset;
+  state.trackPage={offset:tracks.offset,total:tracks.total};
+  renderInsightTracks('bubble',tracks,args.snapshot,()=>loadBubbleData({part:'tracks',page:0}));
+  $('#bubble-track-count').textContent=num(tracks.total)+' '+I18n.t('entries')+' · '+
+    (tracks.total?num(tracks.offset+1)+'–'+num(Math.min(tracks.offset+50,tracks.total)):'0');
+  $('#bubble-csv').hidden=false;$('#bubble-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(args);
+}
+async function loadBubbleData({apply=false,part='all',page}={}){
+  const state=insightState.bubble,snapshot=$('#bubble-snapshot').value;
+  if($('#view-bubbles').hidden || (state.options && state.options.snapshot.id!==snapshot))return false;
+  const revision=++state.revision;
+  bubbleSourceAvailability(Boolean(state.options));
+  if(!state.options){
+    state.appliedSnapshot=null;
+    clearBubbleResults('no-source',I18n.t("Save or choose a collection snapshot to draw the map."));
+    bubbleLoading();return false;
+  }
+  const sourceChanged=state.appliedSnapshot!==snapshot;
+  if(sourceChanged){state.path=[];state.offset=0;state.groupOffset=0;}
+  const map=part!=='tracks' || sourceChanged || !state.result;
+  const table=part!=='groups' || sourceChanged || !state.trackPage;
+  if(map)bubbleDimensionOptions();
+  const filterValues=apply || sourceChanged || !state.appliedFilters?bubbleFilterValues():state.appliedFilters;
+  const args=insightArgs('bubble',filterValues),groupOffset=part==='groups'?page??state.groupOffset:state.groupOffset;
+  const offset=part==='tracks'?page??state.offset:state.offset;
+  const current=()=>revision===state.revision && snapshot===$('#bubble-snapshot').value && !$('#view-bubbles').hidden;
+  bubbleLoading(map,table);
+  if(map){
+    if(!state.result)bubblePlaceholder(I18n.t('Loading'),'loading');
+    else $('#library-bubbles').dataset.state='loading';
+    state.result=null;
+  }
   try{
-    const [r,tracks]=await Promise.all([api('/api/insights/bubbles?'+new URLSearchParams({...args,dimension:state.dimension,metric:$('#bubble-metric').value,group_offset:state.groupOffset})),api('/api/insights/tracks?'+new URLSearchParams({...args,offset:state.offset}))]);
-    if(revision!==state.revision)return false;state.result=r;
-    state.appliedFilters=filterValues;bubbleFilterSummary(filterValues);
-    CloudAnalysis.paint($('#bubble-provider'),r.context.provider_counts);$('#bubble-summary').innerHTML=insightCards(r.summary,true);$('#bubble-evidence').textContent=insightEvidence(r.context);
-    renderBubbleBreadcrumbs(r.context.breadcrumbs);renderColourLegend();renderBubbleMap();
-    renderInsightTracks('bubble',tracks,args.snapshot,()=>loadBubbleData({applied:true}));
-    $('#bubble-track-count').textContent=num(tracks.total)+(" "+I18n.t("entries")+" \u00b7 ")+(tracks.total?num(state.offset+1)+'–'+num(Math.min(state.offset+50,tracks.total)):'0');
-    $('#bubble-tracks-prev').disabled=!state.offset;$('#bubble-tracks-next').disabled=state.offset+50>=tracks.total;
-    $('#bubble-csv').hidden=false;$('#bubble-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(args);
-    $('#bubble-key-sources').innerHTML=r.dimension==='tone'?keySourceSummary(r.key_source_counts):'';
-    ResultNavigation.commit($('#library-bubbles').closest('figure'),args.snapshot);
+    const mapArgs={...args,dimension:state.dimension,metric:$('#bubble-metric').value,group_offset:groupOffset};
+    const [r,tracks]=await Promise.all([
+      map?api('/api/insights/bubbles?'+new URLSearchParams(mapArgs),{feedback:false}):null,
+      table?api('/api/insights/tracks?'+new URLSearchParams({...args,offset,presentation:'bubbles'}),{feedback:false}):null
+    ]);
+    if(!current())return false;
+    state.appliedSnapshot=snapshot;state.appliedFilters=filterValues;
+    if(part==='all' || sourceChanged)bubbleFilterSummary(filterValues);
+    if(r){
+      state.result=r;state.groupOffset=r.group_offset;
+      if(table || !state.trackPage){
+        CloudAnalysis.paint($('#bubble-provider'),r.context.provider_counts);
+        $('#bubble-summary').innerHTML=insightCards(r.summary,true);
+        $('#bubble-evidence').textContent=insightEvidence(r.context);
+        renderBubbleBreadcrumbs(r.context.breadcrumbs);
+        renderColourLegend();
+      }else renderColourLegend(false);
+      renderBubbleMap();
+      $('#bubble-key-sources').innerHTML=r.dimension==='tone'?keySourceSummary(r.key_source_counts):'';
+      ResultNavigation.commit($('#library-bubbles').closest('figure'),snapshot);
+    }
+    if(tracks)renderBubbleTrackPage(tracks,args);
     return true;
   }catch(error){
-    if(revision===state.revision){state.result=null;$('#bubble-groups').replaceChildren();$('#bubble-selected').replaceChildren();bubblePlaceholder(I18n.t('The action could not be completed'),'error');}
+    if(!current())return false;
+    if(map)clearBubbleResults('error','');
+    bubbleFilterSummary(state.appliedFilters);
     throw error;
-  }finally{if(revision===state.revision){$('#library-bubbles').removeAttribute('aria-busy');$('#bubble-groups').classList.remove('insight-loading');}}
+  }finally{if(revision===state.revision)bubbleLoading();}
 }
 
 function renderBubbleBreadcrumbs(crumbs){
@@ -394,23 +469,28 @@ function renderBubbleBreadcrumbs(crumbs){
   });
 }
 const bubblePalette=['#a8d9d0','#b8d8ee','#c7d3f0','#c2e2bd','#b9dfe6','#d7c9ed','#9fcedf','#ccded0','#bed0e1','#b5d4bf'];
-function bubbleColor(group){
-  const mode=$('#bubble-color').value;
+function bubbleColor(group,mode=$('#bubble-color').value){
   if(mode==='saved')return group.color_hex || '#d7e1e8';
   if(mode==='preparation')return group.manual_cue_percent===null?'#d7e1e8':group.manual_cue_percent>=75?'#9fd5c5':group.manual_cue_percent>=25?'#b9ddec':'#d1e1f3';
   if(mode==='rating')return group.mean_personal_rating===null?'#d7e1e8':group.mean_personal_rating>=4?'#a6d9c7':group.mean_personal_rating>=2?'#bad7ed':'#d1cae6';
   let h=2166136261;for(const c of group.key || group.label)h=Math.imul(h^c.charCodeAt(0),16777619);return bubblePalette[(h>>>0)%bubblePalette.length];
 }
-function bubbleTextColor(group){
-  if($('#bubble-color').value!=='saved')return '#17344c';
-  const hex=bubbleColor(group).replace('#',''),values=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+function bubbleTextColor(group,mode=$('#bubble-color').value,fill){
+  if(mode!=='saved')return '#17344c';
+  const hex=(fill ?? bubbleColor(group,mode)).slice(1),values=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
   const luminance=values[0]*.2126+values[1]*.7152+values[2]*.0722;
   return (luminance+.05)/.05>=1.05/(luminance+.05)?'#000000':'#ffffff';
 }
 function bubbleWeight(value,metric){return metric==='duration'?(value<3600?num(Math.round(value/60))+' min':num(Math.round(value/360)/10)+' h'):num(value);}
-function bubbleSelected(group){
-  const r=insightState.bubble.result,index=r.groups.indexOf(group);
-  for(const item of $$('#library-bubbles [data-bubble-index], #bubble-groups [data-bubble-index]'))item.classList.toggle('is-selected',Number(item.dataset.bubbleIndex)===index);
+let bubbleNodes=[],bubbleButtons=[],bubbleSelection=-1;
+function bubbleSelected(index){
+  const r=insightState.bubble.result,group=r?.groups[index];
+  if(!group || bubbleSelection===index)return;
+  for(const nodes of [bubbleNodes,bubbleButtons]){
+    nodes[bubbleSelection]?.classList.remove('is-selected');
+    nodes[index]?.classList.add('is-selected');
+  }
+  bubbleSelection=index;
   $('#bubble-selected').innerHTML='<h4>'+esc(group.label)+'</h4><p><b>'+esc(bubbleWeight(group.value,r.metric))+'</b> · '+esc(I18n.t(r.metric_label))+'</p><p>'+num(group.entries)+(" "+I18n.t("entries")+" \u00b7 ")+num(group.unknown_usage)+" "+I18n.t("unknown usage counts ·")+" "+num(group.weight_unknown_entries)+(" "+esc(I18n.t("unknown size inputs"))+"</p><p>"+esc(I18n.t("Mean BPM:"))+" ")+esc(group.bpm_mean===null?I18n.t("Unknown"):group.bpm_mean.toFixed(1))+("</p><small>"+esc(I18n.t("Saved tags behind this category")))+(group.saved_tags_total>8?" "+I18n.t("· first 8 of")+" "+num(group.saved_tags_total):'')+'</small><ul>'+group.saved_tags.map(t=>'<li>'+esc(t.tag)+' · '+num(t.tracks)+'</li>').join('')+'</ul>';
   if(group.source_keys)$('#bubble-selected').insertAdjacentHTML('beforeend','<section class="bubble-key-evidence"><small>'+esc(I18n.t('Original key tags'))+'</small><ul>'+group.source_keys.map(item=>'<li>'+esc(item.value || I18n.t('Unknown / not captured'))+' · '+num(item.tracks)+'</li>').join('')+'</ul></section>');
 }
@@ -422,7 +502,8 @@ function bubbleLabelLines(label,characters){
   const visible=lines.length>2?[lines[0],lines.slice(1).join(' ')]:lines;
   return visible.slice(0,2).map(text=>text.length>characters?text.slice(0,characters-1)+'…':text);
 }
-// Text uses a fixed screen size; circle areas and positions remain data-driven.
+// Fit in CSS pixels, then convert back to SVG units for display and export.
+const bubbleLabelFont=12, bubbleLabelPadding=5;
 const bubbleGraphemes=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
 function bubbleCharacters(text){return bubbleGraphemes?Array.from(bubbleGraphemes.segment(text),part=>part.segment):Array.from(text);}
 function fitBubbleText(text,width,measure,ellipsis=true){
@@ -433,51 +514,92 @@ function fitBubbleText(text,width,measure,ellipsis=true){
   while(low<high){const middle=Math.ceil((low+high)/2);if(measure(chars.slice(0,middle).join('')+suffix)<=width)low=middle;else high=middle-1;}
   return chars.slice(0,low).join('').trimEnd()+suffix;
 }
-function layoutBubbleLabels(){
-  const svg=$('#library-bubbles'),matrix=svg.getScreenCTM(),result=insightState.bubble.result;
-  if(!result || !matrix || !svg.getBoundingClientRect().width || svg.dataset.state!=='ready')return;
-  const scale=Math.hypot(matrix.a,matrix.b);if(!(scale>0))return;
-  const font=12/scale,padding=5/scale;
-  for(const g of svg.querySelectorAll('.bubble-node')){
-    g.querySelector('text')?.remove();
-    const group=result.groups[Number(g.dataset.bubbleIndex)],radius=Number(g.querySelector('circle').getAttribute('r'))-padding;
-    if(!group || radius<=0)continue;
-    const text=svgNode('text',{'text-anchor':'middle','font-family':getComputedStyle(svg).fontFamily,'font-size':font,fill:bubbleTextColor(group)});g.append(text);
-    const probe=svgNode('tspan',{x:0,y:0});text.append(probe);
-    const measure=value=>{probe.textContent=value;return probe.getComputedTextLength();};
-    const widthAt=baseline=>{const y=Math.max(Math.abs(baseline-font),Math.abs(baseline+font*.3));return y>=radius?0:2*Math.sqrt(radius*radius-y*y);};
-    const label=String(group.label).replace(/\s+/gu,' ').trim();
-    let best=null;
-    // Spend the circle on the category name. Counts remain in the table and accessible label.
-    for(let count=1;count<=4;count++){
-      const ys=Array.from({length:count},(_,i)=>(i-(count-1)/2)*font*1.15+font*.35);
-      const widths=ys.map(widthAt);if(widths.some(w=>w<font*2))continue;
-      let rest=label,lines=[];
-      for(let i=0;i<count && rest;i++){
-        let line=fitBubbleText(rest,widths[i],measure,i===count-1);
-        if(i<count-1 && line.length<rest.length){const boundary=line.lastIndexOf(' ');if(boundary>line.length/3)line=line.slice(0,boundary);}
-        if(!line || line==='…')break;
-        lines.push(line);rest=rest.slice(line.replace(/…$/u,'').length).trimStart();
-      }
-      if(!lines.length)continue;
-      const score=lines.reduce((n,line)=>n+bubbleCharacters(line.replace(/…$/u,'')).length,0);
-      if(!best || score>best.score)best={lines,ys,score};
-      if(!rest)break;
+function planBubbleLabel(label,radius,measure){
+  const font=bubbleLabelFont;
+  const widthAt=baseline=>{
+    const y=Math.max(Math.abs(baseline-font),Math.abs(baseline+font*.3));
+    return y>=radius?0:2*Math.sqrt(radius*radius-y*y);
+  };
+  let best=null;
+  // Counts remain in the category list and accessible label.
+  for(let count=1;count<=4;count++){
+    const ys=Array.from({length:count},(_,i)=>(i-(count-1)/2)*font*1.15+font*.35);
+    const widths=ys.map(widthAt);if(widths.some(w=>w<font*2))continue;
+    let rest=label,lines=[];
+    for(let i=0;i<count && rest;i++){
+      let line=fitBubbleText(rest,widths[i],measure,i===count-1);
+      if(i<count-1 && line.length<rest.length){const boundary=line.lastIndexOf(' ');if(boundary>line.length/3)line=line.slice(0,boundary);}
+      if(!line || line==='…')break;
+      lines.push(line);rest=rest.slice(line.replace(/…$/u,'').length).trimStart();
     }
-    probe.remove();
-    if(!best){text.remove();continue;}
-    best.lines.forEach((line,i)=>{const span=svgNode('tspan',{x:0,y:best.ys[i],'font-size':font,'font-weight':'400',class:'bubble-label'});span.textContent=line;text.append(span);});
-    // Browser font metrics are the final authority, including CJK and combining glyphs.
-    const fits=Array.from(text.children).every(span=>{const b=span.getBBox();return Math.hypot(Math.max(Math.abs(b.x),Math.abs(b.x+b.width)),Math.max(Math.abs(b.y),Math.abs(b.y+b.height)))<=radius;});
-    if(!fits)text.remove();
+    if(!lines.length)continue;
+    const score=lines.reduce((n,line)=>n+bubbleCharacters(line.replace(/…$/u,'')).length,0);
+    if(!best || score>best.score)best={lines,ys,score};
+    if(!rest)break;
   }
+  return best;
 }
-let bubbleLabelFrame=0;
-const bubbleLabelObserver=new ResizeObserver(()=>{
-  cancelAnimationFrame(bubbleLabelFrame);bubbleLabelFrame=requestAnimationFrame(layoutBubbleLabels);
-});
+let bubbleLabelFrame=0,bubbleLabelLayout=null,bubbleMeasureContext;
+function invalidateBubbleLabels(){
+  bubbleLabelLayout=null;
+  if(bubbleLabelFrame){cancelAnimationFrame(bubbleLabelFrame);bubbleLabelFrame=0;}
+}
+function scheduleBubbleLabels(){
+  const svg=$('#library-bubbles');
+  if(bubbleLabelFrame || document.hidden || $('#view-bubbles').hidden || svg.dataset.state!=='ready')return;
+  bubbleLabelFrame=requestAnimationFrame(()=>{bubbleLabelFrame=0;layoutBubbleLabels();});
+}
+function layoutBubbleLabels(){
+  const svg=$('#library-bubbles'),result=insightState.bubble.result;
+  if(!result || document.hidden || $('#view-bubbles').hidden || svg.dataset.state!=='ready')return;
+  const matrix=svg.getScreenCTM();
+  if(!matrix || !svg.getBoundingClientRect().width)return;
+  const scale=Math.hypot(matrix.a,matrix.b);if(!(scale>0))return;
+  const {fontFamily,direction}=getComputedStyle(svg);
+  if(bubbleLabelLayout?.result===result && bubbleLabelLayout.scale===scale &&
+     bubbleLabelLayout.fontFamily===fontFamily && bubbleLabelLayout.direction===direction)return;
+
+  if(bubbleMeasureContext===undefined){
+    // A detached one-pixel canvas supplies text metrics without drawing a surface.
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+    bubbleMeasureContext=canvas.getContext('2d');
+  }
+  if(!bubbleMeasureContext)return;
+  bubbleMeasureContext.font='400 '+bubbleLabelFont+'px '+fontFamily;
+  bubbleMeasureContext.direction=direction;
+  const measurements=new Map();
+  const measure=value=>{
+    if(measurements.has(value))return measurements.get(value);
+    const width=bubbleMeasureContext.measureText(value).width;
+    if(measurements.size<2048)measurements.set(value,width);
+    return width;
+  };
+  const font=bubbleLabelFont/scale,pending=[];
+  for(const g of svg.querySelectorAll('.bubble-node')){
+    const group=result.groups[Number(g.dataset.bubbleIndex)],radius=Number(g.querySelector('circle').getAttribute('r'))*scale-bubbleLabelPadding;
+    const previous=g.querySelector('text');
+    if(!group || radius<=bubbleLabelFont){previous?.remove();continue;}
+    const label=String(group.label).replace(/\s+/gu,' ').trim();
+    const best=planBubbleLabel(label,radius,measure);
+    if(!best){previous?.remove();continue;}
+    const text=svgNode('text',{'text-anchor':'middle','font-family':fontFamily,'font-size':font,fill:bubbleTextColor(group)});
+    best.lines.forEach((line,i)=>{const span=svgNode('tspan',{x:0,y:best.ys[i]/scale,'font-size':font,'font-weight':'400',class:'bubble-label'});span.textContent=line;text.append(span);});
+    if(previous)previous.replaceWith(text);else g.append(text);
+    pending.push({text,radius:radius/scale});
+  }
+  // Read the browser's final glyph bounds as a batch, then remove the labels
+  // that overflow. No DOM writes interrupt measurement of another label.
+  const overflow=pending.filter(({text,radius})=>!Array.from(text.children).every(span=>{
+    const b=span.getBBox();
+    return Math.hypot(Math.max(Math.abs(b.x),Math.abs(b.x+b.width)),Math.max(Math.abs(b.y),Math.abs(b.y+b.height)))<=radius;
+  }));
+  for(const {text} of overflow)text.remove();
+  bubbleLabelLayout={result,scale,fontFamily,direction};
+}
+const bubbleLabelObserver=new ResizeObserver(scheduleBubbleLabels);
 bubbleLabelObserver.observe($('#library-bubbles'));
-document.fonts?.ready.then(layoutBubbleLabels);
+document.fonts?.ready.then(()=>{invalidateBubbleLabels();scheduleBubbleLabels();});
+document.addEventListener('visibilitychange',scheduleBubbleLabels);
 
 function bubbleLayoutHash(value){
   let hash=2166136261;for(const character of String(value))hash=Math.imul(hash^character.codePointAt(0),16777619);return hash>>>0;
@@ -486,8 +608,8 @@ function bubbleLayout(groups,result){
   // Stable source identities seed the arrangement, independently of UI language
   // or colour labels. A bounded pack replaces force animation and random jitter.
   const seed=JSON.stringify([result.snapshot.id || '',result.dimension,result.metric,result.context.breadcrumbs.map(p=>[p.dimension,p.key]),result.group_offset]);
-  const order=group=>bubbleLayoutHash(JSON.stringify([seed,group.key]));
-  const root=d3.hierarchy({children:groups}).sum(d=>d.value || 0).sort((a,b)=>order(a.data)-order(b.data) || (String(a.data.key)<String(b.data.key)?-1:String(a.data.key)>String(b.data.key)?1:0));
+  const order=new Map(groups.map(group=>[group,bubbleLayoutHash(JSON.stringify([seed,group.key]))]));
+  const root=d3.hierarchy({children:groups}).sum(d=>d.value || 0).sort((a,b)=>order.get(a.data)-order.get(b.data) || (String(a.data.key)<String(b.data.key)?-1:String(a.data.key)>String(b.data.key)?1:0));
   d3.pack().size([940,680]).padding(28)(root);
   const angle=bubbleLayoutHash(seed)/4294967296*Math.PI*2,cos=Math.cos(angle),sin=Math.sin(angle);
   const nodes=root.children || [];
@@ -509,46 +631,94 @@ function bubbleActionLabel(group,result){
   return group.label+', '+bubbleWeight(group.value,result.metric)+', '+num(group.entries)+' '+I18n.t('entries')+'. '+(result.dimension==='tracks'?I18n.t('Inspect track'):I18n.t('Drill down'));
 }
 let bubblePointerX, bubblePointerY;
-document.addEventListener('mousemove',event=>{
+const bubbleSvg=$('#library-bubbles'),bubbleLegend=$('#bubble-groups');
+function bubbleIndexFor(event,container){
+  const item=event.target.closest?.('[data-bubble-index]');
+  return item && container.contains(item)?Number(item.dataset.bubbleIndex):-1;
+}
+function inspectBubblePointer(event){
   // A focus scroll can put a different category underneath a stationary mouse.
   // Compare viewport coordinates across targets, including moves outside the chart.
   const moved=event.clientX!==bubblePointerX || event.clientY!==bubblePointerY;
   const first=bubblePointerX===undefined;
   bubblePointerX=event.clientX;bubblePointerY=event.clientY;
-  const result=insightState.bubble.result;
-  if(!moved || !result || $('#view-bubbles').hidden || (first && document.activeElement?.hasAttribute('data-bubble-index')))return;
-  const item=event.target.closest?.('#library-bubbles [data-bubble-index], #bubble-groups [data-bubble-index]');
-  if(item && !item.classList.contains('is-selected'))bubbleSelected(result.groups[Number(item.dataset.bubbleIndex)]);
+  if(!moved || (first && document.activeElement?.hasAttribute('data-bubble-index')))return;
+  const container=bubbleSvg.contains(event.target)?bubbleSvg:bubbleLegend.contains(event.target)?bubbleLegend:null;
+  if(container && !bubbleSvg.hasAttribute('aria-busy'))bubbleSelected(bubbleIndexFor(event,container));
+}
+const activateBubbleControl=wrap(event=>{
+  const group=insightState.bubble.result?.groups[bubbleIndexFor(event,event.currentTarget)];
+  if(group)return activateBubbleGroup(group);
+});
+for(const container of [bubbleSvg,bubbleLegend]){
+  container.addEventListener('focusin',event=>{
+    if(!bubbleSvg.hasAttribute('aria-busy'))bubbleSelected(bubbleIndexFor(event,container));
+  });
+  container.addEventListener('click',event=>{
+    if(insightState.bubble.result && bubbleIndexFor(event,container)>=0)activateBubbleControl(event);
+  });
+}
+bubbleSvg.addEventListener('keydown',event=>{
+  if((event.key==='Enter' || event.key===' ') && bubbleIndexFor(event,bubbleSvg)>=0){
+    event.preventDefault();
+    if(!event.repeat && insightState.bubble.result)activateBubbleControl(event);
+  }
 });
 function renderBubbleMap(){
-  const state=insightState.bubble,r=state.result;if(!r)return;const svg=$('#library-bubbles');svg.replaceChildren();svg.setAttribute('viewBox','0 0 940 680');svg.dataset.state=r.groups.some(g=>g.value>0)?'ready':'empty';
+  const state=insightState.bubble,r=state.result;if(!r)return;
+  invalidateBubbleLabels();
+  const svg=bubbleSvg,fragment=document.createDocumentFragment(),mode=$('#bubble-color').value;
+  bubbleNodes=[];bubbleButtons=[];bubbleSelection=-1;
   for(const group of r.groups)if(group.label_is_message){group.original_label=group.original_label||group.label;group.label=I18n.t(group.original_label);}
   if(r.dimension==='colour')for(const group of r.groups){group.original_label=group.original_label || group.label;group.label=colourDisplayLabel(group.key,group.original_label);}
-  const description=svgNode('desc');description.textContent=I18n.t("Library bubbles ·")+" "+insightDims[r.dimension];svg.append(description);
+  const description=svgNode('desc');description.textContent=I18n.t("Library bubbles ·")+" "+insightDims[r.dimension];fragment.append(description);
   const positive=r.groups.filter(g=>g.value>0);
+  svg.dataset.state=positive.length?'ready':'empty';
   if(positive.length){
-    const nodes=bubbleLayout(positive,r);fitBubbleViewBox(svg,nodes);
+    const nodes=bubbleLayout(positive,r),indices=new Map(r.groups.map((group,i)=>[group,i]));
+    fitBubbleViewBox(svg,nodes);
     for(const node of nodes){
       const group=node.data,g=svgNode('g',{class:'bubble-node',transform:'translate('+node.x+','+node.y+')',role:'button',tabindex:'0','aria-label':bubbleActionLabel(group,r)});
-      const circle=svgNode('circle',{r:node.r,fill:bubbleColor(group),stroke:'#ffffff','stroke-width':2});g.append(circle);
-      g.dataset.bubbleIndex=String(r.groups.indexOf(group));
-      g.addEventListener('focus',()=>bubbleSelected(group));
-      g.addEventListener('click',wrap(()=>activateBubbleGroup(group)));
-      g.addEventListener('keydown',wrap(async event=>{if(event.key==='Enter' || event.key===' '){event.preventDefault();await activateBubbleGroup(group);}}));svg.append(g);
+      const index=indices.get(group);
+      g.dataset.bubbleIndex=String(index);bubbleNodes[index]=g;
+      g.append(svgNode('circle',{r:node.r,fill:bubbleColor(group,mode),stroke:'#ffffff','stroke-width':2}));fragment.append(g);
     }
-  }else{const message=svgNode('text',{x:470,y:320,'text-anchor':'middle',fill:'currentColor','font-size':20});message.textContent=r.groups.length?I18n.t("No positive weights · try sizing by track count"):I18n.t("No entries in this branch");svg.append(message);}
-  $('#bubble-svg').disabled=!r.groups.length;
+  }else{
+    svg.setAttribute('viewBox','0 0 940 680');
+    const message=svgNode('text',{x:470,y:320,'text-anchor':'middle',fill:'currentColor','font-size':20});
+    message.textContent=r.groups.length?I18n.t("No positive weights · try sizing by track count"):I18n.t("No entries in this branch");fragment.append(message);
+  }
+  svg.replaceChildren(fragment);
   $('#bubble-group-title').textContent=insightDims[r.dimension];$('#bubble-group-count').textContent=num(r.groups_total)+(" "+I18n.t("Categories")+" \u00b7 ")+(r.groups_total?num(r.group_offset+1)+'–'+num(Math.min(r.group_offset+60,r.groups_total)):'0');
   if(r.groups.length>15){const hint=document.createElement('span');hint.className='bubble-scroll-hint';hint.textContent=I18n.t('Scroll for more categories');$('#bubble-group-count').append(hint);}
-  $('#bubble-groups').innerHTML=r.groups.map((g,i)=>'<button type="button" class="bubble-group-button" data-bubble-index="'+i+'" aria-label="'+esc(bubbleActionLabel(g,r))+'" title="'+esc(g.label)+'"><i class="bubble-swatch" style="background:'+bubbleColor(g)+'"></i><span>'+esc(g.label)+'</span><b>'+esc(bubbleWeight(g.value,r.metric))+'</b></button>').join('');
-  // SVG nodes keep their own listeners; each legend button activates once.
-  $$('#bubble-groups [data-bubble-index]').forEach(button=>{const group=r.groups[Number(button.dataset.bubbleIndex)];button.onclick=wrap(()=>activateBubbleGroup(group));button.onfocus=()=>bubbleSelected(group);});
-  $('#bubble-groups-prev').disabled=!r.group_offset;$('#bubble-groups-next').disabled=r.group_offset+60>=r.groups_total;
+  bubbleLegend.innerHTML=r.groups.map((g,i)=>'<button type="button" class="bubble-group-button" data-bubble-index="'+i+'" aria-label="'+esc(bubbleActionLabel(g,r))+'" title="'+esc(g.label)+'"><i class="bubble-swatch" style="background:'+bubbleColor(g,mode)+'"></i><span>'+esc(g.label)+'</span><b>'+esc(bubbleWeight(g.value,r.metric))+'</b></button>').join('');
+  bubbleButtons=[...bubbleLegend.children];
   $('#bubble-map-note').textContent=I18n.t("Area:")+" "+I18n.t(r.metric_label)+'. '+I18n.t('Showing')+' '+num(r.groups.length)+" "+I18n.t("of")+" "+num(r.groups_total)+(" "+I18n.t("Categories")+"")+(r.groups_total>60?" "+I18n.t("on this page; use Next groups to see the rest"):'')+'. '+num(r.zero_weight_groups)+" "+I18n.t("categories have zero/unknown weight and remain in the list. Compare circle areas within this page; full track length is not time played.");
   if(r.excluded_unknown)$('#bubble-map-note').textContent+=' '+I18n.t('{count} unknown hidden',{count:num(r.excluded_unknown)});
-  $('#bubble-color-note').textContent={get group(){return I18n.t("Color identifies categories. Exact counts remain in the list.");},preparation:I18n.t("Manual-cue coverage (known entries): blue <25%, cyan 25–74%, green ≥75%. Gray: unknown. Analysis is separate."),rating:I18n.t("Mean saved stars, excluding unrated entries: purple <2; blue 2–3.99; green ≥4. Gray: no ratings."),saved:I18n.t("Saved track colour; gray means no single known colour. Inferred RGB is identified. Cue colours are separate.")}[$('#bubble-color').value];
-  if(r.groups.length)bubbleSelected(r.groups[0]);
-  layoutBubbleLabels();
+  renderBubbleColorNote(mode);
+  if(r.groups.length)bubbleSelected(0);else $('#bubble-selected').replaceChildren();
+  scheduleBubbleLabels();
+}
+function renderBubbleColorNote(mode){
+  const notes={group:'Color identifies categories. Exact counts remain in the list.',
+    preparation:'Manual-cue coverage (known entries): blue <25%, cyan 25–74%, green ≥75%. Gray: unknown. Analysis is separate.',
+    rating:'Mean saved stars, excluding unrated entries: purple <2; blue 2–3.99; green ≥4. Gray: no ratings.',
+    saved:'Saved track colour; gray means no single known colour. Inferred RGB is identified. Cue colours are separate.'};
+  $('#bubble-color-note').textContent=I18n.t(notes[mode]);
+}
+function recolorBubbleMap(){
+  const result=insightState.bubble.result;
+  if(!result)return;
+  const mode=$('#bubble-color').value;
+  result.groups.forEach((group,index)=>{
+    const color=bubbleColor(group,mode),node=bubbleNodes[index];
+    bubbleButtons[index].firstElementChild.style.backgroundColor=color;
+    if(node){
+      node.firstElementChild.setAttribute('fill',color);
+      node.querySelector('text')?.setAttribute('fill',bubbleTextColor(group,mode,color));
+    }
+  });
+  renderBubbleColorNote(mode);
 }
 async function drillBubble(group){
   const state=insightState.bubble;
@@ -572,14 +742,16 @@ async function activateBubbleGroup(group){
     }
   }
 }
-$('#bubble-dimension').onchange=wrap(async()=>{insightState.bubble.dimension=$('#bubble-dimension').value;insightState.bubble.groupOffset=0;await loadBubbleData();});
-$('#bubble-metric').onchange=wrap(()=>loadBubbleData());$('#bubble-color').onchange=()=>{renderColourLegend();renderBubbleMap();};
+$('#bubble-dimension').onchange=wrap(()=>{insightState.bubble.dimension=$('#bubble-dimension').value;return loadBubbleData({part:'groups',page:0});});
+$('#bubble-metric').onchange=wrap(()=>loadBubbleData({part:'groups',page:0}));
+$('#bubble-color').onchange=()=>{renderColourLegend(false);recolorBubbleMap();};
 $('#bubble-reset').onclick=wrap(async()=>{insightState.bubble.path=[];insightState.bubble.dimension='family';insightState.bubble.offset=0;insightState.bubble.groupOffset=0;$('#bubble-track-detail').hidden=true;await loadBubbleData();});
-$('#bubble-groups-prev').onclick=wrap(async()=>{insightState.bubble.groupOffset=Math.max(0,insightState.bubble.groupOffset-60);await loadBubbleData();});
-$('#bubble-groups-next').onclick=wrap(async()=>{insightState.bubble.groupOffset+=60;await loadBubbleData();});
-$('#bubble-tracks-prev').onclick=wrap(async()=>{insightState.bubble.offset=Math.max(0,insightState.bubble.offset-50);await loadBubbleData();});
-$('#bubble-tracks-next').onclick=wrap(async()=>{insightState.bubble.offset+=50;await loadBubbleData();});
+$('#bubble-groups-prev').onclick=wrap(()=>loadBubbleData({part:'groups',page:Math.max(0,insightState.bubble.groupOffset-60)}));
+$('#bubble-groups-next').onclick=wrap(()=>loadBubbleData({part:'groups',page:insightState.bubble.groupOffset+60}));
+$('#bubble-tracks-prev').onclick=wrap(()=>loadBubbleData({part:'tracks',page:Math.max(0,insightState.bubble.offset-50)}));
+$('#bubble-tracks-next').onclick=wrap(()=>loadBubbleData({part:'tracks',page:insightState.bubble.offset+50}));
 $('#bubble-svg').onclick=()=>{
+  layoutBubbleLabels();
   const original=$('#library-bubbles'),svg=original.cloneNode(true),bounds=original.viewBox.baseVal;svg.setAttribute('xmlns','http://www.w3.org/2000/svg');svg.setAttribute('width',String(Math.ceil(bounds.width)));svg.setAttribute('height',String(Math.ceil(bounds.height)));svg.removeAttribute('aria-busy');
   const description=svgNode('desc');description.textContent=I18n.t("Static visible bubble-map snapshot.")+" "+(insightState.bubble.options?.snapshot.label || I18n.t("Collection"))+" "+I18n.t("· Captured")+" "+(insightState.bubble.options?.snapshot.captured || I18n.t("date unavailable"))+'. '+$('#bubble-map-note').textContent+" "+I18n.t("Branch:")+" "+$('#bubble-breadcrumbs').textContent+'. '+$('#bubble-color-note').textContent;svg.prepend(description);
   const content=new XMLSerializer().serializeToString(svg),blob=new Blob([content],{type:'image/svg+xml;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='library-bubbles.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -590,15 +762,19 @@ function colourDisplayLabel(key,fallback){
   const label=colour?.status==='unknown'?I18n.t('Colour not captured'):colour?.status==='unassigned'?I18n.t('No assigned colour'):fallback;
   return meaning?meaning+' · '+label:label;
 }
-function renderColourLegend(){
+function renderColourLegend(fields=true){
   const options=insightState.bubble.options;if(!options)return;
   $('#bubble-colour-meanings').hidden=!($('#bubble-color').value==='saved' || insightState.bubble.dimension==='colour' || insightState.bubble.path.some(p=>p.dimension==='colour'));
+  if(!fields)return;
   $('#colour-meanings-fields').innerHTML=options.colours.filter(c=>c.status==='assigned').map(c=>'<label>'+esc(c.status==='unknown'?I18n.t('Colour not captured'):c.status==='unassigned'?I18n.t('No assigned colour'):c.label)+' · '+num(c.tracks)+(" "+esc(I18n.t("entries"))+"<input data-colour-legend=\"")+esc(c.hex || c.key)+'" value="'+esc(options.colour_meanings?.[c.hex || c.key] || '')+("\" maxlength=\"120\" placeholder=\""+esc(I18n.t("Optional: opener, banger, finale…"))+"\"></label>")).join('') || ("<p class=\"subtle\">"+esc(I18n.t("No assigned colours were captured. Unknown colour data needs a fresh native capture or an XML containing Colour fields."))+"</p>");
 }
 $('#colour-meanings-form').onsubmit=wrap(async event=>{
   event.preventDefault();const meanings=Object.fromEntries($$('[data-colour-legend]').map(input=>[input.dataset.colourLegend,input.value]));
-  const r=await api('/api/insights/colour-meanings',{method:'POST',body:JSON.stringify({snapshot:$('#bubble-snapshot').value,meanings})});insightState.bubble.options.colour_meanings=r.meanings;
-  $('#colour-meanings-state').textContent=r.note;renderBubbleMap();renderBubbleBreadcrumbs(insightState.bubble.result.context.breadcrumbs);
+  const state=insightState.bubble,snapshot=$('#bubble-snapshot').value,options=state.options;
+  const r=await api('/api/insights/colour-meanings',{method:'POST',body:JSON.stringify({snapshot,meanings})});
+  if($('#bubble-snapshot').value!==snapshot || options!==state.options)return;
+  options.colour_meanings=r.meanings;$('#colour-meanings-state').textContent=r.note;
+  if(state.result){renderBubbleMap();renderBubbleBreadcrumbs(state.result.context.breadcrumbs);}
 });
 $('#bubble-colour-cloud').onclick=wrap(async()=>{const s=insightState.bubble;s.path=[];s.dimension='colour';s.offset=0;s.groupOffset=0;$('#bubble-color').value='saved';$('#bubble-metric').value='tracks';await loadBubbleData();});
 
@@ -664,7 +840,7 @@ async function loadTonalData(reveal,applied){
 }
 window.addEventListener('workbench-display-preferences',()=>{
   const view=document.querySelector('.view:not([hidden])')?.id,prefix={'view-bubbles':'bubble','view-insights':'dj','view-tonality':'tonal'}[view];
-  if(prefix)(async()=>{if(await insightSnapshotOptions(prefix,{restore:false})===false)return;if(prefix==='bubble')await loadBubbleData({applied:true});else if(prefix==='tonal')await loadTonalData();else await loadDJData();})().catch(error=>notify(error.message,true));
+  if(prefix)(async()=>{if(await insightSnapshotOptions(prefix,{restore:false})===false)return;if(prefix==='bubble'){insightState.bubble.groupOffset=0;insightState.bubble.offset=0;await loadBubbleData();}else if(prefix==='tonal')await loadTonalData();else await loadDJData();})().catch(error=>notify(error.message,true));
 });
 $('#tonal-prev').onclick=wrap(async()=>{insightState.tonal.offset=Math.max(0,insightState.tonal.offset-50);await reloadAppliedTonalData();});
 $('#tonal-next').onclick=wrap(async()=>{insightState.tonal.offset+=50;await reloadAppliedTonalData();});

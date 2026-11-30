@@ -54,7 +54,7 @@ def register(owner):
     @app.get('/api/insights/tracks')
     def tracks():
         index=index_for(request.args.get('snapshot',''))
-        result=ranking(index,rank_args(request.args,index))
+        result=ranking(index,rank_args(request.args,index),compact=request.args.get('presentation')=='bubbles')
         catalog=catalog_ids_for_tracks(store(),index.scope_key,[row['id'] for row in result['rows']])
         for row in result['rows']:row['catalog_ids']=catalog.get(row['id'],{})
         return jsonify(result)
