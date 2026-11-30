@@ -48,13 +48,11 @@ def check_reference_flags_ui(browser,base,store,root,output):
         assert 'E:/Music/059.wav' in page.locator('.native-detail').inner_text()
         assert str(music) not in page.locator('.native-detail').inner_text()
         page.screenshot(path=str(output/'zero-metadata-playable-review.png'))
-        # Actual API mapping invalidation, followed by the playback event:
-        # the duplicate badges must not retain the previous playable state.
-        page.wait_for_timeout(5100)
+        # Match the audio-folder dialog's explicit invalidation after saving.
         page.evaluate("""async source=>{
             const state=await api('/api/audio-paths?'+new URLSearchParams({source}));
             await api('/api/audio-paths',{method:'POST',body:JSON.stringify({source,revision:state.revision,mappings:[]})});
-            TrackPlayback.recheck();
+            TrackPlayback.recheck({invalidate:true,source});
         }""",'snapshot:'+sid)
         page.wait_for_function('document.querySelectorAll(".native-compare-record .native-file-status .file-status-unverified").length===2')
         page.locator('.nav[data-view="insights"]').click()

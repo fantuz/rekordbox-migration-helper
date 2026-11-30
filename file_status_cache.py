@@ -54,42 +54,49 @@ def inspect(owner, tracks, refresh=False, mappings=None, details=False, roots=No
         return (statuses,hits,evidence) if details else (statuses,hits)
 
     store = Store(owner.DATA / 'workbench-sidecar.sqlite3')
-    now = time.time()
-    keys = list(groups)
-    placeholders = ','.join('?' for _ in keys)
-    with store.connection() as db:
-        old = {row['key']: row for row in db.execute(
-            f'SELECT key,status,checked_at,evidence FROM file_status_cache WHERE key IN ({placeholders})', keys)}
+    old = {}
+    if not refresh:
+        keys = list(groups)
+        placeholders = ','.join('?' for _ in keys)
+        with store.connection() as db:
+            old = {row['key']: row for row in db.execute(
+                f'SELECT key,status,checked_at,evidence FROM file_status_cache WHERE key IN ({placeholders})', keys)}
 
     writes = []
     for key, group in groups.items():
+        started = time.time()
         cached = old.get(key)
-        valid = (not refresh and cached is not None
-                 and cached['status'] in TTL
-                 and 0 <= now - cached['checked_at'] < TTL[cached['status']])
+        valid = (cached is not None and cached['status'] in TTL
+                 and 0 <= started - cached['checked_at'] < TTL[cached['status']])
         info=None
         if valid:
             try:info=json.loads(cached['evidence'])
             except (TypeError,ValueError):valid=False
             if not isinstance(info,dict):valid=False
-        if not valid:
-            probed=inspect_audio_details(group['track'],mappings,roots)
-            info={k:v for k,v in probed.items() if k not in ('path','open_candidate')}
-        status = cached['status'] if valid else probed['status']
-        if not valid:
+        if valid:
+            status, checked_at = cached['status'], cached['checked_at']
+        else:
+            probed = inspect_audio_details(group['track'], mappings, roots)
+            info = {k: v for k, v in probed.items() if k not in ('path', 'open_candidate')}
+            status, checked_at = probed['status'], started
             # Persistent cache keys are path digests. Do not store names/paths.
-            cached_evidence={k:v for k,v in info.items() if k!='filename'}
-            writes.append((key, status, now,json.dumps(cached_evidence,separators=(',',':'))))
+            cached_evidence = {k: v for k, v in info.items() if k != 'filename'}
+            writes.append((key, status, checked_at, json.dumps(cached_evidence, separators=(',', ':'))))
         for identity in group['ids']:
             statuses[identity] = status
             hits[identity] = bool(valid)
-            evidence[identity] = dict(info)
+            if details:
+                evidence[identity] = dict(info, checked_at=checked_at)
 
     if writes:
         with store.connection() as db:
-            db.executemany(
-                'INSERT OR REPLACE INTO file_status_cache (key,status,checked_at,evidence) VALUES (?,?,?,?)',
-                writes)
+            # A delayed background probe must not replace a newer refresh.
+            db.executemany('''
+                INSERT INTO file_status_cache (key,status,checked_at,evidence) VALUES (?,?,?,?)
+                ON CONFLICT(key) DO UPDATE SET
+                    status=excluded.status, checked_at=excluded.checked_at, evidence=excluded.evidence
+                WHERE excluded.checked_at >= file_status_cache.checked_at
+                ''', writes)
             count = db.execute('SELECT COUNT(*) FROM file_status_cache').fetchone()[0]
             if count > MAX_ENTRIES:
                 db.execute('DELETE FROM file_status_cache WHERE key IN '

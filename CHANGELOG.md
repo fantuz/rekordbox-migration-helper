@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.3.8 — 2026-11-30
+
+- Align the key badge at the top right of the BPM and length cell in DJ Insights.
+- Give local, unavailable, unchecked and cloud audio distinct play controls. Reuse recent file status across view changes. Explicit checks update the indicator, and Workbench verifies file access again when opening a track.
+
 ## 1.3.7 — 2026-11-30
 
 - Look up a Beatport track from Track Details with OneTagger 2.6.1 and approved catalog access. Review the match and stage the track and release IDs in Workbench. Preview and confirm saving those IDs to an accessible MP3. Workbench backs up the original before replacing it.

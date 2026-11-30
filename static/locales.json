@@ -33791,6 +33791,20 @@
       "ar": "تُستنتج المعرّفات من اسم الملف. تحقّق من صفحة المتجر قبل استخدامها.",
       "pt-PT": "Os IDs são inferidos do nome do ficheiro. Confirme a ficha da loja antes de os usar.",
       "pt-BR": "Os IDs são sugeridos pelo nome do arquivo. Confirme a página da loja antes de usá-los."
+    },
+    "Audio availability unchecked": {
+      "de": "Audioverfügbarkeit noch nicht geprüft",
+      "fr": "Disponibilité audio à vérifier",
+      "it": "Disponibilità audio da verificare",
+      "es": "Disponibilidad de audio sin comprobar",
+      "el": "Η διαθεσιμότητα ήχου δεν έχει ελεγχθεί",
+      "pl": "Dostępność audio niesprawdzona",
+      "cs": "Dostupnost zvuku neověřena",
+      "ru": "Доступность аудио не проверена",
+      "ja": "音声ファイルの利用可否は未確認",
+      "ar": "لم يُتحقق من توفر الصوت",
+      "pt-PT": "Disponibilidade do áudio por verificar",
+      "pt-BR": "Disponibilidade do áudio não verificada"
     }
   }
 }

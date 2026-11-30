@@ -266,8 +266,11 @@ function insightTrackTable(rows,basis,separateKey){
       <td>${esc(track.genre || I18n.t('(blank tag)'))}<span class="insight-track-note">${esc(track.family)}</span></td>
       <td><span class="insight-play-value">${esc(insightValue(track.plays))}</span></td><td>${InlineRating.render(track.id,track.rating)}</td>
       <td>${esc(I18n.t(preparation[track.preparation]))}<span class="insight-track-note">${esc(insightValue(track.manual_cues))} ${esc(I18n.t('Manual cues'))} · ${esc(I18n.t(analysis))}</span></td>
-      <td><span class="insight-track-tempo">${esc(insightValue(track.bpm))}${insightUnknown(track.bpm)?'':' BPM'}</span>${separateKey?'':key}
-        <span class="insight-track-note">${esc(insightDuration(track.duration))}</span></td>
+      <td><div class="insight-track-mix">
+        <div><span class="insight-track-tempo">${esc(insightValue(track.bpm))}${insightUnknown(track.bpm)?'':' BPM'}</span>
+          <span class="insight-track-note">${esc(insightDuration(track.duration))}</span></div>
+        ${separateKey?'':key}
+      </div></td>
       ${separateKey?`<td>${key}</td>`:''}
       <td>${esc(I18n.t('Last evidence:'))} ${esc(track.evidence_last_date || I18n.t('Unknown'))}
         ${track.evidence_date_after_snapshot?`<span class="insight-track-note">${esc(I18n.t('Date is after snapshot · review'))}</span>`:''}
