@@ -42,7 +42,7 @@ See the [migration workflow](docs/MIGRATION.md), [format sources for v5/v6/v7 XM
 
 [OneTagger](https://github.com/fantuz/onetagger) complements Library Workbench with automatic metadata lookup, manual audio-tag editing, Quick Tag and file renaming. Desktop and command-line packages are available from its [releases page](https://github.com/fantuz/onetagger/releases/latest).
 
-Use our [OneTagger bridge](docs/AUDIO-MATCHING-AND-ONETAGGER.md#onetagger-handoff) to select local files and review their tag changes. A compatible OneTagger build can load the JSON selection manifest and return a [versioned results report](docs/ONETAGGER-RESULTS.md) with provider evidence; Workbench independently reads the selected files before offering changes. The M3U and tag-rescan workflow remains available. Both tools must run on the same computer. OneTagger writes audio-file tags; Library Workbench stages only the fields you approve, preserving personal stars, cues and original file references.
+Use **Enrich → OneTagger enrichment** to select the installed CLI, scan tags and run a batch of up to 100 tracks. Review the enriched copies before applying selected files with backups. You can also download copies or stage individual library fields. [OneTagger setup and workflow](docs/AUDIO-MATCHING-AND-ONETAGGER.md#run-onetagger-in-workbench) · [Results report format](docs/ONETAGGER-RESULTS.md)
 
 ## Library format credits
 
@@ -212,7 +212,7 @@ The objective is long-term library maintainability: distinguish redundant record
 - Read compact, contextual guidance in the global toolbar; expand Details to view full history, statistics and lab explanations and documentation links.
 - Review recording matches, separate community ratings and vote counts, genres, tags and release-year suggestions.
 - Retain original titles/artists, every search cleanup and attempted query, and candidate disagreements including version differences in both directions. Search cleanup never replaces captured tags automatically.
-- Open **Enrich → OneTagger bridge** as an independent page, with its own snapshot selector, audio-folder mappings and saved selections. The workflow map links directly to it.
+- Open **Enrich → OneTagger enrichment** to choose a snapshot, map audio folders and run the local CLI on temporary audio copies. Review captured tag changes, download enriched copies or stage the approved fields. The Workflow map links directly to the page.
 - Use the [OneTagger bridge](docs/AUDIO-MATCHING-AND-ONETAGGER.md) to hand off up to 500 local files through a selection manifest or M3U. Import version-1 or version-2 results JSON with retained run/provider evidence, or rescan current tags. Independently verify reported tags, review partial/cancelled outcomes, download review evidence and stage only approved title, artist, album, genre or year fields, plus label/composer from version 2. Stale approvals are blocked; original references, personal stars, cues, grids, keys and playlists are preserved. A required CI round trip exercises the production producer and importer with an offline provider.
 - Preserve unknown ratings and personal stars; identity approval is required before staging supported suggestions.
 - Retrieve public ListenBrainz weekly, monthly or yearly listening charts and match them locally to the selected snapshot.

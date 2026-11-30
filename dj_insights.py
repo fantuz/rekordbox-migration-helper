@@ -13,6 +13,7 @@ import key_notation
 from chart_views import hide_unknown,unknown_text
 import cloud_analysis
 import metadata_sidecars
+from track_identity import beatport_id_query, library_id_query
 
 
 PERSPECTIVES={
@@ -89,6 +90,7 @@ def preparation(t):
 class InsightIndex:
     """Compact projection: no paths, cue payloads, database handles or audio."""
     def __init__(self,snapshot,cloud_context=None):
+        self.scope_key=snapshot.get('scope_key') or ''
         self.rows=[];self.history=bool(snapshot.get('capabilities',{}).get('history_details'))
         self.sessions=[];self.unresolved=0;self.undated_entries=0
         self.reference=saved_date(snapshot.get('captured')) or saved_date(snapshot.get('source_captured'))
@@ -172,7 +174,11 @@ class InsightIndex:
                 selected_sessions+=1;counts.update(entries);reach.update(entries.keys())
                 if stamp:
                     for key in entries:last[key]=max(stamp,last.get(key,stamp))
-        search=folded(args.get('q',''));family=str(args.get('family',''));genre=args.get('genre')
+        raw_query=args.get('q','')
+        library_id=library_id_query(raw_query)
+        beatport_id=beatport_id_query(raw_query)
+        catalog=args.get('_catalog_ids',{})
+        search=folded(raw_query);family=str(args.get('family',''));genre=args.get('genre')
         prep=args.get('preparation','');bounds={}
         usage=args.get('usage_filter','')
         if usage not in ('','zero','low','played','unknown'):raise ValueError('Choose a supported usage filter')
@@ -194,7 +200,12 @@ class InsightIndex:
         result=[]
         for source in self.rows:
             if args.get('track_id') is not None and source['id']!=str(args['track_id']):continue
-            if search and not any(search in value for value in source['_search']):continue
+            if library_id is not None:
+                if source['id']!=library_id:continue
+            elif beatport_id is not None:
+                if not beatport_id or catalog.get(source['id'],{}).get('beatport',{}).get('track_id')!=beatport_id:
+                    continue
+            elif search and search!=source['id'].casefold() and not any(search in value for value in source['_search']):continue
             if family and source['family']!=family:continue
             if genre is not None and source['genre']!=genre:continue
             if nearby_keys:

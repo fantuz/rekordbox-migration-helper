@@ -88,7 +88,7 @@ def main():
                     assert page.locator('#dj-search').get_attribute('placeholder')==messages[code]['Search captured tags']
                     assert page.locator('#dj-filter-reset').inner_text()==messages[code]['Reset']
                     page.wait_for_function('(label)=>document.querySelector("#dj-result-title").textContent===label',arg=messages[code]['All matching tracks'])
-                    assert page.locator('#search').get_attribute('placeholder')==messages[code]['Find a track or artist']
+                    assert page.locator('#search').get_attribute('placeholder')==messages[code]['Title, artist or library-id:123']
                     assert page.locator('#search').get_attribute('aria-label')==messages[code]['Search candidate pairs']
                     if code in ('de','fr','it','ar'):
                         page.locator('.nav[data-view="musicbrainz"]').click()

@@ -21,7 +21,7 @@ window.NativeCollection=(()=>{
   function track(t){
     return '<div class="track-cell-line">'+playback(t.id)+'<strong class="track-cell-title" dir="auto">'+
       esc(t.title || I18n.t('Untitled'))+'</strong></div><div class="track-cell-meta">'+
-      (t.artist?'<bdi>'+esc(t.artist)+'</bdi>':'')+trackIdentifier(t.id)+'</div>';
+      (t.artist?'<bdi>'+esc(t.artist)+'</bdi>':'')+catalogTrackIdentifier(t.catalog_ids)+'</div>';
   }
   function pager(view,data){
     const first=data.total?data.offset+1:0,last=Math.min(data.offset+50,data.total);
@@ -35,17 +35,24 @@ window.NativeCollection=(()=>{
     return '<label>'+text(label)+'<select name="'+name+'">'+options.map(([value,caption])=>
       '<option value="'+value+'"'+(value===current?' selected':'')+'>'+text(caption)+'</option>').join('')+'</select></label>';
   }
+  function catalogEvidence(evidence){
+    if(!evidence)return '';
+    if(evidence.confirmed)return catalogTrackIdentifier({[evidence.provider]:{track_id:evidence.track_id}});
+    return '<small>'+text('Filename ID hint')+' · <bdi dir="ltr">'+esc(evidence.track_id)+'</bdi></small>';
+  }
   function reviewList(result,values,advancedOpen){
-    const basis=[['path','Same recorded path'],['metadata','Same artist and title'],['isrc','Same recorded ISRC']];
+    const basis=[['path','Same recorded path'],['metadata','Same artist and title'],['isrc','Same recorded ISRC'],
+      ['catalog_id','Same confirmed catalog track ID'],['filename_id','Same filename ID hint']];
     const filters=selectFilter('mode','Evidence',basis,values.basis)+
-      '<label>'+text('Search')+'<input name="query" value="'+esc(values.q)+'"></label>';
+      '<label>'+text('Search')+'<input name="query" value="'+esc(values.q)+
+      '" placeholder="'+text('Title, artist or library-id:123')+'"></label>';
     const selected=[recordedEvidenceMessages[values.criterion],labels[values.review_status]].filter(Boolean);
     const advancedFilters=CloudAnalysis.control('native-review-provider',values.provider)+
       selectFilter('criterion','Evidence criteria',[['','Any'],...Object.entries(recordedEvidenceMessages)],values.criterion)+
       selectFilter('review_status','Review status',[['','Any review status'],...Object.entries(labels)],values.review_status);
     const rows=result.rows.map(row=>`
       <tr>
-        <td><strong>${esc(row.title)}</strong><br><span class="native-candidate-artist">${esc(row.artist)}</span></td>
+        <td><strong>${esc(row.title)}</strong><br><span class="native-candidate-artist">${esc(row.artist)}</span><div class="track-cell-meta">${catalogEvidence(row.catalog_evidence)}</div></td>
         <td class="native-count">${num(row.count)}</td>
         <td class="native-spread">${row.duration_spread==null?text('Unknown'):esc(I18n.number(row.duration_spread))}</td>
         <td class="native-review-state">${text(labels[row.review] || 'Unreviewed')}</td>
@@ -55,7 +62,7 @@ window.NativeCollection=(()=>{
       <div class="review-workspace native-review-workspace">
         <article class="wide-card review-candidates">
           <h2>${text('Captured duplicate candidates')}</h2>
-          <details class="native-review-note"><summary>${text('Details')}</summary><p>${esc(result.note)}</p></details>
+          <details class="native-review-note"><summary>${text('Details')}</summary><p>${esc(result.note)}</p><p>${text('Filename ID hints are inferred from the filename. Confirm the store listing before using an ID.')}</p></details>
           <form class="native-filter">
             ${filters}<button type="submit" class="button">${text('Apply')}</button>
             <details class="native-review-more"${advancedOpen?' open':''}>

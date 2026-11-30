@@ -106,7 +106,7 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
         expect(tonality_header.locator('button')).to_be_focused()
         page.locator('#tonal-tracks select').first.select_option('id')
         expect_rows(['2', '10', '11', '12'])
-        expect(page.locator('#tonal-tracks tr').nth(1).locator('.track-id')).to_have_text('2')
+        expect(page.locator('#tonal-tracks .track-id')).to_have_count(0)
 
         # A key outside the snapshot can anchor the adjacent 12↔1 transition.
         expect(key.locator('optgroup option[value=\'"key:8:minor"\']')).to_have_text('1A · 0')

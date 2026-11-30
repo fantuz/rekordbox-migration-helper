@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.3.7 — 2026-11-30
+
+- Look up a Beatport track from Track Details with OneTagger 2.6.1 and approved catalog access. Review the match and stage the track and release IDs in Workbench. Preview and confirm saving those IDs to an accessible MP3. Workbench backs up the original before replacing it.
+- Show the saved catalog track ID in library results, with the release ID in Track Details. Use `library-id:<id>` to find a record by its library identifier. Find duplicate candidates by shared Beatport track ID and review the file evidence.
+- Use the local OneTagger CLI to enrich selected audio copies with MusicBrainz, iTunes or Deezer. Download reviewed copies, stage individual fields, or approve backed-up replacement of selected originals.
+
 ## 1.3.6 — 2026-11-30
 
 - Open **Find nearby tracks** in Track Details to start a fresh shortlist in **Tonality & Tempo** using the track's saved collection snapshot and key. The search includes the relative key and adjacent positions on the same Camelot ring.

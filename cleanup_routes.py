@@ -11,6 +11,8 @@ from cleanup_paths import PathInspector
 from cleanup_review import build_report
 from collection_sources import resolve
 from file_health import local_request, selected_source
+from onetagger_catalog_ids import catalog_ids_for_tracks
+from track_identity import library_id_query
 from workbench_store import Store, encoded
 
 
@@ -91,8 +93,9 @@ def _report_page(store, identity, source_key, args):
             raise ValueError('Choose a shorter cleanup filter.')
         if value:
             if field == 'q':
-                clauses.append('instr(search_text,?)>0')
-                params.append(value.casefold())
+                library_id = library_id_query(value)
+                clauses.append('track_id=?' if library_id is not None else 'instr(search_text,?)>0')
+                params.append(library_id if library_id is not None else value.casefold())
             elif field in ('reason', 'signal'):
                 clauses.append('EXISTS (SELECT 1 FROM json_each(report_rows.payload,?) WHERE value=?)')
                 params.extend(('$.' + field + 's', value))
@@ -161,7 +164,19 @@ def register(owner):
     def cleanup_page(identity):
         local()
         source = request.args.get('source')
-        page = _report_page(store(), _identity(identity), source_key(source), request.args)
+        saved = store()
+        key = source_key(source)
+        page = _report_page(saved, _identity(identity), key, request.args)
+        scope = key
+        if source.startswith('snapshot:'):
+            with saved.connection() as db:
+                snapshot = db.execute('SELECT scope_key FROM snapshots WHERE id=?', (key,)).fetchone()
+            scope = snapshot['scope_key'] or '' if snapshot else ''
+        ids = {identity for row in page['rows'] for identity in (row['id'], row.get('keeper_id')) if identity is not None}
+        catalog = catalog_ids_for_tracks(saved, scope, ids) if ids else {}
+        for row in page['rows']:
+            row['catalog_ids'] = catalog.get(row['id'], {})
+            row['keeper_catalog_ids'] = catalog.get(row.get('keeper_id'), {})
         return jsonify(source=source, **page)
 
     @app.post('/api/collection-cleanup/scan')

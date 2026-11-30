@@ -1,12 +1,12 @@
 # OneTagger results exchange, versions 1 and 2
 
-This is a local, same-computer workflow: export a selection from rekordbox Migration Helper, load its JSON manifest in OneTagger, tag the selected files, then import the results JSON into that saved Helper selection.
+This is a local, same-computer workflow. Workbench can use the installed OneTagger CLI to tag temporary copies and verify the resulting report. The manual handoff exchanges a selection manifest and results JSON with OneTagger. [Run OneTagger in Workbench](AUDIO-MATCHING-AND-ONETAGGER.md#run-onetagger-in-workbench)
 
 The original five-field workflow uses [OneTagger #47](https://github.com/fantuz/onetagger/pull/47) and the merged Helper #67/#68 changes. Label/composer support is paired in [OneTagger #48](https://github.com/fantuz/onetagger/pull/48) and [Helper #70](https://github.com/fantuz/rekordbox-migration-helper/pull/70). Development builds can retain the same application version; check the build commit and negotiated report version. Workbench acceptance does not certify an installed OneTagger application.
 
-## Use the bridge
+## Manually exchange a selection and report
 
-1. Open **Enrich → OneTagger bridge** in the Helper. Choose a source using **Collection snapshot** above the header, then create a selection of 1–500 accessible tracks and download its JSON manifest.
+1. Open **Enrich → OneTagger enrichment** in Workbench. Choose a source using **Collection snapshot** above the header, then create a selection of 1–500 accessible tracks and download its JSON manifest.
 2. In OneTagger, open **Auto tag → Input & Tags → Helper selection manifest (optional)** and choose that file. The manifest supplies the entire input selection and enables **Save tagging results JSON**. Review providers and tags, and disable both success and failure file moves.
 3. Start tagging. The completion panel shows the results JSON path and an **Open results JSON** button. Reports are saved in the application's data directory under `runs/tagging-results-<run_id>.json`.
 4. Return to the same saved Helper selection and use **Import OneTagger results JSON**. The Helper independently reads the selected audio and compares it with the report.
@@ -30,7 +30,7 @@ onetagger-cli autotagger --path . --config config.json --selection-manifest onet
 
 The CLI still requires `--path`, but the manifest replaces that input with its exact selection. For a normal folder run, add `--report` to save results without a Helper identity. Generic reports cannot be imported into a saved Helper selection.
 
-The bridge has its own sidebar page and direct `#onetagger` link. Navigation
+The OneTagger page retains its direct `#onetagger` link. Navigation
 back from MusicBrainz retains an unfinished selection; reloading restores the
 selected snapshot. **Audio folders** is available on the bridge itself. Saved
 handoffs and reports remain available through **Saved selections**.
@@ -78,6 +78,14 @@ Import prepares a review only. Explicit field selection, edit unlock, revision c
 
 Move/rename operations are excluded from Helper-bound tagging runs. Create a new selection after moving files. Generic reports can record final paths but do not authorize the Helper to relocate a library.
 
+For in-app CLI runs, Workbench supplies temporary paths in the manifest and
+checks report membership and file state against those copies. Only values that
+changed on a verified copy are eligible for a new field proposal. Confirming
+file writes applies the entire tagged copy to each selected original after a
+fresh file check and backup. Staging individual library fields uses its own
+edit revision. Download links for tagged copies expire when those copies are
+cleaned up.
+
 ## Validation and limits
 
 GitHub Actions covers actual tag read-back, fallback outcomes, cancellation, malformed reports, duplicate IDs, Unicode/percent filenames, changed files/mappings and preservation of unselected library fields. Both repositories check the same JSON contract fixture. Workbench browser acceptance uses real HTTP, SQLite and generated ID3/WAV metadata: selection across pages, raw report upload, cancelled/mixed outcomes, fallback evidence, duplicate JSON rejection, stale reports/reviews, explicit staging, downloads, 13 languages, mobile controls and saved reports through a server restart. The results workflow runs with the existing Chromium/Firefox/WebKit checks; the server-restart check runs in the Chromium workflow-integrity job.
@@ -100,3 +108,13 @@ The paired follow-up is [OneTagger #48](https://github.com/fantuz/onetagger/pull
 The round-trip runner uses Flask's test client and a synchronous job adapter; existing browser tests separately cover HTTP and browser interactions. It does not certify live provider matching or import into an installed rekordbox application. JSON CI artifacts record both source commits, elapsed times and file-read counts.
 
 OneTagger filters successful files once per provider batch instead of scanning the list for every result. Helper reads each unique file once per import or staging operation, validating file state on reuse and again before committing edits. No file cache survives the operation. A 500-reference regression checks that repeated references share one metadata read and that a changed file invalidates reuse.
+
+## Beatport track and release IDs
+
+Open a track in **Track Details → Catalog IDs**. Workbench shows a numeric Beatport-style filename prefix as a lookup suggestion. Enter the track and release IDs you verified, or use **Look up Beatport track** with OneTagger CLI 2.6.1 or newer and authorized Beatport API access configured for the app. Review the returned artist and exact mix. A release ID refers to the store's specific edition.
+
+**Stage catalog IDs** saves the pair in the local Workbench database for that library row. **Review MP3 tags** reads the current tags from an accessible local MP3. After checking the preview, confirm **Save IDs to MP3** to write the OneTagger-compatible `BEATPORT_TRACK_ID` and `BEATPORT_RELEASE_ID` ID3 fields. Workbench verifies a tagged copy and keeps an original backup before replacement. Files with no local MP3 can still have catalog IDs staged in Workbench.
+
+Use `library-id:<id>` in the collection searches that offer Library ID lookup. A shared Beatport track ID identifies a catalog duplicate candidate. Check paths and local file evidence before making cleanup decisions.
+
+The desktop path picker accepts a OneTagger installation in your home, application, or Workbench data folders. For a portable installation elsewhere, add its folder to `PATH` or set `LIBRARY_WORKBENCH_ONETAGGER_CLI` to its full executable path before starting Workbench.

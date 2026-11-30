@@ -25,3 +25,15 @@
 
 /* MusicBrainz has its own enrichment page and source selector. */
 :is(#view-musicbrainz,#view-onetagger) .wide-card{padding:20px}#view-musicbrainz .lab-controls{margin-block:16px}:is(#view-musicbrainz,#view-onetagger) label:not(.backup-acknowledgement){display:block;font-size:13px}:is(#view-musicbrainz,#view-onetagger) select,:is(#view-musicbrainz,#view-onetagger) input:not([type=checkbox]){display:block;width:100%;padding:8px;margin-top:5px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}:is(#view-musicbrainz,#view-onetagger) .lab-actions{flex-wrap:wrap}#view-musicbrainz .musicbrainz-source{border-inline-start:5px solid var(--nav-enrich);display:flex;align-items:end;gap:12px;flex-wrap:wrap}#view-musicbrainz .musicbrainz-source label{flex:1;min-width:200px}#view-musicbrainz .musicbrainz-source p{flex-basis:100%;margin:0}.lab-tabs{grid-template-columns:repeat(3,minmax(0,1fr))!important}@media(max-width:680px){.lab-tabs{grid-template-columns:1fr!important}}
+
+.onetagger-step{border-block-start:1px solid var(--line);margin-block-start:18px;padding-block-start:14px}
+.onetagger-step>h3{margin-block:0 10px}
+.onetagger-cli-path-settings{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;margin-block:10px 6px}
+.onetagger-cli-path-settings>label{flex:1 1 min(100%,24rem);min-inline-size:0}
+.onetagger-run-options{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center}
+.onetagger-run-options>label{flex:1 1 min(100%,16rem);min-inline-size:0}
+.onetagger-run-options .backup-acknowledgement{margin-block-start:0}
+#onetagger-cli-controls .backup-acknowledgement input{flex-shrink:0}
+#onetagger-cli-controls .lab-actions{align-items:center}
+#onetagger-report-summary,#onetagger-write-result{scroll-margin-block:12px}
+#onetagger-write-result code{overflow-wrap:anywhere}

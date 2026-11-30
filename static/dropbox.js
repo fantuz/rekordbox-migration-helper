@@ -117,7 +117,7 @@ window.DropboxConnector=(()=>{
       title.textContent=row.title||row.filename||t('Untitled track');
       name.innerHTML=TrackPlayback.button(selected.startsWith('snapshot:')?selected.slice(9):selected,row.track_id,'',row.status==='present'&&row.downloadable===true?selected:'');
       name.append(title);path.className='subtle dropbox-path';path.textContent=row.remote_path||row.filename||'';name.append(path);name.insertAdjacentHTML('beforeend',mappingDetails(row));
-      name.dataset.sortValue=title.textContent;name.insertAdjacentHTML('beforeend','<div class="track-cell-meta">'+trackIdentifier(row.track_id)+'</div>');
+      name.dataset.sortValue=title.textContent;
       const artist=document.createElement('td');artist.textContent=row.artist||'—';
       const state=document.createElement('td'),badge=document.createElement('span');badge.className='dropbox-evidence dropbox-evidence-'+(Object.hasOwn(statusNames,row.status)?row.status:'unverified');badge.textContent=t(statusNames[row.status]||'Unverified');state.append(badge);
       if(row.status==='unverified'&&row.unresolved_reason){const note=document.createElement('small');note.className='dropbox-path subtle';note.textContent=t('This file was not covered by the incomplete Dropbox listing. Verify a narrower folder before checking again.');state.append(note);}

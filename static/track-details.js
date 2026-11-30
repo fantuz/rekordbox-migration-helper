@@ -86,6 +86,135 @@ async function trackStoreEdit(s,field,value,reset=false){
       $('#track-rating-palette [data-track-rating="'+focusedRating+'"]')?.focus({preventScroll:true});
   }
 }
+
+const catalogTrackPattern=/^[1-9][0-9]{0,18}$/;
+const catalogApi=(path,body)=>api('/api/onetagger/'+path,{method:'POST',body:JSON.stringify(body)});
+
+function trackCatalogAssignment(state){
+  return state.record.catalog_ids?.beatport;
+}
+
+function renderTrackCatalog(state,initialize=false){
+  const assigned=trackCatalogAssignment(state),fileIds=state.record.file_catalog_ids;
+  const track=$('#track-catalog-id'),release=$('#track-catalog-release');
+  const hint=$('#track-catalog-hint'),confirm=$('#track-catalog-confirm');
+  if(initialize){
+    const ids=assigned || fileIds;
+    track.value=ids?.track_id ?? '';release.value=ids?.release_id ?? '';
+    $('#track-catalog-panel').open=false;
+    $('#track-catalog-library').textContent=state.trackId;
+    $('#track-catalog-candidate').textContent='';
+    $('#track-catalog-status').textContent=assigned?I18n.t('Catalog IDs saved in Workbench'):
+      fileIds?.track_id?I18n.t('Catalog IDs read from MP3 tags'):'';
+  }
+  hint.hidden=Boolean(assigned?.track_id || !state.record.catalog_hint);
+  hint.textContent=hint.hidden?'':I18n.t('Filename suggests Beatport track ID {id}',{id:state.record.catalog_hint});
+  const preview=state.catalogPreview;
+  $('#track-catalog-review').hidden=!preview;
+  if(preview){
+    $('#track-catalog-filename').textContent=preview.filename;
+    $('#track-catalog-before').textContent=catalogPair(preview.before);
+    $('#track-catalog-after').textContent=catalogPair(preview.after);
+  }else confirm.checked=false;
+  track.disabled=release.disabled=Boolean(state.catalogBusy);
+  const valid=catalogTrackPattern.test(track.value.trim());
+  const unchanged=valid && assigned?.track_id===track.value.trim() && (assigned?.release_id ?? '')===release.value.trim();
+  $('#track-catalog-lookup').disabled=Boolean(state.catalogBusy || !catalogTrackPattern.test(track.value.trim() || state.record.catalog_hint || ''));
+  $('#track-catalog-stage').disabled=Boolean(state.catalogBusy || !valid || (release.value.trim() && !catalogTrackPattern.test(release.value.trim())) || unchanged);
+  $('#track-catalog-preview').disabled=Boolean(state.catalogBusy || !unchanged);
+  confirm.disabled=Boolean(state.catalogBusy || !preview?.changed);
+  $('#track-catalog-write').disabled=Boolean(state.catalogBusy || !preview?.changed || !confirm.checked);
+}
+
+function catalogPair(ids){
+  return [ids?.track_id,ids?.release_id].map(id=>id || I18n.t('Unknown')).join(' / ');
+}
+
+async function withTrackCatalog(action){
+  const state=trackDetailState;
+  if(!state || state.catalogBusy)return;
+  state.catalogBusy=true;
+  renderTrackCatalog(state);
+  const body={snapshot:state.snapshot,track_id:state.trackId,expected_revision:trackCatalogAssignment(state)?.revision ?? 0};
+  try{await action(state,body);}
+  catch(error){
+    if(trackDetailState===state){
+      $('#track-catalog-status').textContent=error.message;
+      state.catalogPreview=null;
+    }
+  }finally{
+    state.catalogBusy=false;
+    if(trackDetailState===state)renderTrackCatalog(state);
+  }
+}
+
+for(const input of [$('#track-catalog-id'),$('#track-catalog-release')]){
+  input.addEventListener('input',()=>{
+    const state=trackDetailState;if(!state)return;
+    state.catalogPreview=null;
+    $('#track-catalog-candidate').textContent='';
+    renderTrackCatalog(state);
+  });
+}
+$('#track-catalog-lookup').onclick=wrap(()=>withTrackCatalog(async (state,body)=>{
+  const catalog_track_id=$('#track-catalog-id').value.trim() || state.record.catalog_hint;
+  $('#track-catalog-candidate').textContent='';
+  $('#track-catalog-status').textContent=I18n.t('Looking up Beatport track…');
+  const result=await catalogApi('catalog-lookup',{snapshot:body.snapshot,track_id:body.track_id,catalog_track_id});
+  if(trackDetailState!==state)return;
+  const candidate=result.candidate;
+  if(!candidate){
+    $('#track-catalog-status').textContent=I18n.t('No unique Beatport track found');
+    return;
+  }
+  state.catalogPreview=null;
+  $('#track-catalog-id').value=candidate.track_id;
+  $('#track-catalog-release').value=candidate.release_id;
+  $('#track-catalog-candidate').textContent=candidate.artist+' · '+candidate.title;
+  $('#track-catalog-status').textContent=I18n.t('Review the catalog match before staging');
+}));
+$('#track-catalog-form').onsubmit=wrap(async event=>{
+  event.preventDefault();
+  if($('#track-catalog-stage').disabled)return;
+  await withTrackCatalog(async (state,body)=>{
+    const track=$('#track-catalog-id').value.trim(),release=$('#track-catalog-release').value.trim();
+    const result=await catalogApi('catalog-ids/stage',{...body,provider:'beatport',catalog_track_id:track,catalog_release_id:release || null});
+    window.dispatchEvent(new CustomEvent('workbench-catalog-ids-saved',{
+      detail:{scope:state.record.scope,trackId:state.trackId,catalogIds:result.catalog_ids}
+    }));
+    if(trackDetailState!==state)return;
+    state.record.catalog_ids=result.catalog_ids;
+    const assigned=trackCatalogAssignment(state);
+    $('#track-catalog-id').value=assigned.track_id;
+    $('#track-catalog-release').value=assigned.release_id ?? '';
+    state.catalogPreview=null;
+    $('#track-catalog-status').textContent=I18n.t('Catalog IDs saved in Workbench');
+  });
+});
+$('#track-catalog-preview').onclick=wrap(()=>withTrackCatalog(async (state,body)=>{
+  $('#track-catalog-confirm').checked=false;
+  $('#track-catalog-status').textContent=I18n.t('Reading MP3 tags…');
+  const preview=await catalogApi('catalog-ids/preview',body);
+  if(trackDetailState!==state)return;
+  state.catalogPreview=preview;
+  $('#track-catalog-status').textContent=I18n.t(preview.changed?'Review the current and staged MP3 tags':'The MP3 already has these catalog IDs');
+}));
+$('#track-catalog-confirm').onchange=()=>renderTrackCatalog(trackDetailState);
+$('#track-catalog-write').onclick=wrap(()=>{
+  if($('#track-catalog-write').disabled)return;
+  return withTrackCatalog(async (state,body)=>{
+    const preview=state.catalogPreview;
+    $('#track-catalog-confirm').checked=false;
+    $('#track-catalog-status').textContent=I18n.t('Saving MP3 tags…');
+    const result=await catalogApi('catalog-ids/write',{...body,confirmed:true,review_revision:preview.review_revision});
+    const saved=await poll(result.job);
+    if(trackDetailState!==state)return;
+    if(saved?.written!==1)throw new Error(I18n.t('Could not verify the MP3 write'));
+    state.catalogPreview=null;
+    $('#track-catalog-status').textContent=I18n.t('Catalog IDs saved to MP3 tags');
+  });
+});
+
 async function openTrackDetails(snapshot,trackId){
   const revision=++trackDetailRevision;
   const record=await api('/api/lab/track?'+new URLSearchParams({snapshot,track_id:trackId}));
@@ -98,7 +227,6 @@ async function openTrackDetails(snapshot,trackId){
   $('#track-detail-scope').textContent=record.snapshot_label+' · '+record.scope+' · '+(record.scope.startsWith('session:')?I18n.t("Working edits attach to prepared XML/ZIP copies from this workspace."):I18n.t("Source-snapshot edits remain local to this scope; they do not attach to a different XML/ZIP workspace."));
   const unknown=I18n.t('Unknown');
   const metadata=[
-    ['Track ID',trackIdentifier(t.id ?? trackId)],
     ['Artist',esc(t.artist || unknown)],['Album',esc(t.album || unknown)],
     ['Saved genre',esc(t.genre || unknown)],
     ['Tonality',DisplayPreferences.keyBadge(t.tonality)+'<small>'+esc(I18n.t('Captured:')+' '+(t.tonality || unknown))+'</small>','track-key-value'],
@@ -126,6 +254,7 @@ async function openTrackDetails(snapshot,trackId){
     if(!await trackStoreEdit(s,button.dataset.trackFieldReset,undefined,true) || trackDetailState!==s)return;
     $('[data-track-edit-field="'+button.dataset.trackFieldReset+'"]').value=t[button.dataset.trackFieldReset] ?? '';button.hidden=true;notify(I18n.t("Restored the captured field value"));
   }));
+  renderTrackCatalog(s,true);
   if(!$('#track-detail-dialog').open)$('#track-detail-dialog').showModal();
 }
 function bindTrackDetails(selector,snapshot){
@@ -133,14 +262,23 @@ function bindTrackDetails(selector,snapshot){
   InlineRating.bind(selector,snapshot);
   $$(selector+' [data-insight-open]').forEach(button=>button.onclick=wrap(()=>openTrackDetails(snapshot,button.dataset.insightOpen)));
 }
-async function openWorkspaceTrack(trackId){
-  if(!session)throw new Error(I18n.t("Load a workspace to inspect this track"));
-  const info=await api('/api/lab');let saved=info.snapshots.find(s=>s.scope_key==='session:'+session.id);
+async function openTrackDetailsFromSource(source,trackId){
+  if(source.startsWith('snapshot:'))return openTrackDetails(source.slice(9),trackId);
+  const current=Boolean(session && source==='session:'+session.id);
+  if(!current && !source.startsWith('capture:'))throw new Error(I18n.t('Load a workspace to inspect this track'));
+  const info=await api('/api/lab');
+  let saved=info.snapshots.find(row=>row.scope_key===source);
   if(!saved){
-    if(busy)throw new Error(I18n.t("Wait for the current operation before capturing a track snapshot"));
-    const r=await labPost('snapshots',{source:'session',get label(){return I18n.t("Track details · loaded collection");}});saved=await poll(r.job);
+    if(busy)throw new Error(I18n.t('Wait for the current operation before capturing a track snapshot'));
+    const result=await labPost('snapshots',{source:current?'session':source.slice(8),label:I18n.t('Track details · loaded collection')});
+    saved=await poll(result.job);
   }
   await openTrackDetails(saved.id,trackId);
+}
+
+async function openWorkspaceTrack(trackId){
+  if(!session)throw new Error(I18n.t('Load a workspace to inspect this track'));
+  await openTrackDetailsFromSource('session:'+session.id,trackId);
 }
 $('#track-find-nearby').onclick=wrap(async event=>{
   const action=event.currentTarget,s=trackDetailState,dialog=$('#track-detail-dialog');

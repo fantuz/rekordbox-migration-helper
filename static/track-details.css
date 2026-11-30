@@ -28,3 +28,9 @@
 #track-working-list li{display:grid;grid-template-columns:minmax(100px,1fr) minmax(0,3fr);gap:12px;border-top:1px solid var(--line);padding:8px 0;font-size:12px;line-height:1.5}
 #track-working-list li>span{white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto}
 @media(max-width:500px){.track-colour-palette{grid-template-columns:repeat(2,minmax(0,1fr))}#track-working-list li{grid-template-columns:minmax(80px,1fr) minmax(0,2fr)}}
+
+#track-catalog-candidate:empty,
+#track-catalog-status:empty { display: none; }
+#track-catalog-review { margin-top: .75rem; }
+#track-catalog-review dl { display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: .2rem .6rem; }
+#track-catalog-review dd { margin: 0; overflow-wrap: anywhere; }

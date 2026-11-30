@@ -48,7 +48,7 @@ export and upload yourself.
 | Formats, analysis and STEMS | Existing analysis folders, caches or asset-containing backups | Select locations; unavailable evidence stays unknown |
 | Migration comparison | Separate captures of source and actually restored destination | Workbench saves each edition; one snapshot cannot verify both sides |
 | MusicBrainz | Network consent and source-bound metadata | Workbench retains batches and proposals |
-| OneTagger | Workbench handoff, explicit external run and optional producer report | Workbench creates the handoff; OneTagger creates its report; Workbench independently reads tags back |
+| OneTagger | In-app tagging on temporary copies, or a manual handoff | Workbench verifies the OneTagger report against the tagged files before offering fields for review |
 | Copy export/restore testing | Untouched native backup, plus audio if excluded | Create the backup in rekordbox; test restoration separately |
 
 Preparation reuses the latest snapshot for the exact workspace or capture
@@ -109,8 +109,10 @@ folders does not prove permanent loss; disconnected locations stay unverified.
 ## Changes and outputs
 
 Duplicate choices, reference changes and metadata overrides are staged
-locally. MusicBrainz supplies proposals for review. OneTagger is a separate
-application that can write tags through its own explicit workflow.
+locally. MusicBrainz supplies proposals for review. The local OneTagger CLI
+tags temporary audio copies when started from Workbench. Approve a copy to
+replace its original with a backup, download it, or stage individual fields
+for the working library.
 
 Outputs include edited XML/native ZIP plus reports for supported paired
 inputs, offline HTML/minisite summaries, handoffs, evidence reports and

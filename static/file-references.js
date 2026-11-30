@@ -74,7 +74,7 @@ window.FileReferences=(()=>{
     const size=Number.isSafeInteger(row.size)&&row.size>=0?num(row.size):text('Unknown');
     return '<tr data-reference-track="'+esc(row.id)+'"><td><div class="track-cell-line">'+play+
       '<strong class="track-cell-title" dir="auto">'+esc(row.title||I18n.t('Untitled'))+'</strong></div>'+
-      '<div class="track-cell-meta">'+(row.artist?'<bdi>'+esc(row.artist)+'</bdi>':'')+trackIdentifier(row.id)+'</div>'+
+      '<div class="track-cell-meta">'+(row.artist?'<bdi>'+esc(row.artist)+'</bdi>':'')+catalogTrackIdentifier(row.catalog_ids)+'</div>'+
       (flags?'<div class="reference-row-flags">'+flags+'</div>':'')+action+'</td><td class="reference-key">'+
       DisplayPreferences.keyBadge(row.tonality)+'</td>'+paths+'<td>'+size+'</td></tr>';
   }
@@ -114,7 +114,7 @@ window.FileReferences=(()=>{
     panel.innerHTML='<article class="wide-card"><div class="section-heading"><h2>'+text(title)+'</h2>'+
       '<button type="button" class="button secondary" data-reference-evidence>'+text(action)+'</button></div>'+
       '<form class="native-filter" id="reference-filters"><label>'+text('Quick search')+
-      '<input type="search" name="query" value="'+esc(state.q)+'" placeholder="'+text('Search by title, artist, track ID or path')+'"></label>'+
+      '<input type="search" name="query" value="'+esc(state.q)+'" placeholder="'+text('Title, path or library-id:123')+'"></label>'+
       '<label>'+text('Quick key filter')+'<select id="reference-key-filter" name="key">'+keyOptions(data.key_counts)+'</select></label>'+
       '<label>'+text('Evidence')+'<select name="mode">'+options(filterLabels,state.mode)+'</select></label>'+
       '<label>'+text('Group by')+'<select name="group_by">'+options(groupLabels,state.group_by)+'</select></label>'+

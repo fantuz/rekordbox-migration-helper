@@ -10,6 +10,7 @@ from unittest.mock import patch
 import app as application
 from analyzer import analyze_folder
 from collection_views import duplicate_groups, statistics
+from onetagger_catalog_ids import save_catalog_ids
 from research_capture import capture_private_database
 from test_discovery_history import native_fixture
 from workbench_store import Store, encoded, now
@@ -130,6 +131,44 @@ class NativeViewsTests(unittest.TestCase):
         self.assertEqual(len(duplicate_groups(s)), 1)
         self.assertEqual(duplicate_groups(s, 'metadata'), [])
         self.assertEqual(statistics({'tracks': [{'id': 'a', 'duration': None}]})['unknown_duration'], 1)
+
+    def test_catalog_duplicate_evidence_is_scoped_and_separate_from_filename_hints(self):
+        tracks = [
+            {'id': 'record-1', 'title': 'Track A', 'current_path': '/Music/12345678_Track_A_Original_Mix.wav'},
+            {'id': 'record-10', 'title': 'Track B', 'current_path': '/Music/12345678_Track_B_Remix(2).wav'},
+            {'id': 'record-2', 'title': 'Track C', 'current_path': '/Music/C.wav'},
+        ]
+        snapshot_id = self.store.save_snapshot({'scope_key': 'synthetic:catalog-review',
+            'tracks': tracks, 'playlists': []}, 'Catalog review')['id']
+        snapshot = self.store.snapshot(snapshot_id)
+        catalog_query = {'source': 'snapshot:' + snapshot_id, 'basis': 'catalog_id'}
+        endpoint = '/api/collection/duplicates'
+        self.assertEqual(self.client.get(endpoint, query_string=catalog_query).json['groups'], 0)
+
+        for track_id in ('record-1', 'record-2'):
+            save_catalog_ids(self.store, snapshot, track_id, 'beatport', '99999999', None, 0)
+        confirmed = self.client.get(endpoint, query_string=catalog_query).json['rows'][0]
+        self.assertEqual(confirmed['catalog_evidence'],
+                         {'provider': 'beatport', 'track_id': '99999999', 'confirmed': True})
+        detail = self.client.get(endpoint + '/' + confirmed['id'], query_string=catalog_query).json
+        self.assertEqual({row['id'] for row in detail['rows']}, {'record-1', 'record-2'})
+        self.assertTrue(all(row['catalog_ids']['beatport']['track_id'] == '99999999' for row in detail['rows']))
+        review = self.post(endpoint + '/' + confirmed['id'] + '/review',
+                           {**catalog_query, 'status': 'keep_separate'})
+        self.assertEqual(review.status_code, 200, review.json)
+
+        hints_query = {**catalog_query, 'basis': 'filename_id'}
+        hints = self.client.get(endpoint, query_string={**hints_query, 'q': 'library-id:record-10'}).json['rows'][0]
+        self.assertEqual(hints['catalog_evidence'],
+                         {'provider': 'beatport', 'track_id': '12345678', 'confirmed': False})
+        detail = self.client.get(endpoint + '/' + hints['id'], query_string=hints_query).json
+        self.assertEqual({row['id'] for row in detail['rows']}, {'record-1', 'record-10'})
+        self.assertEqual(self.client.get(endpoint, query_string={**hints_query, 'q': 'library-id:record'}).json['groups'], 0)
+
+        separated = duplicate_groups(snapshot, 'catalog_id',
+            {'record-1': {'beatport': {'track_id': '1234'}}, 'record-2': {'other': {'track_id': '1234'}}})
+        self.assertEqual(separated, [])
+        self.assertEqual(self.store.snapshot(snapshot_id), snapshot)
 
     def test_capture_playlist_order_tolerates_text_and_missing_positions(self):
         with native_fixture(self.root / 'positions.db') as db:
