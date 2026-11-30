@@ -34099,6 +34099,20 @@
       "ar": "استخدام بادئة المسار المسجّل هذه",
       "pt-PT": "Utilizar este prefixo registado",
       "pt-BR": "Usar este prefixo registrado"
+    },
+    "Mapping recorded paths": {
+      "de": "Gespeicherte Pfade zuordnen",
+      "fr": "Mise en correspondance des chemins enregistrés",
+      "it": "Associazione dei percorsi registrati",
+      "es": "Asignando rutas registradas",
+      "el": "Αντιστοίχιση καταγεγραμμένων διαδρομών",
+      "pl": "Mapowanie zapisanych ścieżek",
+      "cs": "Mapování zaznamenaných cest",
+      "ru": "Сопоставление записанных путей",
+      "ja": "記録されたパスを割り当て中",
+      "ar": "مطابقة المسارات المسجّلة",
+      "pt-PT": "A mapear os caminhos registados",
+      "pt-BR": "Mapeando os caminhos registrados"
     }
   }
 }

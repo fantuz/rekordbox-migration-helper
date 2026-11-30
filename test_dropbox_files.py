@@ -155,6 +155,45 @@ class DropboxFileEvidenceTests(unittest.TestCase):
                          ['/Music/contents_001', '/Music/contents_002'])
         self.connection.download.assert_not_called()
 
+    def test_scoped_recursive_listing_accepts_its_own_verified_folder_echo(self):
+        scope = '/Music/contents_001'
+        wanted = scope + '/Unknown artist/Unknown album/Noise (2).wav'
+        folder = {'.tag': 'folder', 'id': 'id:contents', 'path_lower': scope.lower(), 'path_display': scope}
+        child = entry(wanted, 'id:wanted')
+        provider = self.connection.rpc
+        provider.side_effect = [{'entries': [folder, child], 'has_more': False}, folder]
+
+        values, complete = files.inventory(self.connection, self.mapping, lambda *_: None, targets=[wanted])
+        self.assertTrue(complete)
+        self.assertEqual(values, {wanted.lower(): child})
+        self.assertEqual([call.args[0] for call in provider.call_args_list], ['files/list_folder', 'files/get_metadata'])
+        self.assertTrue(provider.call_args_list[0].args[1]['recursive'])
+        for call in provider.call_args_list:
+            self.assertEqual(files.path_key(call.args[1]['path']), scope.lower())
+            self.assertEqual(call.kwargs['path_root'], {'.tag': 'namespace_id', 'namespace_id': '101'})
+        self.connection.download.assert_not_called()
+
+    def test_scoped_recursive_listing_rejects_unverified_echoes_and_unrelated_paths(self):
+        scope = '/Music/contents_001'
+        wanted = scope + '/Album/Noise (2).wav'
+        folder = {'.tag': 'folder', 'id': 'id:contents', 'path_lower': scope.lower(), 'path_display': scope}
+        provider = self.connection.rpc
+        provider.side_effect = [
+            {'entries': [folder, entry(wanted, 'id:wanted')], 'has_more': False},
+            {**folder, 'id': 'id:another-folder'},
+        ]
+        with self.assertRaises(ValueError):
+            files.inventory(self.connection, self.mapping, lambda *_: None, targets=[wanted])
+        self.assertEqual([call.args[0] for call in provider.call_args_list], ['files/list_folder', 'files/get_metadata'])
+
+        provider.reset_mock()
+        sibling = entry('/Music/contents_002/Album/Noise (2).wav', 'id:sibling')
+        provider.side_effect = [{'entries': [sibling], 'has_more': False}]
+        with self.assertRaisesRegex(ValueError, 'outside the selected folder'):
+            files.inventory(self.connection, self.mapping, lambda *_: None, targets=[wanted])
+        self.assertEqual([call.args[0] for call in provider.call_args_list], ['files/list_folder'])
+        self.connection.download.assert_not_called()
+
     def test_downloadable_metadata_matches_positive_verified_audio_constraints(self):
         valid={**entry(),'content_hash':'a'*64}
         self.assertTrue(files.downloadable_metadata(valid,'/Music/Album/Track.mp3'))

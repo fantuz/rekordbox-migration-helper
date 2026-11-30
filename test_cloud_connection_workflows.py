@@ -35,7 +35,12 @@ class SyntheticDropbox:
     def rpc(self,route,payload,**_kwargs):
         from dropbox_http import DropboxError
         self.calls.append((route,deepcopy(payload)))
-        if route=='files/list_folder':return {'entries':deepcopy(self.entries),'has_more':False,'cursor':'invented'}
+        if route=='files/list_folder':
+            prefix=payload['path'].rstrip('/').lower()+'/'
+            descendants=[row for row in self.entries if row['path_lower'].startswith(prefix)]
+            if not payload.get('recursive',False):
+                descendants=[row for row in descendants if '/' not in row['path_lower'][len(prefix):]]
+            return {'entries':deepcopy(descendants),'has_more':False,'cursor':'invented'}
         if route=='files/get_metadata':
             path=payload.get('path','')
             if path.lower()=='/music':return {'.tag':'folder','id':'id:music','name':'Music'}

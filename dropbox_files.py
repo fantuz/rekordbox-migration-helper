@@ -258,7 +258,7 @@ def map_targets(tracks, mapping, audio_mappings, progress):
     from cloud_progress import matching_tracks
 
     return [target(track, mapping, audio_mappings)
-            for track in matching_tracks(tracks, 'Dropbox', progress, start=0, end=4)]
+            for track in matching_tracks(tracks, 'Dropbox', progress, start=0, end=4, phase='Mapping recorded paths')]
 
 
 def recommend_recorded_root(tracks, mapping):
@@ -343,10 +343,10 @@ def inventory(connection, mapping, progress, *, targets=None):
                     raise ValueError('Dropbox returned an invalid metadata entry.')
                 path, supported = _inventory_path(entry.get('path_lower') or entry.get('path_display'))
                 key = path_key(path)
-                if (prefix and not key.startswith(prefix + '/')) or (not recursive and key.rpartition('/')[0] != prefix):
+                selected_folder = bool(prefix and key == prefix and entry['.tag'] == 'folder')
+                if not selected_folder and ((prefix and not key.startswith(prefix + '/'))
+                        or (not recursive and key.rpartition('/')[0] != prefix)):
                     raise ValueError('Dropbox returned a path outside the selected folder.')
-                # A direct folder listing can include ordinary siblings that
-                # no recorded path selected. Do not index their file metadata.
                 identity = entry.get('id')
                 if (not isinstance(identity, str) or not identity or len(identity) > 4096
                         or any(ord(c) < 32 for c in identity)):
@@ -361,6 +361,15 @@ def inventory(connection, mapping, progress, *, targets=None):
                     if path_key(display) != key:
                         raise ValueError('Dropbox returned inconsistent metadata paths.')
                     supported = supported and display_supported
+                if selected_folder:
+                    # Dropbox can echo the selected folder at the beginning of
+                    # a recursive listing. Verify its identity in the same
+                    # namespace before excluding it from the child inventory.
+                    selected = connection.rpc('files/get_metadata', {'path': scope}, path_root=root)
+                    if (not isinstance(selected, dict) or selected.get('.tag') != 'folder'
+                            or selected.get('id') != identity):
+                        raise ValueError('Dropbox returned a different identity for the selected folder.')
+                    continue
                 if not supported:
                     files.unsupported_paths += 1
                 # Progress may show the branch or a track from this collection.
