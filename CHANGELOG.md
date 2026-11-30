@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.3.11 — 2026-11-30
+
+- Play accessible local tracks in a compact audition bar that stays visible across views. Seek with the waveform or slider, adjust volume, and open the track in the system player when needed. The bar closes when the track ends.
+
 ## 1.3.10 — 2026-11-30
 
 - Library bubbles fits labels with fewer browser layout operations. The graph stays in place when tracks are paged or sorted, and changing the graph’s colour leaves its position and selection intact.

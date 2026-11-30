@@ -12,6 +12,7 @@ from threading import Thread, RLock
 from urllib.parse import unquote,urlsplit
 
 from flask import jsonify,request
+from playback_preview import PlaybackPreviews, preview_headers
 from workbench_store import Store
 
 AUDIO_EXTENSIONS={'.mp3','.flac','.wav','.wave','.aif','.aiff','.aifc','.m4a','.aac','.ogg','.opus','.alac','.wma'}
@@ -154,6 +155,15 @@ def open_audio(path):
         raise ValueError('Set a default media player for this audio format on this computer') from error
 
 
+def require_loopback():
+    try:
+        peer=ipaddress.ip_address(request.remote_addr or '')
+        host=request.host.split(':')[0] if not request.host.startswith('[') else request.host[1:].split(']')[0]
+        local_host=host=='localhost' or ipaddress.ip_address(host).is_loopback
+    except ValueError:local_host=False;peer=None
+    if not peer or not peer.is_loopback or not local_host:raise ValueError('Playback is available only on the local computer')
+
+
 def register(owner):
     app=owner.app
     intents={}
@@ -164,14 +174,8 @@ def register(owner):
         return (tuple((name,str(value.get(name,''))) for name in ('workspace','snapshot','capture')),
                 identity,scope,signature(mappings),str(path),info.st_size,info.st_mtime_ns,
                 info.st_dev,info.st_ino,getattr(info,'st_file_attributes',0),getattr(info,'st_flags',0))
-    def body():
-        # A remote browser must not launch applications on the server.
-        try:
-            peer=ipaddress.ip_address(request.remote_addr or '')
-            host=request.host.split(':')[0] if not request.host.startswith('[') else request.host[1:].split(']')[0]
-            local_host=host=='localhost' or ipaddress.ip_address(host).is_loopback
-        except ValueError:local_host=False;peer=None
-        if not peer or not peer.is_loopback or not local_host:raise ValueError('Playback is available only on the local computer')
+    def body(check=require_loopback):
+        check()
         value=request.get_json(silent=True)
         if not isinstance(value,dict):raise ValueError('Provide a JSON object')
         return value
@@ -183,6 +187,36 @@ def register(owner):
         from collection_sources import history_source
         saved=history_source(owner, value)
         return {str(t['id']):t for t in saved['tracks']}, saved['scope_key']
+
+    def workspace_current(identity):
+        session=owner.sessions.get(owner.active)
+        return session is not None and session['id']==identity
+
+    preview=PlaybackPreviews(require_loopback,workspace_current)
+    app.after_request(preview_headers)
+
+    @app.post('/api/playback/preview')
+    def start_preview():
+        value=body(preview.check_request)
+        identity=value.get('track_id')
+        if not isinstance(identity,str) or not 1<=len(identity)<=200:raise ValueError('Choose a captured track')
+        source,scope=tracks(value)
+        track=source.get(identity)
+        if track is None:raise ValueError('This track is not in the selected library')
+        mappings=Store(owner.DATA/'workbench-sidecar.sqlite3').setting('audio_paths:'+scope,[])
+        details=inspect_audio_details(track,mappings)
+        if details['path'] is None or details['playback_cloud']:
+            raise ValueError('In-app preview requires locally available audio outside synced folders')
+        return preview.create(details['path'],track.get('title'),track.get('artist'),value.get('workspace'))
+
+    @app.get('/api/playback/preview/<identity>')
+    def stream_preview(identity):
+        return preview.stream(app,identity)
+
+    @app.post('/api/playback/preview/<identity>/close')
+    def close_preview(identity):
+        return preview.close(app,identity)
+
     def fresh_for_ms(status, evidence, now, ttl):
         checked_at = evidence.get('checked_at')
         if checked_at is None:
@@ -245,3 +279,6 @@ def register(owner):
                            title=str(track.get('title') or identity)[:200],cloud_state=details['cloud_state'])
         open_audio(path)
         return jsonify(opened=True,cloud_open_confirmed=confirmed)
+
+    from preview_waveform import register_waveform
+    register_waveform(app,preview.open_file)

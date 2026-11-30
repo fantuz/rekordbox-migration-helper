@@ -15,7 +15,7 @@ def check_enrichment_ui(page,base,original_id,output,store,root):
     page.set_viewport_size({'width':1600,'height':1100});page.select_option('#theme','light')
     audio=root/'Synthetic preview.wav'
     with wave.open(str(audio),'wb') as stream:
-        stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(8000);stream.writeframes(b'\0\0'*800)
+        stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(8000);stream.writeframes(b'\0\0'*32000)
     tracks=[]
     for i in range(12):
         tracks.append({**track({'id':'demo'+str(i),'title':'Test Track '+str(i+1).zfill(2)+' · '+['Ω','Ł','🎧'][i%3]+(' (Dub)' if i>=6 else ''),
@@ -31,7 +31,7 @@ def check_enrichment_ui(page,base,original_id,output,store,root):
                      {'id':'set2','name':'Test session B','date':'2026-02-14','entries':[{'track_id':'demo'+str(i),'position':i-3} for i in range(4,10)]}],
         'capabilities':{'playlist_order':True,'history_details':True,'history_order':True,'cue_positions':True},'asset_references':[]}
     inventory={'records':len(tracks),'serialized_metadata_bytes':len(encoded(source).encode('utf-8')),
-               'generated_silence_bytes':audio.stat().st_size,'audio_seconds':0.1,
+               'generated_silence_bytes':audio.stat().st_size,'audio_seconds':4.0,
                'distributed_catalogue_records':0,'distributed_audio_bytes':0}
     print('SYNTHETIC_DATA_INVENTORY '+json.dumps(inventory))
     sid=store.save_snapshot(source,'Demo collection · synthetic data')['id'];before=store.snapshot(sid)
@@ -47,16 +47,13 @@ def check_enrichment_ui(page,base,original_id,output,store,root):
     play=page.locator('#dj-tracks [data-play-track="demo0"]')
     assert play.evaluate('(b)=>b.nextElementSibling?.dataset.insightOpen==="demo0"')
     assert play.bounding_box()['width']<=25
-    launches=[]
-    def launch(route):
-        launches.append(route.request.post_data_json)
-        route.fulfill(json={'opened':True})
-    page.route('**/api/playback/open',launch)
-    page.locator('#dj-tracks [data-play-track="demo0"]').click()
-    page.wait_for_function('document.querySelector("#toast").textContent.includes("default media player")')
-    assert launches==[{'snapshot':sid,'track_id':'demo0'}]
+    with page.expect_response(lambda response:response.url==base+'/api/playback/preview'
+                              and response.request.method=='POST') as preview:
+        play.click()
+    assert preview.value.ok and preview.value.request.post_data_json=={'snapshot':sid,'track_id':'demo0'}
     assert not page.locator('#track-detail-dialog').is_visible()
-    page.locator('#toast').wait_for(state='hidden')
+    page.locator('#audition-close').click()
+    page.locator('#audition-dock').wait_for(state='hidden')
     page.evaluate('document.querySelector("#dj-evidence").scrollIntoView({block:"start"})')
     page.screenshot(path=str(output/'readme-library-insights.png'))
 
@@ -66,7 +63,6 @@ def check_enrichment_ui(page,base,original_id,output,store,root):
     assert page.locator('#track-detail-title').evaluate('(e)=>e.firstChild.matches("[data-play-track]")')
     page.screenshot(path=str(output/'readme-track-editor.png'))
     page.locator('#track-detail-dialog .close-dialog').click()
-    page.unroute('**/api/playback/open',launch)
 
     page.locator('.nav[data-view="intelligence"]').click()
     page.wait_for_selector('#intelligence-playlist option[value="warmup"]',state='attached')

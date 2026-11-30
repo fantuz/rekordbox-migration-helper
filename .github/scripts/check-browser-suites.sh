@@ -6,6 +6,21 @@ browser=${1:?provide a Playwright browser}
 output=${2:?provide an artifact directory}
 mkdir -p "$output"
 
+# GitHub runners have no physical audio device. Give the real browser
+# decoders a software sink for audition, seek and natural-end assertions.
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  if ! command -v pactl >/dev/null || ! pactl info >/dev/null 2>&1; then
+    sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+    if ! pactl info >/dev/null 2>&1; then
+      pulseaudio --start --exit-idle-time=-1
+    fi
+  fi
+  ci_sink_module=$(pactl load-module module-null-sink sink_name=workbench_ci)
+  trap 'pactl unload-module "$ci_sink_module"' EXIT
+  pactl set-default-sink workbench_ci
+  export PULSE_SINK=workbench_ci
+fi
+
 run_suite() {
   local name=$1 started=$SECONDS
   shift

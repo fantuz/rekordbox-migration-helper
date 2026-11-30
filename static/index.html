@@ -12,6 +12,7 @@
 <link href="/static/insights.css" rel="stylesheet"/><link href="/static/track-details.css" rel="stylesheet"/>
 <script src="/api/i18n.js"></script><script src="/static/i18n.js"></script><link href="/static/i18n.css" rel="stylesheet"/><link href="/static/workflow-map.css" rel="stylesheet"/><link href="/static/workspace-layout.css" rel="stylesheet"/><link href="/static/review-readability.css" rel="stylesheet"/><link href="/static/journeys.css" rel="stylesheet"/><link href="/static/sharing.css" rel="stylesheet"/><link href="/static/feature-entry.css" rel="stylesheet"/><link href="/static/navigation-colours.css" rel="stylesheet"/><link rel="stylesheet" href="/static/collection-views.css"/><link href="/static/language-layout.css" rel="stylesheet"/><link href="/static/header-information.css" rel="stylesheet"/><link href="/static/result-sorting.css" rel="stylesheet"/><link rel="stylesheet" href="/static/audio-paths.css"/><link href="/static/bubble-navigation.css" rel="stylesheet"/><link href="/static/cloud-file-health.css" rel="stylesheet"/><link href="/static/cloud-analysis.css" rel="stylesheet"/><link href="/static/display-preferences.css" rel="stylesheet"/><link href="/static/collection-navigation.css" rel="stylesheet"/><link href="/static/dropbox.css" rel="stylesheet"/><link href="/static/cloud-setup.css" rel="stylesheet"/><link href="/static/media-inventory.css" rel="stylesheet"/><link href="/static/inline-rating.css" rel="stylesheet"/>
 <link href="/static/collection-cleanup.css" rel="stylesheet"/>
+<link href="/static/audition.css" rel="stylesheet"/>
 </head>
 <body>
 <aside class="sidebar">
@@ -454,6 +455,31 @@
 <div class="section-heading export-history-heading"><div><h2 data-i18n="Completed exports">Completed exports</h2><p data-i18n="Download a copy or use the files directly from the shown folder.">Download a copy or use the files directly from the shown folder.</p></div></div><div class="export-history" id="export-history"></div>
 </section>
 <section class="view" hidden="" id="view-docs"><div class="section-heading"><div><h2 data-i18n="Documentation">Documentation</h2><p data-i18n="Full project documentation is currently in English. Interface translations do not change source-library data.">Full project documentation is currently in English. Interface translations do not change source-library data.</p></div></div><div class="docs-layout"><nav aria-label="Documentation chapters" data-i18n-aria="Documentation chapters" id="docs-index"></nav><article class="wide-card documentation"><div class="docs-actions"><span id="docs-source"></span><a class="button secondary small" data-i18n="Download Markdown ↓" id="docs-download">Download Markdown ↓</a></div><div id="docs-content" lang="en" dir="ltr"></div></article></div></section><footer data-i18n="Library Workbench · Personal library preparation {slot0} {slot1}">Library Workbench · Personal library preparation <span data-i18n="Independent utility for rekordbox exports">Independent utility for rekordbox exports</span><button class="text-button" data-i18n="Stop and clean up" hidden="" id="stop-desktop">Stop and clean up</button></footer>
+<section id="audition-dock" class="audition-dock" aria-label="Track audition" data-i18n-aria="Track audition" hidden>
+  <div class="audition-dock-body">
+    <div class="audition-track">
+      <button type="button" class="button secondary" id="audition-toggle" data-i18n="Play" disabled>Play</button>
+      <div class="audition-identity">
+        <bdi id="audition-title" class="audition-title" dir="auto"></bdi>
+        <bdi id="audition-artist" class="audition-artist" dir="auto" hidden></bdi>
+      </div>
+    </div>
+    <div class="audition-timeline">
+      <div class="audition-scrubber">
+        <canvas id="audition-waveform" class="audition-waveform" aria-hidden="true" hidden></canvas>
+        <input id="audition-seek" type="range" min="0" max="1" step="any" value="0" aria-label="Seek" data-i18n-aria="Seek" dir="ltr" disabled>
+      </div>
+      <span class="audition-time" id="audition-time" dir="ltr" aria-hidden="true"></span>
+    </div>
+    <div class="audition-actions">
+      <label class="audition-volume"><span data-i18n="Volume">Volume</span><input id="audition-volume" type="range" min="0" max="100" value="80"></label>
+      <button type="button" class="button secondary" id="audition-external" data-i18n="Open in default media player">Open in default media player</button>
+      <button type="button" class="button secondary" id="audition-close" aria-label="Close audio preview" data-i18n-aria="Close audio preview">×</button>
+    </div>
+    <p id="audition-status" class="audition-status" role="status"></p>
+  </div>
+  <audio id="audition-audio" preload="none" hidden></audio>
+</section>
 </main>
 <dialog id="track-detail-dialog"><button aria-label="Close track details" class="close-dialog" data-i18n-aria="Close track details" type="button">×</button><span class="eyebrow" data-i18n="FILE VIEW · LOCAL WORKING METADATA">FILE VIEW · LOCAL WORKING METADATA</span><h2 id="track-detail-title" class="track-cell-line"></h2><p class="subtle" id="track-detail-scope"></p><div class="bubble-detail-grid" id="track-detail-metadata"></div><button id="track-find-nearby" class="button secondary small" type="button" hidden data-i18n="Find nearby tracks">Find nearby tracks</button><details id="track-native-evidence" hidden=""><summary data-i18n="Native source evidence">Native source evidence</summary><pre></pre></details>
 <section class="track-rating-editor" aria-labelledby="track-rating-title"><h3 id="track-rating-title" data-i18n="Personal stars">Personal stars</h3><p class="subtle" id="track-rating-original"></p><div class="track-rating-palette" id="track-rating-palette" role="group" aria-label="Personal stars" data-i18n-aria="Personal stars"></div><div class="lab-actions"><button class="text-button" id="track-rating-reset" type="button" data-i18n="Reset override">Reset override</button></div><p class="subtle" id="track-rating-state" role="status"></p></section>
@@ -526,6 +552,8 @@
 <script src="/api/key-notation.js"></script>
 <script src="/static/display-preferences.js"></script>
 <script src="/static/cloud-analysis.js"></script><script src="/static/collection-storage.js"></script><script src="/static/result-navigation.js"></script><script src="/static/app.js"></script><script src="/static/cloud-progress.js"></script><script src="/static/inline-rating.js"></script>
+<script src="/static/audition-waveform.js"></script>
+<script src="/static/audition.js"></script>
 <script src="/static/playback.js"></script>
 <script src="/static/result-sorting.js"></script>
 <script src="/static/collection-sort.js"></script>

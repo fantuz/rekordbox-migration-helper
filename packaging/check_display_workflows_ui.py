@@ -228,7 +228,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
                 }''')
                 assert abs(alignment['top']) < 1 and abs(alignment['right']) < 1 and alignment['gap'] > 0, alignment
                 for identity,state,label in [
-                    ('display-3','playable','Play in default media player'),
+                    ('display-3','playable','Audition track'),
                     ('display-4','unavailable','Audio file unavailable at the recorded library paths'),
                     ('display-5','unchecked','Unverified'),
                 ]:

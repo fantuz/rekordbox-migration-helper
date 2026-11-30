@@ -46,7 +46,7 @@ window.TrackPlayback=(()=>{
     const unavailable=fileState==='missing'||fileState==='inaccessible';
     b.dataset.playState=available?'playable':remote||cloud?.can_open?'cloud':unavailable?'unavailable':'unchecked';
     b.title=t(remote?'Download and play this track':cloud?.can_open?'Open cloud-managed audio':available?
-      'Play in default media player':unavailable?'Audio file unavailable at the recorded library paths':'Unverified');
+      'Audition track':unavailable?'Audio file unavailable at the recorded library paths':'Unverified');
     b.setAttribute('aria-label',b.title);
     b.dispatchEvent(new CustomEvent('workbench-file-status',{bubbles:true,detail:{status:fileState}}));
   }
@@ -168,10 +168,24 @@ window.TrackPlayback=(()=>{
       dialog.showModal();document.getElementById('cloud-playback-cancel').focus();
     });
   }
+  async function openExternal(source,identity){
+    let result=await api('/api/playback/open',{method:'POST',body:JSON.stringify({...source,track_id:identity})});
+    if(result.confirmation_required){
+      if(!await confirmCloudOpen(result))return false;
+      result=await CloudOperations.run(result.cloud_provider,'Play in default media player',()=>
+        api('/api/playback/open',{method:'POST',feedback:false,body:JSON.stringify({...source,track_id:identity,confirm_cloud_open:true,confirmation_token:result.confirmation_token})}),result.title);
+    }
+    if(result.opened)notify(t('Opened in your default media player'));
+    return Boolean(result.opened);
+  }
   document.addEventListener('click',event=>{
     const b=event.target.closest('[data-play-track]');if(!b)return;
     event.preventDefault();event.stopImmediatePropagation();if(b.disabled)return;
     const source=scope(b),identity=b.dataset.playTrack;
+    if(b.dataset.available==='true'&&b.dataset.cloudOpen!=='true'){
+      void TrackAudition.start(source,identity,b,()=>openExternal(source,identity));
+      return;
+    }
     opening.add(b);b.disabled=true;
     let failed=false;
     (async()=>{
@@ -179,13 +193,7 @@ window.TrackPlayback=(()=>{
         await window.DropboxConnector.playTrack(b.dataset.dropboxPlaySource,identity);
         return;
       }
-      let result=await api('/api/playback/open',{method:'POST',body:JSON.stringify({...source,track_id:identity})});
-      if(result.confirmation_required){
-        if(!await confirmCloudOpen(result))return;
-        result=await CloudOperations.run(result.cloud_provider,'Play in default media player',()=>
-          api('/api/playback/open',{method:'POST',feedback:false,body:JSON.stringify({...source,track_id:identity,confirm_cloud_open:true,confirmation_token:result.confirmation_token})}),result.title);
-      }
-      if(result.opened)notify(t('Opened in your default media player'));
+      await openExternal(source,identity);
     })()
       .catch(error=>{failed=true;notify(error.message,true);})
       .finally(()=>{
