@@ -214,6 +214,7 @@ window.NativeCollection=(()=>{
       try{
         const evidenceResult=await api('/api/playback/availability',{feedback:false,method:'POST',
           body:JSON.stringify({source:scope,track_ids:ids,refresh:refreshNow})});
+        if(refreshNow)TrackPlayback.recheck({invalidate:true,source:scope});
         if(scope!==source() || revision!==revisions.review || !host.isConnected)return;
         current=evidenceResult.statuses;
         const counts=Object.fromEntries(fileStates.map(k=>[k,0]));
