@@ -7,6 +7,7 @@ from unittest.mock import patch,MagicMock
 from types import SimpleNamespace
 import os
 import subprocess
+import time
 
 from track_playback import available_audio,recorded_path,open_audio,inspect_audio
 from file_status_cache import inspect as cached_inspect
@@ -106,12 +107,20 @@ class PlaybackTests(TestCase):
             evidence=client.post('/api/playback/availability',json={'snapshot':sid,'track_ids':['a','missing']},headers=headers).json
             self.assertEqual(evidence['tracks'],{'a':True,'missing':False})
             self.assertEqual(evidence['statuses'],{'a':'playable','missing':'unverified'})
+            self.assertEqual(evidence['fresh_for_ms'],{'a':60_000,'missing':0})
             audio.unlink()
             # A cached positive must never authorize a launch, and callers may
             # request new evidence after storage or path changes.
             refreshed=client.post('/api/playback/availability',json={'snapshot':sid,'track_ids':['a'],'refresh':True},headers=headers).json
             self.assertEqual(refreshed['statuses']['a'],'missing')
             self.assertFalse(refreshed['cached']['a'])
+            with saved.connection() as db:
+                db.execute('UPDATE file_status_cache SET checked_at=?',(time.time()-60,))
+            near_expiry=client.post('/api/playback/availability',json={'snapshot':sid,'track_ids':['a']},headers=headers).json
+            self.assertEqual(near_expiry['statuses']['a'],'missing')
+            self.assertTrue(near_expiry['cached']['a'])
+            self.assertGreater(near_expiry['fresh_for_ms']['a'],0)
+            self.assertLessEqual(near_expiry['fresh_for_ms']['a'],30_000)
             with patch('track_playback.open_audio') as launch:
                 self.assertEqual(client.post('/api/playback/open',json=data,headers=headers).status_code,400);launch.assert_not_called()
             self.assertEqual(saved.snapshot(sid),before)

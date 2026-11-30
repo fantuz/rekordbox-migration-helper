@@ -239,6 +239,23 @@ def main():
                     expect(health_play).to_have_attribute('data-available','false')
                     expect(health_play).to_have_attribute('data-dropbox-download-ready','true')
                     expect(health_play).to_have_attribute('title','Download and play this track')
+                    # The same scoped track on a replacement row gets an
+                    # immediate icon from local evidence, even after focus.
+                    lookup_count=sum('60' in req['track_ids'] for req in availability)
+                    assert page.evaluate('''source=>new Promise(resolve=>{
+                      const renderer=document.createElement('div');
+                      renderer.style.cssText='position:fixed;bottom:12px;right:12px;z-index:100';
+                      renderer.innerHTML=TrackPlayback.button(source.slice(9),'60','',source);
+                      document.querySelector('#view-file-health').append(renderer);
+                      queueMicrotask(()=>{
+                        const button=renderer.querySelector('[data-play-track]');
+                        const ready=button.dataset.available==='false'&&!button.disabled&&button.dataset.playState==='cloud';
+                        window.dispatchEvent(new Event('focus'));
+                        document.dispatchEvent(new Event('visibilitychange'));
+                        setTimeout(()=>{renderer.remove();resolve(ready);},250);
+                      });
+                    })''','snapshot:'+sid), 'Recent status was not applied to the new button'
+                    assert sum('60' in req['track_ids'] for req in availability)==lookup_count
                     check_playback_page_restore(page,'snapshot:'+sid)
                     assert len(provider.calls)==calls_before_health and not provider.downloads
                     page.locator('.nav[data-view="dropbox"]').click()

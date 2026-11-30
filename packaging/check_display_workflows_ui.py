@@ -23,6 +23,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
     from playwright.sync_api import expect
     folder=root/'Dropbox (Invented team)'/'Example customer';folder.mkdir(parents=True)
     audio=folder/'Synthetic resident.mp3';audio.write_bytes(b'Invented fixture, not real audio')
+    local_audio=root/'Synthetic local.mp3';local_audio.write_bytes(b'Invented local fixture')
     keys=['Am','8A','1m','C# minor','12A','','C/D']
     tracks=[]
     for i,key in enumerate(keys):
@@ -32,7 +33,8 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
                        'duration':None if i==1 else 0 if i==2 else 240,'bpm':None if i==6 else 120,
                        'play_count':None if i==1 else i,'rating':0,'manual_cues':0,'auto_cues':0,
                        'current_path':str(audio) if i==0 else str(folder/'Absent.mp3') if i==1 else
-                           str(root/'GoogleDrive-invented'/'My Drive'/'Absent.mp3') if i==2 else None})
+                           str(root/'GoogleDrive-invented'/'My Drive'/'Absent.mp3') if i==2 else
+                           str(local_audio) if i==3 else str(root/'Synthetic absent.mp3') if i==4 else None})
     sid=store.save_snapshot({'scope_key':'synthetic:display-flows','source_kind':'Synthetic UI fixture','tracks':tracks,
                              'playlists':[],'histories':[{'id':'demo','name':'Invented session','entries':[{'track_id':'display-0','position':1},{'track_id':'display-1','position':2}]}],
                              'capabilities':{'history_details':True,'history_order':True}},'Invented display workflows')['id']
@@ -167,6 +169,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         key_group = page.locator('#tonal-keys [data-key-group="key:9:minor"]')
         expect(key_group).to_have_text('1m')
         expect(page.locator('#tonal-tracks [data-key-group="key:9:minor"]')).to_have_count(3)
+        expect(page.locator('#tonal-tracks .insight-track-mix .musical-key-badge')).to_have_count(0)
         expect(page.locator('#tonal-tracks [data-key-group="key:unrecognized"]')).to_have_text('C/D')
         expect(page.locator('#tonal-tracks [data-key-group="key:missing"]')).to_have_attribute('data-key-wheel','')
         for theme in ('light','dark'):
@@ -214,6 +217,32 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
                 page.wait_for_function('(id)=>insightState.dj.result?.snapshot.id===id && insightState.dj.result.perspective==="all"',arg=sid)
                 badges=page.locator('#dj-tracks [data-key-group="key:9:minor"]')
                 expect(badges).to_have_text(['Am','Am','Am'])
+                mix = page.locator('#dj-tracks .insight-track-mix').filter(has_text='120 BPM').first
+                badge = mix.locator('.musical-key-badge')
+                expect(badge).to_be_visible()
+                assert badge.evaluate('''node => {
+                    const badge = node.getBoundingClientRect();
+                    const mix = node.parentNode.getBoundingClientRect();
+                    const tempo = node.parentNode.querySelector('.insight-track-tempo').getBoundingClientRect();
+                    return Math.abs(badge.top-mix.top)<1 && Math.abs(badge.right-mix.right)<1 && tempo.right<badge.left;
+                }''')
+                for identity,state,label in [
+                    ('display-3','playable','Play in default media player'),
+                    ('display-4','unavailable','Audio file unavailable at the recorded library paths'),
+                    ('display-5','unchecked','Audio availability unchecked'),
+                ]:
+                    control = page.locator(f'#dj-tracks [data-play-track="{identity}"]')
+                    control.scroll_into_view_if_needed()
+                    expect(control).to_have_attribute('aria-busy','false')
+                    expect(control).to_have_attribute('data-play-state',state)
+                    expect(control).to_have_attribute('aria-label',label)
+                    assert control.evaluate('''(node, state) => Array.from(node.querySelectorAll('[data-play-icon]'))
+                        .filter(icon => getComputedStyle(icon).display !== 'none')
+                        .map(icon => icon.dataset.playIcon).join() === state''',state)
+                    if state=='playable':
+                        expect(control).to_be_enabled()
+                    else:
+                        expect(control).to_be_disabled()
         # A provider-only filter is useful without connecting an account or opening media.
         page.locator('#file-health-scan').click()
         page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("complete")')
@@ -269,6 +298,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         return {'real_http':True,'source_unchanged':True,'canonical_key_groups':True,'key_formats':3,
                 'independent_unknown_charts':4,'compact_filters_all_controls':15,'autocollapse_success_only':True,
                 'navigation_default_closed':True,'snapshot_views':6,'narrow_layout':True,'provider_filters':True,
+                'key_badge_alignment':True,'distinct_playback_status_icons':True,
                 'cancel_and_escape_no_dispatch':True,'one_track_explicit_dispatch':confirmed,'provider_network_requests':0}
     except Exception:
         print('Display workflow diagnostic:',page.evaluate('''() => ({view:document.querySelector('.nav.active')?.dataset.view,toast:document.querySelector('#toast')?.textContent,source:document.querySelector('#bubble-snapshot')?.value,result:insightState.bubble.result?.dimension,options:insightState.bubble.options?.key_notation,errors:window.metadataExecuted})'''),flush=True)

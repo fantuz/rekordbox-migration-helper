@@ -183,6 +183,13 @@ def register(owner):
         from collection_sources import history_source
         saved=history_source(owner, value)
         return {str(t['id']):t for t in saved['tracks']}, saved['scope_key']
+    def fresh_for_ms(status, evidence, now, ttl):
+        checked_at = evidence.get('checked_at')
+        if checked_at is None:
+            return 0
+        age = now - checked_at
+        return min(60_000, int(1000 * (ttl[status] - age))) if 0 <= age < ttl[status] else 0
+
     @app.post('/api/playback/availability')
     def availability():
         value=body();ids=value.get('track_ids')
@@ -190,11 +197,13 @@ def register(owner):
             raise ValueError('Choose up to 100 captured tracks')
         source,scope=tracks(value)
         mappings=Store(owner.DATA/'workbench-sidecar.sqlite3').setting('audio_paths:'+scope,[])
-        from file_status_cache import inspect
-        statuses,hits,details=inspect(owner,{i:source.get(i,{}) for i in ids},
+        from file_status_cache import inspect, TTL
+        statuses,hits,details=inspect(owner,{i:source.get(i) for i in ids},
                               refresh=value.get('refresh') is True,mappings=mappings,details=True)
+        now = time.time()
         return jsonify(tracks={i:statuses[i]=='playable' for i in ids},
                        statuses=statuses,cached=hits,
+                       fresh_for_ms={i:fresh_for_ms(statuses[i],details[i],now,TTL) for i in ids},
                        cloud={i:{'can_open':bool(details.get(i,{}).get('cloud_openable')),
                                  'state':details.get(i,{}).get('cloud_state','unknown')}
                               for i in ids if details.get(i,{}).get('playback_cloud')})

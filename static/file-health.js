@@ -148,6 +148,7 @@ window.FileHealth=(()=>{
     try{
       const job=await api('/api/file-health/scan',{method:'POST',body:JSON.stringify({source:selected,force:true})});
       await poll(job.job);
+      TrackPlayback.recheck({invalidate:true,source:selected});
       complete=true;
     }finally{
       if(chosen())await loadResults(complete&&selected===chosen()?reveal:undefined);
