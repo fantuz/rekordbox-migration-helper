@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Start in-browser audio before waveform loading. Show loading, buffering, and actionable preview errors with a retry and the default media player available.
+- Reuse saved track metadata for playback and keep small browser byte-range requests small. Show local file size, check time, attributes, and the observed path in File References. MusicBrainz previews reuse recent file checks.
+- Show an in-page loading state for slow initial views and keep navigation available. Start independent startup reads together.
+
 ## 1.3.13 — 2026-11-30
 
 - In Dropbox attachment review, compare exact file paths from a small sample of native Rekordbox tracks against the selected cloud folder. See examples from across the collection, check local availability, and preview a suggested recorded prefix before attaching.

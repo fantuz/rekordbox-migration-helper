@@ -12,9 +12,31 @@ def check_activity_ui(browser,base,output):
         held[route.request.url.split('wait-check=')[-1]]=route
     context.route('**/*wait-check=*',hold)
     try:
-        page.goto(base,wait_until='networkidle')
-        page.wait_for_selector('#request-activity',state='hidden')
+        context.route('**/api/workspace',lambda route:held.update(startup=route))
+        page.goto(base,wait_until='domcontentloaded')
+        startup=page.locator('#view-start')
+        expect(startup.locator('.view-load-status')).to_have_text('Loading')
+        assert startup.locator('.workflow-hero').evaluate('node=>node.inert')
+        assert not page.locator('.sidebar').evaluate('node=>node.inert')
+        expect(page.locator('#request-activity')).to_be_hidden()
+        held['startup'].continue_()
+        context.unroute('**/api/workspace')
+        page.wait_for_function('location.hash==="#start" && !document.querySelector("#view-start [inert]")')
+        expect(startup.locator('.view-load-status')).to_have_count(0)
         page.select_option('#theme','light')
+        context.route('**/api/analyzer',lambda route:held.update(view=route))
+        page.locator('.nav[data-view="analyzer"]').click()
+        analyzer=page.locator('#view-analyzer')
+        expect(analyzer.locator('.view-load-status')).to_have_text('Loading')
+        assert analyzer.locator('.analyzer-layout').evaluate('node=>node.inert')
+        expect(page.locator('#request-activity')).to_be_hidden()
+        page.locator('.nav[data-view="start"]').click()
+        expect(startup).to_be_visible()
+        held['view'].fulfill(status=503,json={'error':'The action could not be completed'})
+        page.wait_for_function('!document.querySelector("#view-analyzer [inert]")')
+        context.unroute('**/api/analyzer')
+        expect(page.locator('#toast [role=alert]')).to_be_visible()
+        page.locator('#toast').get_by_role('button',name='Dismiss').click()
         # A real navigation stays interactive while its documentation is loading.
         context.route('**/api/docs',lambda route:held.update(docs=route))
         page.locator('.nav[data-view="docs"]').click()
@@ -198,7 +220,7 @@ def check_activity_ui(browser,base,output):
         held['modal'].continue_();page.wait_for_function('window.waitResults.modal && document.querySelector("#request-activity").hidden')
         page.evaluate('document.querySelector("#sessions-dialog").close()')
         assert not errors,errors
-        return {'navigation':True,'concurrent_requests':True,'fast_requests_quiet':True,'background_quiet':True,
+        return {'navigation':True,'scoped_initial_loading':True,'scoped_navigation_failure_releases_controls':True,'concurrent_requests':True,'fast_requests_quiet':True,'background_quiet':True,
                 'error_and_abort_cleanup':True,'locked_progress_single_status':True,'pending_feedback_resumes':True,
                 'dropbox_progress_counts':True,'cancellation':True,'inert_overlay_and_restored_focus':True,
                 'cancel_retry':True,'overlapping_progress':True,'safe_diagnostics':True,

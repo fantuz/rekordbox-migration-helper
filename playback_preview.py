@@ -197,6 +197,11 @@ class PlaybackPreviews:
                 response.response = ()
                 response.content_length = 0
                 return response
+            if response.status_code == 206:
+                # Browsers can probe just a few bytes before beginning playback.
+                # Werkzeug trims that response, but the wrapper would still read
+                # an entire chunk from disk unless we shrink it after validation.
+                chunks.buffer_size = min(chunks.buffer_size, response.content_length)
             data = response.response
             length = response.content_length
 

@@ -3,7 +3,9 @@
 No source or media is modified. Entries contain path digests, not raw paths.
 Statuses are intentionally not proof of decodable media or duplicate content.
 """
+from collections import OrderedDict
 from hashlib import sha256
+from threading import RLock
 import json
 import sys
 import time
@@ -14,6 +16,9 @@ from cloud_file_status import provider_context
 
 SCHEMA = 'file-status-v4-location-evidence'
 MAX_ENTRIES = 20000
+MAX_OBSERVED_PATHS = 2000
+_observed_paths = OrderedDict()
+_path_lock = RLock()
 TTL = {
     'playable': 3600,
     'missing': 90,
@@ -32,6 +37,26 @@ def fingerprint(track, mappings=None, roots=None):
     payload = json.dumps([SCHEMA, sys.platform, paths, mappings or [],context], ensure_ascii=False,
                          separators=(',', ':'))
     return sha256(payload.encode('utf-8')).hexdigest()
+
+
+def _remember_path(key, checked_at, path):
+    with _path_lock:
+        prior = _observed_paths.get(key)
+        if prior and prior[0] > checked_at:
+            return
+        _observed_paths[key] = (checked_at, str(path) if path is not None else None)
+        _observed_paths.move_to_end(key)
+        while len(_observed_paths) > MAX_OBSERVED_PATHS:
+            _observed_paths.popitem(last=False)
+
+
+def _current_path(key, checked_at):
+    with _path_lock:
+        prior = _observed_paths.get(key)
+        if not prior or prior[0] != checked_at:
+            return None
+        _observed_paths.move_to_end(key)
+        return prior[1]
 
 
 def inspect(owner, tracks, refresh=False, mappings=None, details=False, roots=None, *, store=None):
@@ -74,20 +99,25 @@ def inspect(owner, tracks, refresh=False, mappings=None, details=False, roots=No
             try:info=json.loads(cached['evidence'])
             except (TypeError,ValueError):valid=False
             if not isinstance(info,dict):valid=False
+        memory_key = (store.path, key)
         if valid:
             status, checked_at = cached['status'], cached['checked_at']
         else:
             probed = inspect_audio_details(group['track'], mappings, roots)
             info = {k: v for k, v in probed.items() if k not in ('path', 'open_candidate')}
             status, checked_at = probed['status'], started
+            _remember_path(memory_key, checked_at, probed.get('path') or probed.get('open_candidate'))
             # Persistent cache keys are path digests. Do not store names/paths.
             cached_evidence = {k: v for k, v in info.items() if k != 'filename'}
             writes.append((key, status, checked_at, json.dumps(cached_evidence, separators=(',', ':'))))
+        observed_path = _current_path(memory_key, checked_at) if details else None
         for identity in group['ids']:
             statuses[identity] = status
             hits[identity] = bool(valid)
             if details:
                 evidence[identity] = dict(info, checked_at=checked_at)
+                if observed_path is not None:
+                    evidence[identity]['observed_path'] = observed_path
 
     if writes:
         with store.connection() as db:

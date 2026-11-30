@@ -101,7 +101,8 @@ window.FileReferences=(()=>{
       '<strong class="track-cell-title" dir="auto">'+esc(row.title||I18n.t('Untitled'))+'</strong></div>'+
       '<div class="track-cell-meta">'+(row.artist?'<bdi>'+esc(row.artist)+'</bdi>':'')+catalogTrackIdentifier(row.catalog_ids)+'</div>'+
       (flags?'<div class="reference-row-flags">'+flags+'</div>':'')+localCheck+action+'</td><td class="reference-key">'+
-      DisplayPreferences.keyBadge(row.tonality)+'</td>'+paths+'<td>'+size+'</td></tr>';
+      DisplayPreferences.keyBadge(row.tonality)+'</td>'+paths+'<td>'+size+
+      '<details class="subtle reference-observed" data-reference-observed hidden><summary></summary><dl></dl></details></td></tr>';
   }
 
   function tableBodies(rows,source){
@@ -131,6 +132,29 @@ window.FileReferences=(()=>{
       '<button type="button" class="button secondary" data-native-next="reference"'+(data.offset+data.page_size>=data.total?' disabled':'')+'>'+text('Next')+'</button></nav>';
   }
 
+  function renderObserved(details,evidence){
+    const available=Number.isSafeInteger(evidence?.logical_size)&&evidence.logical_size>=0;
+    details.hidden=!available;
+    if(!available)details.open=false;
+    details.querySelector('summary').textContent=available?I18n.t('Observed file size')+' · '+bytes(evidence.logical_size):'';
+    const facts=details.querySelector('dl');facts.replaceChildren();
+    if(!details.open || !available)return;
+    function field(label,value,path=false){
+      const name=document.createElement('dt'),detail=document.createElement('dd');
+      name.textContent=I18n.t(label);
+      if(path){
+        const code=document.createElement('code');code.dir='ltr';code.textContent=value;detail.append(code);
+      }else detail.textContent=value;
+      facts.append(name,detail);
+    }
+    if(evidence.observed_path)field(evidence.observed_location==='mapped'?'Mapped path and size':'Observed path',evidence.observed_path,true);
+    if(Number.isFinite(evidence.modified_at))field('Last modified',snapshotMoment(new Date(evidence.modified_at*1000).toISOString()));
+    if(Number.isFinite(evidence.checked_at))field('Last checked',snapshotMoment(new Date(evidence.checked_at*1000).toISOString()));
+    const attributes=[['read_only','Read-only'],['hidden','Hidden file'],['online_only','Online-only placeholder']]
+      .filter(([flag])=>evidence[flag]===true).map(([,label])=>I18n.t(label));
+    if(attributes.length)field('File attributes',attributes.join(' · '));
+  }
+
   function render(panel,data,source){
     const workspace=source==='workspace';
     const title=workspace?'File references':'Captured file references';
@@ -154,8 +178,17 @@ window.FileReferences=(()=>{
       pager(data)+'</article>';
     CloudAnalysis.paint(panel.querySelector('[data-cloud-analysis-provider]'),data.cloud.counts);
     DisplayPreferences.sync();
+    const observations=new WeakMap();
+    for(const details of panel.querySelectorAll('[data-reference-observed]')){
+      details.addEventListener('toggle',()=>renderObserved(details,observations.get(details)));
+    }
     panel.querySelector('.native-table').addEventListener('workbench-file-status',event=>{
-      const badge=event.target.closest('[data-reference-track]')?.querySelector('[data-reference-file-status]');
+      const row=event.target.closest('[data-reference-track]');
+      if(!row)return;
+      const details=row.querySelector('[data-reference-observed]');
+      observations.set(details,event.detail?.evidence);
+      renderObserved(details,event.detail?.evidence);
+      const badge=row.querySelector('[data-reference-file-status]');
       if(!badge)return;
       const status=Object.hasOwn(localLabels,event.detail?.status)?event.detail.status:'unverified';
       const label=I18n.t(localLabels[status]);

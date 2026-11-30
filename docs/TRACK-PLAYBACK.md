@@ -4,7 +4,11 @@ A small play button accompanies local track titles in DJ insight tables and thei
 
 Select Play beside an accessible local track to audition it in Workbench. The player stays at the bottom as you navigate. It shows the title, artist, elapsed time, seek and volume controls. Starting another track replaces the current one. The bar stays visible while paused and closes when the track finishes or you close it.
 
-The waveform loads separately. Workbench samples compatible PCM WAV files and can decode small, supported files in the browser. The seek control is available when a waveform is unavailable. Only the active track is read for playback or its waveform.
+The player shows loading until audio starts, and buffering if playback
+needs more data. Workbench starts the waveform after playback begins. It
+samples compatible PCM WAV files and can decode small, supported files in the
+browser. Retry an expired preview from the bar. An unsupported format can be
+opened in the default media player. The seek control is available when a waveform is unavailable. Only the active track is read for playback or its waveform.
 
 Use **Open in player** to keep listening in your preferred external app or to open a format your browser cannot play. Windows uses the file's default association, macOS uses its desktop opener, and Linux uses `xdg-open`. Cloud-managed audio keeps its existing confirmation flow.
 
@@ -14,7 +18,11 @@ Auditioning streams the verified file over the local Workbench connection and le
 
 ## Cached local file evidence
 
-The application saves bounded, path-digest-keyed observations in its **private** `workbench-sidecar.sqlite3`, never in Rekordbox's database. These observations are shared by play-button availability, File health and captured duplicate review. No audio bytes are read or cached, and original paths are not stored in the evidence table. Multiple records referring to the same recorded paths reuse one observation. The status expires after 60 minutes for a readable file, 90 seconds for missing/inaccessible files, and five minutes for unverified evidence; the oldest observations are evicted after 20,000 entries.
+The application saves bounded, path-digest-keyed observations in its **private** `workbench-sidecar.sqlite3`, never in Rekordbox's database. These observations are shared by play-button availability, File health,
+captured duplicate review, and MusicBrainz previews. File References shows
+observed size, check time, and basic file attributes alongside recorded
+metadata. A recently resolved path is kept in application memory and shown
+when you expand the observed size. Use **Check local file** to verify it again. No audio bytes are read or cached, and original paths are not stored in the evidence table. Multiple records referring to the same recorded paths reuse one observation. The status expires after 60 minutes for a readable file, 90 seconds for missing/inaccessible files, and five minutes for unverified evidence; the oldest observations are evicted after 20,000 entries.
 
 Four advisory states distinguish **Playable** (readable file with a supported audio extension; this does *not* verify successful decoding), **Missing** (file absent in an accessible parent directory), **Inaccessible** (present but denied or permission error), and **Unverified** (no usable local path, unmounted folder, foreign-platform path, unsupported type or inconclusive evidence). A readable recorded alternative takes precedence over an unavailable current path. A potentially disconnected drive is never classified as a confirmed missing recording.
 

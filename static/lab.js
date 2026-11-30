@@ -278,6 +278,7 @@ function labPilotButtons() {
   const changingBatch=reading || labPilotPreviewBusy;
   const preview=$('#lab-pilot-preview'),results=$('#lab-pilot-results');
   preview.disabled=sourceBusy || labPilotPreviewBusy || !musicBrainzReady() || !musicBrainzHasTarget();
+  $('#lab-pilot-refresh-local').disabled=preview.disabled || $('#lab-pilot-include-unavailable').checked;
   preview.setAttribute('aria-busy',String(labPilotPreviewBusy));
   musicBrainzIndicator(preview,'musicbrainz-preview-reading',labPilotPreviewBusy,'Working');
   $('#lab-pilot-start').disabled=sourceBusy || changingBatch || labPilotStartBusy || !musicBrainzReady() || !labBatch || labPilotPreviewDirty || labPilotSnapshot!==musicBrainzSnapshot() || ['running','queued','complete'].includes(labPilotStatus) || !$('#lab-pilot-enabled').checked || !$('#lab-pilot-consent').checked;
@@ -306,7 +307,8 @@ const labPilotSelection=()=>({snapshot:musicBrainzSnapshot(),
   top_genres:$('#lab-pilot-top').value,seed:$('#lab-pilot-seed').value,
   speed:$('#lab-pilot-speed').value,sample_size:$('#lab-pilot-size').value,
   target:$('#lab-pilot-target').value,target_value:$('#lab-pilot-target-value').value,
-  include_unavailable:$('#lab-pilot-include-unavailable').checked});
+  include_unavailable:$('#lab-pilot-include-unavailable').checked,
+  refresh_local:!$('#lab-pilot-include-unavailable').checked && $('#lab-pilot-refresh-local').checked});
 $('#lab-pilot-preview').onclick=wrap(async()=>{
   if($('#lab-pilot-preview').disabled)return;
   const requested=labPilotSelection(),signature=JSON.stringify(requested),previousBatch=labBatch;

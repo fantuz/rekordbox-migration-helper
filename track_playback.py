@@ -1,4 +1,5 @@
 """Open a captured audio path through the local desktop's default association."""
+from collections import OrderedDict
 import ipaddress
 import os
 from pathlib import Path
@@ -16,6 +17,10 @@ from playback_preview import PlaybackPreviews, preview_headers
 from workbench_store import Store
 
 AUDIO_EXTENSIONS={'.mp3','.flac','.wav','.wave','.aif','.aiff','.aifc','.m4a','.aac','.ogg','.opus','.alac','.wma'}
+PATH_FIELDS=('current_path','xml_location','original_path')
+PLAYBACK_FIELDS=(*PATH_FIELDS,'title','artist')
+MAX_CACHED_SOURCES=2
+MAX_CACHED_TRACKS=100_000
 
 
 def recorded_path(value):
@@ -37,7 +42,7 @@ def recorded_path(value):
 
 def _located_candidates(track, mappings=None):
     from audio_paths import mapped_path,mapping_applies
-    for key in ('current_path','xml_location','original_path'):
+    for key in PATH_FIELDS:
         value=track.get(key)
         if not value:continue
         # A replaced/disconnected mapped volume must not fall back to another
@@ -64,6 +69,14 @@ def inspect_audio(track, mappings=None):
     """
     result=inspect_audio_details(track,mappings)
     return result['status'],result['path']
+
+
+def file_attributes(info, path, *, online_only=False):
+    flags = getattr(info, 'st_file_attributes', 0)
+    return {'modified_at': info.st_mtime,
+            'read_only': bool(flags & stat.FILE_ATTRIBUTE_READONLY) if os.name == 'nt' else not bool(info.st_mode & 0o222),
+            'hidden': bool(flags & stat.FILE_ATTRIBUTE_HIDDEN) if os.name == 'nt' else path.name.startswith('.'),
+            'online_only': online_only}
 
 
 def inspect_audio_details(track, mappings=None, roots=None):
@@ -105,7 +118,7 @@ def inspect_audio_details(track, mappings=None, roots=None):
             elif os.access(target,os.R_OK):
                 result.update(status='playable',path=target,open_candidate=target,cloud_state='local',
                               logical_size=info.st_size,observed_location=location,filename=target.name,
-                              playback_cloud=bool(path_providers(target,roots)))
+                              playback_cloud=bool(path_providers(target,roots)),**file_attributes(info,target))
                 result['cloud_openable']=result['playback_cloud']
                 return result
             else:
@@ -131,7 +144,8 @@ def inspect_audio_details(track, mappings=None, roots=None):
     if placeholders:
         path,info,location=placeholders[0]
         result.update(open_candidate=path,cloud_state='online_only',logical_size=info.st_size,
-                      observed_location=location,filename=path.name,playback_cloud=True,cloud_openable=True)
+                      observed_location=location,filename=path.name,playback_cloud=True,cloud_openable=True,
+                      **file_attributes(info,path,online_only=True))
         return result
     if 'inaccessible' in evidence:result['status']='inaccessible'
     elif 'unverified' not in evidence and evidence:result['status']='missing'
@@ -164,10 +178,82 @@ def require_loopback():
     if not peer or not peer.is_loopback or not local_host:raise ValueError('Playback is available only on the local computer')
 
 
+class SavedPlaybackSources:
+    """Reuse compact playback records while the saved collection is unchanged."""
+
+    def __init__(self):
+        self.cache = OrderedDict()
+        self.lock = RLock()
+
+    def revision(self, saved, profile, source):
+        if source.startswith('snapshot:'):
+            # Reading the digest alone never parses the large snapshot JSON.
+            with saved.connection() as db:
+                row = db.execute('SELECT digest FROM snapshots WHERE id=?', (source[9:],)).fetchone()
+            return None if row is None else row['digest']
+        folder = profile/'analyzers'/source[8:]
+        if folder.is_symlink() or folder.is_junction():
+            return None
+        metadata = folder/'comparison.json'
+        if not metadata.is_file():
+            metadata = folder/'metadata.json'
+        stamps = []
+        try:
+            for path in (metadata, folder/'report.json'):
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode):
+                    return None
+                stamps.append((path.name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+        except OSError:
+            return None
+        return tuple(stamps)
+
+    def tracks(self, owner, saved, value, requested):
+        from collection_sources import history_source
+
+        source = value.get('source')
+        if not source:
+            identity = str(value.get('snapshot', ''))
+            source = identity if identity.startswith('capture:') else 'snapshot:' + identity
+        if not isinstance(source, str) or not (source.startswith('snapshot:') or re.fullmatch(r'capture:[a-f0-9]{32}', source)):
+            snapshot = history_source(owner, value)
+            return {str(t['id']): t for t in snapshot['tracks'] if str(t['id']) in requested}, snapshot['scope_key']
+
+        profile = saved.path.parent.resolve()
+        key = (profile, source)
+        with self.lock:
+            revision = self.revision(saved, profile, source)
+            cached = self.cache.pop(key, None)
+            if revision is None:
+                if source.startswith('snapshot:'):
+                    raise ValueError('Choose a saved Library lab snapshot')
+                raise ValueError('Choose a loaded workspace or saved collection snapshot')
+            if cached and cached[0] == revision:
+                self.cache[key] = cached
+                _, scope, tracks = cached
+                return {i: tracks[i] for i in requested if i in tracks}, scope
+
+            snapshot = saved.snapshot(source[9:]) if source.startswith('snapshot:') else history_source(owner, value)
+            if self.revision(saved, profile, source) != revision:
+                raise ValueError('The saved collection changed. Reload it before playing tracks.')
+            tracks = snapshot['tracks']
+            scope = snapshot['scope_key']
+            if len(tracks) > MAX_CACHED_TRACKS:
+                return {str(t['id']): t for t in tracks if str(t['id']) in requested}, scope
+
+            index = {str(t['id']): {field: t[field] for field in PLAYBACK_FIELDS if field in t} for t in tracks}
+            while self.cache and (len(self.cache) >= MAX_CACHED_SOURCES
+                                  or len(index) + sum(len(old[2]) for old in self.cache.values()) > MAX_CACHED_TRACKS):
+                self.cache.popitem(last=False)
+            self.cache[key] = (revision, scope, index)
+            return {i: index[i] for i in requested if i in index}, scope
+
+
 def register(owner):
     app=owner.app
     intents={}
     intent_lock=RLock()
+    saved_sources=SavedPlaybackSources()
     def consent_key(value,identity,scope,mappings,path):
         from audio_paths import signature
         info=path.lstat()
@@ -179,14 +265,12 @@ def register(owner):
         value=request.get_json(silent=True)
         if not isinstance(value,dict):raise ValueError('Provide a JSON object')
         return value
-    def tracks(value):
+    def tracks(value,saved,ids):
         if value.get('workspace'):
             session=owner.sessions.get(owner.active)
             if not session or session['id']!=value['workspace']:raise ValueError('This workspace is no longer loaded')
             return session['catalog'].tracks, 'session:'+session['id']
-        from collection_sources import history_source
-        saved=history_source(owner, value)
-        return {str(t['id']):t for t in saved['tracks']}, saved['scope_key']
+        return saved_sources.tracks(owner,saved,value,set(ids))
 
     def workspace_current(identity):
         session=owner.sessions.get(owner.active)
@@ -200,10 +284,11 @@ def register(owner):
         value=body(preview.check_request)
         identity=value.get('track_id')
         if not isinstance(identity,str) or not 1<=len(identity)<=200:raise ValueError('Choose a captured track')
-        source,scope=tracks(value)
+        saved=Store(owner.DATA/'workbench-sidecar.sqlite3')
+        source,scope=tracks(value,saved,[identity])
         track=source.get(identity)
         if track is None:raise ValueError('This track is not in the selected library')
-        mappings=Store(owner.DATA/'workbench-sidecar.sqlite3').setting('audio_paths:'+scope,[])
+        mappings=saved.setting('audio_paths:'+scope,[])
         details=inspect_audio_details(track,mappings)
         if details['path'] is None or details['playback_cloud']:
             raise ValueError('In-app preview requires locally available audio outside synced folders')
@@ -229,28 +314,36 @@ def register(owner):
         value=body();ids=value.get('track_ids')
         if not isinstance(ids,list) or not 1<=len(ids)<=100 or any(not isinstance(i,str) or len(i)>200 for i in ids):
             raise ValueError('Choose up to 100 captured tracks')
-        source,scope=tracks(value)
-        mappings=Store(owner.DATA/'workbench-sidecar.sqlite3').setting('audio_paths:'+scope,[])
+        saved=Store(owner.DATA/'workbench-sidecar.sqlite3')
+        source,scope=tracks(value,saved,ids)
+        mappings=saved.setting('audio_paths:'+scope,[])
         from file_status_cache import inspect, TTL
         statuses,hits,details=inspect(owner,{i:source.get(i) for i in ids},
-                              refresh=value.get('refresh') is True,mappings=mappings,details=True)
+                               refresh=value.get('refresh') is True,mappings=mappings,details=True,store=saved)
         now = time.time()
-        return jsonify(tracks={i:statuses[i]=='playable' for i in ids},
+        fields=('logical_size','observed_location','checked_at','modified_at',
+                'read_only','hidden','online_only','observed_path')
+        response=jsonify(tracks={i:statuses[i]=='playable' for i in ids},
                        statuses=statuses,cached=hits,
                        fresh_for_ms={i:fresh_for_ms(statuses[i],details[i],now,TTL) for i in ids},
                        cloud={i:{'can_open':bool(details.get(i,{}).get('cloud_openable')),
                                  'state':details.get(i,{}).get('cloud_state','unknown')}
-                              for i in ids if details.get(i,{}).get('playback_cloud')})
+                              for i in ids if details.get(i,{}).get('playback_cloud')},
+                       evidence={i:{field:details[i][field] for field in fields if field in details[i]}
+                                 for i in ids if details[i]})
+        response.headers['Cache-Control']='no-store'
+        return response
     @app.post('/api/playback/open')
     def launch():
         value=body();identity=value.get('track_id')
         if not isinstance(identity,str) or not 1<=len(identity)<=200:raise ValueError('Choose a captured track')
         confirmed=value.get('confirm_cloud_open',False)
         if not isinstance(confirmed,bool):raise ValueError('Choose a supported cloud playback confirmation')
-        source,scope=tracks(value)
+        saved=Store(owner.DATA/'workbench-sidecar.sqlite3')
+        source,scope=tracks(value,saved,[identity])
         track=source.get(identity)
         if track is None:raise ValueError('This track is not in the selected library')
-        mappings=Store(owner.DATA/'workbench-sidecar.sqlite3').setting('audio_paths:'+scope,[])
+        mappings=saved.setting('audio_paths:'+scope,[])
         from cloud_file_status import provider_context,path_providers
         roots=provider_context()
         details=inspect_audio_details(track,mappings,roots)

@@ -49,10 +49,17 @@ class CurrentLibraryTests(unittest.TestCase):
                 {**self.tracks[0],'id':'missing','title':'Missing test','current_path':str(self.root/'Absent.wav')},
                 {**self.tracks[0],'id':'unknown','title':'Unknown test','current_path':None}]
         sid=self.store.save_snapshot({**self.payload,'tracks':tracks},'Availability')['id']
+        warmed=self.client.post('/api/playback/availability',
+                                json={'snapshot':sid,'track_ids':[t['id'] for t in tracks]},headers=self.headers)
+        self.assertEqual(warmed.status_code,200,warmed.json)
+        self.assertTrue(warmed.json['tracks']['play'])
         result={}
         def launch(work,*args):result.clear();result.update(work(lambda *_:None));return 'synthetic-preview'
         with patch.object(app,'launch',side_effect=launch):
-            response=self.client.post('/api/lab/musicbrainz/preview',json={'snapshot':sid},headers=self.headers)
+            preview='/api/lab/musicbrainz/preview'
+            with patch('file_status_cache.inspect_audio_details') as probe:
+                response=self.client.post(preview,json={'snapshot':sid},headers=self.headers)
+                probe.assert_not_called()
             self.assertEqual(response.status_code,200,response.json)
             self.assertEqual([t['id'] for t in result['sample']],['play'])
             self.assertEqual(result['summary']['excluded_unplayable'],2)
@@ -61,11 +68,17 @@ class CurrentLibraryTests(unittest.TestCase):
             done=run_batch(self.store,identity,provider,lambda *_:None)
             self.assertEqual(done['summary']['skipped_unplayable'],1)
             self.assertEqual(done['status'],'complete_with_skips')
-            response=self.client.post('/api/lab/musicbrainz/preview',json={'snapshot':sid,'include_unavailable':True},headers=self.headers)
+            refreshed=self.client.post(preview,json={'snapshot':sid,'refresh_local':True},headers=self.headers)
+            self.assertEqual(refreshed.status_code,400,refreshed.json)
+            self.assertIn('No readable audio files',refreshed.json['error'])
+            with patch('file_status_cache.inspect_audio_details') as probe:
+                response=self.client.post(preview,json={'snapshot':sid,'include_unavailable':True,'refresh_local':True},headers=self.headers)
+                probe.assert_not_called()
             self.assertEqual(response.status_code,200,response.json)
             self.assertEqual(len(result['sample']),3)
             self.assertFalse(result['summary']['playable_only'])
-            self.assertEqual(self.client.post('/api/lab/musicbrainz/preview',json={'snapshot':sid,'include_unavailable':'yes'},headers=self.headers).status_code,400)
+            self.assertEqual(self.client.post(preview,json={'snapshot':sid,'include_unavailable':'yes'},headers=self.headers).status_code,400)
+            self.assertEqual(self.client.post(preview,json={'snapshot':sid,'refresh_local':'yes'},headers=self.headers).status_code,400)
 
     def test_detached_past_samples_remain_reviewable_but_cannot_start(self):
         batch=create_batch(self.store,self.store.snapshot(self.sid))

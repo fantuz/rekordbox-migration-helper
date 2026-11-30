@@ -48,3 +48,12 @@ html[data-operation-busy=true] body > :is(main,.sidebar){pointer-events:none;use
 #toast .notification-actions strong{min-width:0;overflow-wrap:anywhere}
 dialog #toast:not([hidden]){position:static;inset:auto;transform:none;width:100%;max-width:100%;
   margin-block-start:12px;box-sizing:border-box;box-shadow:none}
+
+.view[data-view-loading]{position:relative;min-block-size:60px}
+.view-load-status{position:absolute;inset-block-start:0;inset-inline:0;z-index:12;display:flex;align-items:center;gap:10px;padding:12px 16px;border:1px solid var(--accent);border-radius:8px;background:var(--panel);color:var(--text)}
+.view-load-status .spinner{flex:0 0 18px;width:18px;height:18px;border-width:3px;margin:0}
+.view[data-view-loading]>[inert]{opacity:.55}
+.reference-observed summary{color:var(--accent);cursor:pointer}
+.reference-observed dl{margin:5px 0 0;min-inline-size:10rem}
+.reference-observed dt{font-weight:600}
+.reference-observed dd{margin:0 0 5px;overflow-wrap:anywhere}

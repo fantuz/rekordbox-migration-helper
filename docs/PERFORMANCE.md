@@ -17,3 +17,11 @@ Completed in-memory job results expire after one hour or when more than 256 term
 Library bubbles bounds each graph page to 60 categories. A detached canvas measures text and the browser checks final SVG bounds in one batch. Resize notifications coalesce, and the same graph at the same scale reuses its fitted labels. The track table requests only its ordered page and evidence. It skips collection-wide ranking statistics and keeps the current SVG when paged or sorted.
 
 The Chromium, Firefox and WebKit fixtures check the request count and DOM identity after paging, sorting and recolouring. They also count live SVG text-length probes and test the standalone export’s layout, keyboard actions and empty states. These are operation counts. They do not measure GPU utilization or track playback, which Workbench delegates to the operating system.
+
+In a focused synthetic test using a 40,000-track saved snapshot, the first
+availability request took 167 ms before and 186 ms with the playback index.
+After availability, issuing the first preview grant took 111 ms before and
+17 ms with the index. These are local Flask timings. Browser decoding and
+storage latency were outside this measurement. Normal streams still use 64
+KiB chunks. A two-byte browser range probe now requests two bytes from the
+file wrapper.

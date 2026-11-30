@@ -37,10 +37,10 @@ window.TrackPlayback=(()=>{
   function restore(b){
     const old=remembered(b);if(!old)return false;
     writeCache(buttonKey(b),old);
-    status(b,old.available,old.fileState,old.cloud);
+    status(b,old.available,old.fileState,old.cloud,old.evidence);
     return true;
   }
-  function status(b,available,fileState='unverified',cloud){
+  function status(b,available,fileState='unverified',cloud,evidence){
     const remote=!available&&!cloud?.can_open&&fileState!=='inaccessible'&&Boolean(b.dataset.dropboxPlaySource);
     b.disabled=opening.has(b)||(!available&&!cloud?.can_open&&!remote);b.dataset.available=String(available);b.dataset.fileStatus=fileState;b.dataset.cloudOpen=String(Boolean(cloud?.can_open));b.dataset.dropboxDownloadReady=String(remote);b.setAttribute('aria-busy','false');
     const unavailable=fileState==='missing'||fileState==='inaccessible';
@@ -48,7 +48,7 @@ window.TrackPlayback=(()=>{
     b.title=t(remote?'Download and play this track':cloud?.can_open?'Open cloud-managed audio':available?
       'Audition track':unavailable?'Audio file unavailable at the recorded library paths':'Unverified');
     b.setAttribute('aria-label',b.title);
-    b.dispatchEvent(new CustomEvent('workbench-file-status',{bubbles:true,detail:{status:fileState}}));
+    b.dispatchEvent(new CustomEvent('workbench-file-status',{bubbles:true,detail:{status:fileState,evidence}}));
   }
   const observer=new IntersectionObserver(entries=>{
     if(suspended)return;
@@ -117,13 +117,13 @@ window.TrackPlayback=(()=>{
               continue;
             }
             const available=r.tracks[identity],fileState=r.statuses?.[identity]||(available?'playable':'unverified');
-            const cloud=r.cloud?.[identity],id=key(source,identity);
+            const cloud=r.cloud?.[identity],evidence=r.evidence?.[identity],id=key(source,identity);
             const expires=started+(r.fresh_for_ms?.[identity]??FALLBACK_FRESHNESS_MS);
-            if(expires>performance.now())writeCache(id,{source:sourceKey(source),identity,available,fileState,cloud,expires});
+            if(expires>performance.now())writeCache(id,{source:sourceKey(source),identity,available,fileState,cloud,evidence,expires});
             forceRefresh.delete(id);
             const peers=force&&buttons.some(b=>requestedChecks.has(b))
               ?[...document.querySelectorAll('[data-play-track]')].filter(b=>buttonKey(b)===id):buttons;
-            for(const b of peers)if(b.isConnected)status(b,available,fileState,cloud);
+            for(const b of peers)if(b.isConnected)status(b,available,fileState,cloud,evidence);
             if(force)for(const b of buttons)finishCheck(b,{status:fileState,cloud});
           }
         }
