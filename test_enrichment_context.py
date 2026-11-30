@@ -80,6 +80,27 @@ class CurrentLibraryTests(unittest.TestCase):
                 provider.assert_not_called()
                 self.assertEqual(self.client.get('/api/lab/musicbrainz/'+batch['id']).status_code,200)
 
+    def test_removed_batches_return_404_but_orphaned_results_remain_readable(self):
+        batch = create_batch(self.store, self.store.snapshot(self.sid))
+        base = '/api/lab/musicbrainz/'
+        detail = base + batch['id']
+        self.assertIs(self.client.get(detail).json['snapshot_available'], True)
+        self.assertIs(self.client.get(base + 'batches').json['batches'][0]['snapshot_available'], True)
+
+        with self.store.connection() as db:
+            db.execute('DELETE FROM snapshots WHERE id=?', (self.sid,))
+        response = self.client.get(detail)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertIs(response.json['snapshot_available'], False)
+        self.assertEqual([row['id'] for row in response.json['rows']], ['one'])
+        self.assertIs(self.client.get(base + 'batches').json['batches'][0]['snapshot_available'], False)
+
+        with self.store.connection() as db:
+            db.execute('DELETE FROM mb_batches WHERE id=?', (batch['id'],))
+        response = self.client.get(detail)
+        self.assertEqual(response.status_code, 404, response.json)
+        self.assertIsInstance(response.json['error'], str)
+
     def test_wrong_collection_and_empty_metadata_are_rejected(self):
         for payload in ({**self.payload,'scope_key':'session:other'},{**self.payload,'tracks':[]}):
             with self.assertRaises(ValueError):require_snapshot(app,payload)

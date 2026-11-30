@@ -293,10 +293,26 @@ $('#lab-pilot-preview').onclick=wrap(async()=>{
   preferences.set('workbench-lab-batch',labBatch);$('#lab-pilot-consent').checked=false;
   await labLoadPilot();labPilotButtons();
 });
+function clearLabPilotResult(){
+  labPilotRevision++;labBatch=null;labPilotOffset=0;labPilotSnapshot=null;labPilotStatus=null;
+  labPilotPreviewDirty=false;preferences.remove('workbench-lab-batch');
+  $('#lab-pilot-batches').value='';
+  $('#lab-pilot-consent').checked=false;
+  for(const id of ['lab-pilot-cancel','lab-pilot-prev','lab-pilot-next'])$('#'+id).disabled=true;
+  for(const id of ['musicbrainz-availability-summary','musicbrainz-batch-source','lab-pilot-progress','lab-pilot-summary','lab-pilot-results','lab-pilot-count'])$('#'+id).replaceChildren();
+  labPilotButtons();
+}
 async function labLoadPilot(feedback=true,signal) {
   if(!labBatch)return;
   const revision=++labPilotRevision,batch=labBatch;
-  const r=await api('/api/lab/musicbrainz/'+encodeURIComponent(labBatch)+'?'+new URLSearchParams({offset:labPilotOffset,sort:labPilotSort,direction:labPilotDirection}),{feedback,signal});
+  let r;
+  try{
+    r=await api('/api/lab/musicbrainz/'+encodeURIComponent(batch)+'?'+new URLSearchParams({offset:labPilotOffset,sort:labPilotSort,direction:labPilotDirection}),{feedback,signal});
+  }catch(error){
+    if(Activity.responseStatus(error)!==404)throw error;
+    if(revision===labPilotRevision && batch===labBatch)clearLabPilotResult();
+    return;
+  }
   if(revision!==labPilotRevision || batch!==labBatch)return;
   labPilotSnapshot=r.snapshot_id;labPilotStatus=r.status;labPilotButtons();
   $('#musicbrainz-availability-summary').textContent=I18n.t(r.summary.playable_only?'Accessible tracks only':'Include tracks with unavailable or unverified audio')+' · '+I18n.t('Excluded unavailable tracks')+': '+num(r.summary.excluded_unplayable||0)+' · '+I18n.t('Skipped unavailable tracks')+': '+num(r.summary.skipped_unplayable||0);

@@ -35,7 +35,7 @@ class ReferenceViewsTests(unittest.TestCase):
     def test_grouped_pages_keep_collection_counts_and_case_rules(self):
         tracks = [
             {'id': str(index), 'title': f'Title {index:03}', 'current_path': f'/Volumes/Crate/{index}.mp3'}
-            for index in range(51)
+            for index in range(101)
         ]
         tracks.extend([
             {'id': 'posix-distinct', 'title': 'A title', 'current_path': '/Volumes/crate/alias.mp3'},
@@ -45,10 +45,13 @@ class ReferenceViewsTests(unittest.TestCase):
         source = self.source(tracks)
         for grouping in ('folder', 'volume'):
             first = self.get(source, group_by=grouping, sort='title', direction='desc')
-            last = self.get(source, group_by=grouping, sort='title', direction='desc', offset=50)
-            self.assertEqual(first['total'], 54)
-            self.assertEqual([row['id'] for row in first['rows']], [str(i) for i in range(50, 0, -1)])
-            self.assertEqual([row['group']['count'] for row in last['rows']], [51, 1, 2, 2])
+            last = self.get(source, group_by=grouping, sort='title', direction='desc', offset=100)
+            self.assertEqual(first['total'], 104)
+            self.assertEqual(first['page_size'], 100)
+            self.assertEqual(last['offset'], 100)
+            self.assertEqual([row['id'] for row in first['rows']], [str(i) for i in range(100, 0, -1)])
+            self.assertEqual([row['id'] for row in last['rows']], ['0', 'posix-distinct', 'windows-second', 'windows-first'])
+            self.assertEqual([row['group']['count'] for row in last['rows']], [101, 1, 2, 2])
             self.assertEqual(last['rows'][0]['group'], first['rows'][0]['group'])
 
     def test_quick_search_distinguishes_recorded_evidence_from_unavailable_fields(self):
@@ -86,23 +89,23 @@ class ReferenceViewsTests(unittest.TestCase):
 
     def test_size_and_key_sort_the_full_filtered_collection(self):
         tracks = [
-            {'id': f'{i:02}', 'title': f'Track {i:02}', 'tonality': 'A minor' if i % 2 else '8A',
+            {'id': f'{i:03}', 'title': f'Track {i:03}', 'tonality': 'A minor' if i % 2 else '8A',
              'current_path': f'/Music/{i}.wav', 'size': i}
-            for i in range(53)
+            for i in range(103)
         ]
         tracks.extend([
-            {'id': 'adjacent', 'tonality': '9A', 'size': 101},
+            {'id': 'adjacent', 'tonality': '9A', 'size': 201},
             {'id': 'unknown'},
-            {'id': 'unrecognized', 'tonality': 'custom', 'size': 90},
+            {'id': 'unrecognized', 'tonality': 'custom', 'size': 190},
         ])
         source = self.source(tracks)
-        for direction, expected in [('asc', [str(i).zfill(2) for i in range(53)] + ['unrecognized', 'adjacent']),
-                                    ('desc', ['adjacent', 'unrecognized'] + [str(i).zfill(2) for i in reversed(range(53))])]:
+        for direction, expected in [('asc', [f'{i:03}' for i in range(103)] + ['unrecognized', 'adjacent']),
+                                    ('desc', ['adjacent', 'unrecognized'] + [f'{i:03}' for i in reversed(range(103))])]:
             rows = sum((self.get(source, sort='size', direction=direction, offset=offset)['rows']
-                        for offset in (0, 50)), [])
+                        for offset in (0, 100)), [])
             self.assertEqual([row['id'] for row in rows], expected + ['unknown'])
-            rows = self.get(source, sort='tonality', direction=direction, offset=50)['rows']
-            last_known = ['50', '51', '52', 'adjacent'] if direction == 'asc' else ['49', '50', '51', '52']
+            rows = self.get(source, sort='tonality', direction=direction, offset=100)['rows']
+            last_known = ['100', '101', '102', 'adjacent'] if direction == 'asc' else ['099', '100', '101', '102']
             self.assertEqual([row['id'] for row in rows], last_known + ['unknown', 'unrecognized'])
 
     def test_cloud_group_uses_recorded_path_hints(self):
@@ -142,7 +145,7 @@ class ReferenceViewsTests(unittest.TestCase):
         tracks = [
             {'id': str(index), 'title': f'Track {index:03}', 'tonality': aliases[index % len(aliases)],
              'current_path': f'/Users/DJ/Dropbox/{index}.flac'}
-            for index in range(53)
+            for index in range(103)
         ]
         tracks.extend([
             {'id': 'c', 'tonality': 'C major', 'current_path': '/Users/DJ/Google Drive/c.flac'},
@@ -155,17 +158,17 @@ class ReferenceViewsTests(unittest.TestCase):
         result = self.get(source, key='8A', group_by='folder', key_notation='camelot')
         self.assertEqual(result['key'], 'key:9:minor')
         self.assertEqual(result['key_counts'],
-                         {'key:9:minor': 53, 'key:0:major': 1, 'key:missing': 1, 'key:unrecognized': 1})
-        self.assertEqual(result['total'], 53)
-        self.assertEqual(result['counts']['all'], 53)
-        self.assertEqual(result['cloud']['counts']['dropbox'], 53)
+                         {'key:9:minor': 103, 'key:0:major': 1, 'key:missing': 1, 'key:unrecognized': 1})
+        self.assertEqual(result['total'], 103)
+        self.assertEqual(result['counts']['all'], 103)
+        self.assertEqual(result['cloud']['counts']['dropbox'], 103)
         self.assertEqual(result['cloud']['counts']['google_drive'], 0)
-        self.assertEqual(len(result['rows']), 50)
-        self.assertEqual({row['group']['count'] for row in result['rows']}, {53})
-        tail = self.get(source, q='key:Am', group_by='folder', offset=50, key_notation='open_key')
+        self.assertEqual(len(result['rows']), 100)
+        self.assertEqual({row['group']['count'] for row in result['rows']}, {103})
+        tail = self.get(source, q='key:Am', group_by='folder', offset=100, key_notation='open_key')
         self.assertTrue(tail['key_query'])
         self.assertEqual(tail['key'], result['key'])
-        self.assertEqual([row['id'] for row in tail['rows']], ['50', '51', '52'])
+        self.assertEqual([row['id'] for row in tail['rows']], ['100', '101', '102'])
         self.assertEqual({row['tonality'] for row in tail['rows']}, set(aliases))
         narrowed = self.get(source, key='8A', q='Track 052', provider='dropbox')
         self.assertEqual([row['id'] for row in narrowed['rows']], ['52'])

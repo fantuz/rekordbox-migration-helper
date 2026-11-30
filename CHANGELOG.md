@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show 100 tracks per page in File references.
+- Recover cleanly when the MusicBrainz batch saved in the browser is gone. Saved results can still open if their source snapshot has been removed.
+- Fetch catalog IDs for the displayed Library lab page during regular browsing and library-ID searches.
 - Check a single track from **Captured file references**. Workbench shows its local access status and shares the refreshed evidence with other playback views.
 - Open OneTagger on the saved snapshot that matches the current collection. The page explains how to prepare a source or create a selection when either is missing.
 - Use **Browse executable** to select OneTagger in the desktop file dialog on Windows, macOS, or Linux with Zenity or KDialog. Numbered copies of the Windows CLI download are accepted. Use **Save CLI path** to keep the selection.

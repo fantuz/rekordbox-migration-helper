@@ -46,7 +46,7 @@ window.TrackPlayback=(()=>{
     const unavailable=fileState==='missing'||fileState==='inaccessible';
     b.dataset.playState=available?'playable':remote||cloud?.can_open?'cloud':unavailable?'unavailable':'unchecked';
     b.title=t(remote?'Download and play this track':cloud?.can_open?'Open cloud-managed audio':available?
-      'Play in default media player':unavailable?'Audio file unavailable at the recorded library paths':'Audio availability unchecked');
+      'Play in default media player':unavailable?'Audio file unavailable at the recorded library paths':'Unverified');
     b.setAttribute('aria-label',b.title);
     b.dispatchEvent(new CustomEvent('workbench-file-status',{bubbles:true,detail:{status:fileState}}));
   }

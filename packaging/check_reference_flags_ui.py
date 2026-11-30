@@ -46,6 +46,21 @@ def check_reference_flags_ui(browser,base,store,root,output):
         select_collection(page,'#journey-context-source','snapshot:'+sid)
         page.wait_for_function('(sid)=>Journeys.context()?.source==="snapshot:"+sid',arg=sid)
         page.locator('.nav[data-view="reference"]').click()
+        references=page.locator('#view-reference [data-reference-track]')
+        reference_range=page.locator('#view-reference .native-page-range')
+        previous=page.locator('#view-reference [data-native-prev="reference"]')
+        following=page.locator('#view-reference [data-native-next="reference"]')
+        expect(references).to_have_count(100)
+        expect(reference_range).to_have_text('1–100 of 120 results')
+        expect(previous).to_be_disabled()
+        following.click()
+        expect(references).to_have_count(20)
+        expect(reference_range).to_have_text('101–120 of 120 results')
+        expect(references.first).to_have_attribute('data-reference-track','050-0')
+        expect(following).to_be_disabled()
+        previous.click()
+        expect(references).to_have_count(100)
+        expect(reference_range).to_have_text('1–100 of 120 results')
         reference=page.locator('#view-reference [data-reference-track="000-0"]')
         badge=reference.locator('[data-reference-file-status]')
         check=reference.get_by_role('button',name='Check local file',exact=False)
@@ -140,7 +155,7 @@ def check_reference_flags_ui(browser,base,store,root,output):
         assert store.snapshot(sid)==before
         assert not errors,errors
         return {'zero_flags_before_paging':True,'playability_independent':True,'mapping_refreshes_review_badges':True,
-                'individual_reference_file_checks':True,'unmapped_foreign_paths_unverified':True,
+                'individual_reference_file_checks':True,'unmapped_foreign_paths_unverified':True,'references_page_size':100,
                 'four_dj_filters':True,'filter_survives_reload':True,'target_controls':True,'captured_metadata_unchanged':True}
     except Exception:
         page.screenshot(path=str(output/'reference-flags-failure.png'),full_page=True)

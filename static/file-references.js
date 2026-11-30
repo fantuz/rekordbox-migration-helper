@@ -104,12 +104,12 @@ window.FileReferences=(()=>{
   }
 
   function pager(data){
-    const first=data.total?data.offset+1:0;
-    const last=Math.min(data.offset+50,data.total);
+    const first=data.rows.length?data.offset+1:0;
+    const last=data.rows.length?data.offset+data.rows.length:0;
     return '<nav class="native-pagination" aria-label="'+text('Results pages')+'">'+
       '<button type="button" class="button secondary" data-native-prev="reference"'+(!data.offset?' disabled':'')+'>'+text('Previous')+'</button>'+
       '<span class="native-page-range" aria-live="polite">'+num(first)+'–'+num(last)+' '+text('of')+' '+num(data.total)+' '+text('results')+'</span>'+
-      '<button type="button" class="button secondary" data-native-next="reference"'+(data.offset+50>=data.total?' disabled':'')+'>'+text('Next')+'</button></nav>';
+      '<button type="button" class="button secondary" data-native-next="reference"'+(data.offset+data.page_size>=data.total?' disabled':'')+'>'+text('Next')+'</button></nav>';
   }
 
   function render(panel,data,source){
@@ -185,8 +185,8 @@ window.FileReferences=(()=>{
         panel.querySelector('[data-native-sort="'+field+'"]')?.focus({preventScroll:true});
       });
     }
-    panel.querySelector('[data-native-prev]').onclick=wrap(async()=>{state.offset=Math.max(0,state.offset-50);await load();});
-    panel.querySelector('[data-native-next]').onclick=wrap(async()=>{state.offset+=50;await load();});
+    panel.querySelector('[data-native-prev]').onclick=wrap(async()=>{state.offset=Math.max(0,data.offset-data.page_size);await load();});
+    panel.querySelector('[data-native-next]').onclick=wrap(async()=>{state.offset=data.offset+data.page_size;await load();});
     panel.querySelector('[data-reference-evidence]').onclick=()=>{
       if(!workspace)FileHealth.forSource(source);
       showView(workspace?'inventory':'file-health');

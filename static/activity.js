@@ -178,5 +178,6 @@ window.Activity=(()=>{
   }
   new MutationObserver(render).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
   window.addEventListener('workbench-language',render);
-  return {begin,progress,openProgress,finishProgress,failure,notify};
+  const responseStatus=error=>diagnostics.get(error)?.status ?? null;
+  return {begin,progress,openProgress,finishProgress,failure,responseStatus,notify};
 })();

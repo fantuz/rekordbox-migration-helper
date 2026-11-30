@@ -30,7 +30,9 @@ from track_identity import beatport_filename_hint,library_id_query
 from track_playback import available_audio
 from metadata_overrides import FIELDS,FREE_FIELDS,comparable,baseline,validate
 from track_tags import editable_colour,snapshot_colour_support
-from musicbrainz_pilot import MusicBrainzClient,RateGate,SPEEDS,create_batch,batch_record,run_batch,target_options
+from musicbrainz_pilot import (
+    MusicBrainzClient, PilotBatchNotFound, RateGate, SPEEDS, batch_record, create_batch, run_batch, target_options,
+)
 
 
 def workspace_overrides(data,session,edits=None):
@@ -183,20 +185,26 @@ def register(owner):
     def lab_tracks():
         saved=store();s=saved.snapshot(request.args.get('snapshot',''));state=saved.edit_state(s['scope_key']);edits=state['overrides']
         query=request.args.get('q','').strip().casefold();library_id=library_id_query(query)
-        assignments=catalog_ids(saved,s)
+        assignments=None
         if library_id is not None:
             tracks=[t for t in s['tracks'] if str(t['id']).casefold()==library_id]
-        else:
-            tracks=[t for t in s['tracks'] if not query or query in ' '.join(
+        elif query:
+            assignments=catalog_ids(saved,s)
+            tracks=[t for t in s['tracks'] if query in ' '.join(
                 str(value or '') for value in (t['id'],t.get('title'),t.get('artist'),t.get('album'),t.get('genre'),
                                                assignments.get(t['id'],{}).get('beatport',{}).get('track_id'))).casefold()]
+        else:
+            tracks=s['tracks']
         statuses=scan_statuses(saved,s)
         effective=[{**t,**{f:v['value'] for f,v in edits.get(t['id'],{}).items()},'file_status':statuses.get(t['id'])} for t in tracks]
         order=ordered(effective,request.args.get('sort',''),request.args.get('direction','asc'),TRACK_FIELDS)
         by_id={t['id']:t for t in tracks};tracks=[by_id[t['id']] for t in order]
         offset=max(0,int(request.args.get('offset',0)))
+        page=tracks[offset:offset+30]
+        if assignments is None:
+            assignments=catalog_ids_for_tracks(saved,s['scope_key'],[t['id'] for t in page]) if page else {}
         return jsonify(sort_scope='collection',edit_revision=state['edit_revision'],rows=[{'edit_revision':state['edit_revision'],'file_status':statuses.get(t['id']),'original':{f:t.get(f) for f in ('id',*FIELDS)},'overrides':edits.get(t['id'],{}),
-                       'catalog_ids':assignments.get(t['id'],{})} for t in tracks[offset:offset+30]],
+                       'catalog_ids':assignments.get(t['id'],{})} for t in page],
                        total=len(tracks),offset=offset,unlocked=s['scope_key'] in edit_unlocked,scope=s['scope_key'],override_fields=sum(len(v) for v in edits.values()))
 
     @app.get('/api/lab/history')
@@ -343,9 +351,9 @@ def register(owner):
         with network_lock:
             saved=store();recover_batches(saved)
             with saved.connection() as db:
-                rows=db.execute("SELECT b.id,b.snapshot_id,b.created,b.status,b.summary,s.label FROM mb_batches b LEFT JOIN snapshots s ON s.id=b.snapshot_id ORDER BY CASE WHEN b.status IN ('running','queued') THEN 0 ELSE 1 END,b.created DESC LIMIT 100").fetchall()
+                rows=db.execute("SELECT b.id,b.snapshot_id,b.created,b.status,b.summary,s.label,s.id IS NOT NULL AS snapshot_available FROM mb_batches b LEFT JOIN snapshots s ON s.id=b.snapshot_id ORDER BY CASE WHEN b.status IN ('running','queued') THEN 0 ELSE 1 END,b.created DESC LIMIT 100").fetchall()
             positions={identity:n+1 for n,identity in enumerate(cancellations)}
-            batches=[{**dict(r),'summary':json.loads(r['summary']),
+            batches=[{**dict(r),'summary':json.loads(r['summary']),'snapshot_available':bool(r['snapshot_available']),
                       'queue_position':positions.get(r['id'])} for r in rows]
             batches.sort(key=lambda r:positions.get(r['id'],MAX_MUSICBRAINZ_JOBS+1))
             return jsonify(batches=batches)
@@ -354,7 +362,11 @@ def register(owner):
     def lab_pilot_record(identity):
         with network_lock:
             saved=store();recover_batches(saved)
-            return jsonify(batch_record(saved,identity,request.args.get('offset',0),request.args.get('sort','sample'),request.args.get('direction','asc')))
+            try:
+                record=batch_record(saved,identity,request.args.get('offset',0),request.args.get('sort','sample'),request.args.get('direction','asc'))
+            except PilotBatchNotFound as error:
+                return jsonify(error=str(error)),404
+            return jsonify(record)
 
     @app.post('/api/lab/musicbrainz/<identity>/start')
     def lab_pilot_start(identity):

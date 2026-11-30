@@ -230,7 +230,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
                 for identity,state,label in [
                     ('display-3','playable','Play in default media player'),
                     ('display-4','unavailable','Audio file unavailable at the recorded library paths'),
-                    ('display-5','unchecked','Audio availability unchecked'),
+                    ('display-5','unchecked','Unverified'),
                 ]:
                     control = page.locator(f'#dj-tracks [data-play-track="{identity}"]')
                     control.scroll_into_view_if_needed()

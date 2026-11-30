@@ -56,8 +56,12 @@ window.BackgroundPilot=(()=>{
     try{return await pending;}finally{clearTimeout(timeout);pending=null;}
   }
   async function selectBatch(identity){
+    if(!identity){clearLabPilotResult();return;}
     labBatch=identity;labPilotOffset=0;labPilotPreviewDirty=false;node('lab-pilot-consent').checked=false;
-    preferences.set('workbench-lab-batch',labBatch);const batch=await labLoadPilot();if(batch)await Journeys.selectContext('snapshot:'+batch.snapshot_id);labPilotButtons();
+    preferences.set('workbench-lab-batch',labBatch);
+    const batch=await labLoadPilot();
+    if(batch && batch.snapshot_available!==false)await Journeys.selectContext('snapshot:'+batch.snapshot_id);
+    labPilotButtons();
     node('lab-pilot-batches').value=labBatch||'';
   }
   node('lab-pilot-batches').onchange=wrap(()=>selectBatch(node('lab-pilot-batches').value));
@@ -66,7 +70,8 @@ window.BackgroundPilot=(()=>{
     button.disabled=true;button.setAttribute('aria-busy','true');
     try{
       labBatch=latest.id;labPilotOffset=0;preferences.set('workbench-lab-batch',labBatch);
-      await Journeys.selectContext('snapshot:'+latest.snapshot_id);showView('musicbrainz');await loadMusicBrainz(true);
+      if(latest.snapshot_available!==false)await Journeys.selectContext('snapshot:'+latest.snapshot_id);
+      showView('musicbrainz');await loadMusicBrainz(true);
       node('lab-pilot-progress').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
     }finally{button.disabled=false;button.removeAttribute('aria-busy');}
   });

@@ -108,15 +108,16 @@ class NativeViewsTests(unittest.TestCase):
         self.assertEqual(first['sort'], 'title')
         self.assertEqual(first['direction'], 'asc')
 
-        # Reference sorting spans multiple 50-row pages and keeps unknown paths
+        # Reference sorting spans 100-row pages and keeps unknown paths
         # at the end, regardless of the requested direction.
         ref_first = get('references', 'current_path', 'desc')
-        ref_last = get('references', 'current_path', 'desc', 150)
+        ref_last = get('references', 'current_path', 'desc', 100)
         self.assertEqual(ref_first['total'], len(tracks))
-        self.assertEqual(len(ref_first['rows']), 50)
+        self.assertEqual(len(ref_first['rows']), 100)
+        self.assertEqual(len(ref_last['rows']), len(tracks) - 100)
         self.assertEqual(ref_last['rows'][-1]['id'], 'unknown-path')
         self.assertTrue(all(ref_first['rows'][i]['current_path'] >= ref_first['rows'][i+1]['current_path']
-                            for i in range(49)))
+                            for i in range(99)))
 
         for endpoint in ('duplicates', 'references'):
             for query in ({'sort': '__class__', 'direction': 'asc'},
