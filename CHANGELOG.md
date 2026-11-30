@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.9 — 2026-11-30
+
 - Show loading and prevent conflicting actions while File references, MusicBrainz, OneTagger or Audio folders read data. Keep other views available.
 - Clear missing OneTagger selections with an inline message. Use tighter layouts and clearer emphasis in both enrichment views and File references.
 - Show 100 tracks per page in File references.
