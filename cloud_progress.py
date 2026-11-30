@@ -19,15 +19,15 @@ class CloudProgress(str):
         return message
 
 
-def matching_tracks(tracks, provider, checkpoint):
+def matching_tracks(tracks, provider, checkpoint, *, start=70, end=95):
     total = len(tracks)
     for index, track in enumerate(tracks):
         if index % 100 == 0:
             item = track.get('current_path') or track.get('original_path') or track.get('title')
-            checkpoint(70 + 25 * index / total, CloudProgress(provider, 'Matching library paths', item=item,
+            checkpoint(start + (end - start) * index / total, CloudProgress(provider, 'Matching library paths', item=item,
                        unit='tracks', completed=index, total=total))
         yield track
-    checkpoint(95, CloudProgress(provider, 'Matching library paths', unit='tracks', completed=total, total=total))
+    checkpoint(end, CloudProgress(provider, 'Matching library paths', unit='tracks', completed=total, total=total))
 
 
 def evidence_records(rows, binding, source, provider, progress):

@@ -259,5 +259,67 @@ class CloudSetupTests(unittest.TestCase):
         self.assertTrue(result['attachable']);self.assertEqual(result['examples'][0]['status'],'matched')
         self.assertEqual(result['examples'][0]['track_id'],'d')
 
+    def test_dropbox_contents_preview_checks_recorded_prefix_before_listing(self):
+        leaf = 'contents_123456'
+        relative = leaf + '/Unknown artist/Unknown album/Noise (2).wav'
+        captured = [
+            {'id': 'present', 'current_path': '/' + relative, 'size': 12},
+            {'id': 'absent', 'current_path': f'/{leaf}/Unknown artist/Unknown album/Absent.wav'},
+        ]
+        saved = self.saved.save_snapshot({'scope_key': 'invented:dropbox-contents', 'tracks': captured,
+                                          'playlists': []}, 'Native-style cloud references')
+        source = 'snapshot:' + saved['id']
+        account = self.states['dropbox']['account']
+        account.update(root_namespace_id='201', home_namespace_id='101', home_path='/Member')
+        self.dropbox_entries = [{'.tag': 'file', 'id': 'id:contents-audio', 'rev': 'abc123', 'size': 12,
+                                 'path_display': '/rekordbox/' + relative,
+                                 'path_lower': '/rekordbox/' + relative.lower()}]
+        provider = self.clients['dropbox'].rpc
+
+        def recursive_paths():
+            return [call.args[1]['path'] for call in provider.call_args_list
+                    if call.args[0] == 'files/list_folder' and call.args[1]['recursive']]
+
+        with patch('cloud_attachments.provider_roots', return_value=[
+            {'root': str(self.root), 'kind': 'dropbox', 'provider_verified': True},
+        ]):
+            unmapped = self.preview(source=source, namespace='101', remote_root='/', recorded_root='')
+            self.assertEqual(recursive_paths(), [])
+            self.assertEqual(unmapped['counts'], dict(matched=0, unmapped=2, ambiguous=0, not_found=0, unverified=0))
+            self.assertFalse(unmapped['complete'])
+            self.assertFalse(unmapped['attachable'])
+            self.assertIsNone(unmapped['preview_token'])
+            self.assertEqual(unmapped['recommended_recorded_root'], '/')
+            self.assertIn('recorded', unmapped['reason'].lower())
+            self.assertNotIn('recorded_root', unmapped['mapping'])
+
+            provider.reset_mock()
+            matched = self.preview(source=source, namespace='101', remote_root='/rekordbox', recorded_root='/')
+            self.assertEqual(recursive_paths(), [f'/rekordbox/{leaf}'])
+            self.assertTrue(all(call.kwargs['path_root'] == {'.tag': 'namespace_id', 'namespace_id': '101'}
+                                for call in provider.call_args_list))
+            self.assertTrue(matched['complete'])
+            self.assertTrue(matched['attachable'])
+            self.assertEqual(matched['counts'], dict(matched=1, unmapped=0, ambiguous=0, not_found=1, unverified=0))
+            self.assertEqual(matched['examples'][0]['remote_path'], '/rekordbox/' + relative)
+            self.assertEqual(Path(matched['examples'][0]['local_path']), self.cache.joinpath(*relative.split('/')))
+            self.assertEqual(matched['mapping']['remote_root'], '/rekordbox')
+            self.assertIsNone(self.saved.setting('dropbox_mapping'))
+
+    def test_dropbox_contents_folder_suggests_its_exact_recorded_prefix(self):
+        leaf = 'contents_123456'
+        track = {'id': 'track', 'current_path': f'/{leaf}/Album/Track.wav'}
+        saved = self.saved.save_snapshot({'scope_key': 'invented:chosen-contents', 'tracks': [track], 'playlists': []},
+                                         'Native-style contents folder')
+        self.dropbox_entries = [{'.tag': 'file', 'id': 'id:contents-track', 'rev': 'abc123', 'size': 12,
+                                 'path_lower': f'/rekordbox/{leaf}/album/track.wav'}]
+        result = self.preview(source='snapshot:' + saved['id'], remote_root=f'/rekordbox/{leaf}', recorded_root='')
+        self.assertFalse(any(call.args[0] == 'files/list_folder' and call.args[1]['recursive']
+                             for call in self.clients['dropbox'].rpc.call_args_list))
+        self.assertEqual(result['recommended_recorded_root'], '/' + leaf)
+        self.assertEqual(result['unmapped'], 1)
+        self.assertFalse(result['complete'])
+        self.assertIsNone(result['preview_token'])
+
 
 if __name__=='__main__':unittest.main()

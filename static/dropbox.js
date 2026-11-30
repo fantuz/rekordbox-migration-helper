@@ -34,7 +34,7 @@ window.DropboxConnector=(()=>{
     return localKey(local)!==localKey(saved.local_root)||remoteKey(remote)!==remoteKey(saved.remote_root)||
       (namespace||accountRoot)!==(String(saved.namespace||accountRoot));
   }
-  function renderNamespaces(state,input,select,context,list,remote){
+  function renderNamespaces(state,input,select,context,list,remote,{explicitRoot=false}={}){
     const account=state.account||{},valid=value=>typeof value==='string'&&/^\d{1,40}$/u.test(value);
     const home=valid(account.home_namespace_id)?account.home_namespace_id:'',root=valid(account.root_namespace_id)?account.root_namespace_id:'';
     const values=[];
@@ -48,7 +48,8 @@ window.DropboxConnector=(()=>{
     const lines=[];
     if(identity)lines.push(t('Connected account')+' · '+identity);
     if(effective)lines.push(t(known?.[1]||'Team namespace (optional)')+' · '+effective);
-    if(effective)lines.push(t('Folder in cloud account')+' · '+(remote.value.trim()||'/'));
+    const remotePath=remote.value.trim();
+    if(effective&&(remotePath||!explicitRoot))lines.push(t('Folder in cloud account')+' · '+(remotePath||'/'));
     if(typeof account.home_path==='string'&&account.home_path)lines.push(t('Member home location inside team root')+' · '+account.home_path);
     context.textContent=lines.join('\n');context.hidden=!lines.length;
     const prefix=context.id.replace('namespace-context',''),local=document.getElementById(prefix+'local-root');
@@ -64,10 +65,15 @@ window.DropboxConnector=(()=>{
       hint=document.createElement('aside');hint.id=context.id+'-mapping-hint';hint.className='dropbox-note dropbox-namespace-hint';hint.setAttribute('role','note');
       hint.append(document.createElement('p'),document.createElement('button'));hint.lastElementChild.type='button';hint.lastElementChild.className='button secondary small';context.after(hint);
     }
-    hint.hidden=!(state.connected&&home&&root&&home!==root&&effective===root&&!remote.value.trim()&&memberLocal);
+    const rootSelected=remotePath==='/'||(!explicitRoot&&!remotePath);
+    hint.hidden=!(state.connected&&home&&root&&home!==root&&effective===root&&rootSelected&&memberLocal);
     hint.firstElementChild.textContent=t('This local folder matches the member home folder, but Team root / is selected. Choose Member home folder, or include its path under Team root.');
     hint.lastElementChild.textContent=t('Use member home folder');hint.lastElementChild.disabled=busy;
-    hint.lastElementChild.onclick=()=>{if(select.disabled)return;select.value=home;select.dispatchEvent(new Event('change',{bubbles:true}));};
+    hint.lastElementChild.onclick=()=>{
+      if(select.disabled)return;
+      select.value=home;select.dispatchEvent(new Event('change',{bubbles:true}));
+      if(explicitRoot){remote.value='/';remote.dispatchEvent(new Event('input',{bubbles:true}));}
+    };
   }
   function controls(){
     mappingDraft=mappingChanged();

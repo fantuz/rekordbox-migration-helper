@@ -136,6 +136,19 @@ computer's filesystem, and it never authorizes a filesystem-wide search. Use
 it only when the complete relative paths match the selected cloud location.
 There is no automatic attachment or conversion of arbitrary absolute paths.
 
+For Dropbox, choose the namespace and cloud folder separately from the folder
+on this computer. Member home and Team root can contain different folders.
+If Member home contains `/rekordbox/contents_ABC123`, select the local
+`rekordbox` folder, choose cloud folder `/rekordbox`, and enter recorded
+prefix `/`. To attach only `contents_ABC123`, choose that child on both sides
+and enter the recorded prefix `/contents_ABC123`.
+
+Preview maps recorded paths before traversing Dropbox. With zero mapped paths,
+Workbench skips the recursive listing and can suggest a captured prefix to
+review. When mapped paths identify `contents_*` branches directly below the
+chosen cloud folder, the scan visits those branches. Choose **Browse cloud
+folders** to verify the location and namespace before attaching.
+
 If several recorded prefixes share one cloud account, keep their common cloud
 folder selected. Expand **Several recorded folders?** and choose **Review Audio
 folders mappings** for that same collection. A longer recorded prefix takes

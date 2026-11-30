@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import dropbox_files as files
+from dropbox_http import DropboxError
 
 
 def entry(path='/Music/Album/Track.mp3', identity='id:file'):
@@ -126,6 +127,32 @@ class DropboxFileEvidenceTests(unittest.TestCase):
         self.assertEqual(coverage['incomplete_reasons'],['page_limit'])
         self.assertFalse(coverage['listing_complete']);self.assertEqual(coverage['pages_read'],1)
         self.assertEqual(coverage['page_limit'],1)
+        self.connection.download.assert_not_called()
+
+    def test_targeted_inventory_shares_the_page_budget_and_indexes_only_requested_paths(self):
+        target = '/Music/contents_001/Album/Track.wav'
+        another = '/Music/contents_002/Album/Absent.wav'
+        others = '/Music/contents_001/Album/Other.wav'
+        page = {'entries': [entry(target), entry(others, 'id:unrelated')], 'has_more': False}
+        provider = self.connection.rpc
+        provider.side_effect = [page, DropboxError('Synthetic folder absent', status=409, tag='not_found')]
+
+        with patch.object(files, 'MAX_PAGES', 1):
+            values, complete = files.inventory(self.connection, self.mapping, lambda *_: None, targets=[target, another])
+        self.assertFalse(complete)
+        self.assertEqual(list(values), [target.lower()])
+        self.assertEqual(values.coverage()['incomplete_reasons'], ['page_limit'])
+        self.assertEqual(values.coverage()['entries_listed'], 2)
+        self.assertEqual(values.coverage()['files_indexed'], 1)
+        self.assertEqual([call.args[1]['path'] for call in provider.call_args_list], ['/Music/contents_001'])
+
+        provider.reset_mock()
+        provider.side_effect = [page, DropboxError('Synthetic folder absent', status=409, tag='not_found')]
+        values, complete = files.inventory(self.connection, self.mapping, lambda *_: None, targets=[target, another])
+        self.assertTrue(complete)
+        self.assertEqual(list(values), [target.lower()])
+        self.assertEqual([call.args[1]['path'] for call in provider.call_args_list],
+                         ['/Music/contents_001', '/Music/contents_002'])
         self.connection.download.assert_not_called()
 
     def test_downloadable_metadata_matches_positive_verified_audio_constraints(self):

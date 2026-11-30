@@ -149,15 +149,20 @@ def register(owner):
             def checkpoint(amount,message):
                 if owner.DATA.resolve()!=profile or context(source)[1]!=key:raise ValueError('Dropbox connection, source or mapping changed. Check metadata again.')
                 progress(amount,message)
-            entries,complete=files.inventory(client,mapped,checkpoint);rows=[]
+            destinations = files.map_targets(snapshot['tracks'], mapped, audio, checkpoint)
+            paths = {row['remote_path'] for row in destinations if row}
+            entries, complete = files.inventory(client, mapped, checkpoint, targets=paths)
+            rows=[]
             unsupported=int(getattr(entries,'unsupported_paths',0));coverage=getattr(entries,'coverage',lambda:None)()
             reasons=(coverage or {}).get('incomplete_reasons',[])
             scan_note=('Some Dropbox paths could not be mapped safely. Only positive path matches are confirmed; '
                        'choose a narrower Rekordbox folder to complete this check.') if unsupported else (
                        'Dropbox metadata listing is incomplete. Only positive path matches are confirmed; '
                        'choose a narrower Rekordbox folder to complete this check.') if not complete else None
-            for track in matching_tracks(snapshot['tracks'],'Dropbox',checkpoint):
-                destination=files.target(track,mapped,audio);remote=entries.get(files.path_key(destination['remote_path'])) if destination else None
+            if not paths:
+                scan_note = 'No recorded track paths map to this Dropbox folder. Use Cloud connections to verify the Dropbox folder and recorded prefix.'
+            for track, destination in zip(matching_tracks(snapshot['tracks'], 'Dropbox', progress), destinations):
+                remote=entries.get(files.path_key(destination['remote_path'])) if destination else None
                 state='unmapped' if not destination else 'present' if remote else 'not_found' if complete else 'unverified'
                 unresolved=('unmapped_path' if state=='unmapped' else 'not_found_in_complete_listing' if state=='not_found'
                             else reasons[0] if state=='unverified' and len(reasons)==1 else 'incomplete_inventory' if state=='unverified' else None)

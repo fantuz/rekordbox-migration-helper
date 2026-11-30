@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.3.12 — 2026-11-30
+
+- Choose Dropbox Member home or Team root and verify the local folder, remote folder, and recorded prefix separately. Skip recursive scans for unmapped libraries and scan only relevant captured content branches when they can be identified.
 - Archive and restore large groups of saved investigations without combining their metadata into one database value. Workspace maintenance shows when it is loading or applying changes and blocks duplicate submissions.
 - Keep offline Explorer paging responsive by reusing the ordered results. Show loading feedback sooner in Library bubbles.
 - Skip the duplicate collection context request when opening the Workflow map or Files directly. Reuse the basic metadata capture when preparing richer native snapshots.
