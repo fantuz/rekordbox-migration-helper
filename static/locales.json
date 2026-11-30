@@ -34057,6 +34057,76 @@
       "ar": "{elapsed} من {duration}",
       "pt-PT": "{elapsed} de {duration}",
       "pt-BR": "{elapsed} de {duration}"
+    },
+    "Choose a local folder and its matching Dropbox folder separately. Browse cloud folders, or enter / to select this namespace root.": {
+      "de": "Wähle den lokalen Ordner und den zugehörigen Dropbox-Ordner separat aus. Durchsuche Cloud-Ordner oder gib / ein, um den Stamm dieses Namensraums auszuwählen.",
+      "fr": "Choisissez séparément le dossier local et le dossier Dropbox correspondant. Parcourez les dossiers cloud ou saisissez / pour sélectionner la racine de cet espace de noms.",
+      "it": "Scegli separatamente la cartella locale e la cartella Dropbox corrispondente. Sfoglia le cartelle cloud o inserisci / per selezionare la radice di questo spazio dei nomi.",
+      "es": "Elige por separado la carpeta local y la carpeta de Dropbox correspondiente. Explora las carpetas de la nube o escribe / para seleccionar la raíz de este espacio de nombres.",
+      "el": "Επίλεξε χωριστά τον τοπικό φάκελο και τον αντίστοιχο φάκελο Dropbox. Περιηγήσου στους φακέλους του cloud ή πληκτρολόγησε / για τη ρίζα αυτού του χώρου ονομάτων.",
+      "pl": "Wybierz osobno folder lokalny i odpowiadający mu folder Dropbox. Przeglądaj foldery w chmurze lub wpisz /, aby wybrać katalog główny tej przestrzeni nazw.",
+      "cs": "Vyberte místní složku a odpovídající složku Dropbox samostatně. Procházejte složky v cloudu nebo zadejte / pro výběr kořene tohoto jmenného prostoru.",
+      "ru": "Выберите локальную папку и соответствующую папку Dropbox отдельно. Просмотрите облачные папки или введите /, чтобы выбрать корень этого пространства имён.",
+      "ja": "ローカルフォルダーと対応する Dropbox フォルダーを別々に選択します。クラウドフォルダーを参照するか、/ を入力してこの名前空間のルートを選択します。",
+      "ar": "اختر المجلد المحلي ومجلد Dropbox المطابق كلًا على حدة. تصفح مجلدات السحابة أو أدخل / لاختيار جذر مساحة الأسماء هذه.",
+      "pt-PT": "Escolha separadamente a pasta local e a pasta correspondente no Dropbox. Navegue pelas pastas na nuvem ou introduza / para selecionar a raiz deste espaço de nomes.",
+      "pt-BR": "Escolha separadamente a pasta local e a pasta correspondente no Dropbox. Navegue pelas pastas na nuvem ou digite / para selecionar a raiz deste espaço de nomes."
+    },
+    "For a captured /contents_* path, choose its parent in Dropbox with recorded prefix /. If you select the contents folder itself, use /contents_* as the recorded prefix.": {
+      "de": "Wähle für einen erfassten /contents_*-Pfad den übergeordneten Dropbox-Ordner und verwende / als gespeichertes Präfix. Wenn du den Inhaltsordner selbst auswählst, verwende /contents_* als Präfix.",
+      "fr": "Pour un chemin enregistré /contents_*, choisissez son dossier parent dans Dropbox avec le préfixe /. Si vous sélectionnez le dossier de contenu lui-même, utilisez le préfixe /contents_*.",
+      "it": "Per un percorso registrato /contents_*, scegli la cartella superiore in Dropbox con il prefisso /. Se selezioni la cartella dei contenuti, usa il prefisso /contents_*.",
+      "es": "Para una ruta registrada /contents_*, elige su carpeta superior en Dropbox con el prefijo /. Si eliges la propia carpeta de contenido, usa el prefijo /contents_*.",
+      "el": "Για μια καταγεγραμμένη διαδρομή /contents_*, επίλεξε τον γονικό φάκελο στο Dropbox με πρόθεμα /. Αν επιλέξεις τον ίδιο τον φάκελο περιεχομένου, χρησιμοποίησε το πρόθεμα /contents_*.",
+      "pl": "Dla zapisanej ścieżki /contents_* wybierz jej folder nadrzędny w Dropbox z prefiksem /. Jeśli wybierzesz sam folder zawartości, użyj prefiksu /contents_*.",
+      "cs": "Pro zaznamenanou cestu /contents_* vyberte její nadřazenou složku v Dropboxu s předponou /. Pokud vyberete přímo složku s obsahem, použijte předponu /contents_*.",
+      "ru": "Для записанного пути /contents_* выберите его родительскую папку в Dropbox с префиксом /. Если выбрана сама папка содержимого, используйте префикс /contents_*.",
+      "ja": "記録された /contents_* パスには、Dropbox で親フォルダーを選び、記録済みプレフィックスを / にします。コンテンツフォルダー自体を選ぶ場合は、プレフィックスを /contents_* にします。",
+      "ar": "لمسار محفوظ من نوع ‎/contents_*‎، اختر المجلد الأصل في Dropbox واستخدم / بادئةً للمسار المسجّل. إذا اخترت مجلد المحتوى نفسه، فاستخدم البادئة ‎/contents_*‎.",
+      "pt-PT": "Para um caminho registado /contents_*, escolha a pasta principal no Dropbox com o prefixo /. Se selecionar a própria pasta de conteúdo, utilize o prefixo /contents_*.",
+      "pt-BR": "Para um caminho registrado /contents_*, escolha a pasta superior no Dropbox com o prefixo /. Se selecionar a própria pasta de conteúdo, use o prefixo /contents_*."
+    },
+    "Use this recorded prefix": {
+      "de": "Dieses gespeicherte Präfix verwenden",
+      "fr": "Utiliser ce préfixe enregistré",
+      "it": "Usa questo prefisso registrato",
+      "es": "Usar este prefijo registrado",
+      "el": "Χρήση αυτού του καταγεγραμμένου προθέματος",
+      "pl": "Użyj tego zapisanego prefiksu",
+      "cs": "Použít tuto zaznamenanou předponu",
+      "ru": "Использовать этот записанный префикс",
+      "ja": "この記録済みプレフィックスを使う",
+      "ar": "استخدام بادئة المسار المسجّل هذه",
+      "pt-PT": "Utilizar este prefixo registado",
+      "pt-BR": "Usar este prefixo registrado"
+    },
+    "Mapping recorded paths": {
+      "de": "Gespeicherte Pfade zuordnen",
+      "fr": "Mise en correspondance des chemins enregistrés",
+      "it": "Associazione dei percorsi registrati",
+      "es": "Asignando rutas registradas",
+      "el": "Αντιστοίχιση καταγεγραμμένων διαδρομών",
+      "pl": "Mapowanie zapisanych ścieżek",
+      "cs": "Mapování zaznamenaných cest",
+      "ru": "Сопоставление записанных путей",
+      "ja": "記録されたパスを割り当て中",
+      "ar": "مطابقة المسارات المسجّلة",
+      "pt-PT": "A mapear os caminhos registados",
+      "pt-BR": "Mapeando os caminhos registrados"
+    },
+    "Browse My Drive or paste a folder link or ID. Choose matching subfolders beneath the local and Drive folders. Set a recorded prefix when the saved path starts elsewhere.": {
+      "de": "Durchsuche „Meine Ablage“ oder füge einen Ordnerlink oder eine ID ein. Wähle passende Unterordner im lokalen Ordner und in Drive. Lege ein gespeichertes Präfix fest, wenn der gespeicherte Pfad an einem anderen Ort beginnt.",
+      "fr": "Parcourez Mon Drive ou collez le lien ou l’identifiant d’un dossier. Choisissez des sous-dossiers correspondants dans le dossier local et dans Drive. Indiquez un préfixe si le chemin enregistré commence ailleurs.",
+      "it": "Sfoglia Il mio Drive o incolla il link o l’ID di una cartella. Scegli sottocartelle corrispondenti nelle cartelle locale e di Drive. Imposta un prefisso se il percorso salvato inizia altrove.",
+      "es": "Explora Mi unidad o pega el enlace o el ID de una carpeta. Elige subcarpetas que coincidan dentro de las carpetas local y de Drive. Indica un prefijo si la ruta guardada empieza en otra ubicación.",
+      "el": "Περιηγήσου στο Drive μου ή επικόλλησε σύνδεσμο ή αναγνωριστικό φακέλου. Επίλεξε αντίστοιχους υποφακέλους στον τοπικό φάκελο και στο Drive. Όρισε πρόθεμα όταν η αποθηκευμένη διαδρομή ξεκινά αλλού.",
+      "pl": "Przeglądaj Mój dysk albo wklej link lub identyfikator folderu. Wybierz odpowiadające sobie podfoldery w folderach lokalnym i na Dysku. Podaj prefiks, jeśli zapisana ścieżka zaczyna się w innym miejscu.",
+      "cs": "Procházejte Můj disk nebo vložte odkaz či ID složky. Vyberte odpovídající podsložky v místní složce a na Disku. Pokud uložená cesta začíná jinde, zadejte předponu.",
+      "ru": "Откройте «Мой диск» или вставьте ссылку либо идентификатор папки. Выберите соответствующие вложенные папки в локальной папке и на Диске. Укажите префикс, если сохранённый путь начинается в другом месте.",
+      "ja": "マイドライブを参照するか、フォルダーのリンクまたは ID を貼り付けます。ローカルとドライブで対応するサブフォルダーを選びます。保存されたパスの起点が異なる場合は、記録済みプレフィックスを設定します。",
+      "ar": "تصفّح ملفاتي أو ألصق رابط مجلد أو معرّفه. اختر المجلدات الفرعية المتطابقة داخل المجلد المحلي ومجلد Drive. عيّن بادئة للمسار المسجّل إذا كان يبدأ في مكان آخر.",
+      "pt-PT": "Navegue em O meu disco ou cole a ligação ou o ID de uma pasta. Escolha subpastas correspondentes nas pastas local e do Drive. Defina um prefixo se o caminho guardado começar noutro local.",
+      "pt-BR": "Navegue em Meu Drive ou cole o link ou o ID de uma pasta. Escolha subpastas correspondentes nas pastas local e do Drive. Defina um prefixo se o caminho salvo começar em outro local."
     }
   }
 }

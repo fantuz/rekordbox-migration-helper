@@ -69,6 +69,63 @@ class GoogleDriveFileTests(unittest.TestCase):
         self.assertEqual(len(self.connection.rpc.call_args_list),2)
         self.assertTrue(all(' in parents' in call.args[1]['q'] for call in self.connection.rpc.call_args_list))
 
+    def test_targeted_inventory_skips_unrelated_folders_and_recognizes_case_only_evidence(self):
+        self.entries.extend([
+            folder('mixed-folder', 'Mixed', 'music-root'),
+            folder('unrelated-folder', 'Unrelated', 'music-root'),
+            audio('mixed-song', 'Song.mp3', 'mixed-folder'),
+            audio('unrelated-song', 'Track.mp3', 'unrelated-folder'),
+        ])
+        targets = ['Album/Track.mp3', 'Album/Absent.mp3', 'mixed/song.mp3']
+        entries, complete = files.inventory(self.connection, self.mapping, lambda *_: None, targets=targets)
+        self.assertTrue(complete)
+        self.assertEqual(files.lookup(entries, targets[0])[0]['id'], 'file-one')
+        self.assertEqual(files.lookup(entries, targets[1]), (None, 'not_found'))
+        self.assertEqual(files.lookup(entries, targets[2]), (None, 'unverified'))
+        queries = [call.args[1]['q'] for call in self.connection.rpc.call_args_list]
+        self.assertEqual(len(queries), 2)
+        self.assertIn("'music-root' in parents", queries[0])
+        self.assertIn("'album-folder' in parents", queries[1])
+        self.assertIn("'mixed-folder' in parents", queries[1])
+        self.assertTrue(all("'unrelated-folder' in parents" not in query for query in queries))
+
+    def test_targeted_inventory_still_groups_duplicate_normalized_folders_across_pages(self):
+        def paginated(route, payload):
+            self.assertEqual(route, 'files/list')
+            self.assertIn("'music-root' in parents", payload['q'])
+            self.assertNotIn("'first-folder' in parents", payload['q'])
+            if 'pageToken' not in payload:
+                return {'files': [folder('first-folder', 'Café', 'music-root')], 'nextPageToken': 'page-two'}
+            self.assertEqual(payload['pageToken'], 'page-two')
+            return {'files': [folder('duplicate-folder', 'Cafe\u0301', 'music-root')]}
+
+        self.connection.rpc.side_effect = paginated
+        wanted = 'Café/Track.mp3'
+        entries, complete = files.inventory(self.connection, self.mapping, lambda *_: None, targets=[wanted])
+        self.assertTrue(complete)
+        self.assertEqual(files.lookup(entries, wanted), (None, 'ambiguous'))
+        self.assertEqual(self.connection.rpc.call_count, 2)
+
+    def test_targeted_incomplete_parent_keeps_both_seen_and_unseen_paths_unverified(self):
+        def incomplete_page(route, payload):
+            response = self.rpc(route, payload)
+            if "'album-folder' in parents" in payload['q']:
+                response['incompleteSearch'] = True
+            return response
+
+        self.connection.rpc.side_effect = incomplete_page
+        targets = ['Album/Track.mp3', 'Album/Absent.mp3']
+        entries, complete = files.inventory(self.connection, self.mapping, lambda *_: None, targets=targets)
+        self.assertFalse(complete)
+        for path in targets:
+            self.assertEqual(files.lookup(entries, path), (None, 'unverified'))
+
+    def test_empty_target_set_skips_drive_listing(self):
+        entries, complete = files.inventory(self.connection, self.mapping, lambda *_: None, targets=[])
+        self.assertEqual(entries, {})
+        self.assertFalse(complete)
+        self.connection.rpc.assert_not_called()
+
     def test_duplicate_file_names_are_ambiguous_not_first_match(self):
         self.entries.append(audio('file-two'))
         entries,complete=self.inventory()

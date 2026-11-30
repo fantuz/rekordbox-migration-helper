@@ -230,6 +230,30 @@
     if(options.some(([key])=>key===previous))select.value=previous;
     select.onchange=renderOfflineBubbles;
   }
+  function renderPage(){
+    page=Math.min(page,Math.max(0,Math.ceil(shown.length/pageSize)-1));
+    const body=$("#metadata-table tbody");
+    body.replaceChildren();
+    if(aggregateOnly)renderAggregateRows(body);
+    else renderTrackRows(body);
+    $("#previous").disabled=page===0;
+    $("#next").disabled=(page+1)*pageSize>=shown.length;
+  }
+  function renderTrackRows(body){
+    const category=facet[view];
+    for(const r of shown.slice(page*pageSize,(page+1)*pageSize)){const tr=node("tr");for(const [field,,numeric] of tableColumns){const td=node("td",undefined,numeric?"numeric":"");
+      if(field==="title" || field==="label"){const button=node("button",r[field] || I18n.t("Untitled track"),"cell-link");button.onclick=()=>category?go("tracks",{...state,[category]:r.key}):details(r);td.append(button);}
+      else if(field==="id" && !empty(r[field])){const id=node("bdi",r[field],"track-id");id.dir="ltr";td.append(id);}
+      else td.textContent=field==="duration"?(category?hours(r[field]):duration(r[field])):field==="rating"?rating(r[field]):empty(r[field])?I18n.t("Unknown"):field==="year"?String(r[field]):typeof r[field]==="number"?number.format(r[field]):r[field];tr.append(td);
+    }body.append(tr);}
+    if(!shown.length){const tr=node("tr"),td=node("td",I18n.t("No metadata matches these filters. Reset filters to see the full snapshot."));td.colSpan=tableColumns.length;tr.append(td);body.append(tr);}
+    $("#results").textContent=shown.length?number.format(page*pageSize+1)+"–"+number.format(Math.min((page+1)*pageSize,shown.length))+" "+I18n.t("of")+" "+number.format(shown.length)+(category?(" "+I18n.t("Categories")+""):" "+I18n.t("tracks")):I18n.t("0 results");
+  }
+  function renderAggregateRows(body){
+    for(const group of shown.slice(page*pageSize,(page+1)*pageSize)){const row=node('tr');for(const [field,,numeric] of tableColumns)row.append(node('td',field==='duration'?hours(group[field]):empty(group[field])?I18n.t('Unknown'):typeof group[field]==='number'?number.format(group[field]):group[field],numeric?'numeric':''));body.append(row);}
+    if(!shown.length){const row=node('tr'),cell=node('td',I18n.t('0 results'));cell.colSpan=tableColumns.length;row.append(cell);body.append(row);}
+    $('#results').textContent=number.format(shown.length)+' '+I18n.t('Categories');
+  }
   function render(){
     if(aggregateOnly){renderAggregates();return;}
     const rows=filtered();const metrics=$("#metrics");metrics.replaceChildren(
@@ -244,19 +268,11 @@
     if(!category){tableColumns=tableColumns.filter(([key])=>included.has(key));if(!tableColumns.length)tableColumns=data.columns.map(key=>[key,I18n.field(key),['bitrate','sample_rate','bit_depth','auto_cues','manual_cues'].includes(key)]);}
     const order=sortField || (category?"count":"title"),direction=sortField?(ascending?1:-1):(category?-1:1);
     shown.sort((a,b)=>{const av=a[order],bv=b[order];if(empty(av))return empty(bv)?0:1;if(empty(bv))return -1;return direction*(typeof av==="number" && typeof bv==="number"?av-bv:collator.compare(String(av),String(bv)));});
-    page=Math.min(page,Math.max(0,Math.ceil(shown.length/pageSize)-1));
     $("#view-title").textContent=view==="index"?I18n.t("Collection index"):pages[view];
     $("#view-description").textContent=category?(view==="playlists"?I18n.t("Tracks can belong to several playlists, so category totals may overlap. Select a name to browse its tracks."):I18n.t("Select a category to browse its tracks. Missing values remain visible as unknown.")):I18n.t("Search, sort and browse saved metadata. Select a track for its full details.");
-    const table=$("#metadata-table"),head=table.querySelector("thead"),body=table.querySelector("tbody"),header=node("tr");table.classList.toggle("track-table",!category);head.replaceChildren();body.replaceChildren();
+    const table=$("#metadata-table"),head=table.querySelector("thead"),header=node("tr");table.classList.toggle("track-table",!category);head.replaceChildren();
     for(const [key,title] of tableColumns){const th=node("th"),button=node("button",title+(order===key?(direction===1?" ↑":" ↓"):""));th.scope="col";th.setAttribute("aria-sort",order===key?(direction===1?"ascending":"descending"):"none");button.onclick=()=>{ascending=sortField===key?!ascending:true;sortField=key;page=0;render();};th.append(button);header.append(th);}head.append(header);
-    for(const r of shown.slice(page*pageSize,(page+1)*pageSize)){const tr=node("tr");for(const [field,,numeric] of tableColumns){const td=node("td",undefined,numeric?"numeric":"");
-      if(field==="title" || field==="label"){const button=node("button",r[field] || I18n.t("Untitled track"),"cell-link");button.onclick=()=>category?go("tracks",{...state,[category]:r.key}):details(r);td.append(button);}
-      else if(field==="id" && !empty(r[field])){const id=node("bdi",r[field],"track-id");id.dir="ltr";td.append(id);}
-      else td.textContent=field==="duration"?(category?hours(r[field]):duration(r[field])):field==="rating"?rating(r[field]):empty(r[field])?I18n.t("Unknown"):field==="year"?String(r[field]):typeof r[field]==="number"?number.format(r[field]):r[field];tr.append(td);
-    }body.append(tr);}
-    if(!shown.length){const tr=node("tr"),td=node("td",I18n.t("No metadata matches these filters. Reset filters to see the full snapshot."));td.colSpan=tableColumns.length;tr.append(td);body.append(tr);}
-    $("#results").textContent=shown.length?number.format(page*pageSize+1)+"–"+number.format(Math.min((page+1)*pageSize,shown.length))+" "+I18n.t("of")+" "+number.format(shown.length)+(category?(" "+I18n.t("Categories")+""):" "+I18n.t("tracks")):I18n.t("0 results");
-    $("#previous").disabled=page===0;$("#next").disabled=(page+1)*pageSize>=shown.length;
+    renderPage();
     const chips=$("#active-filters");chips.replaceChildren();for(const field of new Set(Object.values(facet)))if(state[field]!==undefined){const button=node("button",I18n.field(field.replace("_group",""))+": "+(state[field]===missing?I18n.t("Unknown"):state[field].slice(2))+" ×","chip");button.onclick=()=>{const next={...state};delete next[field];go(view,next);};chips.append(button);}
     for(const a of document.querySelectorAll("#navigation a"))a.href=href(a.dataset.view);
   }
@@ -270,12 +286,9 @@
     tableColumns=[['label',pages[category],false],['count',I18n.t('Tracks'),true],['duration',I18n.t('Recorded duration'),true],['average_bpm',I18n.t('Mean saved BPM'),true]];
     $('#view-title').textContent=view==='index'?I18n.t('Genres at a glance'):pages[view];
     $('#view-description').textContent=I18n.t('Aggregate summary only. Individual tracks and personal usage are excluded.');
-    const table=$('#metadata-table'),head=table.querySelector('thead'),body=table.querySelector('tbody'),header=node('tr');table.classList.remove('track-table');head.replaceChildren();body.replaceChildren();
+    const table=$('#metadata-table'),head=table.querySelector('thead'),header=node('tr');table.classList.remove('track-table');head.replaceChildren();
     for(const [field,title] of tableColumns){const th=node('th'),button=node('button',title+(order===field?(direction===1?' ↑':' ↓'):''));th.scope='col';th.setAttribute('aria-sort',order===field?(direction===1?'ascending':'descending'):'none');button.onclick=()=>{ascending=sortField===field?!ascending:true;sortField=field;page=0;render();};th.append(button);header.append(th);}head.append(header);
-    page=Math.min(page,Math.max(0,Math.ceil(shown.length/pageSize)-1));
-    for(const group of shown.slice(page*pageSize,(page+1)*pageSize)){const row=node('tr');for(const [field,,numeric] of tableColumns)row.append(node('td',field==='duration'?hours(group[field]):empty(group[field])?I18n.t('Unknown'):typeof group[field]==='number'?number.format(group[field]):group[field],numeric?'numeric':''));body.append(row);}
-    if(!shown.length){const row=node('tr'),cell=node('td',I18n.t('0 results'));cell.colSpan=tableColumns.length;row.append(cell);body.append(row);}
-    $('#results').textContent=number.format(shown.length)+' '+I18n.t('Categories');$('#previous').disabled=page===0;$('#next').disabled=(page+1)*pageSize>=shown.length;
+    renderPage();
     for(const a of document.querySelectorAll('#navigation a'))a.href=href(a.dataset.view,{});
   }
   function route(){state=Object.fromEntries(new URLSearchParams(location.hash.slice(1)));view=single?(state.view || "index"):document.body.dataset.view;if(!availablePages.includes(view))view="index";delete state.view;page=0;sortField="";
@@ -301,7 +314,7 @@
   $("#theme").onchange=()=>{const next={...state,theme:$("#theme").value};if(single)next.view=view;location.hash=new URLSearchParams(next).toString();};document.body.dataset.theme="system";
   let debounce;$("#search").oninput=()=>{clearTimeout(debounce);debounce=setTimeout(applyFilters,180);};
   for(const id of ["rating-filter","format-filter","bpm-min","bpm-max","duration-min","duration-max"])$("#"+id).onchange=applyFilters;
-  $("#reset").onclick=()=>go(view,{});$("#page-size").onchange=()=>{pageSize=Number($("#page-size").value);page=0;render();};$("#previous").onclick=()=>{page--;render();};$("#next").onclick=()=>{page++;render();};$("#close-detail").onclick=()=>$("#track-detail").close();
+  $("#reset").onclick=()=>go(view,{});$("#page-size").onchange=()=>{pageSize=Number($("#page-size").value);page=0;renderPage();};$("#previous").onclick=()=>{page--;renderPage();};$("#next").onclick=()=>{page++;renderPage();};$("#close-detail").onclick=()=>$("#track-detail").close();
   $("#download-csv").onclick=()=>{const safe=v=>{let s=empty(v)?"":String(v);if(/^[=+\-@\t\r\n]/.test(s) || /^[\p{White_Space}\p{Cf}\p{Cc}]*[=+\-@]/u.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};const csv="\ufeff"+[tableColumns.map(c=>safe(c[0]==="duration"?I18n.t("Duration (seconds)"):c[1])).join(","),...shown.map(r=>tableColumns.map(([key])=>safe(r[key])).join(","))].join("\r\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=node("a");a.href=url;a.download="library-"+view+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);};
   window.addEventListener("hashchange",route);route();
   window.addEventListener('workbench-language',()=>{number=new Intl.NumberFormat(I18n.language);collator=new Intl.Collator(I18n.language,{numeric:true,sensitivity:'base'});for(const link of document.querySelectorAll('#navigation a'))link.textContent=pages[link.dataset.view];initializeOfflineBubbles();snapshotNotes();render();});

@@ -12,6 +12,7 @@ import audio_paths
 import cloud_attachments
 import cloud_setup
 import dropbox_files
+import google_drive_files
 from workbench_store import Store
 
 
@@ -55,13 +56,16 @@ class CloudSetupTests(unittest.TestCase):
         def google_validate(client,mapping):
             if mapping['account_id']!=client.status()['account']['account_id']:raise ValueError('Account changed')
             cloud_attachments.validate_local(mapping);return client.status()
-        def google_target(track,mapping,audio):
-            value=cloud_attachments.track_target(track,mapping,audio)
-            return {**value,'remote_path':value['relative_path']} if value else None
         def lookup(entries,path):
             return (entries.get(path),'present' if entries.get(path) else 'ambiguous' if path in entries else 'not_found')
+        def google_inventory(*_,targets=None):
+            if targets is None:return deepcopy(self.google_entries),True
+            expected=set(targets)
+            return {key:deepcopy(entry) for key,entry in self.google_entries.items() if key in expected},bool(expected)
         self.google=SimpleNamespace(mapping_record=google_mapping,validate_mapping=google_validate,
-            target=google_target,inventory=lambda *_:(deepcopy(self.google_entries),True),lookup=lookup,
+            target=google_drive_files.target,map_targets=google_drive_files.map_targets,
+            recommend_recorded_root=google_drive_files.recommend_recorded_root,
+            inventory=Mock(side_effect=google_inventory),lookup=lookup,
             _folder=lambda *_:{'id':'remote-google'})
         for target,value in [('cloud_attachments.allowed_roots',lambda _: [self.root]),
                              ('audio_paths.allowed_roots',lambda _: [self.root]),
@@ -109,6 +113,35 @@ class CloudSetupTests(unittest.TestCase):
         self.google_entries={'Album/Google.mp3':None};result=self.preview('google_drive')
         self.assertFalse(result['attachable']);self.assertEqual(result['ambiguous'],1)
         self.assertIsNone(self.saved.setting('google_drive_mapping'))
+
+    def test_google_preview_without_mapped_paths_skips_remote_listing(self):
+        tracks = [{'id': 'track', 'current_path': '/contents_123456/Album/Track.wav'}]
+        saved = self.saved.save_snapshot({'scope_key': 'invented:drive-contents', 'tracks': tracks,
+                                          'playlists': []}, 'Drive native-style references')
+        connection = self.clients['google_drive']
+        connection.rpc.return_value = {'id': 'remote-google', 'name': 'Music',
+                                       'mimeType': google_drive_files.FOLDER_MIME, 'trashed': False}
+        with patch('cloud_setup._provider', return_value=(connection, google_drive_files)):
+            preview = self.preview('google_drive', source='snapshot:' + saved['id'], recorded_root='')
+        self.assertEqual(preview['counts'], dict(matched=0, unmapped=1, ambiguous=0, not_found=0, unverified=0))
+        self.assertFalse(preview['complete'])
+        self.assertFalse(preview['attachable'])
+        self.assertIsNone(preview['preview_token'])
+        self.assertEqual(preview['recommended_recorded_root'], '/')
+        self.assertIsNone(self.saved.setting('google_drive_mapping'))
+        self.assertTrue(all(call.args[0] == 'files/get' for call in connection.rpc.call_args_list))
+
+    def test_google_preview_requires_an_explicit_folder_before_any_provider_requests(self):
+        connection = self.clients['google_drive']
+        connection.rpc.return_value = {'id': 'drive-root', 'name': 'My Drive',
+                                       'mimeType': google_drive_files.FOLDER_MIME, 'trashed': False}
+        with patch('cloud_setup._provider', return_value=(connection, google_drive_files)):
+            response = self.post('preview', provider='google_drive', source=self.source,
+                                 local_root=str(self.google_cache), recorded_root='E:/OldDrive/Music',
+                                 remote_folder_id='')
+        self.assertEqual(response.status_code, 400, response.json)
+        connection.rpc.assert_not_called()
+        self.assertTrue(self.preview('google_drive', remote_folder_id='root')['attachable'])
 
     def test_account_and_folder_identity_changes_invalidate_preview(self):
         result=self.preview();self.states['dropbox']['connection_id']='new-account-session'
@@ -258,6 +291,68 @@ class CloudSetupTests(unittest.TestCase):
         result=self.preview(source='snapshot:'+saved['id'])
         self.assertTrue(result['attachable']);self.assertEqual(result['examples'][0]['status'],'matched')
         self.assertEqual(result['examples'][0]['track_id'],'d')
+
+    def test_dropbox_contents_preview_checks_recorded_prefix_before_listing(self):
+        leaf = 'contents_123456'
+        relative = leaf + '/Unknown artist/Unknown album/Noise (2).wav'
+        captured = [
+            {'id': 'present', 'current_path': '/' + relative, 'size': 12},
+            {'id': 'absent', 'current_path': f'/{leaf}/Unknown artist/Unknown album/Absent.wav'},
+        ]
+        saved = self.saved.save_snapshot({'scope_key': 'invented:dropbox-contents', 'tracks': captured,
+                                          'playlists': []}, 'Native-style cloud references')
+        source = 'snapshot:' + saved['id']
+        account = self.states['dropbox']['account']
+        account.update(root_namespace_id='201', home_namespace_id='101', home_path='/Member')
+        self.dropbox_entries = [{'.tag': 'file', 'id': 'id:contents-audio', 'rev': 'abc123', 'size': 12,
+                                 'path_display': '/rekordbox/' + relative,
+                                 'path_lower': '/rekordbox/' + relative.lower()}]
+        provider = self.clients['dropbox'].rpc
+
+        def recursive_paths():
+            return [call.args[1]['path'] for call in provider.call_args_list
+                    if call.args[0] == 'files/list_folder' and call.args[1]['recursive']]
+
+        with patch('cloud_attachments.provider_roots', return_value=[
+            {'root': str(self.root), 'kind': 'dropbox', 'provider_verified': True},
+        ]):
+            unmapped = self.preview(source=source, namespace='101', remote_root='/', recorded_root='')
+            self.assertEqual(recursive_paths(), [])
+            self.assertEqual(unmapped['counts'], dict(matched=0, unmapped=2, ambiguous=0, not_found=0, unverified=0))
+            self.assertFalse(unmapped['complete'])
+            self.assertFalse(unmapped['attachable'])
+            self.assertIsNone(unmapped['preview_token'])
+            self.assertEqual(unmapped['recommended_recorded_root'], '/')
+            self.assertIn('recorded', unmapped['reason'].lower())
+            self.assertNotIn('recorded_root', unmapped['mapping'])
+
+            provider.reset_mock()
+            matched = self.preview(source=source, namespace='101', remote_root='/rekordbox', recorded_root='/')
+            self.assertEqual(recursive_paths(), [f'/rekordbox/{leaf}'])
+            self.assertTrue(all(call.kwargs['path_root'] == {'.tag': 'namespace_id', 'namespace_id': '101'}
+                                for call in provider.call_args_list))
+            self.assertTrue(matched['complete'])
+            self.assertTrue(matched['attachable'])
+            self.assertEqual(matched['counts'], dict(matched=1, unmapped=0, ambiguous=0, not_found=1, unverified=0))
+            self.assertEqual(matched['examples'][0]['remote_path'], '/rekordbox/' + relative)
+            self.assertEqual(Path(matched['examples'][0]['local_path']), self.cache.joinpath(*relative.split('/')))
+            self.assertEqual(matched['mapping']['remote_root'], '/rekordbox')
+            self.assertIsNone(self.saved.setting('dropbox_mapping'))
+
+    def test_dropbox_contents_folder_suggests_its_exact_recorded_prefix(self):
+        leaf = 'contents_123456'
+        track = {'id': 'track', 'current_path': f'/{leaf}/Album/Track.wav'}
+        saved = self.saved.save_snapshot({'scope_key': 'invented:chosen-contents', 'tracks': [track], 'playlists': []},
+                                         'Native-style contents folder')
+        self.dropbox_entries = [{'.tag': 'file', 'id': 'id:contents-track', 'rev': 'abc123', 'size': 12,
+                                 'path_lower': f'/rekordbox/{leaf}/album/track.wav'}]
+        result = self.preview(source='snapshot:' + saved['id'], remote_root=f'/rekordbox/{leaf}', recorded_root='')
+        self.assertFalse(any(call.args[0] == 'files/list_folder' and call.args[1]['recursive']
+                             for call in self.clients['dropbox'].rpc.call_args_list))
+        self.assertEqual(result['recommended_recorded_root'], '/' + leaf)
+        self.assertEqual(result['unmapped'], 1)
+        self.assertFalse(result['complete'])
+        self.assertIsNone(result['preview_token'])
 
 
 if __name__=='__main__':unittest.main()

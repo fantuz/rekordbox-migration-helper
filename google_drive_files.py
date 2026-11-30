@@ -11,6 +11,7 @@ import re
 import unicodedata
 from urllib.parse import parse_qs, urlsplit
 
+from cloud_candidates import recommend_recorded_root as captured_prefix
 from cloud_locations import provider_roots
 
 FOLDER_MIME = 'application/vnd.google-apps.folder'
@@ -101,13 +102,48 @@ def binding(connection, mapping):
     return sha256(json.dumps([state['connection_id'], mapping], sort_keys=True).encode()).hexdigest()
 
 
+def _relative_parts(relative_path):
+    if (not isinstance(relative_path, str) or len(relative_path) > 4096
+            or '\\' in relative_path or relative_path.startswith('/')):
+        raise ValueError('Choose a file below the attached Google Drive folder.')
+    parts = relative_path.split('/')
+    if (len(parts) > 64 or any(not p or p in ('.', '..') or any(ord(c) < 32 for c in p) for p in parts)):
+        raise ValueError('Choose a file below the attached Google Drive folder.')
+    return parts
+
+
 def target(track, mapping, audio_mappings=None):
     from cloud_attachments import track_target
     value = track_target(track, mapping, audio_mappings)
     if not value:return None
     relative = value['relative_path']
-    if len(relative)>4096 or len(relative.split('/'))>64:return None
+    try:
+        _relative_parts(relative)
+    except ValueError:
+        return None
     return {**value, 'remote_path': relative, 'remote_key': path_key(relative)}
+
+
+def map_targets(tracks, mapping, audio_mappings, progress):
+    from cloud_progress import matching_tracks
+
+    return [target(track, mapping, audio_mappings)
+            for track in matching_tracks(tracks, 'Google Drive', progress, start=0, end=4, phase='Mapping recorded paths')]
+
+
+def recommend_recorded_root(tracks, mapping):
+    return captured_prefix(tracks, mapping.get('remote_root_name', ''), path_key)
+
+
+def _target_branches(targets):
+    branches = defaultdict(set)
+    for path in targets:
+        prefix = ''
+        for name in _relative_parts(path_key(path)):
+            folded = name.casefold()
+            branches[prefix].add(folded)
+            prefix = prefix + '/' + folded if prefix else folded
+    return branches
 
 
 class Inventory(dict):
@@ -163,10 +199,14 @@ def _entry(value, parents):
     return identity, name, mime, [p for p in given_parents if p in parents]
 
 
-def inventory(connection, mapping, progress):
-    """Enumerate only the chosen subtree, batching parent IDs rather than names."""
+def inventory(connection, mapping, progress, *, targets=None):
+    """Page through selected parent IDs and descend only into relevant branches."""
     from cloud_progress import CloudProgress
+
     result = Inventory()
+    branches = _target_branches(targets) if targets is not None else None
+    if branches is not None and not branches:
+        return result, False
     pending = deque([(mapping['remote_root'], '')])
     visited = set();complete = True
     last_item = mapping.get('remote_name', '')
@@ -218,7 +258,14 @@ def inventory(connection, mapping, progress):
             tokens.add(token)
         for parent, prefix in batch:
             names = defaultdict(list)
-            for entry in children[parent].values():names[path_key(entry['name'])].append(entry)
+            expected = branches[prefix.casefold()] if branches is not None else None
+            for entry in children[parent].values():
+                name = path_key(entry['name'])
+                # Case folding is used only for traversal. Keep all relevant
+                # siblings so pagination, NFC collisions and case-only paths
+                # still produce the same cautious lookup results.
+                if expected is None or name.casefold() in expected:
+                    names[name].append(entry)
             for name, entries in names.items():
                 path = prefix + '/' + name if prefix else name
                 if len(entries) != 1:
@@ -226,6 +273,8 @@ def inventory(connection, mapping, progress):
                     continue
                 entry = entries[0];mime = entry['mimeType']
                 if mime == FOLDER_MIME:
+                    if branches is not None and path.casefold() not in branches:
+                        continue
                     if len(path)>4096 or len(path.split('/'))>=64:
                         result[path]=None;result.blocked[path]='unverified'
                     else:pending.append((entry['id'], path))
@@ -242,12 +291,7 @@ def inventory(connection, mapping, progress):
 
 def resolve_file(connection, mapping, relative_path):
     """Resolve one path freshly by exact parent IDs, refusing duplicate names."""
-    if (not isinstance(relative_path, str) or len(relative_path) > 4096
-            or '\\' in relative_path or relative_path.startswith('/')):
-        raise ValueError('Choose a file below the attached Google Drive folder.')
-    parts = relative_path.split('/')
-    if (len(parts) > 64 or any(not p or p in ('.', '..') or any(ord(c)<32 for c in p) for p in parts)):
-        raise ValueError('Choose a file below the attached Google Drive folder.')
+    parts = _relative_parts(relative_path)
     parent = _folder(connection, mapping['remote_root'])['id']
     for position, name in enumerate(parts):
         escaped = name.replace('\\', '\\\\').replace("'", "\\'")

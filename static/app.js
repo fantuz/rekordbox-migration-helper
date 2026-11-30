@@ -137,7 +137,6 @@ function progress(n, text, cancel, cloud=null, cancelRequested=false) {
   $("#progress-percent").textContent=value===null?'—':I18n.number(measured?Math.floor(value):Math.round(value))+'%';
   if(value===null)$("#progress-bar").removeAttribute('value');else $("#progress-bar").value=value;
   Activity.openProgress();
-  Activity.progress(value,measured?measured.activity:label);
 }
 function finishProgress(){
   progressCancel=null;progressCancelling=false;$("#progress-cancel").hidden=true;
@@ -435,7 +434,7 @@ async function saveDecision(action) {
   session=result.session;renderSession();await loadPairs();await selectPair(selected.id);
   notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
-function showView(view,{nearbyTrack}={}) {
+function showView(view,{nearbyTrack,refreshJourneys=true}={}) {
   if(view!=='bubbles' && !$('#view-bubbles').hidden)suspendBubbleExplorer();
   window.CollectionNavigation?.restore();
   window.BrowseState?.enter(view);
@@ -467,7 +466,7 @@ function showView(view,{nearbyTrack}={}) {
   if (view==="tonality") loadTonalityInsights(nearbyTrack).catch(notifyError);
   if (view==="docs" && typeof loadDocumentation==='function') loadDocumentation().catch(notifyError);
   if (view==="intelligence") Intelligence.load().catch(notifyError);
-  if ((view==="files" || view==="start") && window.Journeys) Journeys.load().catch(notifyError);
+  if (refreshJourneys && (view==="files" || view==="start") && window.Journeys) Journeys.load().catch(notifyError);
   if (view==="files" || view==="exports") loadWorkspace().catch(notifyError);
   $("#collection-metrics").hidden=["start","files","analyzer","storage","inventory","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
   $(".dataset-bar").hidden=["start","analyzer","storage","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
@@ -976,7 +975,11 @@ $("#storage-form").onsubmit=wrap(async event=>{
   const started=await api("/api/storage/scan",{method:"POST",body:JSON.stringify({roots,policy:$("#storage-policy").value,source_report:$("#storage-source-report").value})});
   const result=await poll(started.job);storageOffset=0;await loadStorageAudit(result.id);await loadStorageInfo();$("#storage-result").scrollIntoView({behavior:"smooth",block:"start"});notify(I18n.t("Folder comparison saved · no media content read"));
 });
-document.addEventListener('DOMContentLoaded',wrap(async()=>{await refresh();window.BrowseState?.start();}),{once:true});
+document.addEventListener('DOMContentLoaded',wrap(async()=>{
+  await refresh();
+  // The initial refresh already populated the shared collection context.
+  window.BrowseState?.start({refreshJourneys:false});
+}),{once:true});
 
 window.addEventListener('workbench-stale',()=>{
   let banner=document.getElementById('workspace-stale');

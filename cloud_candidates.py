@@ -14,6 +14,23 @@ import unicodedata
 from cloud_file_status import lexical_path
 
 FIELDS=('current_path','xml_location','original_path')
+CONTENT_FOLDER = re.compile(r'contents_[A-Za-z0-9_-]+', re.I)
+
+
+def recommend_recorded_root(tracks, folder_name, name_key):
+    """Suggest a prefix only from saved logical cloud paths."""
+    roots = {}
+    for track in tracks:
+        for field in FIELDS:
+            path = lexical_path(track.get(field))
+            if isinstance(path, PurePosixPath) and len(path.parts) > 2:
+                name = path.parts[1]
+                if CONTENT_FOLDER.fullmatch(name):
+                    roots.setdefault(name_key(name), name)
+    if CONTENT_FOLDER.fullmatch(folder_name):
+        match = roots.get(name_key(folder_name))
+        return '/' + match if match else None
+    return '/' if roots else None
 
 
 def _hint(path):
@@ -110,7 +127,7 @@ def suggestions(snapshot,roots):
                 groups[key].observe(identity,original_field,original)
                 groups[key].fields.add(field)
                 correlated.add(kind)
-            is_contents=bool(re.fullmatch(r'contents_[A-Za-z0-9_-]+',path.parts[1],re.I))
+            is_contents=bool(CONTENT_FOLDER.fullmatch(path.parts[1]))
             for kind in correlated or ({'unknown'} if is_contents else set()):
                 groups[kind,PurePosixPath('/'),'cloud_relative_reference'].observe(identity,field,path)
     priority={'correlated_cloud_paths':0,'cloud_relative_reference':1}

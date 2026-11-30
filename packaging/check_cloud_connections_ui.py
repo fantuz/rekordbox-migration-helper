@@ -149,8 +149,9 @@ def main():
                 cache=fixture.google_cache if provider=='google_drive' else fixture.dropbox_cache
                 page.fill('#cloud-setup-local-root',str(cache))
                 page.fill('#cloud-setup-recorded-root','E:/Old Drive' if provider=='google_drive' else 'D:/Old Dropbox')
-                page.fill('#cloud-setup-remote-root','drive-music' if provider=='google_drive' else '/Music')
-                if provider=='dropbox':page.fill('#cloud-setup-namespace','101')
+                if provider=='dropbox':
+                    page.fill('#cloud-setup-remote-root','/Music')
+                    page.fill('#cloud-setup-namespace','101')
 
             def preview(matched):
                 page.locator('#cloud-setup-next').click()
@@ -196,7 +197,25 @@ def main():
                 expect(page.locator('#cloud-setup-sync-mode option[value="all"]')).to_have_count(0)
                 refused=post('cloud-setup/preview',fixture.values('google_drive',sync_mode='all'))
                 assert refused.status==400,refused.text()
-                page.fill('#cloud-setup-remote-root','drive-empty');preview(0)
+                remote=page.locator('#cloud-setup-remote-root')
+                picker=page.locator('#cloud-setup-folder-browser')
+                expect(remote).to_have_value('')
+                expect(page.locator('#cloud-setup-next')).to_be_disabled()
+                expect(page.locator('#cloud-setup-scope-guide')).to_contain_text('Browse My Drive')
+                page.locator('#cloud-setup-browse').click()
+                expect(page.locator('#cloud-setup-folder-path')).to_have_text('My Drive')
+                picker.get_by_role('button',name='Music',exact=True).click()
+                expect(page.locator('#cloud-setup-folder-path')).to_have_text('Music')
+                picker.get_by_role('button',name='Use this cloud folder',exact=True).click()
+                expect(remote).to_have_value('drive-music')
+                expect(picker).to_be_hidden()
+                expect(page.locator('#cloud-setup-next')).to_be_enabled()
+                page.locator('#cloud-setup-browse').click()
+                expect(picker).to_be_visible()
+                remote.fill('https://drive.google.com/drive/folders/drive-empty')
+                expect(picker).to_be_hidden()
+                expect(remote).to_have_value('https://drive.google.com/drive/folders/drive-empty')
+                preview(0)
                 expect(page.locator('#cloud-setup-attach')).to_be_disabled()
                 assert not get('cloud-setup/status?source='+fixture.source)['attachments']['google_drive']
                 page.locator('#cloud-setup-previous').click()
@@ -208,6 +227,7 @@ def main():
                 assert not get('cloud-setup/status?source='+fixture.source)['attachments']['google_drive']
                 fixture.providers['google_drive'].ambiguous=False
                 page.locator('#cloud-setup-previous').click();preview(61)
+                expect(page.locator('#cloud-setup-review-summary')).to_contain_text('Music · drive-music')
                 expect(page.locator('#cloud-setup-attach')).to_be_enabled()
 
                 # A folder replaced after preview must not inherit its consent.
@@ -233,6 +253,8 @@ def main():
                 expect(page.locator('#cloud-setup-attached .cloud-attached-card')).to_have_count(2)
                 both=get('cloud-setup/status?source='+fixture.source)
                 assert all(both['attachments'][name] for name in fixture.providers)
+                google_card=page.locator('#cloud-setup-attached .cloud-attached-card').filter(has_text='Google Drive')
+                expect(google_card).to_contain_text('Music · drive-music')
                 assert all(not item.downloads for item in fixture.providers.values())
                 assert fixture.store.snapshot(fixture.sid)==fixture.before
                 page.screenshot(path=str(output/'cloud-connections-attached.png'),full_page=True)
@@ -328,6 +350,7 @@ def main():
                 expect(page.locator('#google-drive-connection-state')).to_contain_text('Invented Google account')
                 expect(page.locator('#google-drive-redirect')).to_have_value(base+'/api/google-drive/callback')
                 select_collection(page,'#google-drive-source',fixture.source)
+                expect(page.locator('#google-drive-mapping-summary')).to_contain_text('Music · drive-music')
                 check_cloud_progress(page,application,page.locator('#google-drive-check'),'Google Drive')
                 expect(page.locator('#google-drive-count')).to_contain_text('64')
                 expect(page.locator('#google-drive-results tbody tr')).to_have_count(50)
@@ -455,7 +478,8 @@ def main():
                     explicit_team_namespace_choices=True,personal_namespace_not_duplicated=True,
                     partial_dropbox_check_note=True,
                     snapshot_unchanged=True,mobile_layout=True,downloaded_files=1,external_requests=external,
-                    measured_cloud_metadata_and_track_progress=True,confirmed_download_byte_progress=True)
+                    measured_cloud_metadata_and_track_progress=True,confirmed_download_byte_progress=True,
+                    explicit_google_folder_choice=True,google_folder_browser_draft_preserved=True)
                 from check_cloud_root_suggestions_ui import check_cloud_root_suggestions_ui
                 report['cloud_root_suggestions_ui']=check_cloud_root_suggestions_ui(browser,base,fixture,output)
             except Exception:

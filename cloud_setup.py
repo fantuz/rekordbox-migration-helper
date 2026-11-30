@@ -104,7 +104,10 @@ def _mapping(owner,client,files,value,configuration):
             value.get('namespace') or None,owner=owner,
             sync_mode=configuration['sync_mode'],recorded_root=value.get('recorded_root'))
     else:
-        mapping=files.mapping_record(client,value.get('local_root'),value.get('remote_folder_id') or value.get('remote_root') or 'root',
+        folder = value.get('remote_folder_id') or value.get('remote_root')
+        if not isinstance(folder, str) or not folder.strip():
+            raise ValueError('Choose the matching Google Drive folder before previewing.')
+        mapping=files.mapping_record(client,value.get('local_root'),folder,
             owner=owner,sync_mode=configuration['sync_mode'],recorded_root=value.get('recorded_root'))
     return {**mapping,'provider':provider,'sync_mode':configuration['sync_mode']}
 
@@ -283,11 +286,12 @@ def register(owner):
         def work(progress):
             def update(amount,message):checkpoint();progress(amount,message)
             name='Dropbox' if provider=='dropbox' else 'Google Drive'
-            entries,complete=files.inventory(client,mapping,update)
+            destinations = files.map_targets(snapshot['tracks'], mapping, after_audio, update)
+            paths = {row['remote_path'] for row in destinations if row}
+            entries, complete = files.inventory(client, mapping, update, targets=paths)
             counts={name:0 for name in ('matched','unmapped','ambiguous','not_found','unverified')}
             matched_examples=[];other_examples=[];warnings=[]
-            for track in matching_tracks(snapshot['tracks'],name,update):
-                destination=files.target(track,mapping,after_audio)
+            for track, destination in zip(matching_tracks(snapshot['tracks'], name, progress), destinations):
                 if not destination:remote=None;state='unmapped'
                 elif provider=='google_drive':
                     remote,state=files.lookup(entries,destination['relative_path'])
@@ -327,10 +331,17 @@ def register(owner):
                         'audio_proposal':audio_proposal,'configuration':configuration,'remote_identity':remote_identity,
                         'matched':counts['matched']}
             reason=None if attachable else ('The selected folders could not be verified against this collection. Choose matching folders and preview again.')
+            recommendation = None
+            if not paths:
+                recommendation = files.recommend_recorded_root(snapshot['tracks'], mapping)
+                if recommendation == mapping.get('recorded_root'):
+                    recommendation = None
+                reason = ('No recorded track paths map to the chosen folders. Set the recorded prefix and verify the cloud folder before trying again.')
             return {'preview_token':token,'expires_in':PREVIEW_SECONDS,'provider':provider,'source':source,
                 'attachable':attachable,'complete':complete,'total':len(snapshot['tracks']),**counts,'counts':counts,
                 'mapping':mapping,'proposed_mapping':mapping,'configuration':configuration,'audio_mapping':audio_proposal,
-                'examples':examples,'metadata_warnings':warnings,'reason':reason,'content_verified':False,'downloads':0}
+                'examples':examples,'metadata_warnings':warnings,'reason':reason,'content_verified':False,'downloads':0,
+                **({'recommended_recorded_root': recommendation} if recommendation else {})}
         job=owner.launch(work,'Verifying the cloud account and folder attachment')
         return jsonify(job=job)
 

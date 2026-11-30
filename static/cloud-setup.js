@@ -3,6 +3,7 @@ window.CloudConnections=(()=>{
   const node=id=>document.getElementById('cloud-setup-'+id),t=key=>I18n.t(key);
   const names={dropbox:'Dropbox',google_drive:'Google Drive'};
   let model=null,step=0,furthest=0,busy=false,preview=null,revision=0,folder=null,folderStack=[],requestedSource='';
+  let namespaceEdited=false;
   const platformNames={windows:'Windows',mac:'macOS',linux:'Linux',unknown:'Unknown'};
   function browserPlatform(hints=navigator){
     const coarse=value=>{const text=String(value||'').slice(0,512).toLowerCase();
@@ -84,17 +85,26 @@ window.CloudConnections=(()=>{
       if(configuration.desktop_mode)node('desktop-mode').value=configuration.desktop_mode;
       if(configuration.default_upload)node('default-upload').value=configuration.default_upload;
       node('local-root').value=mapping.local_root||'';node('recorded-root').value=mapping.recorded_root||'';
-      node('remote-root').value=google?mapping.remote_folder_id||mapping.remote_root||'':mapping.remote_root||'';
-      node('namespace').value=mapping.namespace||'';folder=null;folderStack=[];node('folder-browser').hidden=true;
+      node('remote-root').value=google?mapping.remote_folder_id||mapping.remote_root||'':mapping.remote_root||(mapping.local_root?'/':'');
+      namespaceEdited=false;
+      node('namespace').value=mapping.namespace||'';resetFolderBrowser();
     }
     if(!google)renderNamespaces();
     renderSuggestions();controls();
   }
   function renderNamespaces(){
-    window.DropboxConnector?.renderNamespaces(accountState(),node('namespace'),node('namespace-choice'),node('namespace-context'),node('namespaces'),node('remote-root'));
+    const state=accountState(),account=state.account||{},home=account.home_namespace_id,root=account.root_namespace_id;
+    // New attachments start in the member's own folders. Preserve both
+    // stored mappings and an explicit user choice of the team namespace.
+    if(!namespaceEdited&&!node('namespace').value.trim()&&!model?.attachments?.dropbox&&state.connected&&
+      typeof home==='string'&&typeof root==='string'&&/^\d{1,40}$/u.test(home)&&/^\d{1,40}$/u.test(root)&&home!==root)node('namespace').value=home;
+    window.DropboxConnector?.renderNamespaces({...state,roots:rootValues()},node('namespace'),node('namespace-choice'),node('namespace-context'),node('namespaces'),node('remote-root'),{explicitRoot:true});
+  }
+  function resetFolderBrowser(){
+    folder=null;folderStack=[];node('folder-browser').hidden=true;
   }
   function changeNamespace(clearRemote=false){
-    folder=null;folderStack=[];node('folder-browser').hidden=true;if(clearRemote)node('remote-root').value='';
+    resetFolderBrowser();if(clearRemote)node('remote-root').value='';
     invalidate();renderNamespaces();controls();
   }
   function controls(){
@@ -105,7 +115,8 @@ window.CloudConnections=(()=>{
     node('copy-redirect').disabled=busy||!node('redirect').value;
     node('disconnect').disabled=busy||!(state.connected||state.persistent||state.credential_cleanup_pending||state.credential_storage?.persistent);
     node('previous').disabled=busy||step===0;node('next').hidden=step===3;
-    node('next').disabled=busy||(step===1&&!state.connected)||(step===2&&(!state.connected||!node('source').value||!node('local-root').value.trim()));
+    node('next').disabled=busy||(step===1&&!state.connected)||(step===2&&
+      (!state.connected||!node('source').value||!node('local-root').value.trim()||!node('remote-root').value.trim()));
     node('next').textContent=t(step===2?'Preview attachment':'Next');
     node('attach').disabled=busy||preview?.attachable!==true||!preview?.preview_token;
     node('browse').disabled=busy||!state.connected;
@@ -123,11 +134,21 @@ window.CloudConnections=(()=>{
     controls();remember();
     if(focus)document.querySelector('[data-cloud-panel="'+step+'"] h3')?.focus({preventScroll:true});
   }
-  function invalidate(){preview=null;furthest=Math.min(furthest,2);node('attach').disabled=true;remember();}
+  function invalidate(){preview=null;furthest=Math.min(furthest,2);node('attach').disabled=true;node('recommended-prefix').hidden=true;remember();}
   async function action(work){if(busy)return;busy=true;controls();try{return await work();}finally{busy=false;controls();}}
   function rootValues(){
     const roots=model?.roots||[];
     return roots.filter(row=>row.kind===provider()||!row.kind||row.kind==='local');
+  }
+  function renderScopeGuidance(candidates){
+    const dropbox=provider()==='dropbox',guide=node('scope-guide');
+    guide.textContent=t(dropbox
+      ?'Choose a local folder and its matching Dropbox folder separately. Browse cloud folders, or enter / to select this namespace root.'
+      :'Browse My Drive or paste a folder link or ID. Choose matching subfolders beneath the local and Drive folders. Set a recorded prefix when the saved path starts elsewhere.');
+    if(dropbox&&candidates.some(row=>row.recorded_library_root&&['dropbox','unknown'].includes(row.kind)
+                            &&row.samples?.some(path=>/^\/contents_[A-Za-z0-9_-]+\//iu.test(path)))){
+      guide.append(document.createElement('br'),t('For a captured /contents_* path, choose its parent in Dropbox with recorded prefix /. If you select the contents folder itself, use /contents_* as the recorded prefix.'));
+    }
   }
   function renderSuggestions(){
     const roots=rootValues(),container=node('suggestions');container.replaceChildren();
@@ -138,9 +159,10 @@ window.CloudConnections=(()=>{
       const button=document.createElement('button');button.type='button';button.className='cloud-location-option';
       const path=document.createElement('code'),evidence=document.createElement('span');path.textContent=row.root||'';
       evidence.textContent=(names[row.kind]||t('Local'))+' · '+t(row.provider_verified?'Detected provider folder':'Folder name only');
-      button.append(path,evidence);button.dataset.cloudChoice='local';button.dataset.cloudEvidence=row.provider_verified?'provider_configuration':'folder_hint';button.onclick=()=>{node('local-root').value=row.root||'';invalidate();controls();};append(button,row.provider_verified?0:3);
+      button.append(path,evidence);button.dataset.cloudChoice='local';button.dataset.cloudEvidence=row.provider_verified?'provider_configuration':'folder_hint';button.onclick=()=>{node('local-root').value=row.root||'';node('local-root').dispatchEvent(new Event('input',{bubbles:true}));};append(button,row.provider_verified?0:3);
     }
-    const candidates=model?.suggestions||model?.source?.suggestions||[];renderPlatformContext(candidates);
+    const candidates=model?.suggestions||model?.source?.suggestions||[];
+    renderPlatformContext(candidates);renderScopeGuidance(candidates);
     const choices=candidates.filter(item=>(!item.provider||item.provider===provider())&&(!item.kind||item.kind==='local'||item.kind===provider()||item.kind==='unknown'&&item.recorded_library_root));
     const logicalRoot=choices.find(item=>item.recorded_library_root&&item.kind===provider())||choices.find(item=>item.recorded_library_root);
     for(const row of choices){
@@ -150,10 +172,17 @@ window.CloudConnections=(()=>{
       const path=document.createElement('code'),evidence=document.createElement('span');path.textContent=row.recorded_library_root?t('Recorded library root · /'):local;
       evidence.textContent=t(row.evidence==='correlated_cloud_paths'?'Matching full relative path in saved references':row.recorded_library_root?'Cloud-relative path suggestion':'Library path suggestion')+' · '+t('Recorded prefix · optional')+(row.tracks?' · '+num(row.tracks)+' '+t('Tracks'):'');button.append(path,evidence);
       if(row.recorded_library_root){const note=document.createElement('small');note.textContent=t('Use / only for captured paths relative to the selected cloud folder. It is not this computer’s filesystem root. Preview full paths before attaching.');button.append(note);}
-      button.onclick=()=>{node('recorded-root').value=row.recorded_root||local;if(!row.recorded_library_root&&!row.foreign&&(row.local_root||row.root||row.available===true))node('local-root').value=local;invalidate();controls();};button.dataset.cloudChoice='recorded';button.dataset.cloudEvidence=row.evidence||'captured_path';append(button,row.evidence==='correlated_cloud_paths'?1:row.recorded_library_root?2:4);
+      button.onclick=()=>{
+        node('recorded-root').value=row.recorded_root||local;
+        if(!row.recorded_library_root&&!row.foreign&&(row.local_root||row.root||row.available===true))node('local-root').value=local;
+        node('local-root').dispatchEvent(new Event('input',{bubbles:true}));
+      };button.dataset.cloudChoice='recorded';button.dataset.cloudEvidence=row.evidence||'captured_path';append(button,row.evidence==='correlated_cloud_paths'?1:row.recorded_library_root?2:4);
     }
     for(const {button} of ranked.sort((a,b)=>a.rank-b.rank))container.append(button);
     if(!container.childElementCount){const message=document.createElement('p');message.className='subtle';message.textContent=t('No local cloud folders detected. You can enter a path manually.');container.append(message);}
+  }
+  function remoteFolderLabel(kind,mapping){
+    return kind==='google_drive'?GoogleDriveConnector.folderLabel(mapping):mapping.remote_name||mapping.remote_root||'/';
   }
   function renderAttached(){
     const list=node('attached');list.replaceChildren();
@@ -165,7 +194,7 @@ window.CloudConnections=(()=>{
       const heading=document.createElement('h3');heading.textContent=names[kind]+' · '+t('Attached location');
       const identity=document.createElement('p');identity.textContent=active?accountName(state)||mapping.account_id||'':mapping.account_id||'';
       const path=document.createElement('code');path.textContent=mapping.local_root||'';
-      const remote=document.createElement('small');remote.textContent=mapping.remote_name||mapping.remote_folder_id||mapping.remote_root||'/';
+      const remote=document.createElement('small');remote.textContent=remoteFolderLabel(kind,mapping);
       const buttons=document.createElement('div');buttons.className='lab-actions';
       const open=document.createElement('button');open.type='button';open.className='button secondary small';open.textContent=t('Check remote files');open.dataset.cloudActive=String(active);open.disabled=!active;open.onclick=()=>{const component=kind==='dropbox'?window.DropboxConnector:window.GoogleDriveConnector;component?.forSource?.(node('source').value);showView(kind==='dropbox'?'dropbox':'google-drive');};
       const change=document.createElement('button');change.type='button';change.className='button secondary small';change.textContent=t('Change attachment');change.onclick=()=>{node('google').checked=kind==='google_drive';node('dropbox').checked=kind==='dropbox';invalidate();renderProvider(true);showStep(2);};
@@ -195,7 +224,7 @@ window.CloudConnections=(()=>{
   function details(){
     const google=provider()==='google_drive';
     const value={provider:provider(),source:node('source').value,arrangement:node('arrangement').value,sync_mode:node('sync-mode').value,desktop_mode:node('desktop-mode').value,default_upload:node('default-upload').value,local_root:node('local-root').value.trim(),recorded_root:node('recorded-root').value.trim()};
-    if(google)value.remote_folder_id=node('remote-root').value.trim()||'root';
+    if(google)value.remote_folder_id=node('remote-root').value.trim();
     else{value.remote_root=node('remote-root').value.trim();value.namespace=node('namespace').value.trim();}
     return value;
   }
@@ -203,7 +232,7 @@ window.CloudConnections=(()=>{
     preview=value;const counts=value.counts||value,matched=Number(counts.matched||0),total=Number(value.total??counts.total??0),mapping=value.mapping||value.proposed_mapping||{};
     node('review-state').textContent=t('Matching library paths')+' · '+num(matched)+' / '+num(total);
     const summary=node('review-summary');summary.replaceChildren();
-    for(const [label,text] of [['Connected account',accountName(accountState())],['Source snapshot',node('source').selectedOptions[0]?.textContent||''],['Storage arrangement',node('arrangement').selectedOptions[0]?.textContent||''],['Rekordbox synchronization method',node('sync-mode').selectedOptions[0]?.textContent||''],['Folder on this computer',mapping.local_root||node('local-root').value],['Folder in cloud account',mapping.remote_name||mapping.remote_folder_id||mapping.remote_root||'/'],['Recorded prefix · optional',mapping.recorded_root||node('recorded-root').value]]){
+    for(const [label,text] of [['Connected account',accountName(accountState())],['Source snapshot',node('source').selectedOptions[0]?.textContent||''],['Storage arrangement',node('arrangement').selectedOptions[0]?.textContent||''],['Rekordbox synchronization method',node('sync-mode').selectedOptions[0]?.textContent||''],['Folder on this computer',mapping.local_root||node('local-root').value],['Folder in cloud account',remoteFolderLabel(provider(),mapping)],['Recorded prefix · optional',mapping.recorded_root||node('recorded-root').value]]){
       const row=document.createElement('p'),caption=document.createElement('strong'),content=document.createElement('code');caption.textContent=t(label);content.textContent=text||'—';row.append(caption,content);summary.append(row);
     }
     const cards=node('review-counts');cards.replaceChildren();
@@ -222,6 +251,18 @@ window.CloudConnections=(()=>{
       table.append(head,body);examples.append(table);
     }
     node('review-reason').textContent=value.reason||value.hold_reason||(!value.attachable?t('Choose another folder or recorded prefix, then preview again.'):'');node('review-reason').hidden=!node('review-reason').textContent;
+    const recommended=value.recommended_recorded_root,offer=node('recommended-prefix');
+    const usable=typeof recommended==='string'
+      &&/^\/(?:contents_[A-Za-z0-9_-]+)?$/iu.test(recommended)&&recommended!==node('recorded-root').value.trim();
+    offer.hidden=!usable;offer.replaceChildren();
+    if(usable){
+      const button=document.createElement('button'),prefix=document.createElement('code');
+      button.type='button';button.className='button secondary small';button.textContent=t('Use this recorded prefix');
+      prefix.dir='ltr';prefix.textContent=recommended;offer.append(button,prefix);
+      button.onclick=()=>{
+        node('recorded-root').value=recommended;invalidate();showStep(2,false);node('recorded-root').focus();
+      };
+    }
     const warnings=node('review-warnings');warnings.replaceChildren();warnings.hidden=!(value.metadata_warnings||[]).length;
     for(const warning of (value.metadata_warnings||[]).slice(0,5)){
       const row=document.createElement('p');row.className='track-metadata-values';
@@ -242,16 +283,21 @@ window.CloudConnections=(()=>{
     else body.remote_folder_id=(input.id??input.remote_folder_id??node('remote-root').value.trim())||'root';
     if(more&&folder?.next_page_token)body.page_token=folder.next_page_token;
     const result=await post('/folders',body,input.name||input.path||body.remote_root||body.remote_folder_id);folder={...result,request:body};node('folder-browser').hidden=false;
-    node('folder-path').textContent=result.folder?.path||result.folder?.name||result.folder?.id||'/';
+    node('folder-path').textContent=provider()==='dropbox'
+      ?result.folder?.path||'/':result.folder?.name||result.folder?.id||'/';
     if(!more)node('folder-rows').replaceChildren();
     for(const row of result.rows||[]){const button=document.createElement('button');button.type='button';button.className='cloud-folder-option';button.textContent=row.name||row.path||row.id;button.onclick=wrap(()=>action(async()=>{folderStack.push(folder.request);await browse(row);}));node('folder-rows').append(button);}
     node('folder-more').hidden=!result.next_page_token;controls();
   }
   for(const id of ['dropbox','google'])node(id).onchange=()=>{invalidate();furthest=0;renderProvider(true);showStep(0);};
-  for(const id of ['arrangement','sync-mode','desktop-mode','default-upload','local-root','recorded-root','remote-root','namespace'])node(id).addEventListener('input',()=>{invalidate();controls();});
-  node('namespace-choice').onchange=()=>{node('namespace').value=node('namespace-choice').value;changeNamespace(true);};
-  node('namespace').addEventListener('input',()=>changeNamespace());
-  node('remote-root').addEventListener('input',()=>{if(provider()==='dropbox')renderNamespaces();});
+  for(const id of ['arrangement','sync-mode','desktop-mode','default-upload','local-root','recorded-root'])node(id).addEventListener('input',()=>{invalidate();controls();});
+  node('namespace-choice').onchange=()=>{namespaceEdited=true;node('namespace').value=node('namespace-choice').value;changeNamespace(true);};
+  node('namespace').addEventListener('input',()=>{namespaceEdited=true;changeNamespace();});
+  node('local-root').addEventListener('input',()=>{if(provider()==='dropbox')renderNamespaces();});
+  node('remote-root').addEventListener('input',()=>{
+    if(provider()==='dropbox')changeNamespace();
+    else{resetFolderBrowser();invalidate();controls();}
+  });
   node('source').onchange=wrap(async()=>{invalidate();controls();await CloudOperations.run(provider(),'Refresh file suggestions',load);});
   node('client-id').oninput=controls;
   node('copy-redirect').onclick=wrap(()=>copyCloudRedirect(node('redirect')));
@@ -276,8 +322,17 @@ window.CloudConnections=(()=>{
   node('browse').onclick=wrap(()=>action(async()=>{folderStack=[];await browse();}));
   node('folder-up').onclick=wrap(()=>action(async()=>{if(folderStack.length)await browse(folderStack.pop());}));
   node('folder-more').onclick=wrap(()=>action(()=>browse(folder.request,true)));
-  node('folder-select').onclick=()=>{if(!folder?.folder)return;node('remote-root').value=provider()==='dropbox'?folder.folder.path||'':folder.folder.id||'';node('folder-browser').hidden=true;invalidate();controls();};
+  node('folder-select').onclick=()=>{
+    if(!folder?.folder)return;
+    node('remote-root').value=provider()==='dropbox'?folder.folder.path||'/':folder.folder.id||'';
+    node('folder-browser').hidden=true;
+    node('remote-root').dispatchEvent(new Event('input',{bubbles:true}));
+  };
   node('folder-close').onclick=()=>node('folder-browser').hidden=true;
+  const scopeGuide=document.createElement('p');scopeGuide.className='cloud-guidance';scopeGuide.id='cloud-setup-scope-guide';node('browse').parentElement.after(scopeGuide);
+  node('remote-root').setAttribute('aria-describedby',scopeGuide.id);
+  const suggestedPrefix=document.createElement('div');suggestedPrefix.className='lab-actions';suggestedPrefix.id='cloud-setup-recommended-prefix';suggestedPrefix.hidden=true;
+  node('review-reason').after(suggestedPrefix);
   const prefixHelp=document.createElement('details');prefixHelp.className='cloud-advanced';prefixHelp.id='cloud-setup-path-help';
   prefixHelp.innerHTML='<summary data-i18n="Several recorded folders?">'+esc(t('Several recorded folders?'))+'</summary><p data-i18n="Keep the common cloud folder attached. In Audio folders, add a longer recorded prefix for any subfolder stored elsewhere, then preview this attachment again.">'+esc(t('Keep the common cloud folder attached. In Audio folders, add a longer recorded prefix for any subfolder stored elsewhere, then preview this attachment again.'))+'</p><button type="button" class="button secondary small" id="cloud-setup-audio-mappings" data-i18n="Review Audio folders mappings">'+esc(t('Review Audio folders mappings'))+'</button>';
   node('suggestions').after(prefixHelp);

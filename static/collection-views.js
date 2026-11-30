@@ -255,27 +255,71 @@ window.NativeCollection=(()=>{
 })();
 
 window.Investigations=(()=>{
-  let preview=null,revision=0;
+  let preview=null,revision=0,loading=false,action=null;
   const text=s=>esc(I18n.t(s));
   const keys=()=>[...document.querySelectorAll('[data-investigation]:checked')].map(e=>e.value);
+  function updateBusyState(){
+    const host=$('#investigations-content'),message=action || (loading?'Loading':'');
+    let status=$('#investigations-status');
+    if(!status){
+      status=document.createElement('p');status.id='investigations-status';status.className='subtle';
+      status.setAttribute('role','status');host.before(status);
+    }
+    status.hidden=!message;
+    const label=message?I18n.t(message):'';
+    if(status.textContent!==label)status.textContent=label;
+    if(message){
+      host.setAttribute('aria-busy','true');
+      host.querySelectorAll('button:enabled,input[type=checkbox]:enabled').forEach(control=>{
+        control.dataset.investigationLocked='';control.disabled=true;
+      });
+    }else{
+      host.removeAttribute('aria-busy');
+      host.querySelectorAll('[data-investigation-locked]').forEach(control=>{
+        control.disabled=false;delete control.dataset.investigationLocked;
+      });
+    }
+  }
+  async function runAction(message,operation){
+    if(loading || action)return;
+    action=message;updateBusyState();
+    try{await operation();}
+    finally{action=null;updateBusyState();}
+  }
   async function load(){
-    const version=++revision;preview=null;
-    const data=await api('/api/investigations');if(version!==revision)return;
+    const version=++revision;invalidate();loading=true;updateBusyState();
+    try{
+      const data=await api('/api/investigations');
+      if(version!==revision)return;
+      render(data,version);
+      updateBusyState();
+      if(window.WorkspaceMaintenance)await WorkspaceMaintenance.load(data,()=>version===revision);
+    }finally{
+      if(version===revision){loading=false;updateBusyState();}
+    }
+  }
+  function render(data,version){
     const host=$('#investigations-content');
     host.innerHTML='<p class="callout">'+text('Archive saved investigations to remove them from active menus. Restore a cleanup below. Original libraries, music, uploaded inputs and exports are preserved. Archives retain their disk space.')+'</p><div class="action-row"><button class="button" id="investigations-preview">'+text('Preview cleanup')+'</button><button class="button secondary" id="investigations-refresh">'+text('Refresh')+'</button></div><div id="investigation-preview"></div>'+[...new Set(data.items.map(i=>i.kind))].map(kind=>'<fieldset><legend><label><input type="checkbox" data-investigation-kind="'+kind+'">'+esc(kind)+'</label></legend>'+data.items.filter(i=>i.kind===kind).map(i=>'<label class="investigation-row"><input type="checkbox" data-investigation="'+kind+'" value="'+esc(i.key)+'" '+(i.blocked?'disabled':'')+'><span><strong>'+esc(i.label)+'</strong><small>'+esc(date(i.created))+' · '+esc(i.id)+(i.blocked?' · '+esc(i.blocked):'')+'</small></span></label>').join('')+'</fieldset>').join('')+'<h3>'+text('Restore archived investigations')+'</h3>'+data.archives.map(a=>'<p>'+esc(date(a.created))+' · '+num(a.items)+' '+text('items')+' <button class="button secondary" data-restore-investigations="'+a.id+'">'+text('Restore cleanup')+'</button></p>').join('');
     host.querySelectorAll('[data-investigation-kind]').forEach(c=>c.onchange=()=>{host.querySelectorAll('[data-investigation="'+c.dataset.investigationKind+'"]:not(:disabled)').forEach(i=>i.checked=c.checked);invalidate();});
     host.querySelectorAll('[data-investigation]').forEach(c=>c.onchange=invalidate);
     $('#investigations-refresh').onclick=wrap(load);
-    $('#investigations-preview').onclick=wrap(async()=>{
+    $('#investigations-preview').onclick=wrap(()=>runAction('Loading',async()=>{
       const selection=keys();const r=await api('/api/investigations/preview',{method:'POST',body:JSON.stringify({keys:selection})});
-      if(JSON.stringify(selection)!==JSON.stringify(keys()))return;
+      if(version!==revision)return;
       preview={keys:selection,token:r.token};$('#investigation-preview').innerHTML='<article class="wide-card"><h3>'+text('Cleanup preview')+'</h3><p>'+esc(r.note)+'</p><ul>'+r.items.map(i=>'<li>'+esc(i.kind)+' · '+esc(i.label)+'</li>').join('')+'</ul>'+r.blockers.map(b=>'<p class="callout">'+esc(b.key)+' · '+esc(b.reason)+'</p>').join('')+'<button class="button" id="investigations-confirm" '+(r.blockers.length?'disabled':'')+'>'+text('Archive selected investigations')+'</button></article>';
-      $('#investigations-confirm').onclick=wrap(async()=>{if(!preview)return;await api('/api/investigations/archive',{method:'POST',body:JSON.stringify(preview)});await refreshLists();});
-    });
-    host.querySelectorAll('[data-restore-investigations]').forEach(b=>b.onclick=wrap(async()=>{await api('/api/investigations/'+b.dataset.restoreInvestigations+'/restore',{method:'POST',body:'{}'});await refreshLists();}));
-    if(window.WorkspaceMaintenance)await WorkspaceMaintenance.load(data);
+      $('#investigations-confirm').onclick=wrap(()=>runAction('Working',async()=>{
+        if(!preview)return;
+        await api('/api/investigations/archive',{method:'POST',body:JSON.stringify(preview)});
+        await refreshLists();
+      }));
+    }));
+    host.querySelectorAll('[data-restore-investigations]').forEach(b=>b.onclick=wrap(()=>runAction('Working',async()=>{
+      await api('/api/investigations/'+b.dataset.restoreInvestigations+'/restore',{method:'POST',body:'{}'});
+      await refreshLists();
+    })));
   }
-  function invalidate(){preview=null;$('#investigation-preview').innerHTML='';}
+  function invalidate(){preview=null;$('#investigation-preview')?.replaceChildren();}
   async function refreshLists(){await load();await Journeys.load();await loadAnalyzer();await loadLab();await loadWorkspace();notify(I18n.t('Saved investigations updated'));}
-  return {load};
+  return {load,runAction,updateBusyState};
 })();

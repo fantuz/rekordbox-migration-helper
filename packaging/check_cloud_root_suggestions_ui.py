@@ -41,6 +41,9 @@ def check_cloud_root_suggestions_ui(browser,base,fixture,output):
         assert requests==[('/api/cloud-setup/status',{'source':[source]})],requests
         page.locator('#cloud-setup-next').click();page.locator('#cloud-setup-next').click()
         expect(page.locator('#cloud-setup-local-root')).to_be_visible()
+        expect(page.locator('#cloud-setup-namespace-choice')).to_have_value('102')
+        expect(page.locator('#cloud-setup-remote-root')).to_have_value('')
+        expect(page.locator('#cloud-setup-scope-guide')).to_contain_text('captured /contents_*')
         host=context.request.get(base+'/api/cloud-setup/status').json()['host_platform']
         expect(page.locator('[data-cloud-host-platform]')).to_have_attribute('data-cloud-host-platform',host)
         expect(page.locator('[data-cloud-browser-platform]')).to_have_attribute('data-cloud-browser-platform','windows')
@@ -67,6 +70,20 @@ def check_cloud_root_suggestions_ui(browser,base,fixture,output):
         assert page.locator('#cloud-setup-local-root').is_editable()
         assert page.locator('#cloud-setup-recorded-root').is_editable()
         page.fill('#cloud-setup-local-root',str(fixture.dropbox_cache))
+        expect(page.locator('#cloud-setup-next')).to_be_disabled()
+        expect(page.locator('#cloud-setup-remote-root')).to_have_value('')
+        page.locator('#cloud-setup-browse').click()
+        expect(page.locator('#cloud-setup-folder-path')).to_have_text('/')
+        page.locator('#cloud-setup-folder-select').click()
+        expect(page.locator('#cloud-setup-remote-root')).to_have_value('/')
+        expect(page.locator('#cloud-setup-next')).to_be_enabled()
+        page.select_option('#cloud-setup-namespace-choice','101')
+        expect(page.locator('#cloud-setup-remote-root')).to_have_value('')
+        expect(page.locator('#cloud-setup-next')).to_be_disabled()
+        page.fill('#cloud-setup-remote-root','/Music')
+        page.evaluate('() => CloudConnections.load()')
+        expect(page.locator('#cloud-setup-namespace-choice')).to_have_value('101')
+        expect(page.locator('#cloud-setup-remote-root')).to_have_value('/Music')
         candidate=page.locator('#cloud-setup-suggestions .cloud-location-option').filter(has_text='Matching full relative path in saved references').first
         expect(candidate).to_contain_text('OLD');candidate.click()
         assert page.locator('#cloud-setup-recorded-root').input_value().replace('\\','/')==old
@@ -78,6 +95,18 @@ def check_cloud_root_suggestions_ui(browser,base,fixture,output):
         expect(page.locator('#cloud-setup-local-root')).to_have_value(str(fixture.dropbox_cache))
         assert not actions;assert fixture.store.setting('dropbox_mapping',None)==attachment
         page.locator('[data-cloud-panel="2"]').screenshot(path=str(output/'cloud-recorded-root-suggestions.png'))
+        page.fill('#cloud-setup-recorded-root','E:/Unrelated recorded prefix')
+        page.locator('#cloud-setup-next').click()
+        suggested=page.locator('#cloud-setup-recommended-prefix')
+        expect(suggested).to_be_visible()
+        expect(page.locator('#cloud-setup-attach')).to_be_disabled()
+        expect(suggested.locator('code')).to_have_text('/')
+        suggested.get_by_role('button',name='Use this recorded prefix').click()
+        expect(page.locator('#cloud-setup-recorded-root')).to_have_value('/')
+        expect(page.locator('#cloud-setup-local-root')).to_have_value(str(fixture.dropbox_cache))
+        expect(page.locator('#cloud-setup-remote-root')).to_have_value('/Music')
+        assert len(actions)==1 and actions[0].endswith('/preview'),actions
+        assert fixture.store.setting('dropbox_mapping',None)==attachment
         page.locator('#cloud-setup-path-help>summary').click()
         page.locator('#cloud-setup-audio-mappings').click()
         expect(page.locator('.nav[data-view="file-health"]')).to_have_attribute('aria-current','page')
@@ -94,6 +123,7 @@ def check_cloud_root_suggestions_ui(browser,base,fixture,output):
                 'collection_context_preserved':True,'source_unchanged':True,'downloads':0,
                 'coarse_browser_platform_cases':len(platform_cases),'separate_host_browser_path_hints':True,
                 'plain_root_relative_paths_do_not_imply_host_os':True,'confidence_ranked_multiple_choices':True,
-                'manual_inputs_retained':True,'raw_user_agent_not_displayed_or_persisted':True}
+                'manual_inputs_retained':True,'raw_user_agent_not_displayed_or_persisted':True,
+                'explicit_dropbox_scope':True,'new_member_home_default':True,'preview_prefix_opt_in':True}
     finally:
         fixture.store.set_setting('collection_context',previous);context.close()

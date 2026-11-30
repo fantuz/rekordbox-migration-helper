@@ -59,7 +59,28 @@ def main():
                     if response.url.startswith(base+'/api/') and (response.status>=400 or ('application/json' not in response.headers.get('content-type','') and not any(response.url.endswith(path) for path in ('/api/i18n.js','/api/key-notation.js')))):
                         api_issues.append({'url':response.url,'status':response.status,'content_type':response.headers.get('content-type')})
                 page.on('response',check_api_response)
-                page.goto(base,wait_until='networkidle');page.wait_for_function('typeof loadDJInsights === "function"')
+                startup_ready = """({view, snapshot}) => location.hash === '#' + view &&
+                    document.querySelector('.nav[aria-current="page"]')?.dataset.view === view &&
+                    window.Journeys?.context()?.snapshot === snapshot"""
+                page.goto(base,wait_until='networkidle')
+                # Workflow map HTML is visible before the asynchronous startup refresh.
+                page.wait_for_function(startup_ready,arg={'view':'start','snapshot':sid})
+                assert page.locator('#view-start').is_visible()
+                journeys_url=base+'/api/journeys'
+                initial_reads=sum(r['method']=='GET' and r['url']==journeys_url for r in requests)
+                assert initial_reads==1,initial_reads
+                deep_link=context.new_page()
+                deep_reads=[]
+                deep_link.on('request',lambda r:deep_reads.append(r.url) if r.method=='GET' and r.url==journeys_url else None)
+                try:
+                    deep_link.goto(base+'/#files',wait_until='networkidle')
+                    deep_link.wait_for_function(startup_ready,arg={'view':'files','snapshot':sid})
+                    assert deep_link.locator('#view-files').is_visible()
+                    assert deep_link.locator('#journey-context-source').input_value()=='snapshot:'+sid
+                    assert len(deep_reads)==1,deep_reads
+                finally:
+                    deep_link.close()
+                report['startup_journeys_reads']={'workflow_map':initial_reads,'files_deep_link':len(deep_reads)}
                 from check_display_workflows_ui import check_display_workflows_ui
                 report['display_workflows_ui']=check_display_workflows_ui(browser,base,store,root,args.output,opener_log,sid)
                 from check_audition_ui import check_audition_ui

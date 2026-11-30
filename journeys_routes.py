@@ -35,7 +35,7 @@ def register(owner):
     def resolve(source):
         from collection_sources import resolve as resolve_collection
         return resolve_collection(owner, source)
-    def describe(source):
+    def describe(source, saved):
         if source == 'workspace':
             # The global header must not rebuild every cue/track row per refresh.
             session = owner.current()
@@ -44,8 +44,10 @@ def register(owner):
                         'capabilities': {'cue_positions': True}}
         else:
             snapshot = resolve(source)
-        edits = store().overrides(snapshot['scope_key'])
-        return context(snapshot, source=source, overrides=sum(len(v) for v in edits.values()))
+        with saved.connection() as db:
+            overrides = db.execute('SELECT count(*) FROM overrides WHERE scope_key=?',
+                                   (snapshot['scope_key'],)).fetchone()[0]
+        return context(snapshot, source=source, overrides=overrides)
     def evidence(snapshot):
         capture = str(snapshot.get('source_capture') or '')
         scope = snapshot.get('scope_key', '')
@@ -64,7 +66,8 @@ def register(owner):
 
     @app.get('/api/journeys')
     def journey_info():
-        sources = [{**row, 'id': 'snapshot:' + row['id']} for row in store().snapshots()]
+        saved = store()
+        sources = [{**row, 'id': 'snapshot:' + row['id']} for row in saved.snapshots()]
         captures = []
         for path in (owner.DATA / 'analyzers').glob('*/report.json'):
             if not re.fullmatch('[a-f0-9]{32}', path.parent.name) or not (path.parent / 'metadata.json').is_file():
@@ -79,9 +82,10 @@ def register(owner):
         if owner.active in owner.sessions:
             session = owner.sessions[owner.active]
             sources.insert(0, {'id': 'workspace', 'label': session['name'], 'source_kind': 'Loaded XML + ZIP', 'created': None})
-        selected = store().setting('collection_context', '')
+        selected = saved.setting('collection_context', '')
+        saved_plans = saved.setting('journey_plans', {})
         referenced = {selected} if isinstance(selected, str) else set()
-        for saved_plan in plans().values():
+        for saved_plan in saved_plans.values():
             referenced.update('snapshot:' + saved_plan[field] for field in ('before_snapshot', 'after_snapshot') if saved_plan.get(field))
             if isinstance(saved_plan.get('source'), str):
                 referenced.add(saved_plan['source'])
@@ -90,22 +94,23 @@ def register(owner):
             if not reference.startswith('snapshot:'):
                 continue
             try:
-                saved = store().snapshot(reference[9:])
-                sources.append({'id': reference, 'label': saved.get('label', 'Library snapshot'),
-                                'created': saved.get('captured'), 'source_kind': saved.get('source_kind')})
+                snapshot = saved.snapshot(reference[9:])
+                sources.append({'id': reference, 'label': snapshot.get('label', 'Library snapshot'),
+                                'created': snapshot.get('captured'), 'source_kind': snapshot.get('source_kind')})
             except ValueError:
                 pass
         if selected not in {row['id'] for row in sources}:
             selected = sources[0]['id'] if sources else ''
-        return jsonify(sources=sources, selected=selected, context=describe(selected) if selected else None,
-                       plans=sorted(plans().values(), key=lambda row: row['updated'], reverse=True),
+        return jsonify(sources=sources, selected=selected, context=describe(selected, saved) if selected else None,
+                       plans=sorted(saved_plans.values(), key=lambda row: row['updated'], reverse=True),
                        templates=TEMPLATES,steps=[{'id': key, 'title': title, 'view': view} for key, title, view in STEPS])
 
     @app.post('/api/journeys/context')
     def select_context():
         source = body().get('source', '')
-        result = describe(source)
-        store().set_setting('collection_context', source)
+        saved = store()
+        result = describe(source, saved)
+        saved.set_setting('collection_context', source)
         return jsonify(result)
 
     @app.post('/api/journeys')

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 1.3.12 — 2026-11-30
+
+- Choose Dropbox Member home or Team root and verify the local folder, remote folder, and recorded prefix separately. Skip recursive scans for unmapped libraries and scan only relevant captured content branches when they can be identified. Verify folder identities when Dropbox includes the selected folder in its listing.
+- Choose a Google Drive folder explicitly and show its name during review. Google Drive previews and checks skip unrelated subfolders and hold duplicate, shortcut, or incomplete paths for review.
+- Archive and restore large groups of saved investigations without combining their metadata into one database value. Workspace maintenance shows when it is loading or applying changes and blocks duplicate submissions.
+- Keep offline Explorer paging responsive by reusing the ordered results. Show loading feedback sooner in Library bubbles.
+- Skip the duplicate collection context request when opening the Workflow map or Files directly. Reuse the basic metadata capture when preparing richer native snapshots.
+- Let local file-health scans, source inventories, and saved-investigation selections process beyond their previous size limits. Keep scan progress and cancellation checkpoints.
+- Keep the locked progress dialog steady by showing only its operation status during long file operations.
+
 ## 1.3.11 — 2026-11-30
 
 - Play accessible local tracks in a compact audition bar that stays visible across views. Seek with the waveform or slider, adjust volume, and open the track in the system player when needed. The bar closes when the track ends.

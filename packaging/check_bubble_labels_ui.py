@@ -183,8 +183,26 @@ def _check_bubble_labels_ui(page,base,sid,output,store):
     frozen=deepcopy(store.snapshot(record))
     page.evaluate('()=>Journeys.load()')
     page.evaluate('(id)=>Journeys.selectContext("snapshot:"+id,true)',record)
-    page.locator('.nav[data-view="bubbles"]').click()
-    page.wait_for_selector('#bubble-snapshot option[value="'+record+'"]',state='attached')
+    page.evaluate('''()=>{
+        const fetchOriginal=window.fetch;
+        let release;
+        const gate=new Promise(resolve=>{release=resolve;});
+        window.fetch=(input,...args)=>String(input).startsWith('/api/insights/options?')
+            ?gate.then(()=>fetchOriginal(input,...args)):fetchOriginal(input,...args);
+        window.releaseBubbleOptions=()=>{
+            window.fetch=fetchOriginal;
+            release();
+            delete window.releaseBubbleOptions;
+        };
+    }''')
+    try:
+        page.locator('.nav[data-view="bubbles"]').click()
+        page.wait_for_selector('#bubble-snapshot option[value="'+record+'"]',state='attached')
+        assert page.locator('#library-bubbles').get_attribute('aria-busy')=='true'
+        assert page.locator('#bubble-evidence').inner_text()==page.evaluate("I18n.t('Loading')")
+        assert page.locator('#bubble-empty').is_hidden()
+    finally:
+        page.evaluate('()=>window.releaseBubbleOptions()')
     select_collection(page,'#bubble-snapshot',record)
     page.wait_for_function('(id)=>insightState.bubble.result?.snapshot.id===id',arg=record)
     page.select_option('#bubble-dimension','artist');page.select_option('#bubble-metric','tracks')

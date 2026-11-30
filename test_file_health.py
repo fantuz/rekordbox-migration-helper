@@ -9,7 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import app as application
+from file_status_cache import inspect as inspect_file_status
 from onetagger_catalog_ids import save_catalog_ids
+from task_control import OperationCancelled
 from workbench_store import Store
 
 
@@ -82,6 +84,49 @@ class FileHealthTests(unittest.TestCase):
         with self.store.connection() as db:
             db.execute('DELETE FROM snapshots WHERE id=?',(self.source[9:],))
         self.assertEqual(self.query().status_code,400)
+
+    def test_large_local_scan_checkpoints_and_resumes_without_a_track_ceiling(self):
+        class LargeCollection:
+            def __len__(self):
+                return 250_001
+
+            def __iter__(self):
+                return ({'id': str(index)} for index in range(len(self)))
+
+        tracks = LargeCollection()
+        snapshot = dict(self.store.snapshot(self.source[9:]), tracks=tracks)
+
+        def cancel_after_checkpoint(progress, _message):
+            if progress > 0:
+                raise OperationCancelled('Stop after one synthetic checkpoint')
+
+        def run_one_checkpoint(work, _message):
+            with self.assertRaises(OperationCancelled):
+                work(cancel_after_checkpoint)
+            return 'synthetic-partial-health-job'
+
+        with (patch('file_health.resolve', return_value=snapshot),
+              patch('cloud_file_status.provider_context', return_value=[]),
+              patch('file_status_cache.Store', side_effect=AssertionError('reuse the scan store')),
+              patch('file_health.cached_inspect', wraps=inspect_file_status) as inspect,
+              patch.object(application, 'launch', run_one_checkpoint)):
+            initial = self.query()
+            self.assertEqual(initial.status_code, 200, initial.json)
+            self.assertEqual(initial.json['unchecked'], len(tracks))
+
+            for checked, force in ((100, True), (200, False)):
+                scan = self.scan(force=force)
+                self.assertEqual(scan.status_code, 200, scan.json)
+                result = self.query()
+                self.assertEqual(result.status_code, 200, result.json)
+                self.assertEqual(result.json['source_total'], len(tracks))
+                self.assertEqual(result.json['scan_state'], 'partial')
+                self.assertEqual(result.json['checked'], checked)
+                self.assertEqual(result.json['unchecked'], len(tracks) - checked)
+                probes = inspect.call_args.args[1]
+                self.assertEqual(list(probes), [str(index) for index in range(checked - 100, checked)])
+                self.assertTrue(inspect.call_args.kwargs['refresh'])
+            self.assertEqual(inspect.call_count, 2)
 
     def test_exact_library_and_provider_catalog_ids_use_saved_scan(self):
         self.scan()

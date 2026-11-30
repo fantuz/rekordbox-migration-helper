@@ -8,13 +8,16 @@ import stat
 import unicodedata
 from urllib.parse import urlsplit
 
+from cloud_candidates import CONTENT_FOLDER, recommend_recorded_root as captured_prefix
 from cloud_file_status import lexical_path
 from cloud_locations import provider_roots
+from dropbox_http import DropboxError
 from media import cloud_placeholder
 from track_playback import AUDIO_EXTENSIONS
 
 MAX_ENTRIES=250000
 MAX_PAGES=150
+MAX_TARGET_SCOPES=32
 
 
 def detected_roots():
@@ -251,71 +254,140 @@ def _inventory_path(value):
     return value,_supported_remote_path(value)
 
 
-def inventory(connection,mapping,progress):
-    """List the selected remote subtree once, including explicitly reported pagination."""
+def map_targets(tracks, mapping, audio_mappings, progress):
+    from cloud_progress import matching_tracks
+
+    return [target(track, mapping, audio_mappings)
+            for track in matching_tracks(tracks, 'Dropbox', progress, start=0, end=4, phase='Mapping recorded paths')]
+
+
+def recommend_recorded_root(tracks, mapping):
+    folder_name = mapping['remote_root'].rsplit('/', 1)[-1]
+    return captured_prefix(tracks, folder_name, path_key)
+
+
+def _target_scopes(remote_root, wanted):
+    if wanted is None:
+        return [(remote_root, True)]
+    prefix = path_key(remote_root)
+    children = set()
+    for path in wanted:
+        if not path.startswith(prefix + '/'):
+            raise ValueError('A Dropbox track path is outside the selected folder.')
+        first, sep, _ = path[len(prefix) + 1:].partition('/')
+        children.add((first, bool(sep)))
+    if remote_root and not any(nested and CONTENT_FOLDER.fullmatch(first) for first, nested in children):
+        return [(remote_root, True)] if children else []
+    # A selected namespace root is never traversed recursively. Collections
+    # using contents_* also skip adjacent folders beneath the selected parent.
+    scopes = {(remote_root + '/' + first, True) if nested else (remote_root, False)
+              for first, nested in children}
+    if len(scopes) > MAX_TARGET_SCOPES:
+        raise ValueError('Choose a narrower Dropbox folder before scanning this collection.')
+    return sorted(scopes)
+
+
+def inventory(connection, mapping, progress, *, targets=None):
+    """List only proven target branches when given computed full track paths."""
     from cloud_progress import CloudProgress
-    root={'.tag':'namespace_id','namespace_id':mapping['namespace']}
-    route='files/list_folder';payload={'path':mapping['remote_root'],'recursive':True,'include_deleted':False,'limit':2000}
-    files=Inventory();seen=0;cursors=set();paths=set();identities=set()
-    last_item=mapping['remote_root']
-    def report_page():
-        progress(5+min(60,files.pages_read), CloudProgress('Dropbox','Reading folder metadata',item=last_item,
-                 unit='entries',completed=seen,pages=files.pages_read))
-    report_page()
-    for page in range(MAX_PAGES):
-        result=connection.rpc(route,payload,path_root=root)
-        if not isinstance(result,dict):raise ValueError('Dropbox returned an invalid metadata listing.')
-        entries=result.get('entries');more=result.get('has_more')
-        if not isinstance(entries,list) or not isinstance(more,bool):raise ValueError('Dropbox returned an invalid metadata listing.')
-        files.pages_read+=1
-        for entry in entries:
-            if seen>=MAX_ENTRIES:
-                files.incomplete_reasons.append('entry_limit')
-                if files.unsupported_paths:files.incomplete_reasons.append('unsupported_paths')
-                report_page()
-                return files,False
-            seen+=1
-            files.entries_listed=seen
-            if not isinstance(entry,dict) or entry.get('.tag') not in ('file','folder'):
-                raise ValueError('Dropbox returned an invalid metadata entry.')
-            path,supported=_inventory_path(entry.get('path_lower') or entry.get('path_display'))
-            prefix=path_key(mapping['remote_root'])
-            key=path_key(path)
-            if prefix and not key.startswith(prefix+'/'):
-                raise ValueError('Dropbox returned a path outside the selected folder.')
-            identity=entry.get('id')
-            if (not isinstance(identity,str) or not identity or len(identity)>4096 or
-                    any(ord(c)<32 for c in identity)):
-                raise ValueError('Dropbox returned an invalid metadata identity.')
-            if key in paths or identity in identities:raise ValueError('Dropbox returned ambiguous file paths.')
-            paths.add(key);identities.add(identity)
-            display=entry.get('path_display')
-            if display is not None:
-                display,display_supported=_inventory_path(display)
-                if path_key(display)!=key:raise ValueError('Dropbox returned inconsistent metadata paths.')
-                supported=supported and display_supported
-            last_item=display or path
-            if entry['.tag']=='folder':
-                files.folders_listed+=1
-                if not supported:files.unsupported_paths+=1
-                continue
-            if (not isinstance(entry.get('rev'),str) or not entry['rev'] or len(entry['rev'])>4096 or
-                    any(ord(c)<32 for c in entry['rev']) or type(entry.get('size')) is not int or entry['size']<0 or
-                    ('is_downloadable' in entry and type(entry['is_downloadable']) is not bool)):
-                raise ValueError('Dropbox returned invalid file metadata.')
-            files.files_listed+=1
-            if not supported:
-                files.unsupported_paths+=1
-                continue
-            files[key]=entry
-        report_page()
-        if not more:
-            files.listing_complete=True
-            if files.unsupported_paths:files.incomplete_reasons.append('unsupported_paths')
-            return files,not files.unsupported_paths
-        cursor=result.get('cursor')
-        if not isinstance(cursor,str) or not cursor or cursor in cursors:raise ValueError('Dropbox returned an invalid listing cursor.')
-        cursors.add(cursor);route='files/list_folder/continue';payload={'cursor':cursor}
-    files.incomplete_reasons.append('page_limit')
-    if files.unsupported_paths:files.incomplete_reasons.append('unsupported_paths')
-    return files,False
+
+    root = {'.tag': 'namespace_id', 'namespace_id': mapping['namespace']}
+    wanted = None if targets is None else {path_key(remote_path(path)) for path in targets}
+    scopes = _target_scopes(mapping['remote_root'], wanted)
+    files = Inventory()
+    paths, identities = set(), set()
+
+    def report_page(item):
+        progress(5 + min(60, files.pages_read), CloudProgress('Dropbox', 'Reading folder metadata',
+                 item=item, unit='entries', completed=files.entries_listed, pages=files.pages_read))
+
+    def scan_scope(scope, recursive):
+        route = 'files/list_folder'
+        payload = {'path': scope, 'recursive': recursive, 'include_deleted': False, 'limit': 2000}
+        prefix = path_key(scope)
+        cursors = set()
+        last_item = scope
+        while files.pages_read < MAX_PAGES:
+            try:
+                result = connection.rpc(route, payload, path_root=root)
+            except DropboxError as error:
+                if (route == 'files/list_folder' and scope != mapping['remote_root']
+                        and error.status == 409 and error.tag in ('not_found', 'not_folder')):
+                    return True
+                raise
+            if not isinstance(result, dict):
+                raise ValueError('Dropbox returned an invalid metadata listing.')
+            entries, more = result.get('entries'), result.get('has_more')
+            if not isinstance(entries, list) or not isinstance(more, bool):
+                raise ValueError('Dropbox returned an invalid metadata listing.')
+            files.pages_read += 1
+            for entry in entries:
+                if files.entries_listed >= MAX_ENTRIES:
+                    files.incomplete_reasons.append('entry_limit')
+                    report_page(last_item)
+                    return False
+                files.entries_listed += 1
+                if not isinstance(entry, dict) or entry.get('.tag') not in ('file', 'folder'):
+                    raise ValueError('Dropbox returned an invalid metadata entry.')
+                path, supported = _inventory_path(entry.get('path_lower') or entry.get('path_display'))
+                key = path_key(path)
+                selected_folder = bool(prefix and key == prefix and entry['.tag'] == 'folder')
+                if not selected_folder and ((prefix and not key.startswith(prefix + '/'))
+                        or (not recursive and key.rpartition('/')[0] != prefix)):
+                    raise ValueError('Dropbox returned a path outside the selected folder.')
+                identity = entry.get('id')
+                if (not isinstance(identity, str) or not identity or len(identity) > 4096
+                        or any(ord(c) < 32 for c in identity)):
+                    raise ValueError('Dropbox returned an invalid metadata identity.')
+                if key in paths or identity in identities:
+                    raise ValueError('Dropbox returned ambiguous file paths.')
+                paths.add(key)
+                identities.add(identity)
+                display = entry.get('path_display')
+                if display is not None:
+                    display, display_supported = _inventory_path(display)
+                    if path_key(display) != key:
+                        raise ValueError('Dropbox returned inconsistent metadata paths.')
+                    supported = supported and display_supported
+                if selected_folder:
+                    # Dropbox can echo the selected folder at the beginning of
+                    # a recursive listing. Verify its identity in the same
+                    # namespace before excluding it from the child inventory.
+                    selected = connection.rpc('files/get_metadata', {'path': scope}, path_root=root)
+                    if (not isinstance(selected, dict) or selected.get('.tag') != 'folder'
+                            or selected.get('id') != identity):
+                        raise ValueError('Dropbox returned a different identity for the selected folder.')
+                    continue
+                if not supported:
+                    files.unsupported_paths += 1
+                # Progress may show the branch or a track from this collection.
+                if wanted is None or key in wanted:
+                    last_item = display or path
+                if entry['.tag'] == 'folder':
+                    files.folders_listed += 1
+                    continue
+                if (not isinstance(entry.get('rev'), str) or not entry['rev'] or len(entry['rev']) > 4096
+                        or any(ord(c) < 32 for c in entry['rev']) or type(entry.get('size')) is not int
+                        or entry['size'] < 0 or ('is_downloadable' in entry and type(entry['is_downloadable']) is not bool)):
+                    raise ValueError('Dropbox returned invalid file metadata.')
+                files.files_listed += 1
+                if supported and (wanted is None or key in wanted):
+                    files[key] = entry
+            report_page(last_item)
+            if not more:
+                return True
+            cursor = result.get('cursor')
+            if not isinstance(cursor, str) or not cursor or cursor in cursors:
+                raise ValueError('Dropbox returned an invalid listing cursor.')
+            cursors.add(cursor)
+            route = 'files/list_folder/continue'
+            payload = {'cursor': cursor}
+        files.incomplete_reasons.append('page_limit')
+        return False
+
+    if scopes:
+        report_page(scopes[0][0])
+        files.listing_complete = all(scan_scope(scope, recursive) for scope, recursive in scopes)
+    if files.unsupported_paths:
+        files.incomplete_reasons.append('unsupported_paths')
+    return files, files.listing_complete and not files.unsupported_paths

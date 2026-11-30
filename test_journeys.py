@@ -111,8 +111,11 @@ class JourneyRoutesTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/journeys/context', json={'source': source}).status_code, 200)
         p = self.create()
         self.client.post('/api/journeys/' + p['id'], json={'notes': 'continue later'})
-        state = self.client.get('/api/journeys').json
+        self.store.save_override('scope', '1', 'comment', 'Working only', '')
+        with patch.object(Store, 'overrides', side_effect=AssertionError('The header only needs a count')):
+            state = self.client.get('/api/journeys').json
         self.assertEqual(state['selected'], source)
+        self.assertEqual(state['context']['working_override_fields'], 1)
         self.assertEqual(state['sources'][0]['id'], source)
         self.assertEqual(state['context']['tracks'], 1)
         self.assertEqual(state['context']['saved_at'], self.saved['created'])
