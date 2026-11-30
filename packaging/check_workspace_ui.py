@@ -9,7 +9,9 @@ from check_track_details_ui import check_track_details_ui
 
 
 def check_workspace_contrast(page):
-    return page.locator('#stats-apply').evaluate('''button=>{
+    # Theme colors can still be transitioning when the select event returns.
+    return page.wait_for_function('''()=>{
+        const button = document.getElementById('stats-apply');
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 1;
         const context = canvas.getContext('2d');
@@ -26,8 +28,9 @@ def check_workspace_contrast(page):
         const style = getComputedStyle(button);
         const a = luminance(style.color);
         const b = luminance(style.backgroundColor);
-        return (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
-    }''')
+        const contrast = (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
+        return contrast >= 4.5 ? contrast : false;
+    }''', timeout=3000).json_value()
 
 
 def check_workspace_ui(browser,page,base,sid,output,offline):

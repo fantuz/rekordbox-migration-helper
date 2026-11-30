@@ -71,7 +71,7 @@ window.TrackAudition=(()=>{
     artist.hidden=!active.artist;
     const {audio,failed}=active;
     I18n.text(toggle,audio.paused?'Play':'Pause');
-    toggle.disabled=!active.id||failed;
+    toggle.disabled=!active.id||(failed&&audio.paused);
     seek.disabled=failed||!Number.isFinite(audio.duration)||audio.duration<=0;
     external.setAttribute('aria-disabled',String(active.openingExternal));
     external.setAttribute('aria-busy',String(active.openingExternal));
@@ -204,9 +204,9 @@ window.TrackAudition=(()=>{
   }
 
   toggle.addEventListener('click',()=>{
-    if(!active?.id||active.failed)return;
-    if(active.audio.paused)play(active);
-    else active.audio.pause();
+    if(!active?.id)return;
+    if(!active.audio.paused)active.audio.pause();
+    else if(!active.failed)play(active);
   });
   seek.addEventListener('input',()=>{
     if(active&&!seek.disabled)active.audio.currentTime=Number(seek.value);

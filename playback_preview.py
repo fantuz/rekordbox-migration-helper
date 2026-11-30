@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
+import hmac
 from pathlib import Path
 from threading import BoundedSemaphore, RLock
 import os
@@ -31,7 +32,6 @@ MEDIA_TYPES = {
 
 @dataclass(frozen=True)
 class PreviewGrant:
-    secret: str
     path: Path
     fingerprint: tuple
     workspace: str | None
@@ -86,6 +86,7 @@ class PlaybackPreviews:
         self.check_loopback = check_loopback
         self.workspace_current = workspace_current
         self.grants = {}
+        self.signing_key = secrets.token_bytes(32)
         self.lock = RLock()
         self.read_slots = BoundedSemaphore(8)
 
@@ -95,6 +96,11 @@ class PlaybackPreviews:
         origin = request.headers.get('Origin')
         if (site and site != 'same-origin') or (origin and origin != request.host_url.rstrip('/')):
             abort(403, 'Open the preview from this Workbench page')
+
+    def browser_proof(self, identity):
+        # The browser receives a proof for this grant. The signing key
+        # never leaves the Workbench process.
+        return hmac.digest(self.signing_key, identity.encode('ascii'), 'sha256').hex()
 
     def create(self, path, title, artist, workspace):
         filename = path.name
@@ -110,7 +116,7 @@ class PlaybackPreviews:
 
         identity = secrets.token_hex(24)
         now = time.monotonic()
-        grant = PreviewGrant(secrets.token_urlsafe(32), path, file_fingerprint(info), workspace, now + PREVIEW_TTL)
+        grant = PreviewGrant(path, file_fingerprint(info), workspace, now + PREVIEW_TTL)
         with self.lock:
             for old, entry in list(self.grants.items()):
                 if entry.expires <= now:
@@ -120,7 +126,7 @@ class PlaybackPreviews:
             self.grants[identity] = grant
         response = jsonify(id=identity, title=str(title or filename)[:300], artist=str(artist or '')[:300],
                            filename=filename, size=info.st_size)
-        response.set_cookie(COOKIE_NAME, grant.secret, max_age=PREVIEW_TTL, path=f'{ROUTE}/{identity}',
+        response.set_cookie(COOKIE_NAME, self.browser_proof(identity), max_age=PREVIEW_TTL, path=f'{ROUTE}/{identity}',
                             httponly=True, samesite='Strict', secure=request.is_secure)
         return response
 
@@ -135,8 +141,8 @@ class PlaybackPreviews:
             abort(404, 'This preview is unavailable')
         with self.lock:
             grant = self.grants.get(identity)
-        secret = request.cookies.get(COOKIE_NAME, '')
-        if (grant is None or not secret.isascii() or not secrets.compare_digest(grant.secret, secret)
+        proof = request.cookies.get(COOKIE_NAME, '')
+        if (grant is None or not proof.isascii() or not hmac.compare_digest(self.browser_proof(identity), proof)
                 or not self.current(identity, grant)):
             abort(404, 'This preview is unavailable')
         return grant

@@ -48,15 +48,31 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
     original_snapshot = deepcopy(store.snapshot(sid))
 
     context = browser.new_context(locale='en-US', viewport={'width': 1440, 'height': 1050})
-    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
+    context.add_init_script("""localStorage.setItem('library-workbench.language.v1','en');
+        window.auditionMediaErrors=[];
+        document.addEventListener('error', event=>{
+          const player=event.target;
+          if(player.id==='audition-audio')window.auditionMediaErrors.push({
+            time:player.currentTime, error:player.error ? [player.error.code,player.error.message] : null
+          });
+        },true);
+    """)
     page = context.new_page()
     dock = page.locator('#audition-dock')
     audio = page.locator('#audition-audio')
     toggle = dock.locator('#audition-toggle')
-    errors, requests, launches = [], [], []
+    errors, requests, launches, media_responses = [], [], [], []
+    phase = 'load collection'
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('request', lambda request: requests.append(request.url))
     grant_url = base + '/api/playback/preview'
+
+    def record_media(response):
+        if response.url.startswith(grant_url):
+            media_responses.append((response.request.method, response.status,
+                                    response.request.headers.get('range'), response.headers.get('content-range')))
+
+    page.on('response', record_media)
 
     def play_button(identity):
         button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
@@ -111,14 +127,17 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         page.wait_for_selector('#dj-tracks [data-insight-open="first"]')
         expect(dock).to_be_hidden()
 
+        phase = 'start and pause first track'
         with page.expect_response(lambda response: response.url.startswith(grant_url + '/') and
                                   response.url.endswith('/waveform')) as waveform:
             first_stream = start_audition('first')
         expect(toggle).to_have_accessible_name('Pause')
+        expect(toggle).to_be_enabled()
         toggle.click()
         page.wait_for_function('document.querySelector("#audition-audio").paused')
         expect(toggle).to_have_accessible_name('Play')
 
+        phase = 'read range and waveform'
         wav = original_audio[first]
         part = context.request.get(first_stream, headers={'Range': 'bytes=44-95'})
         assert part.status == 206
@@ -131,6 +150,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert max(peaks[-len(peaks) // 4:]) > 2 * max(peaks[:len(peaks) // 4]) > 0
         expect(dock.locator('#audition-waveform')).to_be_visible()
 
+        phase = 'seek while paused and resume'
         set_fraction(dock.locator('#audition-seek'), .50)
         page.wait_for_function("""() => {const player=document.querySelector('#audition-audio');
             return player.paused && !player.seeking && Math.abs(player.currentTime-player.duration/2)<.4;}""")
@@ -140,6 +160,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         page.wait_for_function('!document.querySelector("#audition-audio").paused')
         expect(toggle).to_have_accessible_name('Pause')
 
+        phase = 'navigate while playing and pause'
         start_view = page.locator('.nav[data-view="start"]')
         start_view.click()
         expect(page.locator('#view-start')).to_be_visible()
@@ -157,6 +178,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         expect(dock).to_be_visible()
         assert audio.evaluate('(player,source) => player.currentSrc===source && player.paused', first_stream)
 
+        phase = 'replace the track and wait for natural end'
         with page.expect_response(lambda response: response.url == first_stream + '/close') as first_close:
             second_stream = start_audition('second')
         assert first_close.value.status == 204
@@ -176,6 +198,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         expect(play_button('second')).to_be_focused()
         assert audio.get_attribute('src') in (None, '') and audio.evaluate('player => player.paused')
 
+        phase = 'close the dock'
         reopened = start_audition('first')
         close = dock.locator('#audition-close')
         close.focus()
@@ -188,6 +211,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
 
         # A refused preview remains usable through the explicit external
         # action, with no automatic operating-system launch.
+        phase = 'verify external fallback'
         held = []
         page.route('**/api/playback/preview', lambda route: held.append(route))
         with page.expect_request(lambda request: request.url == grant_url and request.method == 'POST'):
@@ -211,9 +235,15 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert all(path.read_bytes() == before for path, before in original_audio.items())
         return {'real_wav': True, 'byte_range': True, 'measured_waveform': True, 'navigation_and_focus': True,
                 'pause_seek_volume': True, 'single_preview': True, 'ended_and_close': True, 'explicit_external_fallback': True}
-    except Exception:
+    except Exception as error:
         page.screenshot(path=str(output / 'audition-dock-failure.png'))
-        raise
+        state = audio.evaluate("""player => ({
+            paused: player.paused, time: player.currentTime, duration: player.duration,
+            ready: player.readyState, mediaError: player.error ? [player.error.code, player.error.message] : null,
+            status: document.querySelector('#audition-status').textContent,
+            observedMediaErrors: window.auditionMediaErrors
+        })""")
+        raise AssertionError(f'Audition phase {phase}; media state {state}; responses {media_responses[-12:]}') from error
     finally:
         try:
             if not page.is_closed():
