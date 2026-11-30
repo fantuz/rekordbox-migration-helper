@@ -15,7 +15,7 @@ def check_delivery_ui(browser,base,store,root,output):
     mount=store.path.parent/'NTFS mount 日本';music=mount/'Music';music.mkdir(parents=True)
     audio=music/'Café.wav'
     with wave.open(str(audio),'wb') as stream:
-        stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(8000);stream.writeframes(b'\0\0'*800)
+        stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(8000);stream.writeframes(b'\0\0'*32000)
     source=root/'mapped-source';source.mkdir();dbfile=source/'master.db'
     with native_fixture(dbfile) as db:db.execute("UPDATE djmdContent SET FolderPath='D:/Music/Café.wav'")
     db.close();original=dbfile.read_bytes();capture='d'*32
@@ -70,10 +70,12 @@ def check_delivery_ui(browser,base,store,root,output):
         assert page.locator('#dj-snapshot').input_value()==sid
         button=page.locator('#dj-tracks [data-play-track="69"]');button.scroll_into_view_if_needed()
         page.wait_for_function("""()=>document.querySelector('[data-play-track="69"]')?.dataset.available==="true" """)
-        opened=[]
-        page.route('**/api/playback/open',lambda route:(opened.append(route.request.post_data_json),route.fulfill(json={'opened':True})))
-        button.click();page.wait_for_function('document.querySelector("#toast").textContent.includes("default media player")')
-        assert opened==[{'snapshot':sid,'track_id':'69'}]
+        with page.expect_response(lambda response:response.url==base+'/api/playback/preview'
+                                  and response.request.method=='POST') as preview:
+            button.click()
+        assert preview.value.ok and preview.value.request.post_data_json=={'snapshot':sid,'track_id':'69'}
+        page.locator('#audition-close').click()
+        page.locator('#audition-dock').wait_for(state='hidden')
         page.screenshot(path=str(output/'collection-sorting-navigation.png'))
 
         # The provider is never contacted: seed one exact client cache entry.

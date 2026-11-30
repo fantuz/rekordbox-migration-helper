@@ -1,0 +1,222 @@
+"""Exercise the persistent audition dock with synthetic PCM through the real media routes."""
+
+from array import array
+from copy import deepcopy
+from math import pi, sin
+from sys import byteorder
+import wave
+
+from ui_navigation import select_collection
+from metadata_export import track
+
+
+def write_tone(path, duration, frequency):
+    sample_rate = 16000
+    period = [sin(2 * pi * frequency * index / sample_rate) for index in range(sample_rate)]
+    quiet = array('h', (int(1500 * sample) for sample in period))
+    loud = array('h', (int(12500 * sample) for sample in period))
+    if byteorder != 'little':
+        quiet.byteswap()
+        loud.byteswap()
+    with wave.open(str(path), 'wb') as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(sample_rate)
+        audio.writeframes(quiet.tobytes() * (duration // 2) + loud.tobytes() * (duration - duration // 2))
+
+
+def check_audition_ui(browser, base, store, root, output, original_sid):
+    from playwright.sync_api import expect
+
+    folder = root / 'audition-synthetic'
+    folder.mkdir()
+    first = folder / 'Synthetic quiet & loud 日本語.wav'
+    second = folder / 'Synthetic second note.wav'
+    write_tone(first, 12, 220)
+    write_tone(second, 9, 330)
+    original_audio = {path: path.read_bytes() for path in (first, second)}
+    titles = {'first': 'Synthetic quiet & loud 日本語', 'second': 'Synthetic second note'}
+    artist = 'Invented audition artist'
+    tracks = [
+        track({'id': identity, 'title': titles[identity], 'artist': artist, 'current_path': str(path),
+               'genre': 'Synthetic', 'duration': duration, 'bpm': 120, 'play_count': 1})
+        for identity, path, duration in (('first', first, 12), ('second', second, 9))
+    ]
+    snapshot = {'schema': 1, 'scope_key': 'synthetic:audition', 'source_kind': 'Synthetic audition',
+                'tracks': tracks, 'playlists': [], 'capabilities': {}}
+    sid = store.save_snapshot(snapshot, 'Audition synthetic collection')['id']
+    original_snapshot = deepcopy(store.snapshot(sid))
+
+    context = browser.new_context(locale='en-US', viewport={'width': 1440, 'height': 1050})
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
+    page = context.new_page()
+    dock = page.locator('#audition-dock')
+    audio = page.locator('#audition-audio')
+    toggle = dock.locator('#audition-toggle')
+    errors, requests, launches = [], [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('request', lambda request: requests.append(request.url))
+    grant_url = base + '/api/playback/preview'
+
+    def play_button(identity):
+        button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
+        button.scroll_into_view_if_needed()
+        expect(button).to_be_enabled()
+        expect(button).to_have_attribute('aria-label', 'Audition track')
+        return button
+
+    def start_audition(identity):
+        button = play_button(identity)
+        button.focus()
+        with page.expect_response(lambda response: response.url == grant_url and response.request.method == 'POST') as grant:
+            button.click()
+        response = grant.value
+        assert response.ok, response.status
+        assert response.request.post_data_json == {'snapshot': sid, 'track_id': identity}
+        preview = response.json()
+        assert preview['title'] == titles[identity] and preview['artist'] == artist
+        expect(dock).to_be_visible()
+        expect(dock.locator('#audition-title')).to_have_text(titles[identity])
+        expect(dock.locator('#audition-artist')).to_have_text(artist)
+        expect(page.locator('#track-detail-dialog')).to_be_hidden()
+        expect(button).to_be_focused()
+        page.wait_for_function("""src => {
+            const player=document.querySelector('#audition-audio');
+            return player.currentSrc===src && player.readyState>=2 && !player.paused && player.currentTime>0;
+        }""", arg=grant_url + '/' + preview['id'])
+        return grant_url + '/' + preview['id']
+
+    def set_fraction(locator, fraction):
+        locator.evaluate("""(slider, fraction) => {
+          const lowest=Number(slider.min),highest=Number(slider.max);
+          slider.value=String(lowest+(highest-lowest)*fraction);
+          slider.dispatchEvent(new Event('input',{bubbles:true}));
+          slider.dispatchEvent(new Event('change',{bubbles:true}));
+        }""", fraction)
+
+    def external(route):
+        launches.append(route.request.post_data_json)
+        route.fulfill(json={'opened': True})
+
+    page.route('**/api/playback/open', external)
+    try:
+        page.goto(base, wait_until='networkidle')
+        page.evaluate('() => Journeys.load()')
+        page.evaluate('(id) => Journeys.selectContext("snapshot:" + id, true)', sid)
+        page.locator('.nav[data-view="insights"]').click()
+        page.wait_for_selector('#dj-snapshot option[value="' + sid + '"]', state='attached')
+        select_collection(page, '#dj-snapshot', sid)
+        page.select_option('#dj-perspective', 'all')
+        page.locator('#dj-filter-form button[type="submit"]').click()
+        page.wait_for_selector('#dj-tracks [data-insight-open="first"]')
+        expect(dock).to_be_hidden()
+
+        with page.expect_response(lambda response: response.url.startswith(grant_url + '/') and
+                                  response.url.endswith('/waveform')) as waveform:
+            first_stream = start_audition('first')
+        expect(toggle).to_have_accessible_name('Pause')
+        toggle.click()
+        page.wait_for_function('document.querySelector("#audition-audio").paused')
+        expect(toggle).to_have_accessible_name('Play')
+
+        wav = original_audio[first]
+        part = context.request.get(first_stream, headers={'Range': 'bytes=44-95'})
+        assert part.status == 206
+        assert part.headers['content-range'] == f'bytes 44-95/{len(wav)}'
+        assert part.body() == wav[44:96]
+        peaks_response = waveform.value
+        assert peaks_response.url == first_stream + '/waveform' and peaks_response.ok
+        peaks = peaks_response.json()['peaks']
+        assert len(peaks) >= 8 and all(0 <= level <= 1 for level in peaks)
+        assert max(peaks[-len(peaks) // 4:]) > 2 * max(peaks[:len(peaks) // 4]) > 0
+        expect(dock.locator('#audition-waveform')).to_be_visible()
+
+        set_fraction(dock.locator('#audition-seek'), .50)
+        page.wait_for_function("""() => {const player=document.querySelector('#audition-audio');
+            return player.paused && !player.seeking && Math.abs(player.currentTime-player.duration/2)<.4;}""")
+        set_fraction(dock.locator('#audition-volume'), .35)
+        page.wait_for_function('Math.abs(document.querySelector("#audition-audio").volume-0.35)<0.05')
+        toggle.click()
+        page.wait_for_function('!document.querySelector("#audition-audio").paused')
+        expect(toggle).to_have_accessible_name('Pause')
+
+        start_view = page.locator('.nav[data-view="start"]')
+        start_view.click()
+        expect(page.locator('#view-start')).to_be_visible()
+        expect(dock).to_be_visible()
+        assert audio.evaluate('(player,source) => player.currentSrc===source && !player.paused', first_stream)
+        start_view.focus()
+        expect(start_view).to_be_focused()
+        # Pause while outside the track view and verify the next view change
+        # does not displace focus or replace the playback source.
+        toggle.click()
+        page.wait_for_function('document.querySelector("#audition-audio").paused')
+        insights = page.locator('.nav[data-view="insights"]')
+        insights.click()
+        expect(page.locator('#view-insights')).to_be_visible()
+        expect(dock).to_be_visible()
+        assert audio.evaluate('(player,source) => player.currentSrc===source && player.paused', first_stream)
+
+        with page.expect_response(lambda response: response.url == first_stream + '/close') as first_close:
+            second_stream = start_audition('second')
+        assert first_close.value.status == 204
+        assert context.request.get(first_stream, headers={'Range': 'bytes=0-1'}).status == 404
+        assert second_stream != first_stream and dock.locator('audio').count() == 1
+        # Keep focus on the page while waiting for a real media ended event.
+        play_button('second').focus()
+        audio.evaluate("""player => {
+          window.fixtureAuditionEnded=false;
+          player.addEventListener('ended', () => {window.fixtureAuditionEnded=true;}, {once:true});
+        }""")
+        with page.expect_response(lambda response: response.url == second_stream + '/close') as ended_close:
+            audio.evaluate('player => {player.currentTime=player.duration-.25;}')
+            page.wait_for_function('window.fixtureAuditionEnded===true')
+        expect(dock).to_be_hidden()
+        assert ended_close.value.status == 204
+        expect(play_button('second')).to_be_focused()
+        assert audio.get_attribute('src') in (None, '') and audio.evaluate('player => player.paused')
+
+        reopened = start_audition('first')
+        close = dock.locator('#audition-close')
+        close.focus()
+        with page.expect_response(lambda response: response.url == reopened + '/close') as closed:
+            close.click()
+        expect(dock).to_be_hidden()
+        assert closed.value.status == 204
+        expect(play_button('first')).to_be_focused()
+        assert not launches
+
+        # A refused preview remains usable through the explicit external
+        # action, with no automatic operating-system launch.
+        held = []
+        page.route('**/api/playback/preview', lambda route: held.append(route))
+        with page.expect_request(lambda request: request.url == grant_url and request.method == 'POST'):
+            play_button('first').click()
+        expect(dock.locator('#audition-status')).to_contain_text('Loading')
+        assert not launches and len(held) == 1
+        held[0].fulfill(status=400, json={'error': 'Synthetic audition refusal'})
+        page.unroute('**/api/playback/preview')
+        expect(dock.locator('#audition-status')).to_contain_text('Audio preview unavailable')
+        fallback = dock.locator('#audition-external')
+        expect(fallback).to_have_accessible_name('Open in default media player')
+        expect(fallback).to_be_enabled()
+        assert not launches
+        fallback.click()
+        page.wait_for_function('document.querySelector("#toast").textContent.includes("default media player")')
+        assert launches == [{'snapshot': sid, 'track_id': 'first'}]
+
+        assert all(url.startswith(base) or url.startswith('blob:') for url in requests)
+        assert not errors, errors
+        assert store.snapshot(sid) == original_snapshot and store.overrides(snapshot['scope_key']) == {}
+        assert all(path.read_bytes() == before for path, before in original_audio.items())
+        return {'real_wav': True, 'byte_range': True, 'measured_waveform': True, 'navigation_and_focus': True,
+                'pause_seek_volume': True, 'single_preview': True, 'ended_and_close': True, 'explicit_external_fallback': True}
+    except Exception:
+        page.screenshot(path=str(output / 'audition-dock-failure.png'))
+        raise
+    finally:
+        try:
+            if not page.is_closed():
+                page.evaluate('(id) => Journeys.selectContext("snapshot:" + id, true)', original_sid)
+        finally:
+            context.close()

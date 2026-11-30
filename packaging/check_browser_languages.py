@@ -62,6 +62,8 @@ def main():
                 page.goto(base,wait_until='networkidle');page.wait_for_function('typeof loadDJInsights === "function"')
                 from check_display_workflows_ui import check_display_workflows_ui
                 report['display_workflows_ui']=check_display_workflows_ui(browser,base,store,root,args.output,opener_log,sid)
+                from check_audition_ui import check_audition_ui
+                report['audition_ui']=check_audition_ui(browser,base,store,root,args.output,sid)
                 from check_nearby_keys_ui import check_nearby_keys_ui
                 report['nearby_keys_ui']=check_nearby_keys_ui(browser,base,store,args.output,sid)
                 page.evaluate('()=>Journeys.load()')

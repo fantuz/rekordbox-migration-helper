@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play accessible local tracks in a compact audition bar that stays visible across views. Seek with the waveform or slider, adjust volume, and open the track in the system player when needed. The bar closes when the track ends.
+
 ## 1.3.9 — 2026-11-30
 
 - Show loading and prevent conflicting actions while File references, MusicBrainz, OneTagger or Audio folders read data. Keep other views available.
