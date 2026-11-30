@@ -76,7 +76,9 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
 
     def play_button(identity):
         button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
-        button.scroll_into_view_if_needed()
+        # The insights table can be replaced during navigation. Scroll the
+        # current DOM row synchronously, then let the locator retry on it.
+        button.evaluate("row => row.scrollIntoView({block:'nearest'})")
         expect(button).to_be_enabled()
         expect(button).to_have_attribute('aria-label', 'Audition track')
         return button
@@ -149,6 +151,19 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert len(peaks) >= 8 and all(0 <= level <= 1 for level in peaks)
         assert max(peaks[-len(peaks) // 4:]) > 2 * max(peaks[:len(peaks) // 4]) > 0
         expect(dock.locator('#audition-waveform')).to_be_visible()
+
+        phase = 'verify bottom alignment and narrow layout'
+        for width in (1440, 390):
+            page.set_viewport_size({'width': width, 'height': 900})
+            page.wait_for_function("""() => {
+              const dock=document.querySelector('#audition-dock');
+              const bounds=dock.getBoundingClientRect();
+              return Math.abs(bounds.bottom-innerHeight)<1 && bounds.left>=0 &&
+                bounds.right<=innerWidth+.5 && dock.scrollWidth<=dock.clientWidth+1;
+            }""")
+            if width==390:
+                page.screenshot(path=str(output / 'audition-dock-narrow.png'))
+        page.set_viewport_size({'width': 1440, 'height': 1050})
 
         phase = 'seek while paused and resume'
         set_fraction(dock.locator('#audition-seek'), .50)
@@ -234,7 +249,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert store.snapshot(sid) == original_snapshot and store.overrides(snapshot['scope_key']) == {}
         assert all(path.read_bytes() == before for path, before in original_audio.items())
         return {'real_wav': True, 'byte_range': True, 'measured_waveform': True, 'navigation_and_focus': True,
-                'pause_seek_volume': True, 'single_preview': True, 'ended_and_close': True, 'explicit_external_fallback': True}
+                'pause_seek_volume': True, 'single_preview': True, 'ended_and_close': True,
+                'explicit_external_fallback': True, 'responsive_bottom_dock': True}
     except Exception as error:
         page.screenshot(path=str(output / 'audition-dock-failure.png'))
         state = audio.evaluate("""player => ({
