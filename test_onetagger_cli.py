@@ -302,7 +302,8 @@ class OneTaggerCliBridgeTests(TestCase):
                 with self.subTest(change=change):
                     self.assertEqual(self.request_run(**change).status_code, 400)
             unknown = self.client.post('/api/onetagger/' + 'b' * 32 + '/enrich', json=payload, headers=self.headers)
-            self.assertEqual(unknown.status_code, 400)
+            self.assertEqual(unknown.status_code, 404)
+            self.assertEqual(unknown.json['error'], 'Choose an existing OneTagger selection')
         self.assertIsNone(self.review())
 
     def test_browse_cli_selects_a_draft_without_saving_or_executing_it(self):
