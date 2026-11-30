@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import app as application
 from dj_insights import InsightIndex,ranking,bubbles,genre_family,initial,saved_date,statistics as insight_statistics
+from track_flags import flags as track_flags
 from workbench_store import Store
 
 
@@ -228,6 +229,23 @@ class InsightAPITests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/insights/tracks',query_string={'snapshot':self.record['id'],'perspective':'bad'}).status_code,400)
         self.assertEqual(self.client.get('/api/insights/bubbles',query_string={'snapshot':self.record['id'],'path':'invalid'}).status_code,400)
         self.assertEqual(self.client.get('/api/insights/options?snapshot=none').status_code,400)
+
+    def test_bubble_track_page_keeps_evidence_and_order_without_ranking_the_collection(self):
+        args={'snapshot':self.record['id'],'perspective':'all','basis':'history',
+              'path':json.dumps([{'dimension':'family','key':'House'}]),
+              'sort':'file_status','direction':'desc','offset':1}
+        with patch('insights_routes.scan_statuses',return_value={'a':'missing','b':'playable'}):
+            regular=self.client.get('/api/insights/tracks',query_string=args)
+            with patch('dj_insights.statistics',side_effect=AssertionError('Track table calculated collection statistics')), \
+                    patch('track_flags.flags',wraps=track_flags) as flags:
+                compact=self.client.get('/api/insights/tracks',query_string={**args,'presentation':'bubbles'})
+        self.assertEqual(regular.status_code,200)
+        self.assertEqual(compact.status_code,200)
+        keys=('snapshot','context','total','offset','sort_scope','rows')
+        self.assertEqual(compact.json,{key:regular.json[key] for key in keys})
+        self.assertEqual([track['id'] for track in compact.json['rows']],['b'])
+        self.assertEqual(compact.json['rows'][0]['file_status'],'playable')
+        self.assertEqual(flags.call_count,len(compact.json['rows']))
 
     def test_csv_exports_complete_views_and_neutralizes_spreadsheet_formula_tags(self):
         s=snapshot();s['tracks'][0]['title']='=HYPERLINK("malicious")';s['tracks'][0]['artist']=' +SUM(1,2)'

@@ -298,11 +298,37 @@ def public_track(t,reason=''):
                                             'providers':t['providers'],'provider_checked':t['provider_checked']}
 
 
-def ranking(index,args,all_rows=False,limit=50):
-    from result_order import natural_text_key,ordered,TRACK_FIELDS
+def track_name_order(track):
+    return track['title'].casefold(),track['artist'].casefold(),track['id']
+
+
+def sort_insight_tracks(rows,args):
+    from result_order import STATUS,TRACK_FIELDS,natural_text_key,ordered
+
+    sort_field=args.get('sort','')
+    statuses=args.get('_file_statuses',{})
+    value_keys={'id':lambda t:natural_text_key(t['id']),'tonality':lambda t:key_notation.camelot_sort_key(t['tonality']),
+                'date_added':lambda t:t['_added'],'evidence_last_date':lambda t:t['_evidence_last'],
+                'preparation':lambda t:t['preparation'] if t['preparation']!='unknown' else None,
+                'analysed':lambda t:t['analysed'],
+                'manual_cues':lambda t:t['manual_cues'],'auto_cues':lambda t:t['auto_cues'],
+                'file_status':lambda t:STATUS.get(statuses.get(t['id']))}
+    return ordered(rows,sort_field,args.get('direction','asc'),(*TRACK_FIELDS,'family','plays',*value_keys),
+                   value_key=value_keys.get(sort_field))
+
+
+def insight_track_page(index,selected,context,args,reason,limit,all_rows):
+    offset=max(0,int(args.get('offset',0)))
+    statuses=args.get('_file_statuses',{})
+    page=selected if all_rows else selected[offset:offset+limit]
+    return {'snapshot':index.info,'context':context,'total':len(selected),'offset':offset,'sort_scope':'collection',
+            'rows':[{**public_track(t,reason(t)),'file_status':statuses.get(t['id'])} for t in page]}
+
+
+def ranking(index,args,all_rows=False,limit=50,*,compact=False):
     from track_flags import flags,checked_flag,FLAGS
     quality=checked_flag(args.get('quality',''))
-    rows,context=index.scope(args);scope=statistics(rows);mode=args.get('perspective','most')
+    rows,context=index.scope(args);mode=args.get('perspective','most')
     if mode not in PERSPECTIVES:raise ValueError('Choose a supported insight perspective')
     def setting(name,default,minimum,maximum):
         value=number(default if args.get(name) in (None,'') else args[name],minimum,maximum)
@@ -311,6 +337,13 @@ def ranking(index,args,all_rows=False,limit=50):
     max_plays=setting('max_plays',3,0,1e9);stars=setting('stars',3,0,5);days=setting('days',180,1,36500)
     sample_size=int(setting('sample',20,1,100));seed=str(args.get('seed','discovery'))[:100]
     if args.get('random_mode','balanced') not in ('balanced','uniform'):raise ValueError('Choose balanced or uniform random sampling')
+    if compact and mode=='all' and not quality and not all_rows:
+        # The bubble graph supplies its own branch totals. Its table only
+        # needs the same ordered page and evidence as the normal track view.
+        rows.sort(key=track_name_order)
+        selected=sort_insight_tracks(rows,args)
+        return insight_track_page(index,selected,context,args,lambda _:PERSPECTIVES['all'],limit,False)
+    scope=statistics(rows)
     cutoff=index.reference-timedelta(days=days) if index.reference else None
     known=lambda t:t['plays'] is not None
     prepared=lambda t:t['analysed'] is True and t['manual_cues'] is not None and t['manual_cues']>0
@@ -351,18 +384,9 @@ def ranking(index,args,all_rows=False,limit=50):
         elif mode=='rediscover':order=lambda t:(t['_evidence_last'] or date.max,t['title'].casefold(),t['id'])
         elif mode=='recent':order=lambda t:(-(t['_added'] or date.min).toordinal(),t['title'].casefold(),t['id'])
         elif mode=='last_used':order=lambda t:(-(t['_evidence_last'] or date.min).toordinal(),t['title'].casefold(),t['id'])
-        else:order=lambda t:(t['title'].casefold(),t['artist'].casefold(),t['id'])
+        else:order=track_name_order
         selected.sort(key=order)
-    sort_field=args.get('sort','')
-    if sort_field=='file_status':
-        selected=[{**t,'file_status':args.get('_file_statuses',{}).get(t['id'])} for t in selected]
-    value_keys={'id':lambda t:natural_text_key(t['id']),'tonality':lambda t:key_notation.camelot_sort_key(t['tonality']),
-                'date_added':lambda t:t['_added'],'evidence_last_date':lambda t:t['_evidence_last'],
-                'preparation':lambda t:t['preparation'] if t['preparation']!='unknown' else None,
-                'analysed':lambda t:t['analysed'],
-                'manual_cues':lambda t:t['manual_cues'],'auto_cues':lambda t:t['auto_cues']}
-    selected=ordered(selected,sort_field,args.get('direction','asc'),(*TRACK_FIELDS,'family','plays',*value_keys),
-                     value_key=value_keys.get(sort_field))
+    selected=sort_insight_tracks(selected,args)
     def reason(t):
         return {'missing_mix':'BPM or saved musical key is missing or unknown',
                 'played_unprepared':'Positive usage in the selected evidence and zero recorded manual cues',
@@ -373,7 +397,7 @@ def ranking(index,args,all_rows=False,limit=50):
                 'rediscover':'Last recorded date is at least '+str(int(days))+' days before the snapshot reference date',
                 'preparation':'Saved status indicates analysis or manual cue preparation to review',
                 'random':('Genre-balanced' if args.get('random_mode','balanced')=='balanced' else 'Uniform')+' seeded sample; no taste prediction'}.get(mode,PERSPECTIVES[mode])
-    offset=max(0,int(args.get('offset',0)))
+    page=insight_track_page(index,selected,context,args,reason,limit,all_rows)
     groups=defaultdict(list)
     for t in rows:groups[t['family']].append(t)
     balance=[]
@@ -383,9 +407,8 @@ def ranking(index,args,all_rows=False,limit=50):
         balance.append({'family':key,**s,'library_share':library_share,'play_share':play_share,
                         'exploration_gap':library_share-play_share if library_share is not None and play_share is not None and s['known_usage'] else None})
     balance.sort(key=lambda g:(-g['recorded_plays'],-g['entries'],g['family']))
-    return {'quality':quality,'quality_counts':quality_counts,'snapshot':index.info,'context':context,'perspective':mode,'title':PERSPECTIVES[mode],
-            'scope_stats':scope,'result_stats':statistics(selected),'total':len(selected),'eligible':eligible,'offset':offset,
-            'sort_scope':'collection','rows':[{**public_track(t,reason(t)),'file_status':args.get('_file_statuses',{}).get(t['id'])} for t in (selected if all_rows else selected[offset:offset+limit])],
+    return {**page,'quality':quality,'quality_counts':quality_counts,'perspective':mode,'title':PERSPECTIVES[mode],
+            'scope_stats':scope,'result_stats':statistics(selected),'eligible':eligible,
             'genre_balance':balance,'seed':seed if mode=='random' else None,
             'sampling':args.get('random_mode','balanced') if mode=='random' else None,
             'rediscovery_date_available':index.reference is not None}
