@@ -95,9 +95,10 @@ window.TrackAudition=(()=>{
     artist.hidden=!active.artist;
     const {audio,failed,retryable}=active;
     toggle.dataset.transport=failed&&retryable?'retry':audio.paused?'play':'pause';
-    const label=t({retry:'Retry audio preview',play:'Play',pause:'Pause'}[toggle.dataset.transport]);
-    toggle.setAttribute('aria-label',label);
-    toggle.title=label;
+    const label={retry:'Retry audio preview',play:'Play',pause:'Pause'}[toggle.dataset.transport];
+    toggle.dataset.i18nAria=label;
+    toggle.dataset.i18nTitle=label;
+    I18n.apply(toggle);
     toggle.disabled=failed?!retryable:!active.id;
     const duration=Number.isFinite(audio.duration)?audio.duration:0;
     seek.disabled=failed||duration<=0;
