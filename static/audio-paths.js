@@ -40,9 +40,10 @@ window.AudioPaths=(()=>{
         const buttons=[...host.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
         try{
           const result=await api('/api/audio-paths'+(save?'':'/preview'),{method:'POST',body:JSON.stringify({source,mappings:values(host),revision:state.revision})});
+          if(save)TrackPlayback.recheck({invalidate:true});
           if(panels.get(host)!==state)return;
           showExamples(host,result.examples);
-          if(save){state.revision=result.revision;note.textContent=t('Audio folders saved. Re-scan File health and preview MusicBrainz again.');window.dispatchEvent(new CustomEvent('workbench-audio-paths',{detail:{source,scope:result.scope}}));TrackPlayback.recheck();}
+          if(save){state.revision=result.revision;note.textContent=t('Audio folders saved. Re-scan File health and preview MusicBrainz again.');window.dispatchEvent(new CustomEvent('workbench-audio-paths',{detail:{source,scope:result.scope}}));}
           else note.textContent=t('Review the examples before saving. No library or audio files are changed.');
         }finally{buttons.forEach(b=>b.disabled=false);}
       });

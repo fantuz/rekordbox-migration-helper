@@ -4,6 +4,7 @@
 
 ## 1.3.7 — 2026-11-30
 
+- Keep the key badge at the top right of the BPM and length cell. Play controls distinguish available tracks, unavailable files and tracks still being checked. Reuse recent file status while browsing and check access again when opening a track.
 - Look up a Beatport track from Track Details with OneTagger 2.6.1 and approved catalog access. Review the match and stage the track and release IDs in Workbench. Preview and confirm saving those IDs to an accessible MP3. Workbench backs up the original before replacing it.
 - Show the saved catalog track ID in library results, with the release ID in Track Details. Use `library-id:<id>` to find a record by its library identifier. Find duplicate candidates by shared Beatport track ID and review the file evidence.
 - Use the local OneTagger CLI to enrich selected audio copies with MusicBrainz, iTunes or Deezer. Download reviewed copies, stage individual fields, or approve backed-up replacement of selected originals.
