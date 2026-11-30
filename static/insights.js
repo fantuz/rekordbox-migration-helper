@@ -593,10 +593,20 @@ function renderNearbyKeys(keys=[],args={}){
     (bpm?'<span class="tonal-nearby-bpm">'+esc(bpm)+' BPM</span>':'');
 }
 
-async function loadTonalData(reveal){
-  const state=insightState.tonal,revision=++state.revision;if(!state.options){state.result=null;$('#tonal-evidence').textContent=I18n.t("Choose or save a collection snapshot to inspect its keys and tempo.");for(const id of ['tonal-summary','tonal-tempo-stats','tonal-histogram','tonal-keys','tonal-tracks','tonal-count','tonal-key-sources'])$('#'+id).innerHTML='';renderNearbyKeys();$('#tonal-csv').hidden=true;$('#tonal-prev').disabled=true;$('#tonal-next').disabled=true;return;}
-  const args=insightArgs('tonal'),[r,tracks]=await Promise.all([api('/api/insights/tonality?'+new URLSearchParams(args)),api('/api/insights/tracks?'+new URLSearchParams({...args,offset:state.offset}))]);
-  if(revision!==state.revision)return;state.result=r;
+async function reloadAppliedTonalData(){
+  const applied=insightState.tonal.appliedArgs;
+  if(applied?.snapshot===$('#tonal-snapshot').value)await loadTonalData(undefined,applied);
+}
+
+async function loadTonalData(reveal,applied){
+  const state=insightState.tonal,revision=++state.revision;if(!state.options){state.result=null;state.appliedArgs=null;$('#tonal-evidence').textContent=I18n.t("Choose or save a collection snapshot to inspect its keys and tempo.");for(const id of ['tonal-summary','tonal-tempo-stats','tonal-histogram','tonal-keys','tonal-tracks','tonal-count','tonal-key-sources'])$('#'+id).innerHTML='';renderNearbyKeys();$('#tonal-csv').hidden=true;$('#tonal-prev').disabled=true;$('#tonal-next').disabled=true;return;}
+  const args=applied
+    ? {...applied,...DisplayPreferences.args(),...CollectionSort.args('tonal-tracks')}
+    : insightArgs('tonal');
+  const [r,tracks]=await Promise.all([api('/api/insights/tonality?'+new URLSearchParams(args)),api('/api/insights/tracks?'+new URLSearchParams({...args,offset:state.offset}))]);
+  if(revision!==state.revision || args.snapshot!==$('#tonal-snapshot').value)return;
+  state.result=r;
+  state.appliedArgs=args;
   $('#tonal-evidence').textContent=insightEvidence(r.context);$('#tonal-tempo-stats').innerHTML=insightTempoLine(r.summary);
   renderNearbyKeys(r.context.nearby_keys,args);
   $('#tonal-summary').innerHTML=[[I18n.t("Tracks"),r.summary.entries],[I18n.t("Known tonality"),r.summary.tonality_known],[I18n.t("Unknown tonality"),r.summary.tonality_unknown],[I18n.t("Colour tagged"),r.summary.coloured],[I18n.t("Colour not captured"),r.summary.colour_unknown]].filter(([label])=>!DisplayPreferences.get().hide_unknown||![I18n.t("Unknown tonality"),I18n.t("Colour not captured")].includes(label)).map(([label,value])=>'<div><span>'+esc(label)+'</span><strong>'+num(value)+'</strong></div>').join('');
@@ -604,7 +614,7 @@ async function loadTonalData(reveal){
   $('#tonal-histogram').innerHTML=r.bpm_histogram.map((b,i)=>'<button class="tempo-band" data-tempo-band="'+i+'"><span>'+esc(b.minimum+'–'+b.maximum)+'</span><span class="hist-bar"><i style="width:'+100*b.tracks/max+'%"></i></span><b>'+num(b.tracks)+'</b></button>').join('')+'<p class="subtle">'+(DisplayPreferences.get().hide_unknown?I18n.t('{count} unknown hidden',{count:num(r.summary.bpm_unknown)}):num(r.summary.bpm_unknown)+" "+I18n.t("entries without known BPM."))+(r.bpm_bands_total>200?" "+I18n.t("First 200 bands shown; narrow the BPM range to inspect unusual values."):'')+'</p>';
   $('#tonal-keys').innerHTML=renderTonalKeys(r.tonalities);
   CloudAnalysis.paint($('#tonal-provider'),r.context.provider_counts);$('#tonal-note').textContent=I18n.t('Key display only; original tags stay unchanged.')+(r.excluded_unknown?' '+I18n.t('{count} unknown hidden',{count:num(r.excluded_unknown)}):'');$('#tonal-key-sources').innerHTML=keySourceSummary(r.key_source_counts);
-  renderInsightTracks('tonal',tracks,args.snapshot,loadTonalData);
+  renderInsightTracks('tonal',tracks,args.snapshot,reloadAppliedTonalData);
   $('#tonal-count').textContent=num(tracks.total)+(" "+I18n.t("entries")+" \u00b7 ")+(tracks.total?num(state.offset+1)+'–'+num(Math.min(state.offset+50,tracks.total)):'0');$('#tonal-prev').disabled=!state.offset;$('#tonal-next').disabled=state.offset+50>=tracks.total;
   $('#tonal-csv').hidden=false;$('#tonal-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(args);
   $$('[data-tonality-index]').forEach(b=>b.onclick=wrap(async event=>{
@@ -625,5 +635,5 @@ window.addEventListener('workbench-display-preferences',()=>{
   const view=document.querySelector('.view:not([hidden])')?.id,prefix={'view-bubbles':'bubble','view-insights':'dj','view-tonality':'tonal'}[view];
   if(prefix)(async()=>{if(await insightSnapshotOptions(prefix,{restore:false})===false)return;if(prefix==='bubble')await loadBubbleData({applied:true});else if(prefix==='tonal')await loadTonalData();else await loadDJData();})().catch(error=>notify(error.message,true));
 });
-$('#tonal-prev').onclick=wrap(async()=>{insightState.tonal.offset=Math.max(0,insightState.tonal.offset-50);await loadTonalData();});
-$('#tonal-next').onclick=wrap(async()=>{insightState.tonal.offset+=50;await loadTonalData();});
+$('#tonal-prev').onclick=wrap(async()=>{insightState.tonal.offset=Math.max(0,insightState.tonal.offset-50);await reloadAppliedTonalData();});
+$('#tonal-next').onclick=wrap(async()=>{insightState.tonal.offset+=50;await reloadAppliedTonalData();});

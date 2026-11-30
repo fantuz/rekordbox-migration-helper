@@ -60,6 +60,14 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
 
         matching.select_option('nearby')
         expect(scope).to_be_hidden()
+        title_header = page.locator('#tonal-tracks th').first
+        title_header.locator('button').click()
+        expect(title_header).to_have_attribute('aria-sort', 'ascending')
+        expect_rows(['2'])
+        expect(scope).to_be_hidden()
+        expect(matching).to_have_value('nearby')
+        exact_query = parse_qs(urlsplit(page.locator('#tonal-csv').get_attribute('href')).query)
+        assert exact_query['tone'] == ['key:9:minor'] and 'nearby_key' not in exact_query
         apply_filters()
         expect_rows(['2', '10', '11', '12'])
         expect(scope.locator('[data-key-badge]')).to_have_text(['8A', '8B', '7A', '9A'])
@@ -111,7 +119,7 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
         assert store.snapshot(identity) == before
         assert not errors, errors
         return {'bpm_boundaries': True, 'canonical_aliases': True, 'relative_and_adjacent': True,
-                'uncaptured_anchor_wraparound': True, 'csv_matches_filter': True, 'columns_sortable': True,
+                'uncaptured_anchor_wraparound': True, 'csv_matches_filter': True, 'columns_sortable': True, 'sort_preserves_applied_filters': True,
                 'keyboard_sort_focus': True, 'track_id_sort': True, 'reload': True, 'narrow_layout': True}
     except Exception:
         page.screenshot(path=str(output / 'tonality-nearby-keys-failure.png'))
