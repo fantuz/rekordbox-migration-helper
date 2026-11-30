@@ -2,16 +2,37 @@
 # The hosted Ubuntu runners can have an empty regional mirror list. Use the
 # official signed AMD64 Noble indexes for this job, including the fonts in universe.
 set -euo pipefail
-sudo tee /etc/apt/workbench-noble.sources >/dev/null <<'SOURCES'
+
+ubuntu_archive=https://archive.ubuntu.com/ubuntu
+ubuntu_security=https://security.ubuntu.com/ubuntu
+ubuntu_azure_mirror=https://azure.archive.ubuntu.com/ubuntu
+
+# Hosted Azure runners can time out on the public archive endpoints. Select
+# the Azure mirror only when it serves every required index. APT verifies
+# their signatures and expiry using the runner's Ubuntu archive keyring.
+azure_indexes_available() {
+  local suite
+  for suite in noble noble-updates noble-security; do
+    curl --fail --silent --head --location --max-time 8 \
+      "$ubuntu_azure_mirror/dists/$suite/InRelease" >/dev/null || return 1
+  done
+}
+if azure_indexes_available; then
+  ubuntu_archive=$ubuntu_azure_mirror
+  ubuntu_security=$ubuntu_azure_mirror
+fi
+printf 'Ubuntu package indexes: %s and %s\n' "$ubuntu_archive" "$ubuntu_security"
+
+sudo tee /etc/apt/workbench-noble.sources >/dev/null <<SOURCES
 Types: deb
-URIs: https://archive.ubuntu.com/ubuntu
+URIs: $ubuntu_archive
 Suites: noble noble-updates
 Components: main restricted universe multiverse
 Architectures: amd64
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 
 Types: deb
-URIs: https://security.ubuntu.com/ubuntu
+URIs: $ubuntu_security
 Suites: noble-security
 Components: main restricted universe multiverse
 Architectures: amd64
