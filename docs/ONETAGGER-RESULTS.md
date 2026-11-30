@@ -6,7 +6,7 @@ The original five-field workflow uses [OneTagger #47](https://github.com/fantuz/
 
 ## Manually exchange a selection and report
 
-1. Open **Enrich → OneTagger enrichment** in Workbench. Choose a source using **Collection snapshot** above the header, then create a selection of 1–500 accessible tracks and download its JSON manifest.
+1. Open **Enrich → OneTagger** in Workbench. Choose a source using **Collection snapshot** above the header, then create a selection of 1–500 accessible tracks and download its JSON manifest.
 2. In OneTagger, open **Auto tag → Input & Tags → Helper selection manifest (optional)** and choose that file. The manifest supplies the entire input selection and enables **Save tagging results JSON**. Review providers and tags, and disable both success and failure file moves.
 3. Start tagging. The completion panel shows the results JSON path and an **Open results JSON** button. Reports are saved in the application's data directory under `runs/tagging-results-<run_id>.json`.
 4. Return to the same saved Helper selection and use **Import OneTagger results JSON**. The Helper independently reads the selected audio and compares it with the report.
@@ -108,6 +108,10 @@ The paired follow-up is [OneTagger #48](https://github.com/fantuz/onetagger/pull
 The round-trip runner uses Flask's test client and a synchronous job adapter; existing browser tests separately cover HTTP and browser interactions. It does not certify live provider matching or import into an installed rekordbox application. JSON CI artifacts record both source commits, elapsed times and file-read counts.
 
 OneTagger filters successful files once per provider batch instead of scanning the list for every result. Helper reads each unique file once per import or staging operation, validating file state on reuse and again before committing edits. No file cache survives the operation. A 500-reference regression checks that repeated references share one metadata read and that a changed file invalidates reuse.
+
+## Finding the current collection
+
+OneTagger opens the saved snapshot that matches the current collection. Use **Collection snapshot** to choose another. If the current source still needs a snapshot, use **Save a snapshot for insight tools** from OneTagger. Select one accessible track and click **Create OneTagger selection** to see the batch under **Saved selections**.
 
 ## Beatport track and release IDs
 

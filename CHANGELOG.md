@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open OneTagger on the saved snapshot that matches the current collection. The page explains how to prepare a source or create a selection when either is missing.
 - Use **Browse executable** to select OneTagger in the desktop file dialog on Windows, macOS, or Linux with Zenity or KDialog. Numbered copies of the Windows CLI download are accepted. Use **Save CLI path** to keep the selection.
 
 ## 1.3.8 — 2026-11-30

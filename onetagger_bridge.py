@@ -250,13 +250,33 @@ def register(owner,unlocked):
 
     @owner.app.get('/api/onetagger',endpoint='onetagger_selections')
     def selections():
-        local();saved=store();identity=request.args.get('snapshot','')
-        choices=saved.snapshots();tracks=[];total=0;jobs=[]
-        if identity:
-            snapshot=saved.snapshot(identity);query=request.args.get('q','').strip().casefold()
-            try:offset=int(request.args.get('offset',0))
-            except (TypeError,ValueError):raise ValueError('Choose a valid selection page') from None
-            if not 0<=offset<=250000 or len(query)>200:raise ValueError('Choose a valid selection page and search')
+        local();saved=store()
+        requested=request.args.get('snapshot','')
+        requested_scope=request.args.get('scope','')
+        if (len(requested)>64 or len(requested_scope)>200
+                or any(ord(char)<32 for char in requested+requested_scope)):
+            raise ValueError('Choose a valid library snapshot or collection scope')
+        query=request.args.get('q','').strip().casefold()
+        try:offset=int(request.args.get('offset',0))
+        except (TypeError,ValueError):raise ValueError('Choose a valid selection page') from None
+        if not 0<=offset<=250000 or len(query)>200:raise ValueError('Choose a valid selection page and search')
+
+        choices=saved.snapshots();identity='';tracks=[];total=0;jobs=[]
+        # The dropdown is limited to recent snapshots. Choose from the full
+        # index without reading other snapshots' large metadata payloads.
+        columns='SELECT id,label,created,source_kind,scope_key,digest,payload FROM snapshots'
+        with saved.connection() as db:
+            row=db.execute(columns+' WHERE id=?',(requested,)).fetchone() if requested else None
+            if row is None and requested_scope:
+                row=db.execute(columns+''' WHERE id=(
+                    SELECT id FROM snapshots WHERE scope_key=? ORDER BY created DESC,id DESC LIMIT 1
+                    )''',(requested_scope,)).fetchone()
+        if row is not None:
+            choice=dict(row)
+            snapshot=json.loads(choice.pop('payload'))
+            identity=choice['id']
+            if identity!=requested:offset=0
+            if not any(item['id']==identity for item in choices):choices.append(choice)
             library_id=library_id_query(query);beatport_id=beatport_id_query(query)
             scope=snapshot['scope_key']
             if library_id is not None:
@@ -274,7 +294,7 @@ def register(owner,unlocked):
                 for row in db.execute("SELECT value FROM settings WHERE name LIKE 'onetagger:%'"):
                     manifest=json.loads(row[0])
                     if manifest['snapshot']==identity:jobs.append(summary(manifest))
-        return jsonify(snapshots=choices,tracks=tracks,total=total,selections=sorted(jobs,key=lambda r:r['created'],reverse=True)[:20],limit=LIMIT,cli=cli_options(saved))
+        return jsonify(snapshots=choices,snapshot=identity,tracks=tracks,total=total,selections=sorted(jobs,key=lambda r:r['created'],reverse=True)[:20],limit=LIMIT,cli=cli_options(saved))
 
     @owner.app.post('/api/onetagger/export',endpoint='onetagger_handoff')
     def handoff():
@@ -612,5 +632,3 @@ def register(owner,unlocked):
 
     from onetagger_catalog_routes import register_catalog_ids
     register_catalog_ids(owner,store,body,cli_gate)
-
-

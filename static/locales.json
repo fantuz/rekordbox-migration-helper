@@ -33833,6 +33833,48 @@
       "ar": "اختر واجهة OneTagger لسطر الأوامر في نافذة اختيار الملفات.",
       "pt-PT": "Escolha o OneTagger CLI na caixa de seleção de ficheiros.",
       "pt-BR": "Escolha o OneTagger CLI na caixa de seleção de arquivos."
+    },
+    "Choose a source snapshot to see its tracks.": {
+      "de": "Wählen Sie einen Quell-Snapshot aus, um seine Tracks anzuzeigen.",
+      "fr": "Choisissez un instantané source pour afficher ses morceaux.",
+      "it": "Scegli un’istantanea sorgente per vedere le tracce.",
+      "es": "Elige una instantánea de origen para ver sus pistas.",
+      "el": "Επιλέξτε ένα στιγμιότυπο πηγής για να δείτε τα κομμάτια του.",
+      "pl": "Wybierz migawkę źródłową, aby zobaczyć jej utwory.",
+      "cs": "Vyberte snímek zdroje a zobrazte jeho skladby.",
+      "ru": "Выберите снимок источника, чтобы увидеть его треки.",
+      "ja": "トラックを表示するにはソーススナップショットを選択してください。",
+      "ar": "اختر لقطة المصدر لعرض مقاطعها.",
+      "pt-PT": "Escolha uma captura da origem para ver as suas faixas.",
+      "pt-BR": "Escolha um snapshot de origem para ver suas faixas."
+    },
+    "No tracks match these filters.": {
+      "de": "Keine Tracks entsprechen diesen Filtern.",
+      "fr": "Aucun morceau ne correspond à ces filtres.",
+      "it": "Nessuna traccia corrisponde a questi filtri.",
+      "es": "Ninguna pista coincide con estos filtros.",
+      "el": "Κανένα κομμάτι δεν αντιστοιχεί σε αυτά τα φίλτρα.",
+      "pl": "Żaden utwór nie pasuje do tych filtrów.",
+      "cs": "Těmto filtrům neodpovídá žádná skladba.",
+      "ru": "Нет треков, соответствующих этим фильтрам.",
+      "ja": "フィルターに一致するトラックがありません。",
+      "ar": "لا توجد مقاطع تطابق عوامل التصفية هذه.",
+      "pt-PT": "Nenhuma faixa corresponde a estes filtros.",
+      "pt-BR": "Nenhuma faixa corresponde a esses filtros."
+    },
+    "Select tracks and create a OneTagger selection.": {
+      "de": "Wählen Sie Tracks aus und erstellen Sie eine OneTagger-Auswahl.",
+      "fr": "Sélectionnez des morceaux et créez une sélection OneTagger.",
+      "it": "Seleziona le tracce e crea una selezione OneTagger.",
+      "es": "Marca pistas y crea una selección de OneTagger.",
+      "el": "Επιλέξτε κομμάτια και δημιουργήστε μια επιλογή OneTagger.",
+      "pl": "Zaznacz utwory i utwórz wybór OneTagger.",
+      "cs": "Vyberte skladby a vytvořte výběr pro OneTagger.",
+      "ru": "Отметьте треки и создайте подборку OneTagger.",
+      "ja": "トラックを選び、OneTagger の選択リストを作成してください。",
+      "ar": "حدّد المقاطع وأنشئ مجموعة تحديد لـ OneTagger.",
+      "pt-PT": "Selecione faixas e crie uma seleção OneTagger.",
+      "pt-BR": "Selecione faixas e crie uma seleção do OneTagger."
     }
   }
 }
