@@ -3,6 +3,106 @@ from copy import deepcopy
 from urllib.parse import parse_qs,urlsplit
 
 
+def check_native_dropbox_attachment_review(browser, base, fixture):
+    from playwright.sync_api import expect
+
+    prefix = '/contents_123456789'
+    samples = ('NOISE', 'SINEWAVE', 'SIREN', 'HORN', 'Demo Track 1', 'Demo Track 2')
+    tracks = [
+        {'id': f'demo-{index}', 'title': title,
+         'current_path': f'{prefix}/unknownartist/unknownalbum/{title.lower()}.wav'}
+        for index, title in enumerate(samples)
+    ]
+    tracks.extend(
+        {'id': f'native-{index}', 'title': f'Invented collection track {index}',
+         'current_path': f'{prefix}/Album/Dropbox {index:03}.mp3'}
+        for index in range(2)
+    )
+    snapshot = {'scope_key': 'synthetic:native-dropbox-review', 'tracks': tracks, 'playlists': []}
+    sid = fixture.store.save_snapshot(snapshot, 'Invented native Dropbox collection')['id']
+    source = 'snapshot:' + sid
+    before = deepcopy(fixture.store.snapshot(sid))
+    attachment = deepcopy(fixture.store.setting('dropbox_mapping', None))
+    google_attachment = deepcopy(fixture.store.setting('google_drive_mapping', None))
+    dropbox = fixture.providers['dropbox']
+    downloads = list(dropbox.downloads)
+    local_files = sorted(fixture.dropbox_cache.rglob('*'))
+    context = browser.new_context(locale='en-US')
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1', 'en')")
+    page = context.new_page()
+    actions = []
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+
+    def record_action(request):
+        path = urlsplit(request.url).path
+        if request.method == 'POST' and path in ('/api/cloud-setup/preview', '/api/cloud-setup/attach'):
+            actions.append((path, request.post_data_json))
+
+    page.on('request', record_action)
+    try:
+        page.goto(base, wait_until='networkidle')
+        page.evaluate('(source)=>{CloudConnections.forSource(source,"dropbox");showView("cloud-connect");}', source)
+        expect(page.locator('#cloud-setup-source')).to_have_value(source)
+        next_step = page.locator('#cloud-setup-next')
+        next_step.click()
+        next_step.click()
+        page.locator('#cloud-setup-local-root').fill(str(fixture.dropbox_cache))
+        page.locator('#cloud-setup-remote-root').fill('/Music')
+        recorded_root = page.locator('#cloud-setup-recorded-root')
+        expect(recorded_root).to_have_value('')
+        calls_before_preview = len(dropbox.calls)
+        next_step.click()
+
+        attach = page.locator('#cloud-setup-attach')
+        state = page.locator('#cloud-setup-review-state')
+        expect(state).to_contain_text('0 / 8')
+        expect(attach).to_be_disabled()
+        expect(page.locator('#cloud-setup-review-reason')).to_be_visible()
+        rows = page.locator('#cloud-setup-review-examples tbody')
+        expect(rows).to_contain_text('Invented collection track 0')
+        offer = page.locator('#cloud-setup-recommended-prefix')
+        expect(offer).to_be_visible()
+        expect(offer.locator('code')).to_have_text(prefix)
+        expect(offer.get_by_role('button', name='Choose locations')).to_be_visible()
+        review_calls = dropbox.calls[calls_before_preview:]
+        assert all(route == 'files/get_metadata' for route, _ in review_calls)
+        probed_paths = {body['path'].lower() for _, body in review_calls}
+        assert all(path == '/music' or path.startswith('/music/') for path in probed_paths)
+        exact_paths = {row['path_lower'] for row in dropbox.entries}
+        assert probed_paths & exact_paths
+        assert fixture.store.setting('dropbox_mapping', None) == attachment
+        assert len(actions) == 1 and actions[0][1]['recorded_root'] == ''
+
+        offer.get_by_role('button', name='Use this prefix and preview again').click()
+
+        expect(state).to_contain_text('2 / 8')
+        expect(rows).to_contain_text('/Music/Album/Dropbox 000.mp3')
+        expect(rows.locator('tr').filter(has_text='/Music/Album/Dropbox 000.mp3').locator('td').nth(3)).to_contain_text('Not found')
+        expect(attach).to_be_enabled()
+        assert [(path, body['recorded_root']) for path, body in actions] == [
+            ('/api/cloud-setup/preview', ''), ('/api/cloud-setup/preview', prefix)]
+        for field in ('source', 'namespace', 'local_root', 'remote_root'):
+            assert actions[1][1][field] == actions[0][1][field]
+        assert fixture.store.setting('dropbox_mapping', None) == attachment
+
+        attach.click()
+        expect(page.locator('#cloud-setup-attached')).to_contain_text('Dropbox')
+        assert len(actions) == 3 and actions[2][0] == '/api/cloud-setup/attach'
+        assert actions[2][1]['confirm'] is True
+        configured = fixture.store.setting('dropbox_mapping', {})
+        assert configured['source'] == source and configured['recorded_root'] == prefix
+        assert fixture.store.setting('google_drive_mapping', None) == google_attachment
+        assert fixture.store.snapshot(sid) == before
+        assert dropbox.downloads == downloads
+        assert sorted(fixture.dropbox_cache.rglob('*')) == local_files
+        assert not errors, errors
+        return {'zero_match_blocked': True, 'representative_examples': True, 'explicit_prefix_review': True,
+                'verified_matches': 2, 'explicit_attach': True, 'downloads': 0}
+    finally:
+        context.close()
+
+
 def check_cloud_root_suggestions_ui(browser,base,fixture,output):
     from playwright.sync_api import expect
     old='C:/Users/OLD/Cloud Option DJ team Dropbox/Invented member'
@@ -100,9 +200,10 @@ def check_cloud_root_suggestions_ui(browser,base,fixture,output):
         suggested=page.locator('#cloud-setup-recommended-prefix')
         expect(suggested).to_be_visible()
         expect(page.locator('#cloud-setup-attach')).to_be_disabled()
-        expect(suggested.locator('code')).to_have_text('/')
-        suggested.get_by_role('button',name='Use this recorded prefix').click()
-        expect(page.locator('#cloud-setup-recorded-root')).to_have_value('/')
+        expect(suggested.get_by_role('button',name='Use this recorded prefix')).to_have_count(0)
+        expect(suggested.get_by_role('button',name='Use this prefix and preview again')).to_have_count(0)
+        suggested.get_by_role('button',name='Choose locations').click()
+        expect(page.locator('#cloud-setup-recorded-root')).to_have_value('E:/Unrelated recorded prefix')
         expect(page.locator('#cloud-setup-local-root')).to_have_value(str(fixture.dropbox_cache))
         expect(page.locator('#cloud-setup-remote-root')).to_have_value('/Music')
         assert len(actions)==1 and actions[0].endswith('/preview'),actions
@@ -124,6 +225,6 @@ def check_cloud_root_suggestions_ui(browser,base,fixture,output):
                 'coarse_browser_platform_cases':len(platform_cases),'separate_host_browser_path_hints':True,
                 'plain_root_relative_paths_do_not_imply_host_os':True,'confidence_ranked_multiple_choices':True,
                 'manual_inputs_retained':True,'raw_user_agent_not_displayed_or_persisted':True,
-                'explicit_dropbox_scope':True,'new_member_home_default':True,'preview_prefix_opt_in':True}
+                'explicit_dropbox_scope':True,'new_member_home_default':True,'unmatched_prefix_held':True}
     finally:
         fixture.store.set_setting('collection_context',previous);context.close()

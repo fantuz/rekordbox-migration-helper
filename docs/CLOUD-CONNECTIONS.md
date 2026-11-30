@@ -143,11 +143,16 @@ If Member home contains `/rekordbox/contents_ABC123`, select the local
 prefix `/`. To attach only `contents_ABC123`, choose that child on both sides
 and enter the recorded prefix `/contents_ABC123`.
 
-Preview maps recorded paths before traversing Dropbox. With zero mapped paths,
-Workbench skips the recursive listing and can suggest a captured prefix to
-review. When mapped paths identify `contents_*` branches directly below the
-chosen cloud folder, the scan visits those branches. Choose **Browse cloud
-folders** to verify the location and namespace before attaching.
+Preview maps recorded paths before traversing Dropbox. If the current prefix
+maps none of the paths, Workbench can check a few exact `contents_*` paths in
+the selected Dropbox folder. **Use this prefix and preview again** runs a full
+preview with the suggested prefix. If the folder cannot be confirmed, use
+**Choose locations** to review the folders, namespace and recorded prefix.
+When mapped paths identify `contents_*` branches directly below the chosen
+cloud folder, the full preview scans those branches. A `/` prefix applied from
+a Dropbox suggestion in step 4 is saved for the cloud attachment only. Check
+that the local example paths also point into the corresponding sync folder.
+You can set a separate local mapping in **Audio folders** if needed.
 
 If several recorded prefixes share one cloud account, keep their common cloud
 folder selected. Expand **Several recorded folders?** and choose **Review Audio

@@ -17,19 +17,22 @@ FIELDS=('current_path','xml_location','original_path')
 CONTENT_FOLDER = re.compile(r'contents_[A-Za-z0-9_-]+', re.I)
 
 
+def recorded_content_prefix(path):
+    if isinstance(path, PurePosixPath) and len(path.parts) > 2 and CONTENT_FOLDER.fullmatch(path.parts[1]):
+        return '/' + path.parts[1]
+    return None
+
+
 def recommend_recorded_root(tracks, folder_name, name_key):
     """Suggest a prefix only from saved logical cloud paths."""
     roots = {}
     for track in tracks:
         for field in FIELDS:
             path = lexical_path(track.get(field))
-            if isinstance(path, PurePosixPath) and len(path.parts) > 2:
-                name = path.parts[1]
-                if CONTENT_FOLDER.fullmatch(name):
-                    roots.setdefault(name_key(name), name)
+            if prefix := recorded_content_prefix(path):
+                roots.setdefault(name_key(prefix[1:]), prefix)
     if CONTENT_FOLDER.fullmatch(folder_name):
-        match = roots.get(name_key(folder_name))
-        return '/' + match if match else None
+        return roots.get(name_key(folder_name))
     return '/' if roots else None
 
 

@@ -480,8 +480,10 @@ def main():
                     snapshot_unchanged=True,mobile_layout=True,downloaded_files=1,external_requests=external,
                     measured_cloud_metadata_and_track_progress=True,confirmed_download_byte_progress=True,
                     explicit_google_folder_choice=True,google_folder_browser_draft_preserved=True)
-                from check_cloud_root_suggestions_ui import check_cloud_root_suggestions_ui
+                from check_cloud_root_suggestions_ui import (check_cloud_root_suggestions_ui,
+                    check_native_dropbox_attachment_review)
                 report['cloud_root_suggestions_ui']=check_cloud_root_suggestions_ui(browser,base,fixture,output)
+                report['native_dropbox_attachment_review']=check_native_dropbox_attachment_review(browser,base,fixture)
             except Exception:
                 page.screenshot(path=str(output/'cloud-connections-failure.png'),full_page=True);raise
             finally:

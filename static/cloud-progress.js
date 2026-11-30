@@ -5,7 +5,7 @@ window.CloudOperations=(()=>{
     '/mapping':'Verify folder mapping','/folders':'Browse cloud folders','/preview':'Preview attachment',
     '/attach':'Attach this location','/detach':'Detach location','/check':'Check remote files',
     '/download/prepare':'Prepare download','/download':'Downloading audio'};
-  const units={entries:'Entries',tracks:'Tracks',bytes:'Bytes'};
+  const units={entries:'Entries',tracks:'Tracks',bytes:'Bytes',paths:'Paths'};
   const validCount=value=>Number.isSafeInteger(value)&&value>=0;
   const put=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
 
