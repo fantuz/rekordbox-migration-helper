@@ -36,14 +36,22 @@ def check_cli_controls(page,base,snapshot,identity):
     copy=selection+'/copy/'+generation+'/0'
     review['scan']['rows'][0]['download']=copy
     job='e'*32
-    submitted=[]
+    enrich_requests=[];write_requests=[]
 
     def start(route):
-        submitted.append(route.request.post_data_json)
+        enrich_requests.append(route.request.post_data_json)
+        route.fulfill(json={'id':identity,'job':job})
+
+    def write(route):
+        write_requests.append(route.request.post_data_json)
+        row=review['scan']['rows'][0];row['written_to_source']=True
+        review['writeback']={'status':'complete','written':1,'failed':0,'rows':[
+            {'track_id':row['track_id'],'title':row['title'],'status':'written'}]}
         route.fulfill(json={'id':identity,'job':job})
 
     routes={'**/api/onetagger?*':lambda route:route.fulfill(json=choices),
             '**'+selection+'/enrich':start,
+            '**'+selection+'/write':write,
             '**/api/tasks/'+job:lambda route:route.fulfill(json={'status':'complete','result':{'id':identity}}),
             '**'+selection+'/review':lambda route:route.fulfill(json=review)}
     for pattern,handler in routes.items():page.route(pattern,handler)
@@ -61,7 +69,17 @@ def check_cli_controls(page,base,snapshot,identity):
         expect(page.locator('#onetagger-review').get_by_role('link',name='Download tagged copy',exact=False)).to_have_attribute('href',copy)
         expect(consent).not_to_be_checked()
         expect(page.locator('#onetagger-stage')).to_be_disabled()
-        assert submitted==[{'provider':'itunes','overwrite':False,'acknowledged':True}],submitted
+        assert enrich_requests==[{'provider':'itunes','overwrite':False,'acknowledged':True}],enrich_requests
+
+        confirm=page.locator('#onetagger-write-confirm');apply=page.locator('#onetagger-write-back')
+        expect(confirm).to_be_disabled();expect(apply).to_be_disabled()
+        page.locator('[data-onetagger-write-track="bridge-one"]').check()
+        expect(apply).to_be_disabled();confirm.check();expect(apply).to_be_enabled()
+        apply.click()
+        expect(page.locator('#onetagger-write-result')).to_contain_text('Originals replaced 1')
+        expect(page.locator('[data-onetagger-write-track="bridge-one"]')).to_have_count(0)
+        assert write_requests==[{'track_ids':['bridge-one'],'review_revision':review['scan']['review_revision'],
+                                 'confirmed':True}],write_requests
     finally:
         for pattern,handler in routes.items():page.unroute(pattern,handler)
 
