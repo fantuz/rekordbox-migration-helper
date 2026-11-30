@@ -76,9 +76,19 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
 
     def play_button(identity):
         button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
-        # The insights table can be replaced during navigation. Scroll the
-        # current DOM row synchronously, then let the locator retry on it.
-        button.evaluate("row => row.scrollIntoView({block:'nearest'})")
+        # Navigation can replace the first row while playback availability
+        # is still being checked. Bring whichever row is current into view
+        # until its visible-track probe has finished.
+        page.wait_for_function("""id => {
+            const table=document.querySelector('#dj-tracks:not(.insight-loading)');
+            const node=table && Array.from(table.querySelectorAll('[data-play-track]'))
+                .find(row => row.dataset.playTrack===id);
+            if(!node || !node.getClientRects().length)return false;
+            const bounds=node.getBoundingClientRect();
+            if(node.disabled || bounds.top<0 || bounds.bottom>innerHeight-100)
+                node.scrollIntoView({block:'center'});
+            return !node.disabled;
+        }""",arg=identity,timeout=12000)
         expect(button).to_be_enabled()
         expect(button).to_have_attribute('aria-label', 'Audition track')
         return button
@@ -188,8 +198,10 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         toggle.click()
         page.wait_for_function('document.querySelector("#audition-audio").paused')
         insights = page.locator('.nav[data-view="insights"]')
-        insights.click()
+        with page.expect_response(lambda response: response.url.startswith(base + '/api/insights/tracks?')):
+            insights.click()
         expect(page.locator('#view-insights')).to_be_visible()
+        page.locator('#dj-tracks:not(.insight-loading)').wait_for(state='visible')
         expect(dock).to_be_visible()
         assert audio.evaluate('(player,source) => player.currentSrc===source && player.paused', first_stream)
 

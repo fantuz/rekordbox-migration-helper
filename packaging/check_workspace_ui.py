@@ -8,10 +8,8 @@ from check_duplicate_review_ui import check_duplicate_review_ui
 from check_track_details_ui import check_track_details_ui
 
 
-def check_workspace_contrast(page):
-    # Theme colors can still be transitioning when the select event returns.
-    return page.wait_for_function('''()=>{
-        const button = document.getElementById('stats-apply');
+def check_workspace_contrast(button):
+    return button.evaluate('''button=>{
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 1;
         const context = canvas.getContext('2d');
@@ -28,9 +26,9 @@ def check_workspace_contrast(page):
         const style = getComputedStyle(button);
         const a = luminance(style.color);
         const b = luminance(style.backgroundColor);
-        const contrast = (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
-        return contrast >= 4.5 ? contrast : false;
-    }''', timeout=3000).json_value()
+        return {ratio:(Math.max(a,b) + .05) / (Math.min(a,b) + .05),
+                foreground:style.color, background:style.backgroundColor};
+    }''')
 
 
 def check_workspace_ui(browser,page,base,sid,output,offline):
@@ -42,7 +40,9 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
     assert local.inner_text()=='Use local library'
     for theme in ('light','dark'):
         page.select_option('#theme',theme)
-        assert check_workspace_contrast(page)>=4.5,theme
+        page.wait_for_function('theme => document.documentElement.dataset.theme === theme', arg=theme)
+        contrast=check_workspace_contrast(local)
+        assert contrast['ratio']>=4.5,(theme,contrast)
         assert page.locator('.sidebar').evaluate('(el)=>getComputedStyle(el).backgroundColor!==getComputedStyle(document.body).backgroundColor')
         assert local.evaluate('(el)=>getComputedStyle(el).backgroundColor!==getComputedStyle(document.body).backgroundColor')
         page.screenshot(path=str(output/('local-library-entry-'+theme+'.png')))
