@@ -33889,6 +33889,20 @@
       "ar": "تحقق من الملف المحلي",
       "pt-PT": "Verificar ficheiro local",
       "pt-BR": "Verificar arquivo local"
+    },
+    "This OneTagger selection is no longer available.": {
+      "de": "Diese OneTagger-Auswahl ist nicht mehr verfügbar.",
+      "fr": "Cette sélection OneTagger n’est plus disponible.",
+      "it": "Questa selezione OneTagger non è più disponibile.",
+      "es": "Esta selección de OneTagger ya no está disponible.",
+      "el": "Αυτή η επιλογή του OneTagger δεν είναι πλέον διαθέσιμη.",
+      "pl": "Ten wybór OneTagger nie jest już dostępny.",
+      "cs": "Tento výběr OneTagger už není dostupný.",
+      "ru": "Эта подборка OneTagger больше недоступна.",
+      "ja": "この OneTagger の選択は利用できなくなりました。",
+      "ar": "لم يعد تحديد OneTagger هذا متاحًا.",
+      "pt-PT": "Esta seleção do OneTagger já não está disponível.",
+      "pt-BR": "Esta seleção do OneTagger não está mais disponível."
     }
   }
 }

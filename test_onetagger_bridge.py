@@ -213,6 +213,21 @@ class OneTaggerBridgeTests(TestCase):
             response=self.client.get('/api/onetagger',query_string=params)
             self.assertEqual(response.status_code,400,response.json)
 
+    def test_invalid_saved_selections_do_not_block_valid_selections(self):
+        valid=self.export()
+        malformed,missing='f1'*16,'f2'*16
+        with self.store.connection() as db:
+            db.executemany('INSERT INTO settings (name,value) VALUES (?,?)',
+                           [('onetagger:'+malformed,'{'),('onetagger:'+missing,'null')])
+
+        response=self.client.get('/api/onetagger',query_string={'snapshot':self.sid})
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertEqual([item['id'] for item in response.json['selections']],[valid])
+        for identity in (malformed,missing):
+            response=self.client.get('/api/onetagger/'+identity+'/review')
+            self.assertEqual(response.status_code,404,response.json)
+            self.assertEqual(response.json['error'],'Choose an existing OneTagger selection')
+
     def test_real_audio_tag_reader_and_manifest_keep_original_references(self):
         self.assertEqual(read_tags(self.audio)[0],{})
         identity=self.export();base='/api/onetagger/'+identity

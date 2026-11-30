@@ -324,9 +324,10 @@
 
 <label><span data-i18n="Source snapshot">Source snapshot</span><select id="onetagger-snapshot" aria-label="Source snapshot" data-i18n-aria="Source snapshot"></select></label>
 <div id="onetagger-audio-paths"></div>
-<div class="file-health-controls"><input id="onetagger-search" placeholder="Track or artist" data-i18n-placeholder="Track or artist" aria-label="Search" data-i18n-aria="Search"><button class="button secondary" id="onetagger-find" data-i18n="Apply filters">Apply filters</button><span id="onetagger-selected"></span><button class="button" id="onetagger-create" disabled data-i18n="Create OneTagger selection">Create OneTagger selection</button></div>
+<div class="file-health-controls"><input id="onetagger-search" maxlength="200" placeholder="Track or artist" data-i18n-placeholder="Track or artist" aria-label="Search" data-i18n-aria="Search"><button class="button secondary" id="onetagger-find" data-i18n="Apply filters">Apply filters</button><span id="onetagger-selected"></span><button class="button" id="onetagger-create" disabled data-i18n="Create OneTagger selection">Create OneTagger selection</button></div>
 <p id="onetagger-source-state" class="subtle" role="status" hidden></p>
 <button class="button secondary" type="button" id="onetagger-prepare" hidden data-i18n="Save a snapshot for insight tools">Save a snapshot for insight tools</button>
+<p id="onetagger-tracks-loading" class="subtle scoped-loading" role="status" hidden data-i18n="Loading">Loading</p>
 <div class="native-table" id="onetagger-tracks"></div>
 <div class="lab-actions"><button class="button secondary" id="onetagger-prev" disabled data-i18n="Previous">Previous</button><button class="button secondary" id="onetagger-next" disabled data-i18n="Next">Next</button></div>
 <label><span data-i18n="Saved selections">Saved selections</span><select id="onetagger-selections" aria-describedby="onetagger-selection-state" disabled></select></label>
@@ -368,6 +369,7 @@
 <section class="onetagger-step" id="onetagger-results" aria-label="OneTagger report" data-i18n-aria="OneTagger report">
 <div id="onetagger-report-summary" class="stems-summary" hidden></div>
 <div class="lab-actions"><a class="button secondary" id="onetagger-evidence" hidden data-i18n="Download review JSON">Download review JSON</a><button class="text-button help-link" data-help-doc="onetagger-results" data-i18n="ⓘ Details" type="button">ⓘ Details</button></div>
+<p id="onetagger-review-loading" class="subtle scoped-loading" role="status" hidden data-i18n="Loading">Loading</p>
 <div class="native-table" id="onetagger-review"></div>
 <label><input type="checkbox" id="onetagger-reviewed"><span data-i18n="I reviewed the selected tag changes.">I reviewed the selected tag changes.</span></label>
 <div class="lab-actions"><button class="button secondary" id="onetagger-unlock" data-i18n="Unlock metadata edits">Unlock metadata edits</button><button class="button" id="onetagger-stage" disabled data-i18n="Stage selected fields">Stage selected fields</button></div>

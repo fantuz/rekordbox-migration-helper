@@ -1,6 +1,8 @@
 /* All library-derived strings are escaped; mutations use the local action token. */
 let labInfo=null,labReport=null,labReportOffset=0,labReportRevision=0,labTrackOffset=0,labTrackRows=[],labEdited=null,labUnlocked=false,labTracksRevision=0;
 let labBatch=null,labPilotOffset=0,labPilotTimer=null,labPilotStatus=null,labPilotRevision=0,labPilotSnapshot=null,labPilotPreviewDirty=false,labPilotSort=preferences.get('workbench-mb-sort')||'sample',labPilotDirection=preferences.get('workbench-mb-direction')||'asc';
+let labPilotResultRead=0,labPilotResultTotal=0,labPilotResultSignature='',labPilotPaintedBatch=null;
+let labPilotPreviewBusy=false,labPilotStartBusy=false,labPilotCancelBusy=false;
 const labPilotSortChoices=[['sample','Original order'],['title','Title'],['artist','Artist'],['genre','Genre'],['status','Status'],['confidence','Similarity'],['candidate','Candidate title'],['year','Year'],['community','Community rating'],['file_status','File status']];
 if(!labPilotSortChoices.some(([field])=>field===labPilotSort))labPilotSort='sample';
 if(!['asc','desc'].includes(labPilotDirection))labPilotDirection='asc';
@@ -272,52 +274,98 @@ $('#lab-html').onclick=wrap(async()=>{
 });
 
 function labPilotButtons() {
-  $('#lab-pilot-preview').disabled=!musicBrainzReady() || !musicBrainzHasTarget();
-  $('#lab-pilot-start').disabled=!musicBrainzReady() || !labBatch || labPilotPreviewDirty || labPilotSnapshot!==musicBrainzSnapshot() || ['running','queued','complete'].includes(labPilotStatus) || !$('#lab-pilot-enabled').checked || !$('#lab-pilot-consent').checked;
+  const sourceBusy=musicBrainzSourceBusy(),reading=Boolean(labPilotResultRead);
+  const changingBatch=reading || labPilotPreviewBusy;
+  const preview=$('#lab-pilot-preview'),results=$('#lab-pilot-results');
+  preview.disabled=sourceBusy || labPilotPreviewBusy || !musicBrainzReady() || !musicBrainzHasTarget();
+  preview.setAttribute('aria-busy',String(labPilotPreviewBusy));
+  musicBrainzIndicator(preview,'musicbrainz-preview-reading',labPilotPreviewBusy,'Working');
+  $('#lab-pilot-start').disabled=sourceBusy || changingBatch || labPilotStartBusy || !musicBrainzReady() || !labBatch || labPilotPreviewDirty || labPilotSnapshot!==musicBrainzSnapshot() || ['running','queued','complete'].includes(labPilotStatus) || !$('#lab-pilot-enabled').checked || !$('#lab-pilot-consent').checked;
+  $('#lab-pilot-cancel').disabled=labPilotCancelBusy || !['running','queued'].includes(labPilotStatus);
+  $('#lab-pilot-prev').disabled=reading || !labBatch || !labPilotOffset;
+  $('#lab-pilot-next').disabled=reading || !labBatch || labPilotOffset+50>=labPilotResultTotal;
+  $('#lab-pilot-batches').disabled=changingBatch;
+  for(const button of $('#lab-pilot-queue').querySelectorAll('[data-pilot-batch]'))button.disabled=changingBatch;
+  results.inert=reading;
+  results.setAttribute('aria-busy',String(reading));
+  musicBrainzIndicator(results,'musicbrainz-results-reading',reading);
 }
 $('#lab-pilot-consent').onchange=labPilotButtons;
-$('#lab-pilot-enabled').onchange=wrap(async()=>{try{const r=await labPost('features',{musicbrainz_enabled:$('#lab-pilot-enabled').checked});$('#lab-pilot-enabled').checked=r.musicbrainz_enabled;}finally{labPilotButtons();}});
+$('#lab-pilot-enabled').onchange=wrap(async()=>{
+  const checkbox=$('#lab-pilot-enabled'),requested=checkbox.checked;
+  if(checkbox.disabled)return;
+  musicBrainzFeatureWrite=true;musicBrainzSourceButtons();
+  try{
+    const r=await labPost('features',{musicbrainz_enabled:requested});
+    checkbox.checked=r.musicbrainz_enabled;
+    if(musicBrainzInfo)musicBrainzInfo.musicbrainz_enabled=r.musicbrainz_enabled;
+  }catch(error){checkbox.checked=!requested;throw error;}
+  finally{musicBrainzFeatureWrite=false;musicBrainzSourceButtons();}
+});
 const labPilotSelection=()=>({snapshot:musicBrainzSnapshot(),
   top_genres:$('#lab-pilot-top').value,seed:$('#lab-pilot-seed').value,
   speed:$('#lab-pilot-speed').value,sample_size:$('#lab-pilot-size').value,
   target:$('#lab-pilot-target').value,target_value:$('#lab-pilot-target-value').value,
   include_unavailable:$('#lab-pilot-include-unavailable').checked});
 $('#lab-pilot-preview').onclick=wrap(async()=>{
-  const requested=labPilotSelection(),signature=JSON.stringify(requested);
-  const preview=await labPost('musicbrainz/preview',requested);
-  const r=preview.job?await poll(preview.job):preview;
-  labBatch=r.id;labPilotOffset=0;
-  // The user may switch targets while preview generation is in flight.
-  // Never enable Start for a preview of a different selection.
-  labPilotPreviewDirty=JSON.stringify(labPilotSelection())!==signature;
-  preferences.set('workbench-lab-batch',labBatch);$('#lab-pilot-consent').checked=false;
-  await labLoadPilot();labPilotButtons();
+  if($('#lab-pilot-preview').disabled)return;
+  const requested=labPilotSelection(),signature=JSON.stringify(requested),previousBatch=labBatch;
+  labPilotPreviewBusy=true;labPilotButtons();
+  try{
+    const preview=await labPost('musicbrainz/preview',requested);
+    const r=preview.job?await musicBrainzPoll(preview.job,'musicbrainz-preview-reading'):preview;
+    if(previousBatch!==labBatch)return;
+    labBatch=r.id;labPilotOffset=0;
+    // Do not authorize a preview after its sample parameters changed.
+    labPilotPreviewDirty=JSON.stringify(labPilotSelection())!==signature;
+    preferences.set('workbench-lab-batch',labBatch);$('#lab-pilot-consent').checked=false;
+    await labLoadPilot();
+  }finally{labPilotPreviewBusy=false;labPilotButtons();}
 });
-function clearLabPilotResult(){
-  labPilotRevision++;labBatch=null;labPilotOffset=0;labPilotSnapshot=null;labPilotStatus=null;
-  labPilotPreviewDirty=false;preferences.remove('workbench-lab-batch');
-  $('#lab-pilot-batches').value='';
-  $('#lab-pilot-consent').checked=false;
-  for(const id of ['lab-pilot-cancel','lab-pilot-prev','lab-pilot-next'])$('#'+id).disabled=true;
+function clearLabPilotDisplay(){
+  labPilotSnapshot=null;labPilotStatus=null;labPilotResultTotal=0;labPilotResultSignature='';labPilotPaintedBatch=null;
   for(const id of ['musicbrainz-availability-summary','musicbrainz-batch-source','lab-pilot-progress','lab-pilot-summary','lab-pilot-results','lab-pilot-count'])$('#'+id).replaceChildren();
-  labPilotButtons();
+}
+function clearLabPilotResult(){
+  labPilotRevision++;labBatch=null;labPilotOffset=0;labPilotPreviewDirty=false;
+  preferences.remove('workbench-lab-batch');
+  $('#lab-pilot-batches').value='';$('#lab-pilot-consent').checked=false;
+  clearLabPilotDisplay();labPilotButtons();
 }
 async function labLoadPilot(feedback=true,signal) {
-  if(!labBatch)return;
+  if(!labBatch || (!feedback && (labPilotResultRead || $('#lab-pilot-results').contains(document.activeElement))))return;
   const revision=++labPilotRevision,batch=labBatch;
+  const args=new URLSearchParams({offset:labPilotOffset,sort:labPilotSort,direction:labPilotDirection});
+  if(feedback){
+    labPilotResultRead=revision;
+    // Preserve rows for a page/sort read, but never expose the old batch
+    // as a failed read of a different selected batch.
+    if(labPilotPaintedBatch!==batch)clearLabPilotDisplay();
+    labPilotButtons();
+  }
+  try{
+    return await readLabPilot(batch,revision,args,feedback,signal);
+  }finally{
+    if(feedback && labPilotResultRead===revision){labPilotResultRead=0;labPilotButtons();}
+  }
+}
+async function readLabPilot(batch,revision,args,feedback,signal){
   let r;
   try{
-    r=await api('/api/lab/musicbrainz/'+encodeURIComponent(batch)+'?'+new URLSearchParams({offset:labPilotOffset,sort:labPilotSort,direction:labPilotDirection}),{feedback,signal});
+    r=await api('/api/lab/musicbrainz/'+encodeURIComponent(batch)+'?'+args,{feedback,signal});
   }catch(error){
     if(Activity.responseStatus(error)!==404)throw error;
     if(revision===labPilotRevision && batch===labBatch)clearLabPilotResult();
     return;
   }
   if(revision!==labPilotRevision || batch!==labBatch)return;
-  labPilotSnapshot=r.snapshot_id;labPilotStatus=r.status;labPilotButtons();
+  const signature=JSON.stringify([batch,args.toString(),I18n.language,r]);
+  if(!feedback && (signature===labPilotResultSignature || $('#lab-pilot-results').contains(document.activeElement)))return r;
+  labPilotResultSignature=signature;labPilotPaintedBatch=batch;
+  labPilotSnapshot=r.snapshot_id;labPilotStatus=r.status;labPilotResultTotal=r.total;labPilotButtons();
   $('#musicbrainz-availability-summary').textContent=I18n.t(r.summary.playable_only?'Accessible tracks only':'Include tracks with unavailable or unverified audio')+' · '+I18n.t('Excluded unavailable tracks')+': '+num(r.summary.excluded_unplayable||0)+' · '+I18n.t('Skipped unavailable tracks')+': '+num(r.summary.skipped_unplayable||0);
   const batchSource=musicBrainzInfo?.snapshots.find(s=>s.id===r.snapshot_id);
-  $('#musicbrainz-batch-source').textContent=I18n.t('Source snapshot')+' · '+(batchSource?.label || r.snapshot_id)+(r.summary.target && r.summary.target!=='balanced'?' · '+I18n.t('Quick enrichment target')+': '+I18n.t(({balanced:'Balanced genres',random:'Random selection',genre:'Genre',album:'Album',year:'Year',playlist:'Playlist',missing_genre:'Missing genre',missing_album:'Missing album',missing_year:'Missing year'})[r.summary.target]||r.summary.target)+(r.summary.target_value?' · '+r.summary.target_value:''):'');$('#lab-pilot-cancel').disabled=!['queued','running'].includes(r.status);
+  $('#musicbrainz-batch-source').textContent=I18n.t('Source snapshot')+' · '+(batchSource?.label || r.snapshot_id)+(r.summary.target && r.summary.target!=='balanced'?' · '+I18n.t('Quick enrichment target')+': '+I18n.t(({balanced:'Balanced genres',random:'Random selection',genre:'Genre',album:'Album',year:'Year',playlist:'Playlist',missing_genre:'Missing genre',missing_album:'Missing album',missing_year:'Missing year'})[r.summary.target]||r.summary.target)+(r.summary.target_value?' · '+r.summary.target_value:''):'');
   $('#lab-pilot-progress').textContent=I18n.t(r.status)+' · '+num(r.summary.done)+' / '+num(r.total)+' '+I18n.t('tracks')+' · '+num(r.summary.requests)+' '+I18n.t('requests')+' · '+num(r.summary.cache_hits)+' '+I18n.t('cached')+(r.summary.message?' · '+r.summary.message:'');
   $('#lab-pilot-summary').innerHTML=labSummary(Object.fromEntries(['tracks','done','candidate_matches','rating_available','genre_available','tags_available','year_available','service_errors'].filter(k=>r.summary[k]!=null).map(k=>[k,r.summary[k]])))+'<p class="subtle">'+r.summary.groups.map(g=>esc(g.genre)+': '+num(g.sampled)+(g.requested==null?'':' / '+num(g.requested))).join(' · ')+'</p>';
   const pilotHeader=(fields,label)=>{
@@ -331,7 +379,7 @@ async function labLoadPilot(feedback=true,signal) {
     const c=t.candidates?.find(c=>c.mbid===t.selected_mbid)||t.candidates?.[0],p=t.proposal;
     return '<tr data-mb-track="'+esc(t.id)+'"><td>'+TrackPlayback.button(r.snapshot_id,t.id)+esc(t.title)+'<br><span class="subtle">'+esc(t.artist)+' · '+esc(t.genre || I18n.t("Unknown genre"))+'</span></td><td>'+(c?'<a href="https://musicbrainz.org/recording/'+encodeURIComponent(c.mbid)+'" target="_blank" rel="noopener noreferrer">'+esc(c.title)+' · '+esc(c.artist)+("</a><br><span class=\"subtle\">"+esc(I18n.t("Similarity"))+" ")+esc(c.confidence)+" "+I18n.t("· duration Δ")+" "+esc(c.duration_delta ?? I18n.t('Unknown'))+'s'+(c.version_needs_review?" "+I18n.t("· version mismatch"):'')+'</span><br><button class="button secondary" data-lab-approve="'+esc(t.id)+'" data-approved="'+(t.match_approved?'false':'true')+'">'+(t.match_approved?I18n.t("Undo identity approval"):I18n.t("Approve this identity"))+'</button>'+musicBrainzCandidateMarkup(t):esc(t.error || I18n.t(t.status))+musicBrainzEvidenceMarkup(t))+'</td><td>'+(p?'<strong>'+esc(p.community_score ?? I18n.t("No rating returned"))+'</strong> / 5 · '+num(p.votes)+(" "+I18n.t('votes')+"<br>"+esc(I18n.t("Year"))+" ")+esc(p.year ?? I18n.t('Unknown'))+' · '+esc(p.genre || I18n.t("No genre"))+'<br><span class="subtle">'+esc(I18n.t(p.year_basis))+'</span>'+(p.tags?.length?'<p class="community-tags">'+p.tags.map(tag=>esc(tag.name)+' ('+num(tag.count)+')').join(' · ')+'</p>':'')+(t.match_approved?'<div class="lab-actions">'+(['year','genre'].filter(f=>p[f]!=null).map(f=>'<button class="text-button" data-lab-proposal="'+esc(t.id)+'" data-field="'+f+("\">"+esc(I18n.t("Stage"))+" "+"")+f+': '+esc(p[f])+'</button>').join(''))+'</div>':''):'—')+musicBrainzReleaseMarkup(t)+'</td><td class="lab-pilot-file-status" data-file-status="'+esc(t.file_status)+'">'+pilotFileStatus(t.file_status)+'</td></tr>';
   }).join('')+'</tbody></table>';
-  $('#lab-pilot-count').textContent=num(r.total)+" "+I18n.t("selected tracks ·")+" "+num(labPilotOffset+1)+'–'+num(Math.min(labPilotOffset+50,r.total));$('#lab-pilot-prev').disabled=!labPilotOffset;$('#lab-pilot-next').disabled=labPilotOffset+50>=r.total;
+  $('#lab-pilot-count').textContent=num(r.total)+" "+I18n.t("selected tracks ·")+" "+num(labPilotOffset+1)+'–'+num(Math.min(labPilotOffset+50,r.total));
   $('#lab-pilot-sort').onchange=wrap(async()=>{
     labPilotSort=$('#lab-pilot-sort').value;labPilotOffset=0;rememberPilotSort();
     await labLoadPilot();$('#lab-pilot-sort')?.focus({preventScroll:true});
@@ -358,11 +406,21 @@ async function labLoadPilot(feedback=true,signal) {
 }
 // Saved scan evidence stays consistent with server sorting; live probes only update playback buttons.
 $('#lab-pilot-start').onclick=wrap(async()=>{
-  $('#lab-pilot-start').disabled=true;
-  try{await labPost('musicbrainz/'+labBatch+'/start',{query_consent:$('#lab-pilot-consent').checked});await BackgroundPilot.refresh();await labLoadPilot();}
-  finally{labPilotButtons();}
+  const batch=labBatch;if($('#lab-pilot-start').disabled)return;
+  labPilotStartBusy=true;labPilotButtons();
+  try{
+    await labPost('musicbrainz/'+batch+'/start',{query_consent:$('#lab-pilot-consent').checked});
+    await BackgroundPilot.refresh({readResults:false});if(batch===labBatch)await labLoadPilot();
+  }finally{labPilotStartBusy=false;labPilotButtons();}
 });
-$('#lab-pilot-cancel').onclick=wrap(async()=>{if(labBatch)await labPost('musicbrainz/'+labBatch+'/cancel',{});});
+$('#lab-pilot-cancel').onclick=wrap(async()=>{
+  const batch=labBatch;if(!batch || $('#lab-pilot-cancel').disabled)return;
+  labPilotCancelBusy=true;labPilotButtons();
+  try{
+    await labPost('musicbrainz/'+batch+'/cancel',{});
+    await BackgroundPilot.refresh({readResults:false});
+  }finally{labPilotCancelBusy=false;labPilotButtons();}
+});
 $('#lab-pilot-prev').onclick=wrap(async()=>{labPilotOffset=Math.max(0,labPilotOffset-50);await labLoadPilot();});
 $('#lab-pilot-next').onclick=wrap(async()=>{labPilotOffset+=50;await labLoadPilot();});
 labBatch=preferences.get('workbench-lab-batch');

@@ -167,31 +167,43 @@ function renderPoll(entry) {
     progress(state?.progress,state?.message || I18n.t("Working"),entry.cancel,detail,state?.cancel_requested);
   }
 }
-async function poll(job,cloud=null,owner=Symbol()) {
+async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=null}={}) {
   const url='/api/tasks/'+encodeURIComponent(job);
   const entry={owner,cloud,presented:false,state:null,cancel:()=>api(url+'/cancel',{method:'POST',body:'{}'})};
-  if(!activePolls.size)pollBusyBaseline=busy;
-  activePolls.set(owner,entry);
-  busy=true;
-  if(!cloud)progressOwner=owner;
-  renderPoll(entry);
+  if(!scoped){
+    if(!activePolls.size)pollBusyBaseline=busy;
+    activePolls.set(owner,entry);
+    busy=true;
+    if(!cloud)progressOwner=owner;
+    renderPoll(entry);
+  }else if(cancelButton){
+    cancelButton.onclick=wrap(async()=>{
+      if(cancelButton.disabled)return;
+      cancelButton.disabled=true;
+      try{await entry.cancel();}
+      catch(error){cancelButton.disabled=false;throw error;}
+    });
+  }
   try {
     while (true) {
       const state=entry.state=await api(url,{feedback:false});
       if (state.status==="error") throw Activity.failure(url,'GET','task',null,state.message);
       if (state.status==="cancelled") {const error=new Error(I18n.t('Operation cancelled. Completed reports and decisions are kept.'));error.name='OperationCancelled';throw error;}
       if (state.status==="complete") return state.result;
-      renderPoll(entry);
+      if(!scoped)renderPoll(entry);
+      else if(cancelButton && state.cancel_requested)cancelButton.disabled=true;
       await new Promise(resolve=>setTimeout(resolve,900));
     }
   } finally {
-    activePolls.delete(owner);
-    if(!activePolls.size)busy=pollBusyBaseline;
-    if(progressOwner===owner){
-      const previous=[...activePolls.values()].filter(item=>item.presented).at(-1);
-      if(previous){progressOwner=previous.owner;renderPoll(previous);}
-      else finishProgress();
-    }
+    if(!scoped){
+      activePolls.delete(owner);
+      if(!activePolls.size)busy=pollBusyBaseline;
+      if(progressOwner===owner){
+        const previous=[...activePolls.values()].filter(item=>item.presented).at(-1);
+        if(previous){progressOwner=previous.owner;renderPoll(previous);}
+        else finishProgress();
+      }
+    }else if(cancelButton)cancelButton.onclick=null;
   }
 }
 function renderSession() {

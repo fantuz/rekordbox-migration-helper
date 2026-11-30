@@ -53,11 +53,33 @@ def check_reference_flags_ui(browser,base,store,root,output):
         expect(references).to_have_count(100)
         expect(reference_range).to_have_text('1–100 of 120 results')
         expect(previous).to_be_disabled()
-        following.click()
-        expect(references).to_have_count(20)
+        pending=[]
+        next_page='**/api/collection/references?*offset=100*'
+        def defer_page(route):
+            pending.append(route)
+        page.route(next_page,defer_page)
+        try:
+            with page.expect_request(next_page):
+                following.press('Enter')
+            panel=page.locator('#view-reference .reference-browser')
+            expect(panel).to_have_attribute('aria-busy','true')
+            expect(panel.locator('[data-reference-reading]')).to_have_text('Loading')
+            assert panel.locator('#reference-filters').evaluate('node=>node.inert')
+            assert panel.locator('.native-pagination').evaluate('node=>node.inert')
+            expect(page.locator('.nav[data-view="review"]')).to_be_enabled()
+            expect(panel.locator('[data-reference-evidence]')).to_be_enabled()
+            following.evaluate('button=>button.click()')
+            pending[0].continue_()
+            expect(references).to_have_count(20)
+            assert len(pending)==1
+        finally:
+            page.unroute(next_page,defer_page)
         expect(reference_range).to_have_text('101–120 of 120 results')
+        expect(reference_range).to_be_focused()
         expect(references.first).to_have_attribute('data-reference-track','050-0')
         expect(following).to_be_disabled()
+        expect(panel.locator('[data-reference-reading]')).to_be_hidden()
+        assert not panel.locator('#reference-filters').evaluate('node=>node.inert')
         previous.click()
         expect(references).to_have_count(100)
         expect(reference_range).to_have_text('1–100 of 120 results')
@@ -65,6 +87,8 @@ def check_reference_flags_ui(browser,base,store,root,output):
         badge=reference.locator('[data-reference-file-status]')
         check=reference.get_by_role('button',name='Check local file',exact=False)
         play=reference.locator('[data-play-track]')
+        # Playback only probes rows as they enter the viewport.
+        reference.scroll_into_view_if_needed()
         expect(badge).to_have_text('Accessible')
         expect(reference.locator('code').first).to_have_text('E:/Music/000.wav')
         original=music/'000.wav';displaced=music/'Moved for recheck.wav'
@@ -106,6 +130,7 @@ def check_reference_flags_ui(browser,base,store,root,output):
         }""",'snapshot:'+sid)
         page.wait_for_function('document.querySelectorAll(".native-compare-record .native-file-status .file-status-unverified").length===2')
         page.locator('.nav[data-view="reference"]').click()
+        reference.scroll_into_view_if_needed()
         expect(badge).to_have_text('Unverified')
         check_reference(check,'unverified')
         expect(badge).to_have_text('Unverified')
@@ -156,6 +181,7 @@ def check_reference_flags_ui(browser,base,store,root,output):
         assert not errors,errors
         return {'zero_flags_before_paging':True,'playability_independent':True,'mapping_refreshes_review_badges':True,
                 'individual_reference_file_checks':True,'unmapped_foreign_paths_unverified':True,'references_page_size':100,
+                'reference_read_locks':True,
                 'four_dj_filters':True,'filter_survives_reload':True,'target_controls':True,'captured_metadata_unchanged':True}
     except Exception:
         page.screenshot(path=str(output/'reference-flags-failure.png'),full_page=True)

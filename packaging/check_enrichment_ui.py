@@ -150,22 +150,83 @@ def check_enrichment_ui(page,base,original_id,output,store,root):
     page.route('**/api/lab/musicbrainz/'+batch['id']+'/start',start)
     # This existing page fixture supplies an available current collection.
     # The real absence/reconnect guard has separate API and browser tests.
-    page.route('**/api/lab/musicbrainz/context',lambda route:route.fulfill(json={
+    source_context={
         'sources':[{'id':'session:synthetic','label':'Synthetic current library','kind':'workspace'}],
-        'snapshots':[{'id':i,'scope_key':'session:synthetic','label':'Synthetic','created':'2026-11-15'} for i in (sid,original_id)]}))
-    page.locator('.nav[data-view="musicbrainz"]').click()
+        'snapshots':[{'id':i,'scope_key':'session:synthetic','label':'Synthetic','created':'2026-11-15'} for i in (sid,original_id)],
+    }
+    source_routes=[]
+    hold_source=True
+    def read_context(route):
+        if hold_source:
+            source_routes.append(route)
+        else:
+            route.fulfill(json=source_context)
+    page.route('**/api/lab/musicbrainz/context',read_context)
+    with page.expect_request('**/api/lab/musicbrainz/context'):
+        page.locator('.nav[data-view="musicbrainz"]').click()
+    page.wait_for_selector('#musicbrainz-source-reading',state='visible')
+    assert page.locator('#musicbrainz-library').is_disabled()
+    assert page.locator('#musicbrainz-prepare').is_disabled()
+    assert page.locator('#lab-pilot-preview').is_disabled()
+    assert page.locator('.nav[data-view="intelligence"]').is_enabled()
+    assert page.evaluate('busy') is False
+    hold_source=False
+    for route in source_routes:
+        route.fulfill(json=source_context)
+    page.wait_for_selector('#musicbrainz-source-reading',state='hidden')
     page.wait_for_selector('#musicbrainz-snapshot option[value="'+sid+'"]',state='attached')
     assert page.locator('#musicbrainz-snapshot').input_value()==sid
     assert page.locator('#view-lab #lab-panel-pilot').count()==0
     assert page.locator('.nav[data-view="musicbrainz"]').evaluate('e=>e.closest(".nav-group").dataset.navSection==="enrich"')
     page.evaluate('(id)=>{labBatch=id;return labLoadPilot();}',batch['id'])
-    page.locator('[data-lab-pilot-sort="title"]').click()
+    result_routes=[]
+    def hold_result(route):
+        if 'sort=title' in route.request.url:
+            result_routes.append(route)
+        else:
+            route.continue_()
+    result_pattern='**/api/lab/musicbrainz/'+batch['id']+'?*'
+    page.route(result_pattern,hold_result)
+    with page.expect_request(lambda r: '/musicbrainz/'+batch['id']+'?' in r.url and 'sort=title' in r.url):
+        page.locator('[data-lab-pilot-sort="title"]').click()
+    page.wait_for_selector('#musicbrainz-results-reading',state='visible')
+    assert page.locator('#lab-pilot-results').get_attribute('aria-busy')=='true'
+    assert page.locator('#lab-pilot-batches').is_disabled()
+    assert page.locator('#lab-pilot-target').is_enabled()
+    assert page.evaluate('busy') is False
+    page.evaluate('() => labLoadPilot(false)')
+    assert len(result_routes)==1
+    result_routes[0].continue_()
+    page.unroute(result_pattern,hold_result)
+    page.wait_for_selector('#musicbrainz-results-reading',state='hidden')
     page.wait_for_function('document.querySelector("#lab-pilot-results th[aria-sort=ascending] [data-lab-pilot-sort=title]")!==null')
     page.evaluate('() => BackgroundPilot.refresh()')
     page.wait_for_function('document.querySelector("#lab-pilot-results th[aria-sort=ascending] [data-lab-pilot-sort=title]")!==null')
     page.locator('[data-lab-pilot-sort="title"]').click()
     page.wait_for_function('document.querySelector("#lab-pilot-results th[aria-sort=descending] [data-lab-pilot-sort=title]")!==null')
     assert page.locator('#lab-pilot-results table[data-sort-scope="server"]').count()==1
+
+    cancelled=[]
+    preview_pattern='**/api/lab/musicbrainz/preview'
+    task_pattern='**/api/tasks/mb-local-preview'
+    cancel_pattern=task_pattern+'/cancel'
+    page.route(preview_pattern,lambda route:route.fulfill(json={'job':'mb-local-preview'}))
+    page.route(task_pattern,lambda route:route.fulfill(json={'status':'cancelled' if cancelled else 'running'}))
+    def cancel_preview(route):
+        cancelled.append(True)
+        route.fulfill(json={})
+    page.route(cancel_pattern,cancel_preview)
+    page.locator('#lab-pilot-preview').click()
+    page.wait_for_selector('#musicbrainz-preview-reading-cancel',state='visible')
+    assert page.locator('#lab-pilot-preview').is_disabled()
+    assert page.locator('#lab-pilot-target').is_enabled()
+    assert page.evaluate('busy || document.querySelector("#progress").open') is False
+    page.locator('#musicbrainz-preview-reading-cancel').click()
+    page.wait_for_selector('#musicbrainz-preview-reading',state='hidden')
+    assert cancelled==[True]
+    assert page.locator('#lab-pilot-preview').is_enabled()
+    page.unroute(preview_pattern);page.unroute(task_pattern);page.unroute(cancel_pattern)
+
     page.locator('#lab-pilot-enabled').check();page.locator('#lab-pilot-consent').check();page.locator('#lab-pilot-start').click()
     page.wait_for_function('document.querySelector("#pilot-background-text").textContent.includes("complete")')
     # A finished, persisted batch must relabel its status and counters when

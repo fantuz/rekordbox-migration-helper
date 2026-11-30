@@ -96,8 +96,12 @@ window.TrackPlayback=(()=>{
         const ids=[...tracks.keys()];
         for(let offset=0;offset<ids.length;offset+=100){
           const batch=ids.slice(offset,offset+100),started=performance.now();
-          const r=await api('/api/playback/availability',{feedback:false,signal:controller.signal,
-            method:'POST',body:JSON.stringify({...source,track_ids:batch,...(force?{refresh:true}:{})})});
+          const deadline=setTimeout(()=>controller.abort(),20000);
+          let r;
+          try{
+            r=await api('/api/playback/availability',{feedback:false,signal:controller.signal,
+              method:'POST',body:JSON.stringify({...source,track_ids:batch,...(force?{refresh:true}:{})})});
+          }finally{clearTimeout(deadline);}
           // An explicit refresh may replace evidence while an earlier request
           // waits. Its older answer must neither refill nor clear the refresh.
           if(requestRevision!==availabilityRevision){
@@ -125,8 +129,9 @@ window.TrackPlayback=(()=>{
         }
       }
     }catch(error){
+      const failure=error.name==='AbortError'?new Error(t('The action could not be completed')):error;
       for(const {force,tracks} of groups.values())if(force)
-        for(const buttons of tracks.values())for(const b of buttons)finishCheck(b,undefined,error);
+        for(const buttons of tracks.values())for(const b of buttons)finishCheck(b,undefined,failure);
       // A later focus or page restore can retry passive availability checks.
     }
     finally{activeCheck=null;schedule();}

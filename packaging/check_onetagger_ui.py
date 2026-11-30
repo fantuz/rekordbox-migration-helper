@@ -192,6 +192,20 @@ def check_onetagger_ui(browser,base,store,root,output):
         expect(track).to_be_visible()
         expect(page.locator('#onetagger-selection-state')).to_have_text('Select tracks and create a OneTagger selection.')
         expect(create).to_be_disabled()
+        delayed_catalog=[]
+        page.route('**/api/onetagger?*',lambda route:delayed_catalog.append(route),times=1)
+        page.locator('#onetagger-find').click()
+        expect(page.locator('#onetagger-tracks-loading')).to_have_text('Loading')
+        expect(page.locator('#onetagger-tracks-loading')).to_be_visible()
+        expect(page.locator('#onetagger-tracks')).to_have_attribute('aria-busy','true')
+        expect(page.locator('#onetagger-find')).to_be_disabled()
+        expect(track).to_be_disabled()
+        expect(page.locator('.nav[data-view="musicbrainz"]')).to_be_enabled()
+        assert len(delayed_catalog)==1
+        delayed_catalog[0].continue_()
+        expect(page.locator('#onetagger-tracks-loading')).to_be_hidden()
+        expect(page.locator('#onetagger-tracks')).to_have_attribute('aria-busy','false')
+        expect(track).to_be_enabled()
         search=page.locator('#onetagger-search')
         search.fill('absent from synthetic fixture')
         page.locator('#onetagger-find').click()
@@ -286,6 +300,34 @@ def check_onetagger_ui(browser,base,store,root,output):
         assert json.loads(edits['genre']['origin'])['report']['run_id']==report['run_id']
         assert audio.read_bytes()==retagged;assert not errors,errors
         check_cli_controls(page,base,sid,identity)
+
+        removed=uuid4().hex
+        store.set_setting('onetagger:'+removed,{**store.setting('onetagger:'+identity),'id':removed})
+        try:
+            page.evaluate('()=>OneTaggerBridge.load()')
+            reads=[]
+            path='**/api/onetagger/'+removed+'/review'
+            page.route(path,lambda route:reads.append(route),times=1)
+            page.select_option('#onetagger-selections',removed)
+            expect(page.locator('#onetagger-review-loading')).to_be_visible()
+            expect(page.locator('#onetagger-review')).to_have_attribute('aria-busy','true')
+            expect(page.locator('#onetagger-selections')).to_be_disabled()
+            expect(page.locator('#onetagger-rescan')).to_be_disabled()
+            expect(page.locator('.nav[data-view="musicbrainz"]')).to_be_enabled()
+            assert len(reads)==1
+            store.set_setting('onetagger:'+removed,None)
+            with page.expect_response(path) as missing:
+                reads[0].continue_()
+            assert missing.value.status==404,missing.value.text()
+            expect(page.locator('#onetagger-review-loading')).to_be_hidden()
+            expect(page.locator('#onetagger-selections')).to_have_value('')
+            expect(page.locator('#onetagger-selection-state')).to_have_text('This OneTagger selection is no longer available.')
+            expect(page.locator('#onetagger-stage')).to_be_disabled()
+            assert page.locator('#toast[data-severity="error"]:not([hidden])').count()==0
+        finally:
+            with store.connection() as db:
+                db.execute('DELETE FROM settings WHERE name=?',('onetagger:'+removed,))
+
         # Selection IDs read from the DOM stay a single URL component, even
         # if a compromised response supplies quotes, markup or separators.
         hostile='"><img src=x onerror="window.bridgeInjected=true">/../other'
@@ -309,7 +351,8 @@ def check_onetagger_ui(browser,base,store,root,output):
                 'm3u_roundtrip':True,'original_references_preserved':True,'tag_rescan':True,'results_json_review':True,'results_workflow':results,
                 'explicit_field_selection':True,'snapshot_unchanged':True,'no_audio_writes':True,
                 'metadata_rendered_as_text':True,'selection_urls_encoded':True,'cli_consent_and_review_controls':True,
-                'cli_picker_cancel_and_save':True,'no_page_errors':True}
+                'cli_picker_cancel_and_save':True,'scoped_read_locks':True,'removed_selection_recovered':True,
+                'no_page_errors':True}
     finally:
         context.close()
         store.set_setting('collection_context',original_collection)

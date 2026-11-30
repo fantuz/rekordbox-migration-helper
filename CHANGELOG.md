@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show loading and prevent conflicting actions while File references, MusicBrainz, OneTagger or Audio folders read data. Keep other views available.
+- Clear missing OneTagger selections with an inline message. Use tighter layouts and clearer emphasis in both enrichment views and File references.
 - Show 100 tracks per page in File references.
 - Recover cleanly when the MusicBrainz batch saved in the browser is gone. Saved results can still open if their source snapshot has been removed.
 - Fetch catalog IDs for the displayed Library lab page during regular browsing and library-ID searches.

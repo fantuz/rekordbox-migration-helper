@@ -1,10 +1,10 @@
 /* Background retrieval remains opt-in. No native notifications or external requests from this page. */
 window.BackgroundPilot=(()=>{
   const node=id=>document.getElementById(id),t=key=>I18n.t(key);
-  let pending=null,latest=null,known=new Map(),choiceSignature='',noticeKey='';
+  let pending=null,latest=null,known=new Map(),choiceSignature='',queueMarkup='',noticeKey='';
   const targetLabels={balanced:'Balanced genres',random:'Random selection',genre:'Genre',album:'Album',year:'Year',playlist:'Playlist',missing_genre:'Missing genre',missing_album:'Missing album',missing_year:'Missing year'};
   const targetLabel=value=>t(targetLabels[value]||value);
-  async function refresh(){
+  async function refresh({readResults=true}={}){
     if(pending)return pending;
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
     pending=(async()=>{
@@ -40,22 +40,27 @@ window.BackgroundPilot=(()=>{
         banner.dataset.state=['running','queued'].includes(latest.status)?'running':'ready';
       }
       const selected=rows.find(r=>r.id===labBatch);
-      if(selected){labPilotStatus=selected.status;labPilotButtons();node('lab-pilot-cancel').disabled=!['running','queued'].includes(selected.status);}
+      if(selected)labPilotStatus=selected.status;
       // Keep finished/interrupted batches visible alongside the queue. Their
       // completed work must not look as if it disappeared from the counters.
       const visible=[...active,...rows.filter(r=>!['preview','running','queued'].includes(r.status)).slice(0,10)];
       const focused=node('lab-pilot-queue').contains(document.activeElement)?document.activeElement.dataset.pilotBatch:null;
-      node('lab-pilot-queue').innerHTML=visible.map(r=>'<div class="pilot-queue-row"><button class="text-button" data-pilot-batch="'+esc(r.id)+'" aria-pressed="'+(r.id===labBatch)+'">'+esc((r.queue_position?'#'+r.queue_position+' · ':'')+(r.label||t('Library snapshot')))+'<small>'+esc(targetLabel(r.summary.target||'balanced'))+(r.summary.target_value?' · '+esc(r.summary.target_value):'')+'</small></button><span>'+esc(t(r.status))+'</span><span>'+num(r.summary.done||0)+' / '+num(r.summary.tracks||0)+' '+esc(t('tracks'))+'</span></div>').join('');
-      for(const button of node('lab-pilot-queue').querySelectorAll('[data-pilot-batch]')){
-        button.onclick=wrap(()=>selectBatch(button.dataset.pilotBatch));
-        if(button.dataset.pilotBatch===focused)button.focus({preventScroll:true});
+      const markup=visible.map(r=>'<div class="pilot-queue-row"><button class="text-button" data-pilot-batch="'+esc(r.id)+'" aria-pressed="'+(r.id===labBatch)+'">'+esc((r.queue_position?'#'+r.queue_position+' · ':'')+(r.label||t('Library snapshot')))+'<small>'+esc(targetLabel(r.summary.target||'balanced'))+(r.summary.target_value?' · '+esc(r.summary.target_value):'')+'</small></button><span>'+esc(t(r.status))+'</span><span>'+num(r.summary.done||0)+' / '+num(r.summary.tracks||0)+' '+esc(t('tracks'))+'</span></div>').join('');
+      if(markup!==queueMarkup){
+        queueMarkup=markup;node('lab-pilot-queue').innerHTML=markup;
+        for(const button of node('lab-pilot-queue').querySelectorAll('[data-pilot-batch]')){
+          button.onclick=wrap(()=>selectBatch(button.dataset.pilotBatch));
+          if(button.dataset.pilotBatch===focused)button.focus({preventScroll:true});
+        }
       }
-      if(labBatch && !node('view-musicbrainz').hidden)await labLoadPilot(false,controller.signal);
+      labPilotButtons();
+      if(readResults && labBatch && !node('view-musicbrainz').hidden)await labLoadPilot(false,controller.signal);
       return rows;
     })();
     try{return await pending;}finally{clearTimeout(timeout);pending=null;}
   }
   async function selectBatch(identity){
+    if(labPilotResultRead || labPilotPreviewBusy)return;
     if(!identity){clearLabPilotResult();return;}
     labBatch=identity;labPilotOffset=0;labPilotPreviewDirty=false;node('lab-pilot-consent').checked=false;
     preferences.set('workbench-lab-batch',labBatch);

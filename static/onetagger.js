@@ -3,6 +3,7 @@ window.OneTaggerBridge=(()=>{
   const $=id=>document.getElementById('onetagger-'+id),t=(key,params)=>I18n.t(key,params);
   let snapshot='',selection='',offset=0,total=0,rows=[],scan=null,sequence=0,reviewSequence=0,busy=false,languageRefresh=false,reviewStale=false;
   let cli=null,cliPath='',savedSelections=[],writeback=null,contextKey=null,contextRefresh=false;
+  let loadingTracks=false,loadingReview=false;
   const selected=new Set();
   const post=(path,body)=>api('/api/onetagger'+path,{method:'POST',body:JSON.stringify(body)});
   const outcome=value=>t(({written:'Written',failed:'Failed',skipped:'Skipped',unprocessed:'Unprocessed'})[value]||'Unknown');
@@ -170,29 +171,37 @@ window.OneTaggerBridge=(()=>{
     $('cli-limits').textContent=cli?t('Each run supports up to {tracks} tracks and {size} of audio.',{tracks:cli.max_tracks,size:bytes(cli.max_bytes)}):'';
   }
   function resetConsent(){$('consent').checked=false;}
+  function restoreFocus(target){
+    if(document.activeElement===document.body && target?.isConnected && !target.disabled &&
+        !$('bridge').closest('.view').hidden)target.focus({preventScroll:true});
+  }
   function controls(){
-    for(const id of ['snapshot','selections','search','find','unlock','reviewed'])$(id).disabled=busy;
-    for(const box of $('tracks').querySelectorAll('input'))box.disabled=busy;
-    for(const box of $('review').querySelectorAll('input'))box.disabled=busy || reviewStale;
-    $('create').disabled=busy || !selected.size;$('selected').textContent=num(selected.size)+' / 500';
-    $('prev').disabled=busy || !offset;$('next').disabled=busy || offset+50>=total;
-    $('rescan').disabled=busy || !selection;
-    $('report-file').disabled=busy || !selection;
-    $('stage').disabled=busy || reviewStale || !scan || !$('reviewed').checked || !$('review').querySelector('input:checked');
-    $('selections').disabled=busy || !savedSelections.length;
-    $('unlock').disabled=busy || !snapshot;
-    $('prepare').disabled=busy;
-    $('cli-path').disabled=busy;
-    $('cli-browse').disabled=busy || $('cli-browse').hidden;
-    $('cli-save').disabled=busy || $('cli-path').value.trim()===cliPath;
+    const browsing=busy || loadingTracks, reviewing=browsing || loadingReview;
+    $('tracks-loading').hidden=!loadingTracks;
+    $('tracks').setAttribute('aria-busy',String(loadingTracks));
+    $('review-loading').hidden=!loadingReview;
+    $('review').setAttribute('aria-busy',String(loadingReview));
+    for(const id of ['snapshot','search','find','prepare'])$(id).disabled=browsing;
+    for(const box of $('tracks').querySelectorAll('input'))box.disabled=browsing;
+    for(const box of $('review').querySelectorAll('input'))box.disabled=reviewing || reviewStale;
+    $('create').disabled=reviewing || !selected.size;$('selected').textContent=num(selected.size)+' / 500';
+    $('prev').disabled=browsing || !offset;$('next').disabled=browsing || offset+50>=total;
+    for(const id of ['rescan','report-file'])$(id).disabled=reviewing || !selection;
+    $('reviewed').disabled=reviewing || !scan;
+    $('stage').disabled=reviewing || !selection || reviewStale || !scan || !$('reviewed').checked || !$('review').querySelector('input:checked');
+    $('selections').disabled=reviewing || !savedSelections.length;
+    $('unlock').disabled=reviewing || !snapshot;
+    $('cli-path').disabled=browsing;
+    $('cli-browse').disabled=reviewing || $('cli-browse').hidden;
+    $('cli-save').disabled=reviewing || $('cli-path').value.trim()===cliPath;
     const current=savedSelections.find(item=>item.id===selection);
     const oversized=cli && current && current.tracks>cli.max_tracks;
-    const allowed=cli && current && !oversized && !busy;
+    const allowed=cli && current && !oversized && !reviewing;
     for(const id of ['provider','overwrite','consent'])$(id).disabled=!allowed;
     $('run').disabled=!allowed || !$('provider').value || !$('consent').checked;
     $('cli-status').textContent=cli && !current?t('Choose a saved selection to run OneTagger.'):
       oversized?t('This selection exceeds the {tracks}-track run limit.',{tracks:cli.max_tracks}):'';
-    const writing=busy || writeback?.status==='running';
+    const writing=reviewing || writeback?.status==='running';
     for(const box of $('write-rows').querySelectorAll('input'))box.disabled=writing;
     $('write-confirm').disabled=writing || !$('write-rows').querySelector('input:checked');
     $('write-back').disabled=$('write-confirm').disabled || !$('write-confirm').checked;
@@ -200,72 +209,124 @@ window.OneTaggerBridge=(()=>{
   function collectionKey(context){
     return JSON.stringify([context?.source,context?.scope_key,context?.snapshot]);
   }
-  function showSourceState(context){
+  function showSourceState(context,selectionMissing){
     const note=$('source-state');
     note.hidden=Boolean(rows.length);
     note.textContent=snapshot?t('No tracks match these filters.'):t('Choose a source snapshot to see its tracks.');
     $('prepare').hidden=Boolean(snapshot || !context?.source || !context.tracks);
-    $('selection-state').hidden=Boolean(savedSelections.length);
-    $('selection-state').textContent=t('Select tracks and create a OneTagger selection.');
+    if(selectionMissing)showMissingSelection();
+    else{
+      $('selection-state').hidden=Boolean(savedSelections.length);
+      $('selection-state').textContent=t('Select tracks and create a OneTagger selection.');
+    }
+  }
+  function showMissingSelection(){
+    const note=$('selection-state');note.hidden=false;note.textContent=t('This OneTagger selection is no longer available.');
+  }
+  function selectionLinks(){
+    for(const [link,suffix] of [['playlist','playlist'],['manifest','manifest'],['evidence','review?download=1']]){
+      const node=$(link);
+      if(selection)node.href='/api/onetagger/'+encodeURIComponent(selection)+'/'+suffix;
+      else node.removeAttribute('href');
+      node.hidden=!selection || (link==='evidence' && !scan);
+    }
+  }
+  function forgetSelection(id){
+    if(id!==selection)return;
+    savedSelections=savedSelections.filter(item=>item.id!==id);
+    for(const option of $('selections').options)if(option.value===id){option.remove();break;}
+    selection='';$('selections').value='';resetConsent();clearReview();selectionLinks();
+    showMissingSelection();
   }
   async function load(){
-    const revision=++sequence,context=window.Journeys?.context(),key=collectionKey(context);
+    const revision=++sequence,context=window.Journeys?.context(),key=collectionKey(context),focus=document.activeElement;
     const changed=contextKey!==null && contextKey!==key;
-    const remembered=$('snapshot').value || snapshot || window.BrowseState?.value('onetagger-snapshot') || '';
+    const saved=window.BrowseState?.value('onetagger-snapshot');
+    const remembered=$('snapshot').value || snapshot || (/^[0-9a-f]{32}$/.test(saved)?saved:'');
     const chosen=(changed?'':remembered) || context?.snapshot || '';
-    const params=new URLSearchParams({snapshot:chosen,scope:context?.scope_key || '',q:$('search').value,offset:String(changed?0:offset)});
-    const data=await api('/api/onetagger?'+params,{feedback:false});
-    if(revision!==sequence)return;
-    const next=data.snapshot || '';
-    if(changed || next!==snapshot){
-      offset=0;selected.clear();selection='';resetConsent();reviewSequence++;clearReview();
+    const search=$('search'),limit=search.maxLength;
+    const q=Array.from(search.value.trim()).slice(0,limit).join('');
+    if(search.value.trim()!==q)search.value=q;
+    const params=new URLSearchParams({snapshot:chosen,scope:context?.scope_key || '',q,offset:String(changed?0:offset)});
+    loadingTracks=true;controls();$('source-state').hidden=true;
+    let missing='';
+    try{
+      const data=await api('/api/onetagger?'+params,{feedback:false,signal:AbortSignal.timeout(20000)});
+      if(revision!==sequence)return;
+      const next=data.snapshot || '';
+      if(changed || next!==snapshot){
+        offset=0;selected.clear();selection='';resetConsent();clearReview();
+      }
+      contextKey=key;snapshot=next;rows=data.tracks;total=data.total;savedSelections=data.selections;
+      $('snapshot').replaceChildren(new Option(t('Choose a saved collection snapshot'),''),...data.snapshots.map(s=>new Option(s.label+' · '+snapshotMoment(s.created),s.id)));
+      $('snapshot').value=snapshot;
+      window.CollectionNavigation?.refresh();
+      trackRows();
+      $('selections').replaceChildren(new Option(t('Choose a selection'),''),...data.selections.map(s=>new Option(snapshotMoment(s.created)+' · '+num(s.tracks),s.id)));
+      missing=selection && !savedSelections.some(s=>s.id===selection)?selection:'';
+      if(missing)forgetSelection(missing);
+      $('selections').value=selection;
+      setupCli(data.cli);
+      selectionLinks();controls();
+      await AudioPaths.load($('audio-paths'),snapshot?'snapshot:'+snapshot:'');
+    }finally{
+      if(revision===sequence){
+        loadingTracks=false;controls();
+        showSourceState(context,Boolean(missing));
+        restoreFocus(focus);
+      }
     }
-    contextKey=key;snapshot=next;rows=data.tracks;total=data.total;savedSelections=data.selections;
-    $('snapshot').replaceChildren(new Option(t('Choose a saved collection snapshot'),''),...data.snapshots.map(s=>new Option(s.label+' · '+snapshotMoment(s.created),s.id)));
-    $('snapshot').value=snapshot;
-    window.CollectionNavigation?.refresh();
-    showSourceState(context);trackRows();
-    $('selections').replaceChildren(new Option(t('Choose a selection'),''),...data.selections.map(s=>new Option(snapshotMoment(s.created)+' · '+num(s.tracks),s.id)));
-    $('selections').value=savedSelections.some(s=>s.id===selection)?selection:'';
-    if(selection!==$('selections').value)resetConsent();
-    selection=$('selections').value;
-    setupCli(data.cli);
-    $('playlist').hidden=$('manifest').hidden=!selection;
-    $('playlist').href='/api/onetagger/'+encodeURIComponent(selection)+'/playlist';$('manifest').href='/api/onetagger/'+encodeURIComponent(selection)+'/manifest';controls();
-    $('evidence').href='/api/onetagger/'+encodeURIComponent(selection)+'/review?download=1';
-    await AudioPaths.load($('audio-paths'),snapshot?'snapshot:'+snapshot:'');
   }
   function clearReview(){
+    reviewSequence++;loadingReview=false;
     scan=null;writeback=null;reviewStale=false;$('review').replaceChildren();$('reviewed').checked=false;
     reportSummary();renderWriteback();controls();
   }
   async function review(){
-    const generation=++reviewSequence,id=selection;
-    clearReview();if(!id)return;
-    const data=await api('/api/onetagger/'+encodeURIComponent(id)+'/review',{feedback:false});
-    if(generation!==reviewSequence || id!==selection)return;
-    scan=data.scan;writeback=data.writeback||null;reviewStale=!!scan && data.edit_revision!==scan.edit_revision;
-    reportSummary();if(scan)reviewRows();renderWriteback();
-    controls();
+    clearReview();
+    const generation=++reviewSequence,id=selection,focus=document.activeElement;
+    if(!id)return;
+    loadingReview=true;controls();
+    try{
+      const data=await api('/api/onetagger/'+encodeURIComponent(id)+'/review',{feedback:false,signal:AbortSignal.timeout(20000)});
+      if(generation!==reviewSequence || id!==selection)return;
+      scan=data.scan;writeback=data.writeback||null;reviewStale=!!scan && data.edit_revision!==scan.edit_revision;
+      reportSummary();if(scan)reviewRows();renderWriteback();selectionLinks();
+      return true;
+    }catch(error){
+      if(generation!==reviewSequence || id!==selection)return;
+      if(Activity.responseStatus(error)!==404)throw error;
+      forgetSelection(id);restoreFocus(focus);
+    }finally{
+      if(generation===reviewSequence){loadingReview=false;controls();restoreFocus(focus);}
+    }
   }
   async function action(work){
+    if(busy || loadingTracks || loadingReview)return;
+    const focus=document.activeElement,id=selection;
     busy=true;controls();
     try{await work();}
-    finally{
-      busy=false;controls();
+    catch(error){
+      if(!id || id!==selection || Activity.responseStatus(error)!==404)throw error;
+      const current=await api('/api/onetagger/'+encodeURIComponent(id)+'/review',{feedback:false,signal:AbortSignal.timeout(20000)})
+        .catch(checkError=>{if(Activity.responseStatus(checkError)!==404)throw error;return null;});
+      if(current)throw error;
+      forgetSelection(id);
+    }finally{
+      busy=false;controls();restoreFocus(focus);
       if(languageRefresh || contextRefresh){
         languageRefresh=contextRefresh=false;
         await load();await review();
       }
     }
   }
-  $('snapshot').onchange=wrap(async()=>{snapshot=$('snapshot').value;selected.clear();selection='';resetConsent();reviewSequence++;clearReview();offset=0;await load();});
+  $('snapshot').onchange=wrap(async()=>{snapshot=$('snapshot').value;selected.clear();selection='';resetConsent();clearReview();offset=0;await load();});
   $('prepare').onclick=wrap(()=>LibraryPreparation.open(window.Journeys?.context()?.source,'onetagger'));
   $('find').onclick=wrap(async()=>{offset=0;await load();});
   $('search').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('find').click();}};
   $('prev').onclick=wrap(async()=>{offset=Math.max(0,offset-50);await load();});
   $('next').onclick=wrap(async()=>{offset+=50;await load();});
-  $('selections').onchange=wrap(async()=>{selection=$('selections').value;resetConsent();reviewSequence++;clearReview();await load();await review();});
+  $('selections').onchange=wrap(async()=>{selection=$('selections').value;resetConsent();clearReview();await load();await review();});
   $('create').onclick=wrap(()=>action(async()=>{
     const result=await post('/export',{snapshot,track_ids:[...selected]});selection=result.id;resetConsent();
     await load();await review();notify(t('Selection ready for OneTagger'));
@@ -307,8 +368,7 @@ window.OneTaggerBridge=(()=>{
     return action(async()=>{
       const result=await post('/'+encodeURIComponent(id)+'/enrich',settings);
       await poll(result.job);
-      if(id===selection && source===snapshot){
-        await review();
+      if(id===selection && source===snapshot && await review()){
         if(!$('bridge').closest('.view').hidden)$('report-summary').scrollIntoView({block:'nearest'});
         notify(t('OneTagger report ready for review'));
       }
@@ -323,12 +383,12 @@ window.OneTaggerBridge=(()=>{
       const result=await api('/api/onetagger/'+encodeURIComponent(id)+'/import-results',{method:'POST',body:file});
       clearReview();
       await poll(result.job);
-      if(id===selection && source===snapshot){await review();notify(t('OneTagger report ready for review'));}
+      if(id===selection && source===snapshot && await review())notify(t('OneTagger report ready for review'));
     }finally{$('report-file').value='';}
   }));
-  $('unlock').onclick=wrap(async()=>{
+  $('unlock').onclick=wrap(()=>action(async()=>{
     await api('/api/lab/unlock',{method:'POST',body:JSON.stringify({snapshot,unlocked:true})});notify(t('Staging unlocked'));
-  });
+  }));
   $('reviewed').onchange=controls;
   $('stage').onclick=wrap(()=>action(async()=>{
     const changes=[...$('review').querySelectorAll('input:checked')].map(b=>({track_id:b.dataset.track,field:b.dataset.onetaggerField}));
@@ -346,10 +406,8 @@ window.OneTaggerBridge=(()=>{
       const result=await post('/'+encodeURIComponent(id)+'/write',settings);
       try{await poll(result.job);}
       finally{
-        if(id===selection && source===snapshot){
-          await review();
-          if(!$('bridge').closest('.view').hidden)$('write-result').scrollIntoView({block:'nearest'});
-        }
+        if(id===selection && source===snapshot && await review() && !$('bridge').closest('.view').hidden)
+          $('write-result').scrollIntoView({block:'nearest'});
       }
     });
   });
@@ -359,8 +417,12 @@ window.OneTaggerBridge=(()=>{
     if(busy)contextRefresh=true;
     else void load().catch(error=>notify(error.message,true));
   });
-  window.addEventListener('workbench-audio-paths',()=>{resetConsent();reviewSequence++;clearReview();});
-  controls();return {load};
+  window.addEventListener('workbench-audio-paths',()=>{resetConsent();clearReview();});
+  controls();
+  return {load:async()=>{
+    if(busy){contextRefresh=true;return;}
+    await load();
+  }};
 })();
 
 if(!document.getElementById('view-onetagger').hidden)OneTaggerBridge.load().catch(error=>notify(error.message,true));

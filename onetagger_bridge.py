@@ -12,7 +12,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from flask import jsonify,request,send_file
-from werkzeug.exceptions import Conflict
+from werkzeug.exceptions import Conflict,NotFound
 
 from audio_paths import mappings_for,signature
 from file_health import local_request
@@ -171,10 +171,18 @@ def register(owner,unlocked):
         local();value=request.get_json(silent=True)
         if not isinstance(value,dict):raise ValueError('Choose a OneTagger bridge action')
         return value
+    def valid_manifest(manifest,identity):
+        return (isinstance(manifest,dict) and manifest.get('id')==identity
+                and isinstance(manifest.get('tracks'),list)
+                and all(isinstance(manifest.get(key),str) for key in ('snapshot','scope_key','created')))
+
     def record(saved,identity):
         if not re.fullmatch('[0-9a-f]{32}',identity):raise ValueError('Choose an existing OneTagger selection')
-        result=saved.setting('onetagger:'+identity)
-        if not isinstance(result,dict):raise ValueError('Choose an existing OneTagger selection')
+        try:
+            result=saved.setting('onetagger:'+identity)
+        except (TypeError,ValueError):
+            result=None
+        if not valid_manifest(result,identity):raise NotFound('Choose an existing OneTagger selection')
         return result
     def context(saved,manifest):
         snapshot=saved.snapshot(manifest['snapshot'])
@@ -291,9 +299,13 @@ def register(owner,unlocked):
             total=len(matching)
             tracks=[{k:t.get(k) for k in ('id','title','artist')}|{'catalog_ids':ids.get(t['id'],{})} for t in page]
             with saved.connection() as db:
-                for row in db.execute("SELECT value FROM settings WHERE name LIKE 'onetagger:%'"):
-                    manifest=json.loads(row[0])
-                    if manifest['snapshot']==identity:jobs.append(summary(manifest))
+                for row in db.execute("SELECT name,value FROM settings WHERE name LIKE 'onetagger:%'"):
+                    try:
+                        manifest=json.loads(row['value'])
+                    except (TypeError,ValueError):
+                        continue
+                    if valid_manifest(manifest,row['name'].split(':',1)[1]) and manifest['snapshot']==identity:
+                        jobs.append(summary(manifest))
         return jsonify(snapshots=choices,snapshot=identity,tracks=tracks,total=total,selections=sorted(jobs,key=lambda r:r['created'],reverse=True)[:20],limit=LIMIT,cli=cli_options(saved))
 
     @owner.app.post('/api/onetagger/export',endpoint='onetagger_handoff')
