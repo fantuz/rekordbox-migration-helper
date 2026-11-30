@@ -7,6 +7,12 @@ def check_recovery_queue_ui(browser,base,sid,output):
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
     context.tracing.start(screenshots=True,snapshots=True,sources=True)
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
+    # Simulate an investigation archived after a previous browser session.
+    removed_batch = 'a9' * 16
+    context.add_init_script("""if (!sessionStorage.getItem('recovery-fixture-seeded')) {
+        localStorage.setItem('workbench-lab-batch', '%s');
+        sessionStorage.setItem('recovery-fixture-seeded', 'true');
+    }""" % removed_batch)
     page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     staged=False;stage_requests=[]
     session={'id':'recovery-fixture','name':'Recovery fixture','metadata':{'name':'Recovery fixture','version':'7','input_check':'synthetic'},
@@ -105,7 +111,17 @@ def check_recovery_queue_ui(browser,base,sid,output):
         context.route('**/api/lab/musicbrainz/**',musicbrainz)
         context.route('**/api/tasks/synthetic-prepare',lambda route:route.fulfill(json={'status':'complete','progress':100,'result':{'id':sid,'source':source}}))
         page.evaluate('session=null')
-        page.locator('.nav[data-view="musicbrainz"]').click()
+        with page.expect_response(lambda response:
+                urlsplit(response.url).path == '/api/lab/musicbrainz/' + removed_batch) as missing:
+            page.locator('.nav[data-view="musicbrainz"]').click()
+        # The batch mock falls back to the real API for an unknown identity.
+        assert missing.value.status == 404, missing.value.text()
+        assert isinstance(missing.value.json().get('error'), str)
+        page.wait_for_function("""() => !labBatch &&
+            !localStorage.getItem('workbench-lab-batch') &&
+            document.querySelector('#lab-pilot-batches').value === ''""")
+        page.evaluate('()=>BackgroundPilot.refresh()')
+        assert page.locator('#toast[data-severity="error"]:not([hidden])').count() == 0
         page.wait_for_selector('#musicbrainz-source-note',state='visible')
         assert page.locator('#lab-pilot-preview').is_disabled()
         assert page.locator('#lab-pilot-start').is_disabled()
@@ -202,10 +218,33 @@ def check_recovery_queue_ui(browser,base,sid,output):
         assert page.locator('#lab-pilot-preview').is_disabled()
         assert page.locator('#lab-pilot-start').is_disabled()
         assert page.locator('[data-pilot-batch]').count()==3
+        # A saved batch can outlive its source snapshot. Its rows still open,
+        # without trying to select the missing source in the shared context.
+        absent_snapshot = 'b9' * 16
+        batches[0].update(snapshot_id=absent_snapshot, snapshot_available=False, rows=[
+            {'id':'archived-track','title':'Archived test track','artist':'Synthetic DJ',
+             'status':'not_requested','file_status':'unchecked'},
+        ])
+        attempted_contexts = []
+
+        def watch_context(request):
+            if urlsplit(request.url).path == '/api/journeys/context' and request.method == 'POST':
+                payload = request.post_data_json or {}
+                attempted_contexts.append(payload.get('source'))
+
+        page.on('request', watch_context)
+        # Await the same button handler as a click, including its optional
+        # context request, before asserting the orphaned selection is quiet.
+        page.locator('[data-pilot-batch="synthetic-batch-1"]').evaluate('button=>button.onclick()')
+        page.wait_for_function("""() => document.querySelector('#lab-pilot-results')
+            .textContent.includes('Archived test track')""")
+        assert 'snapshot:' + absent_snapshot not in attempted_contexts
+        assert page.locator('#toast[data-severity="error"]:not([hidden])').count() == 0
         assert not errors,errors
         return {'recovery_staging_undo':True,'unresolved_filter':True,'candidate_escaping':True,
                 'shared_candidate_requires_review':True,
                 'stacked_previews':3,'queue_survives_reload':True,'completed_rows_retained':True,
+                'stale_selection_cleared':True,'orphaned_batch_readable':True,
                 'current_library_required':True,'automatic_local_preparation':True,'loading_visible':True,
                 'category_request_deduplication':True,'category_retry':True,'sticky_notice_and_dismissal':True,
                 'playable_default_and_opt_in':True,'workflow_cards':True,'background_refresh_settled_before_reload':True}

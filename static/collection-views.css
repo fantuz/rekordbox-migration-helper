@@ -22,6 +22,7 @@
 .reference-group-row th{background:var(--panel2);overflow-wrap:anywhere}
 .reference-row-flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .reference-row-flags .metadata-flag{margin:0}
+.reference-file-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-block-start:4px}
 .reference-quick-filters button:disabled{cursor:default;opacity:.66}
 #view-investigations fieldset{border:1px solid var(--line,#bdcddd);border-radius:16px;margin:16px 0;padding:14px}
 .investigation-row{display:flex;align-items:center;gap:12px;padding:10px;border-bottom:1px solid var(--line,#bdcddd)}
@@ -69,3 +70,94 @@
 
 .native-metadata-filters{margin:0 12px 6px}
 .native-metadata-filters .metadata-quick-filters{margin:4px 0;gap:8px}
+
+/* A dense reference browser keeps paths readable and evidence close to each row. */
+#view-reference .reference-browser .wide-card {
+  min-inline-size:0;
+  padding:14px 16px;
+  margin-block-end:10px;
+}
+.reference-browser .section-heading {
+  align-items:center;
+  gap:6px 10px;
+  flex-wrap:wrap;
+  margin-block-end:8px;
+}
+.reference-browser .section-heading h2 {
+  font-size:16px;
+  font-weight:600;
+}
+.reference-browser [data-reference-reading] {
+  color:var(--muted);
+  font-size:12px;
+  font-weight:500;
+  line-height:1.4;
+}
+.reference-browser .native-filter {
+  gap:6px 9px;
+  margin-block:7px;
+}
+.reference-browser .native-filter label {
+  min-inline-size:min(8rem,100%);
+}
+.reference-browser .native-filter > label:first-child {
+  flex-basis:12rem;
+}
+.reference-browser .native-filter :is(select,input:not([type=checkbox])) {
+  min-block-size:32px;
+  padding:5px 7px;
+  font-size:12px;
+}
+.reference-browser .reference-quick-filters {
+  gap:4px 6px;
+  margin-block:6px;
+}
+.reference-browser .reference-quick-filters button {
+  padding:4px 7px;
+  font-size:11px;
+  font-weight:500;
+}
+.reference-browser .cloud-analysis-note {
+  margin-block:4px 8px;
+}
+.reference-browser .native-table {
+  margin-block:7px;
+}
+.reference-browser .native-table table :is(td,th) {
+  padding:6px 8px;
+  line-height:1.4;
+}
+.reference-browser .native-table code {
+  min-inline-size:9rem;
+  font-size:11px;
+  line-height:1.45;
+}
+.reference-browser .native-table :is(thead,.reference-group-row) th {
+  font-weight:600;
+}
+.reference-browser .native-table .native-global-sort {
+  padding-block:3px;
+}
+.reference-browser .track-cell-title {
+  font-weight:550;
+}
+.reference-browser .reference-row-flags {
+  margin-block-start:3px;
+}
+.reference-browser .reference-file-actions {
+  gap:3px 7px;
+  margin-block-start:3px;
+}
+.reference-browser .native-table tr[data-reference-track] td:last-child {
+  text-align:end;
+  white-space:nowrap;
+}
+.reference-browser .native-pagination {
+  margin-block-start:8px;
+}
+
+@media(max-width:600px) {
+  #view-reference .reference-browser .wide-card {
+    padding:11px;
+  }
+}

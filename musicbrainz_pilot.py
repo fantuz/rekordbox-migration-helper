@@ -277,6 +277,10 @@ BATCH_SORT_FIELDS=('sample','title','artist','genre','status','confidence','year
 BATCH_FILE_STATUS_ORDER={'playable':0,'missing':1,'inaccessible':2,'unverified':3}
 
 
+class PilotBatchNotFound(ValueError):
+    """The saved review batch no longer exists."""
+
+
 def batch_record(store,identity,offset=0,sort='sample',direction='asc'):
     """Sort saved evidence across the full batch, then return a 50-row page.
 
@@ -293,7 +297,7 @@ def batch_record(store,identity,offset=0,sort='sample',direction='asc'):
     with store.connection() as db:
         db.execute('BEGIN')
         r=db.execute('SELECT * FROM mb_batches WHERE id=?',(identity,)).fetchone()
-        if not r:raise ValueError('Pilot batch not found')
+        if not r:raise PilotBatchNotFound('Pilot batch not found')
         from metadata_concurrency import revision as edit_stamp
         source=db.execute('SELECT scope_key FROM snapshots WHERE id=?',(r['snapshot_id'],)).fetchone()
         edit_revision=edit_stamp(db,source[0]) if source else None
@@ -339,7 +343,8 @@ def batch_record(store,identity,offset=0,sort='sample',direction='asc'):
         absent=[row for key,row in known if key is None]
         present.sort(key=lambda item:item[0],reverse=direction=='desc')
         rows=[row for _,row in present]+absent
-    return {'id':identity,'snapshot_id':r['snapshot_id'],'created':r['created'],'status':r['status'],'summary':json.loads(r['summary']),
+    return {'id':identity,'snapshot_id':r['snapshot_id'],'snapshot_available':source is not None,
+            'created':r['created'],'status':r['status'],'summary':json.loads(r['summary']),
             'total':len(rows),'offset':offset,'sort':sort,'direction':direction,
             'file_status_basis':'last_explicit_scan','rows':rows[offset:offset+50]}
 

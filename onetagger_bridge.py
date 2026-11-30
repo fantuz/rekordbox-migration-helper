@@ -12,7 +12,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from flask import jsonify,request,send_file
-from werkzeug.exceptions import Conflict
+from werkzeug.exceptions import Conflict,NotFound
 
 from audio_paths import mappings_for,signature
 from file_health import local_request
@@ -20,6 +20,7 @@ from media import cloud_placeholder
 from metadata_concurrency import require_revision,revision
 from metadata_overrides import comparable,validate
 import onetagger_cli
+import onetagger_picker
 from onetagger_catalog_ids import catalog_ids_for_tracks
 from track_identity import beatport_id_query,library_id_query
 from onetagger_results import IDENTITY,MAX_BYTES,decode_report,validate_report,FIELDS as V1_FIELDS,EXTENDED_FIELDS
@@ -170,10 +171,18 @@ def register(owner,unlocked):
         local();value=request.get_json(silent=True)
         if not isinstance(value,dict):raise ValueError('Choose a OneTagger bridge action')
         return value
+    def valid_manifest(manifest,identity):
+        return (isinstance(manifest,dict) and manifest.get('id')==identity
+                and isinstance(manifest.get('tracks'),list)
+                and all(isinstance(manifest.get(key),str) for key in ('snapshot','scope_key','created')))
+
     def record(saved,identity):
         if not re.fullmatch('[0-9a-f]{32}',identity):raise ValueError('Choose an existing OneTagger selection')
-        result=saved.setting('onetagger:'+identity)
-        if not isinstance(result,dict):raise ValueError('Choose an existing OneTagger selection')
+        try:
+            result=saved.setting('onetagger:'+identity)
+        except (TypeError,ValueError):
+            result=None
+        if not valid_manifest(result,identity):raise NotFound('Choose an existing OneTagger selection')
         return result
     def context(saved,manifest):
         snapshot=saved.snapshot(manifest['snapshot'])
@@ -192,7 +201,8 @@ def register(owner,unlocked):
         return {k:manifest[k] for k in ('id','snapshot','created')}|{'tracks':len(manifest['tracks']),'scanned':manifest.get('scan') is not None}
     def cli_options(saved):
         path=saved.setting(CLI_PATH_KEY)
-        return {**onetagger_cli.cli_status(path),'path':path or ''}
+        return {**onetagger_cli.cli_status(path,allowed_roots=onetagger_cli.cli_installation_roots(owner.DATA)),
+                'path':path or '', 'can_browse':onetagger_picker.available()}
 
     @owner.app.post('/api/onetagger/cli',endpoint='onetagger_configure_cli')
     def configure_cli():
@@ -209,6 +219,26 @@ def register(owner,unlocked):
         finally:cli_gate.release()
 
 
+    @owner.app.post('/api/onetagger/cli/browse',endpoint='onetagger_browse_cli')
+    def browse_cli():
+        if body():
+            raise ValueError('Open the local OneTagger executable picker without a path')
+        if not onetagger_picker.available():
+            raise ValueError('No file dialog is available on this desktop. Enter the CLI path manually.')
+        if not cli_gate.acquire(blocking=False):
+            raise Conflict('Wait until the current OneTagger operation finishes')
+        try:
+            try:
+                selection=onetagger_picker.choose_executable()
+            except OSError:
+                raise ValueError('Could not open the file dialog. Enter the CLI path manually.') from None
+            if selection is None:
+                return jsonify(path=None)
+            executable=onetagger_cli.resolve_browser_cli_path(selection,onetagger_cli.cli_installation_roots(owner.DATA))
+            return jsonify(path=str(executable))
+        finally:
+            cli_gate.release()
+
     @owner.app.post('/api/onetagger/catalog-lookup',endpoint='onetagger_catalog_lookup')
     def catalog_lookup():
         value=body()
@@ -220,20 +250,41 @@ def register(owner,unlocked):
         if not cli_gate.acquire(blocking=False):
             raise Conflict('Wait until the current OneTagger operation finishes')
         try:
-            candidate=onetagger_cli.run_catalog_lookup(value['catalog_track_id'],cli_path=saved.setting(CLI_PATH_KEY))
+            candidate=onetagger_cli.run_catalog_lookup(value['catalog_track_id'],cli_path=saved.setting(CLI_PATH_KEY),
+                                                       allowed_roots=onetagger_cli.cli_installation_roots(owner.DATA))
             return jsonify(candidate=candidate)
         finally:
             cli_gate.release()
 
     @owner.app.get('/api/onetagger',endpoint='onetagger_selections')
     def selections():
-        local();saved=store();identity=request.args.get('snapshot','')
-        choices=saved.snapshots();tracks=[];total=0;jobs=[]
-        if identity:
-            snapshot=saved.snapshot(identity);query=request.args.get('q','').strip().casefold()
-            try:offset=int(request.args.get('offset',0))
-            except (TypeError,ValueError):raise ValueError('Choose a valid selection page') from None
-            if not 0<=offset<=250000 or len(query)>200:raise ValueError('Choose a valid selection page and search')
+        local();saved=store()
+        requested=request.args.get('snapshot','')
+        requested_scope=request.args.get('scope','')
+        if (len(requested)>64 or len(requested_scope)>200
+                or any(ord(char)<32 for char in requested+requested_scope)):
+            raise ValueError('Choose a valid library snapshot or collection scope')
+        query=request.args.get('q','').strip().casefold()
+        try:offset=int(request.args.get('offset',0))
+        except (TypeError,ValueError):raise ValueError('Choose a valid selection page') from None
+        if not 0<=offset<=250000 or len(query)>200:raise ValueError('Choose a valid selection page and search')
+
+        choices=saved.snapshots();identity='';tracks=[];total=0;jobs=[]
+        # The dropdown is limited to recent snapshots. Choose from the full
+        # index without reading other snapshots' large metadata payloads.
+        columns='SELECT id,label,created,source_kind,scope_key,digest,payload FROM snapshots'
+        with saved.connection() as db:
+            row=db.execute(columns+' WHERE id=?',(requested,)).fetchone() if requested else None
+            if row is None and requested_scope:
+                row=db.execute(columns+''' WHERE id=(
+                    SELECT id FROM snapshots WHERE scope_key=? ORDER BY created DESC,id DESC LIMIT 1
+                    )''',(requested_scope,)).fetchone()
+        if row is not None:
+            choice=dict(row)
+            snapshot=json.loads(choice.pop('payload'))
+            identity=choice['id']
+            if identity!=requested:offset=0
+            if not any(item['id']==identity for item in choices):choices.append(choice)
             library_id=library_id_query(query);beatport_id=beatport_id_query(query)
             scope=snapshot['scope_key']
             if library_id is not None:
@@ -248,10 +299,14 @@ def register(owner,unlocked):
             total=len(matching)
             tracks=[{k:t.get(k) for k in ('id','title','artist')}|{'catalog_ids':ids.get(t['id'],{})} for t in page]
             with saved.connection() as db:
-                for row in db.execute("SELECT value FROM settings WHERE name LIKE 'onetagger:%'"):
-                    manifest=json.loads(row[0])
-                    if manifest['snapshot']==identity:jobs.append(summary(manifest))
-        return jsonify(snapshots=choices,tracks=tracks,total=total,selections=sorted(jobs,key=lambda r:r['created'],reverse=True)[:20],limit=LIMIT,cli=cli_options(saved))
+                for row in db.execute("SELECT name,value FROM settings WHERE name LIKE 'onetagger:%'"):
+                    try:
+                        manifest=json.loads(row['value'])
+                    except (TypeError,ValueError):
+                        continue
+                    if valid_manifest(manifest,row['name'].split(':',1)[1]) and manifest['snapshot']==identity:
+                        jobs.append(summary(manifest))
+        return jsonify(snapshots=choices,snapshot=identity,tracks=tracks,total=total,selections=sorted(jobs,key=lambda r:r['created'],reverse=True)[:20],limit=LIMIT,cli=cli_options(saved))
 
     @owner.app.post('/api/onetagger/export',endpoint='onetagger_handoff')
     def handoff():
@@ -423,7 +478,7 @@ def register(owner,unlocked):
                 copy_manifest.update(schema=1,results_version=2,id=generation,tracks=[
                     {'track_id':row['track_id'],'local_path':str(copies[sources[row['track_id']]])}
                     for row in rows if sources[row['track_id']] in copies])
-                runner_options={'cli_path':configured_path} if configured_path is not None else {}
+                runner_options={'cli_path':configured_path,'allowed_roots':installation_roots} if configured_path is not None else {}
                 imported=onetagger_cli.run_autotagger(directory,copy_manifest,provider,overwrite,
                                                       lambda amount,message:progress(30+amount*.55,message),**runner_options)
                 edit_state=saved.edit_state(snapshot['scope_key']);output=[];reads=ReadBatch();retained={}
@@ -485,7 +540,8 @@ def register(owner,unlocked):
 
         try:
             configured_path=saved.setting(CLI_PATH_KEY)
-            if not onetagger_cli.cli_status(configured_path)['available']:
+            installation_roots=onetagger_cli.cli_installation_roots(owner.DATA)
+            if not onetagger_cli.cli_status(configured_path,allowed_roots=installation_roots)['available']:
                 raise ValueError('Install or select a compatible OneTagger CLI before enriching files')
             job=owner.launch(work,'Enriching audio copies with OneTagger',on_finished=finished,local_only=True)
         except Exception:
@@ -588,5 +644,3 @@ def register(owner,unlocked):
 
     from onetagger_catalog_routes import register_catalog_ids
     register_catalog_ids(owner,store,body,cli_gate)
-
-

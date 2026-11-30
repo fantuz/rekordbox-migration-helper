@@ -8,6 +8,8 @@ from test_dj_insights import song
 
 
 def check_reference_flags_ui(browser,base,store,root,output):
+    from playwright.sync_api import expect
+
     music=store.path.parent/'Windows music volume';music.mkdir()
     rows=[]
     for i in range(60):
@@ -27,11 +29,83 @@ def check_reference_flags_ui(browser,base,store,root,output):
     context=browser.new_context(locale='en-US',viewport={'width':1550,'height':1050})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
     page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+
+    def check_reference(button, expected):
+        def forced_request(response):
+            return (response.url.endswith('/api/playback/availability') and response.request.method=='POST'
+                    and response.request.post_data_json=={'snapshot':sid,'track_ids':['000-0'],'refresh':True})
+
+        with page.expect_response(forced_request) as checked:
+            button.click()
+        assert checked.value.ok, checked.value.status
+        assert checked.value.json()['statuses']['000-0']==expected
+
     try:
         page.goto(base,wait_until='networkidle')
         page.wait_for_selector('#journey-context-source option[value="snapshot:'+sid+'"]',state='attached')
         select_collection(page,'#journey-context-source','snapshot:'+sid)
         page.wait_for_function('(sid)=>Journeys.context()?.source==="snapshot:"+sid',arg=sid)
+        page.locator('.nav[data-view="reference"]').click()
+        references=page.locator('#view-reference [data-reference-track]')
+        reference_range=page.locator('#view-reference .native-page-range')
+        previous=page.locator('#view-reference [data-native-prev="reference"]')
+        following=page.locator('#view-reference [data-native-next="reference"]')
+        expect(references).to_have_count(100)
+        expect(reference_range).to_have_text('1–100 of 120 results')
+        expect(previous).to_be_disabled()
+        pending=[]
+        next_page='**/api/collection/references?*offset=100*'
+        def defer_page(route):
+            pending.append(route)
+        page.route(next_page,defer_page)
+        try:
+            with page.expect_request(next_page):
+                following.press('Enter')
+            panel=page.locator('#view-reference .reference-browser')
+            expect(panel).to_have_attribute('aria-busy','true')
+            expect(panel.locator('[data-reference-reading]')).to_have_text('Loading')
+            assert panel.locator('#reference-filters').evaluate('node=>node.inert')
+            assert panel.locator('.native-pagination').evaluate('node=>node.inert')
+            expect(page.locator('.nav[data-view="review"]')).to_be_enabled()
+            expect(panel.locator('[data-reference-evidence]')).to_be_enabled()
+            following.evaluate('button=>button.click()')
+            pending[0].continue_()
+            expect(references).to_have_count(20)
+            assert len(pending)==1
+        finally:
+            page.unroute(next_page,defer_page)
+        expect(reference_range).to_have_text('101–120 of 120 results')
+        expect(reference_range).to_be_focused()
+        expect(references.first).to_have_attribute('data-reference-track','050-0')
+        expect(following).to_be_disabled()
+        expect(panel.locator('[data-reference-reading]')).to_be_hidden()
+        assert not panel.locator('#reference-filters').evaluate('node=>node.inert')
+        previous.click()
+        expect(references).to_have_count(100)
+        expect(reference_range).to_have_text('1–100 of 120 results')
+        reference=page.locator('#view-reference [data-reference-track="000-0"]')
+        badge=reference.locator('[data-reference-file-status]')
+        check=reference.get_by_role('button',name='Check local file',exact=False)
+        play=reference.locator('[data-play-track]')
+        # Playback only probes rows as they enter the viewport.
+        reference.scroll_into_view_if_needed()
+        expect(badge).to_have_text('Accessible')
+        expect(reference.locator('code').first).to_have_text('E:/Music/000.wav')
+        original=music/'000.wav';displaced=music/'Moved for recheck.wav'
+        original.rename(displaced)
+        try:
+            check_reference(check,'missing')
+            expect(badge).to_have_text('Missing')
+            expect(play).to_be_disabled()
+            expect(check).to_be_enabled()
+        finally:
+            displaced.rename(original)
+        check_reference(check,'playable')
+        expect(badge).to_have_text('Accessible')
+        expect(play).to_be_enabled()
+        expect(reference.locator('code').first).to_have_text('E:/Music/000.wav')
+        expect(reference).not_to_contain_text(str(music))
+
         page.locator('.nav[data-view="review"]').click()
         page.wait_for_function('document.querySelectorAll("#view-review .native-table tbody tr").length===50')
         root_selector='#view-review .native-collection'
@@ -55,6 +129,13 @@ def check_reference_flags_ui(browser,base,store,root,output):
             TrackPlayback.recheck({invalidate:true,source});
         }""",'snapshot:'+sid)
         page.wait_for_function('document.querySelectorAll(".native-compare-record .native-file-status .file-status-unverified").length===2')
+        page.locator('.nav[data-view="reference"]').click()
+        expect(panel.locator('[data-reference-reading]')).to_be_hidden()
+        reference.evaluate("row => row.scrollIntoView({block:'center'})")
+        expect(badge).to_have_text('Unverified')
+        check_reference(check,'unverified')
+        expect(badge).to_have_text('Unverified')
+        expect(reference.locator('code').first).to_have_text('E:/Music/000.wav')
         page.locator('.nav[data-view="insights"]').click()
         page.wait_for_selector('#dj-snapshot option[value="'+sid+'"]',state='attached')
         select_collection(page,'#dj-snapshot',sid);page.select_option('#dj-perspective','all')
@@ -100,6 +181,8 @@ def check_reference_flags_ui(browser,base,store,root,output):
         assert store.snapshot(sid)==before
         assert not errors,errors
         return {'zero_flags_before_paging':True,'playability_independent':True,'mapping_refreshes_review_badges':True,
+                'individual_reference_file_checks':True,'unmapped_foreign_paths_unverified':True,'references_page_size':100,
+                'reference_read_locks':True,
                 'four_dj_filters':True,'filter_survives_reload':True,'target_controls':True,'captured_metadata_unchanged':True}
     except Exception:
         page.screenshot(path=str(output/'reference-flags-failure.png'),full_page=True)

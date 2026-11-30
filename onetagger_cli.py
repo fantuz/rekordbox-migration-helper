@@ -22,12 +22,20 @@ ENRICH_FIELDS = ('album', 'genre', 'year', 'label')
 CLI_SETTING = 'LIBRARY_WORKBENCH_ONETAGGER_CLI'
 OUTPUT_LIMIT = 128 * 1024
 REPORT_NAME = re.compile(r'tagging-results-([0-9a-f]{32})\.json')
+WINDOWS_CLI_NAME = re.compile(r'(?:onetagger-cli|onetagger-windows-cli)(?: ?\([1-9][0-9]*\))?\.exe',
+                             re.IGNORECASE | re.ASCII)
 
 
 def _cli_names():
     if sys.platform == 'win32':
         return ('onetagger-cli.exe', 'OneTagger-windows-cli.exe')
     return ('onetagger-cli',)
+
+
+def _cli_name(name):
+    if sys.platform == 'win32':
+        return WINDOWS_CLI_NAME.fullmatch(name) is not None
+    return name.casefold() in _cli_names()
 
 
 def _cli_candidates(folder):
@@ -44,12 +52,11 @@ def _local_path(path):
 
 
 def _executable(path):
-    names = {name.casefold() for name in _cli_names()}
-    if not _local_path(path) or path.name.casefold() not in names:
+    if not _local_path(path) or not _cli_name(path.name):
         return None
     try:
         resolved = path.resolve(strict=True)
-        if not _local_path(resolved) or resolved.name.casefold() not in names:
+        if not _local_path(resolved) or not _cli_name(resolved.name):
             return None
         if resolved.is_file() and (sys.platform == 'win32' or os.access(resolved, os.X_OK)):
             return resolved
@@ -113,6 +120,7 @@ def resolve_browser_cli_path(value, roots):
     """Resolve browser input within a trusted installation root before accessing it."""
     requested = _installation_path(value)
     absolute = os.path.normpath(requested)
+    in_allowed_root = False
     for root in roots:
         base = os.path.join(os.path.realpath(root), '')
         lexical_base = os.path.join(os.path.normpath(root), '')
@@ -121,6 +129,7 @@ def resolve_browser_cli_path(value, roots):
         canonical = os.path.normpath(os.path.realpath(absolute))
         if not canonical.startswith(base):
             continue
+        in_allowed_root = True
         for path in _installation_candidates(Path(canonical)):
             if not _local_path(path):
                 continue
@@ -133,14 +142,18 @@ def resolve_browser_cli_path(value, roots):
             found = _executable(Path(resolved))
             if found is not None:
                 return found
+    if in_allowed_root:
+        raise ValueError('Choose the OneTagger CLI executable or the folder containing it')
     raise ValueError('Select a OneTagger CLI in your home, application, or Workbench folders')
 
 
-def cli_executable(configured_path=None):
-    """Recheck the selected path or look only in absolute PATH entries."""
+def cli_executable(configured_path=None, *, allowed_roots=None):
+    """Recheck the saved selection or look in trusted process configuration."""
     setting = configured_path or os.environ.get(CLI_SETTING)
     if setting is not None:
         try:
+            if configured_path and allowed_roots is not None:
+                return resolve_browser_cli_path(setting, allowed_roots)
             return resolve_cli_path(setting)
         except ValueError:
             return None
@@ -160,8 +173,8 @@ def cli_executable(configured_path=None):
     return None
 
 
-def cli_status(configured_path=None):
-    available = cli_executable(configured_path) is not None
+def cli_status(configured_path=None, *, allowed_roots=None):
+    available = cli_executable(configured_path, allowed_roots=allowed_roots) is not None
     return {'available': available, 'configured_path': configured_path or '',
             'providers': [{'id': identity, 'label': label} for identity, label in PROVIDERS.items()],
             'max_tracks': MAX_TRACKS, 'max_bytes': MAX_AUDIO_BYTES,
@@ -239,13 +252,13 @@ def _run(executable, arguments, directory, progress, timeout, *, tail=False, std
             reader.join(timeout=2)
 
 
-def run_catalog_lookup(catalog_track_id, *, cli_path=None):
+def run_catalog_lookup(catalog_track_id, *, cli_path=None, allowed_roots=None):
     """Fetch catalog evidence for one explicit ID without opening an audio file."""
     catalog_track_id = catalog_id(catalog_track_id)
     token = os.environ.get('ONETAGGER_BEATPORT_TOKEN', '')
     if not (0 < len(token) <= 8192 and all(32 < ord(ch) < 127 for ch in token)):
         raise ValueError('Configure approved Beatport API access in OneTagger before looking up a track')
-    executable = cli_executable(cli_path)
+    executable = cli_executable(cli_path, allowed_roots=allowed_roots)
     if executable is None:
         raise ValueError('Select the OneTagger CLI in OneTagger enrichment first')
 
@@ -356,10 +369,11 @@ def _config(executable, directory, provider, overwrite, progress):
     return defaults
 
 
-def run_autotagger(directory: Path, manifest: dict, provider: str, overwrite: bool, progress, *, cli_path=None):
+def run_autotagger(directory: Path, manifest: dict, provider: str, overwrite: bool, progress, *,
+                   cli_path=None, allowed_roots=None):
     if not isinstance(provider, str) or provider not in PROVIDERS or type(overwrite) is not bool:
         raise ValueError('Choose an available OneTagger enrichment provider')
-    executable = cli_executable(cli_path)
+    executable = cli_executable(cli_path, allowed_roots=allowed_roots)
     if executable is None:
         raise ValueError('Install a compatible OneTagger CLI before enriching files')
 

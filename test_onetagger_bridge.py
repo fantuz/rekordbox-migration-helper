@@ -152,6 +152,82 @@ class OneTaggerBridgeTests(TestCase):
         with patch('onetagger_bridge.read_tags',return_value=(scan['rows'][0].get('tags'),scan['rows'][0].get('file_stamp'),[])):
             return self.client.post('/api/onetagger/'+identity+'/stage',json=body,headers=self.headers)
 
+    def test_snapshot_scope_uses_latest_match_and_resets_the_fallback_page(self):
+        scope=self.before['scope_key']
+        tracks=[dict(self.track,id=f'new-{index}',title='New match') for index in range(51)]
+        newest=self.store.save_snapshot({'scope_key':scope,'tracks':tracks},'Current collection')['id']
+        unrelated=self.store.save_snapshot({'scope_key':'capture:'+'b'*32,'tracks':[self.track]},'Other collection')['id']
+        with self.store.connection() as db:
+            db.executemany('UPDATE snapshots SET created=? WHERE id=?',[
+                ('2026-11-01',self.sid),('2026-11-02',newest),('2026-11-03',unrelated),
+            ])
+
+        for snapshot in ('','f'*32):
+            response=self.client.get('/api/onetagger',query_string={
+                'snapshot':snapshot,'scope':scope,'offset':50,'q':'new',
+            })
+            self.assertEqual(response.status_code,200,response.json)
+            data=response.json
+            self.assertEqual(data['snapshot'],newest)
+            self.assertEqual(data['total'],51)
+            self.assertEqual(len(data['tracks']),50)
+            self.assertEqual(data['tracks'][0]['id'],'new-0')
+
+        response=self.client.get('/api/onetagger',query_string={
+            'snapshot':newest,'scope':scope,'offset':50,
+        })
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertEqual([track['id'] for track in response.json['tracks']],['new-50'])
+
+    def test_explicit_snapshot_remains_selectable_beyond_recent_choices(self):
+        other_scope='capture:'+'b'*32
+        self.store.save_snapshot({'scope_key':other_scope,'tracks':[self.track]},'Other collection')
+        recent=[item for item in self.store.snapshots() if item['id']!=self.sid]
+        with patch.object(Store,'snapshots',return_value=recent.copy()):
+            response=self.client.get('/api/onetagger',query_string={'snapshot':self.sid,'scope':other_scope})
+        self.assertEqual(response.status_code,200,response.json)
+        data=response.json
+        self.assertEqual(data['snapshot'],self.sid)
+        self.assertEqual([track['id'] for track in data['tracks']],['one'])
+        self.assertEqual([item['id'] for item in data['snapshots']].count(self.sid),1)
+
+        with patch.object(Store,'snapshots',return_value=recent.copy()):
+            response=self.client.get('/api/onetagger',query_string={'scope':self.before['scope_key']})
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertEqual(response.json['snapshot'],self.sid)
+        self.assertEqual([item['id'] for item in response.json['snapshots']].count(self.sid),1)
+
+    def test_missing_scope_does_not_pick_an_unrelated_snapshot(self):
+        for params in ({},{'scope':'capture:'+'b'*32},
+                       {'scope':'capture:'+'b'*32,'snapshot':'f'*32}):
+            response=self.client.get('/api/onetagger',query_string=params)
+            self.assertEqual(response.status_code,200,response.json)
+            data=response.json
+            self.assertTrue(data['snapshots'])
+            self.assertEqual(data['snapshot'],'')
+            self.assertEqual(data['tracks'],[])
+            self.assertEqual(data['total'],0)
+
+        for params in ({'scope':'a'*201},{'snapshot':'a'*65},{'scope':'a\n'},
+                       {'q':'x'*201},{'offset':250001}):
+            response=self.client.get('/api/onetagger',query_string=params)
+            self.assertEqual(response.status_code,400,response.json)
+
+    def test_invalid_saved_selections_do_not_block_valid_selections(self):
+        valid=self.export()
+        malformed,missing='f1'*16,'f2'*16
+        with self.store.connection() as db:
+            db.executemany('INSERT INTO settings (name,value) VALUES (?,?)',
+                           [('onetagger:'+malformed,'{'),('onetagger:'+missing,'null')])
+
+        response=self.client.get('/api/onetagger',query_string={'snapshot':self.sid})
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertEqual([item['id'] for item in response.json['selections']],[valid])
+        for identity in (malformed,missing):
+            response=self.client.get('/api/onetagger/'+identity+'/review')
+            self.assertEqual(response.status_code,404,response.json)
+            self.assertEqual(response.json['error'],'Choose an existing OneTagger selection')
+
     def test_real_audio_tag_reader_and_manifest_keep_original_references(self):
         self.assertEqual(read_tags(self.audio)[0],{})
         identity=self.export();base='/api/onetagger/'+identity
@@ -204,5 +280,3 @@ class OneTaggerBridgeTests(TestCase):
         scan=self.client.get('/api/onetagger/'+identity+'/review').json['scan']
         self.assertEqual(scan['rows'][0]['error'],'Damaged tag block');self.assertEqual(scan['rows'][0]['changes'],[])
         self.assertEqual(self.store.overrides(self.before['scope_key']),{})
-
-

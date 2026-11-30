@@ -302,8 +302,42 @@ class OneTaggerCliBridgeTests(TestCase):
                 with self.subTest(change=change):
                     self.assertEqual(self.request_run(**change).status_code, 400)
             unknown = self.client.post('/api/onetagger/' + 'b' * 32 + '/enrich', json=payload, headers=self.headers)
-            self.assertEqual(unknown.status_code, 400)
+            self.assertEqual(unknown.status_code, 404)
+            self.assertEqual(unknown.json['error'], 'Choose an existing OneTagger selection')
         self.assertIsNone(self.review())
+
+    def test_browse_cli_selects_a_draft_without_saving_or_executing_it(self):
+        installation = self.root / 'Downloaded CLI'
+        installation.mkdir()
+        executable = make_cli_file(installation)
+        path = '/api/onetagger/cli/browse'
+        with patch('onetagger_picker.available', return_value=True), \
+                patch('onetagger_picker.choose_executable', side_effect=[None, str(executable)]) as choose:
+            self.assertTrue(self.client.get('/api/onetagger').json['cli']['can_browse'])
+            self.assertEqual(self.client.post(path, json={}).status_code, 403)
+            self.assertEqual(self.client.post(path, headers=self.headers, json={},
+                                             environ_overrides={'REMOTE_ADDR': '192.0.2.1'}).status_code, 400)
+            self.assertEqual(self.client.post(path, headers=self.headers, json={'path': str(executable)}).status_code, 400)
+            choose.assert_not_called()
+
+            cancelled = self.client.post(path, headers=self.headers, json={})
+            self.assertEqual(cancelled.status_code, 200)
+            self.assertEqual(cancelled.json, {'path': None})
+            picked = self.client.post(path, headers=self.headers, json={})
+            self.assertEqual(picked.status_code, 200, picked.json)
+            self.assertEqual(picked.json, {'path': str(executable)})
+            self.assertIsNone(self.store.setting('onetagger_cli_path'))
+            self.assertEqual(choose.call_count, 2)
+
+    def test_browse_cli_rejects_selection_outside_approved_roots(self):
+        with TemporaryDirectory() as outside:
+            executable = make_cli_file(Path(outside))
+            with patch('onetagger_picker.available', return_value=True), \
+                    patch('onetagger_picker.choose_executable', return_value=str(executable)), \
+                    patch.object(onetagger_cli, 'cli_installation_roots', return_value=(self.root,)):
+                response = self.client.post('/api/onetagger/cli/browse', headers=self.headers, json={})
+        self.assertEqual(response.status_code, 400, response.json)
+        self.assertIsNone(self.store.setting('onetagger_cli_path'))
 
     def test_cli_setting_resolves_a_trusted_installation_without_changing_invalid_settings(self):
         installation = self.root / 'OneTagger CLI'
@@ -439,6 +473,14 @@ class OneTaggerCatalogLookupTests(TestCase):
         with self.assertRaises(ValueError):
             onetagger_cli.resolve_browser_cli_path(str(self.executable), (unrelated,))
         self.assertEqual(onetagger_cli.resolve_cli_path(str(self.executable)), self.executable)
+        self.assertIsNone(onetagger_cli.cli_executable(str(self.executable), allowed_roots=(unrelated,)))
+
+    def test_windows_cli_filename_accepts_download_copies_only(self):
+        with patch.object(onetagger_cli.sys, 'platform', 'win32'):
+            for name in ('OneTagger-windows-cli (2).exe', 'OneTagger-windows-cli(2).exe', 'onetagger-cli.EXE'):
+                self.assertTrue(onetagger_cli._cli_name(name), name)
+            for name in ('OneTagger-windows.exe', 'onetagger-cli-new.exe', 'onetagger-cli (2).exe.bak'):
+                self.assertFalse(onetagger_cli._cli_name(name), name)
 
     def test_id_only_request_and_read_only_candidate(self):
         def run(executable, arguments, directory, progress, timeout, *, stdin, failure):

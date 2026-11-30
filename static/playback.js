@@ -1,6 +1,7 @@
 /* One local playback action shared by every live-library track renderer. */
 window.TrackPlayback=(()=>{
   const queue=new Set(),cache=new Map(),forceRefresh=new Set(),opening=new WeakSet();
+  const requestedChecks=new Map();
   const CACHE_LIMIT=2000,FALLBACK_FRESHNESS_MS=10000;
   let timer=null,activeCheck=null,suspended=false,availabilityRevision=0;
   const t=key=>I18n.t(key);
@@ -45,7 +46,7 @@ window.TrackPlayback=(()=>{
     const unavailable=fileState==='missing'||fileState==='inaccessible';
     b.dataset.playState=available?'playable':remote||cloud?.can_open?'cloud':unavailable?'unavailable':'unchecked';
     b.title=t(remote?'Download and play this track':cloud?.can_open?'Open cloud-managed audio':available?
-      'Play in default media player':unavailable?'Audio file unavailable at the recorded library paths':'Audio availability unchecked');
+      'Play in default media player':unavailable?'Audio file unavailable at the recorded library paths':'Unverified');
     b.setAttribute('aria-label',b.title);
     b.dispatchEvent(new CustomEvent('workbench-file-status',{bubbles:true,detail:{status:fileState}}));
   }
@@ -55,6 +56,24 @@ window.TrackPlayback=(()=>{
     schedule();
   });
   function schedule(){if(queue.size&&!timer&&!activeCheck&&!suspended)timer=setTimeout(flush,100);}
+  function check(button){
+    const pending=requestedChecks.get(button);
+    if(pending)return pending.promise;
+    let resolve,reject;
+    const promise=new Promise((accept,decline)=>{resolve=accept;reject=decline;});
+    requestedChecks.set(button,{promise,resolve,reject});
+    const id=buttonKey(button);
+    cache.delete(id);forceRefresh.add(id);availabilityRevision++;
+    observer.unobserve(button);queue.add(button);schedule();
+    return promise;
+  }
+  function finishCheck(button,result,error){
+    const pending=requestedChecks.get(button);
+    if(!pending)return;
+    requestedChecks.delete(button);
+    if(error&&button.isConnected)pending.reject(error);
+    else pending.resolve(result);
+  }
   async function flush(){
     timer=null;
     const controller=new AbortController(),requestRevision=availabilityRevision;
@@ -62,7 +81,9 @@ window.TrackPlayback=(()=>{
     const groups=new Map();
     try{
       for(const b of queue){
-        queue.delete(b);if(!b.isConnected||restore(b))continue;
+        queue.delete(b);
+        if(!b.isConnected){finishCheck(b);continue;}
+        if(restore(b))continue;
         const source=scope(b),force=forceRefresh.has(buttonKey(b));
         const groupKey=JSON.stringify([source,force]);
         if(!groups.has(groupKey))groups.set(groupKey,{source,force,tracks:new Map()});
@@ -70,12 +91,17 @@ window.TrackPlayback=(()=>{
         if(!tracks.has(identity))tracks.set(identity,[]);
         tracks.get(identity).push(b);
       }
-      for(const {source,force,tracks} of groups.values()){
+      const prioritized=[...groups.values()].sort((a,b)=>Number(b.force)-Number(a.force));
+      for(const {source,force,tracks} of prioritized){
         const ids=[...tracks.keys()];
         for(let offset=0;offset<ids.length;offset+=100){
           const batch=ids.slice(offset,offset+100),started=performance.now();
-          const r=await api('/api/playback/availability',{feedback:false,signal:controller.signal,
-            method:'POST',body:JSON.stringify({...source,track_ids:batch,...(force?{refresh:true}:{})})});
+          const deadline=setTimeout(()=>controller.abort(),20000);
+          let r;
+          try{
+            r=await api('/api/playback/availability',{feedback:false,signal:controller.signal,
+              method:'POST',body:JSON.stringify({...source,track_ids:batch,...(force?{refresh:true}:{})})});
+          }finally{clearTimeout(deadline);}
           // An explicit refresh may replace evidence while an earlier request
           // waits. Its older answer must neither refill nor clear the refresh.
           if(requestRevision!==availabilityRevision){
@@ -83,17 +109,31 @@ window.TrackPlayback=(()=>{
               for(const b of buttons)if(b.isConnected)queue.add(b);
             return;
           }
-          for(const identity of batch)if(Object.hasOwn(r.tracks,identity)){
+          for(const identity of batch){
+            const buttons=tracks.get(identity);
+            if(!Object.hasOwn(r.tracks,identity)){
+              const error=new Error(t('The action could not be completed'));
+              if(force)for(const b of buttons)finishCheck(b,undefined,error);
+              continue;
+            }
             const available=r.tracks[identity],fileState=r.statuses?.[identity]||(available?'playable':'unverified');
             const cloud=r.cloud?.[identity],id=key(source,identity);
             const expires=started+(r.fresh_for_ms?.[identity]??FALLBACK_FRESHNESS_MS);
             if(expires>performance.now())writeCache(id,{source:sourceKey(source),identity,available,fileState,cloud,expires});
             forceRefresh.delete(id);
-            for(const b of tracks.get(identity))if(b.isConnected)status(b,available,fileState,cloud);
+            const peers=force&&buttons.some(b=>requestedChecks.has(b))
+              ?[...document.querySelectorAll('[data-play-track]')].filter(b=>buttonKey(b)===id):buttons;
+            for(const b of peers)if(b.isConnected)status(b,available,fileState,cloud);
+            if(force)for(const b of buttons)finishCheck(b,{status:fileState,cloud});
           }
         }
       }
-    }catch{/* A later focus or page restore can retry an unavailable check. */}
+    }catch(error){
+      const failure=error.name==='AbortError'?new Error(t('The action could not be completed')):error;
+      for(const {force,tracks} of groups.values())if(force)
+        for(const buttons of tracks.values())for(const b of buttons)finishCheck(b,undefined,failure);
+      // A later focus or page restore can retry passive availability checks.
+    }
     finally{activeCheck=null;schedule();}
   }
   function scan(root){
@@ -107,7 +147,7 @@ window.TrackPlayback=(()=>{
   function forget(root){
     if(!(root instanceof Element))return;
     const buttons=root.matches('[data-play-track]')?[root]:[...root.querySelectorAll('[data-play-track]')];
-    for(const b of buttons){observer.unobserve(b);queue.delete(b);delete b.dataset.playObserved;}
+    for(const b of buttons){observer.unobserve(b);queue.delete(b);finishCheck(b);delete b.dataset.playObserved;}
   }
   new MutationObserver(records=>{
     for(const r of records)for(const n of r.removedNodes)forget(n);
@@ -160,6 +200,7 @@ window.TrackPlayback=(()=>{
   window.addEventListener('focus',recheck);
   window.addEventListener('pagehide',()=>{
     suspended=true;clearTimeout(timer);timer=null;queue.clear();activeCheck?.abort();
+    for(const b of requestedChecks.keys())finishCheck(b);
   });
   window.addEventListener('pageshow',()=>{
     if(suspended){suspended=false;recheck({force:true});}
@@ -192,5 +233,5 @@ window.TrackPlayback=(()=>{
     }
   }
   scan(document.body);
-  return {button,bind,recheck};
+  return {button,bind,check,recheck};
 })();

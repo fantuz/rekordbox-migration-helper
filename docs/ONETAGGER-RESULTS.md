@@ -6,7 +6,7 @@ The original five-field workflow uses [OneTagger #47](https://github.com/fantuz/
 
 ## Manually exchange a selection and report
 
-1. Open **Enrich → OneTagger enrichment** in Workbench. Choose a source using **Collection snapshot** above the header, then create a selection of 1–500 accessible tracks and download its JSON manifest.
+1. Open **Enrich → OneTagger** in Workbench. Choose a source using **Collection snapshot** above the header, then create a selection of 1–500 accessible tracks and download its JSON manifest.
 2. In OneTagger, open **Auto tag → Input & Tags → Helper selection manifest (optional)** and choose that file. The manifest supplies the entire input selection and enables **Save tagging results JSON**. Review providers and tags, and disable both success and failure file moves.
 3. Start tagging. The completion panel shows the results JSON path and an **Open results JSON** button. Reports are saved in the application's data directory under `runs/tagging-results-<run_id>.json`.
 4. Return to the same saved Helper selection and use **Import OneTagger results JSON**. The Helper independently reads the selected audio and compares it with the report.
@@ -109,6 +109,10 @@ The round-trip runner uses Flask's test client and a synchronous job adapter; ex
 
 OneTagger filters successful files once per provider batch instead of scanning the list for every result. Helper reads each unique file once per import or staging operation, validating file state on reuse and again before committing edits. No file cache survives the operation. A 500-reference regression checks that repeated references share one metadata read and that a changed file invalidates reuse.
 
+## Finding the current collection
+
+OneTagger opens the saved snapshot that matches the current collection. Use **Collection snapshot** to choose another. If the current source still needs a snapshot, use **Save a snapshot for insight tools** from OneTagger. Select one accessible track and click **Create OneTagger selection** to see the batch under **Saved selections**.
+
 ## Beatport track and release IDs
 
 Open a track in **Track Details → Catalog IDs**. Workbench shows a numeric Beatport-style filename prefix as a lookup suggestion. Enter the track and release IDs you verified, or use **Look up Beatport track** with OneTagger CLI 2.6.1 or newer and authorized Beatport API access configured for the app. Review the returned artist and exact mix. A release ID refers to the store's specific edition.
@@ -117,4 +121,6 @@ Open a track in **Track Details → Catalog IDs**. Workbench shows a numeric Bea
 
 Use `library-id:<id>` in the collection searches that offer Library ID lookup. A shared Beatport track ID identifies a catalog duplicate candidate. Check paths and local file evidence before making cleanup decisions.
 
-The desktop path picker accepts a OneTagger installation in your home, application, or Workbench data folders. For a portable installation elsewhere, add its folder to `PATH` or set `LIBRARY_WORKBENCH_ONETAGGER_CLI` to its full executable path before starting Workbench.
+Choose **Browse executable** to select your OneTagger companion CLI in the desktop file dialog. Workbench uses the Windows and macOS dialogs directly. On Linux, the dialog is available in graphical sessions with Zenity or KDialog. Downloaded Windows copies such as `OneTagger-windows-cli (2).exe` are accepted. The selection fills the path field. Choose **Save CLI path** to keep it, or enter the path manually if the desktop dialog is unavailable.
+
+Workbench checks saved paths against your home, application, or Workbench data folders before use. For a portable installation elsewhere, add its folder to `PATH` or set `LIBRARY_WORKBENCH_ONETAGGER_CLI` to its full executable path before starting Workbench.

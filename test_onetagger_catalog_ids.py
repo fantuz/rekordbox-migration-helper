@@ -83,6 +83,29 @@ class CatalogIdTests(TestCase):
         self.assertEqual(reopened.snapshot(self.sid), self.before)
         self.assertEqual(self.audio.read_bytes(), self.original)
 
+    def test_library_lab_limits_catalog_reads_to_the_page_unless_searching_catalog_ids(self):
+        self.assertEqual(self.stage(track_id='missing', catalog='87654321').status_code, 200)
+        tracks = [{'id': f'fixture-{i}', 'title': f'Track {i}'} for i in range(30)]
+        tracks.append(self.before['tracks'][1])
+        sid = self.store.save_snapshot({'scope_key': self.scope, 'tracks': tracks}, 'Lab page')['id']
+        with (
+            patch('lab_routes.catalog_ids') as all_assignments,
+            patch('lab_routes.catalog_ids_for_tracks', wraps=catalog_ids_for_tracks) as page_assignments,
+        ):
+            for params in ({'offset': 30}, {'q': 'library-id:missing'}):
+                response = self.client.get('/api/lab/tracks', query_string={'snapshot': sid, **params})
+                self.assertEqual(response.status_code, 200, response.json)
+                rows = response.json['rows']
+                self.assertEqual([row['original']['id'] for row in rows], ['missing'])
+                self.assertEqual(rows[0]['catalog_ids']['beatport']['track_id'], '87654321')
+            all_assignments.assert_not_called()
+            self.assertEqual([call.args[1:] for call in page_assignments.call_args_list],
+                             [(self.scope, ['missing']), (self.scope, ['missing'])])
+
+        response = self.client.get('/api/lab/tracks', query_string={'snapshot': sid, 'q': '6543'})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual([row['original']['id'] for row in response.json['rows']], ['missing'])
+
     def test_explicit_save_preserves_unrelated_frames_audio_and_original_backup(self):
         self.assertEqual(self.stage().status_code, 200)
         preview = self.request('preview', revision=1)

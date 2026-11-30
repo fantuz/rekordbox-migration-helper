@@ -88,6 +88,7 @@ def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, p
             'scope': 'captured', 'note': 'Captured metadata; unknown fields stay unverified. Relationship counts cover the full source. Audio availability requires a local scan.'}
 
 
+REFERENCE_PAGE_SIZE = 100
 DUPLICATE_BASES = ('path', 'metadata', 'isrc', 'catalog_id', 'filename_id')
 DUPLICATE_REVIEW_STATES = ('unreviewed', 'keep_separate', 'candidate')
 
@@ -177,7 +178,7 @@ def sidecar_groups(groups, hide=False):
 
 
 def sort_collection_rows(rows, view, field, direction):
-    """Sort the complete filtered result before taking a 50-row page."""
+    """Sort the complete filtered result before taking a page."""
     allowed = {'duplicates': {'title', 'count', 'duration_spread', 'review'},
                'references': {'title', 'tonality', 'current_path', 'original_path', 'analysis_path', 'size'}}
     if field not in allowed[view] or direction not in ('asc', 'desc'):
@@ -209,9 +210,9 @@ def register(owner):
     def source():
         value = request.args.get('source', '')
         return value, resolve(owner, value)
-    def page(rows):
+    def page(rows, size=50):
         offset = max(0, int(request.args.get('offset', 0)))
-        return {'rows': rows[offset:offset + 50], 'total': len(rows), 'offset': offset}
+        return {'rows': rows[offset:offset + size], 'total': len(rows), 'offset': offset}
     def reviews(key,snapshot):
         saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
         values = {}
@@ -334,7 +335,7 @@ def register(owner):
         return jsonify(saved=True, source_writes=False)
 
     @app.get('/api/collection/references')
-    @cached_collection(owner, vary=lambda: ['reference-groups-v2', catalog_signature()])
+    @cached_collection(owner, vary=lambda: ['reference-groups-v3', catalog_signature()])
     def collection_references():
         from reference_views import group_references, reference_rows
 
@@ -359,11 +360,11 @@ def register(owner):
         sorting = request.args.get('sort', 'title')
         direction = request.args.get('direction', 'asc')
         rows = group_references(sort_collection_rows(rows, 'references', sorting, direction), grouping)
-        result = page(rows)
+        result = page(rows, REFERENCE_PAGE_SIZE)
         if catalog is None:
             catalog = catalog_lookup(snapshot, [row['id'] for row in result['rows']])
         result['rows'] = [{**row, 'catalog_ids': catalog.get(row['id'], {})} for row in result['rows']]
-        return jsonify(source=key, **result, sidecars=sidecars, sort=sorting, direction=direction,
+        return jsonify(source=key, **result, page_size=REFERENCE_PAGE_SIZE, sidecars=sidecars, sort=sorting, direction=direction,
                        mode=mode, group_by=grouping, counts=counts, tracks=len(rows),
                        key=selected_key, key_counts=key_counts, key_query=bool(shortcut),
                        source_tracks=len(snapshot['tracks']), cloud=cloud,
