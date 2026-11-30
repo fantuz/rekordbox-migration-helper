@@ -4,6 +4,8 @@ from urllib.parse import urlsplit, parse_qs
 
 
 def check_recovery_queue_ui(browser,base,sid,output):
+    from playwright.sync_api import expect
+
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
     context.tracing.start(screenshots=True,snapshots=True,sources=True)
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
@@ -189,9 +191,13 @@ def check_recovery_queue_ui(browser,base,sid,output):
         batches[0]['summary'].update(done=3,requests=6)
         batches[1].update(status='running',queue_position=1);batches[2]['queue_position']=2
         page.evaluate('()=>BackgroundPilot.refresh()')
-        assert page.locator('#pilot-background').is_visible()
-        assert page.locator('[data-pilot-batch="synthetic-batch-1"]').count()==1
-        assert '3 / 3' in page.locator('[data-pilot-batch="synthetic-batch-1"]').locator('..').inner_text()
+        # A manual refresh can share a background poll that read the old queue.
+        # Wait for the changed queue before checking that its notice reappears.
+        expect(page.locator('#pilot-background-text')).to_contain_text('1 queued',timeout=20000)
+        expect(page.locator('#pilot-background')).to_be_visible()
+        completed=page.locator('[data-pilot-batch="synthetic-batch-1"]')
+        expect(completed).to_have_count(1)
+        expect(completed.locator('..')).to_contain_text('3 / 3')
         page.locator('[data-pilot-batch="synthetic-batch-3"]').click()
         page.wait_for_function('labBatch==="synthetic-batch-3" && labPilotStatus==="queued"')
         # The selection finishes after its context refresh. Fetch resolving only
