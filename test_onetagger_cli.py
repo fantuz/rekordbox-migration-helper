@@ -2,6 +2,7 @@
 from copy import deepcopy
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -421,3 +422,42 @@ class OneTaggerCliRunnerTests(TestCase):
                 onetagger_cli._run(self.root / 'onetagger-cli', ['autotagger'], self.job, checkpoints, 1)
         process.terminate.assert_called_once_with()
         process.wait.assert_called_once_with(timeout=2)
+
+
+class OneTaggerCatalogLookupTests(TestCase):
+    def setUp(self):
+        root = TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.executable = make_cli_file(Path(root.name))
+        self.evidence = {'schema': 2, 'provider': 'Beatport', 'status': 'matched',
+                         'candidates': [{'track_id': '12345678', 'release_id': '1234567',
+                                         'artist': 'Synthetic DJ', 'title': 'Synthetic Remix'}]}
+
+    def test_browser_installation_rejects_a_path_outside_its_trusted_roots(self):
+        unrelated = self.executable.parent / 'allowed'
+        unrelated.mkdir()
+        with self.assertRaises(ValueError):
+            onetagger_cli.resolve_cli_path(str(self.executable), allowed_roots=(unrelated,))
+        self.assertEqual(onetagger_cli.resolve_cli_path(str(self.executable)), self.executable)
+
+    def test_id_only_request_and_read_only_candidate(self):
+        def run(executable, arguments, directory, progress, timeout, *, stdin, failure):
+            self.assertEqual(executable, self.executable)
+            self.assertEqual(arguments, ['lookup', '--json', '--provider', 'beatport'])
+            self.assertEqual(json.load(stdin), {'track_id': '12345678'})
+            return json.dumps(self.evidence).encode()
+
+        with patch.dict(os.environ, {'ONETAGGER_BEATPORT_TOKEN': 'offline-fixture'}):
+            with patch.object(onetagger_cli, '_run', side_effect=run):
+                result = onetagger_cli.run_catalog_lookup('12345678', cli_path=str(self.executable))
+        self.assertEqual(result, self.evidence['candidates'][0])
+
+    def test_rejects_different_id_and_malformed_release(self):
+        for field, value in [('track_id', '12345679'), ('release_id', 'other')]:
+            evidence = deepcopy(self.evidence)
+            evidence['candidates'][0][field] = value
+            with self.subTest(field=field):
+                with patch.dict(os.environ, {'ONETAGGER_BEATPORT_TOKEN': 'offline-fixture'}):
+                    with patch.object(onetagger_cli, '_run', return_value=json.dumps(evidence).encode()):
+                        with self.assertRaises(ValueError):
+                            onetagger_cli.run_catalog_lookup('12345678', cli_path=str(self.executable))

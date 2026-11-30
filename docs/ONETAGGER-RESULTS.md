@@ -108,3 +108,13 @@ The paired follow-up is [OneTagger #48](https://github.com/fantuz/onetagger/pull
 The round-trip runner uses Flask's test client and a synchronous job adapter; existing browser tests separately cover HTTP and browser interactions. It does not certify live provider matching or import into an installed rekordbox application. JSON CI artifacts record both source commits, elapsed times and file-read counts.
 
 OneTagger filters successful files once per provider batch instead of scanning the list for every result. Helper reads each unique file once per import or staging operation, validating file state on reuse and again before committing edits. No file cache survives the operation. A 500-reference regression checks that repeated references share one metadata read and that a changed file invalidates reuse.
+
+## Beatport track and release IDs
+
+Open a track in **Track Details → Catalog IDs**. Workbench shows a numeric Beatport-style filename prefix as a lookup suggestion. Enter the track and release IDs you verified, or use **Look up Beatport track** with OneTagger CLI 2.6.1 or newer and authorized Beatport API access configured for the app. Review the returned artist and exact mix. A release ID refers to the store's specific edition.
+
+**Stage catalog IDs** saves the pair in the local Workbench database for that library row. **Review MP3 tags** reads the current tags from an accessible local MP3. After checking the preview, confirm **Save IDs to MP3** to write the OneTagger-compatible `BEATPORT_TRACK_ID` and `BEATPORT_RELEASE_ID` ID3 fields. Workbench verifies a tagged copy and keeps an original backup before replacement. Files with no local MP3 can still have catalog IDs staged in Workbench.
+
+Use `library-id:<id>` in the collection searches that offer Library ID lookup. A shared Beatport track ID identifies a catalog duplicate candidate. Check paths and local file evidence before making cleanup decisions.
+
+The desktop path picker accepts a OneTagger installation in your home, application, or Workbench data folders. For a portable installation elsewhere, add its folder to `PATH` or set `LIBRARY_WORKBENCH_ONETAGGER_CLI` to its full executable path before starting Workbench.

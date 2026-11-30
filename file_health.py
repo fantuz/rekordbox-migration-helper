@@ -12,6 +12,8 @@ from flask import jsonify,request
 from collection_sources import resolve
 from file_status_cache import inspect as cached_inspect
 from workbench_store import Store
+from onetagger_catalog_ids import catalog_ids_for_tracks
+from track_identity import beatport_id_query, library_id_query
 import metadata_sidecars
 
 PAGE_SIZE=50
@@ -52,7 +54,10 @@ def register(owner):
         provider=request.args.get('provider','all')
         sorting=request.args.get('sort','artist')
         direction=request.args.get('direction','asc')
-        query=request.args.get('q','').strip().casefold()
+        raw_query=request.args.get('q','').strip()
+        query=raw_query.casefold()
+        library_id=library_id_query(raw_query)
+        beatport_id=beatport_id_query(raw_query)
         hiding_sidecars=metadata_sidecars.enabled(request.args.get('hide_metadata_sidecars',False))
         try:offset=int(request.args.get('offset',0))
         except (TypeError,ValueError):raise ValueError('Choose a valid offset') from None
@@ -67,11 +72,14 @@ def register(owner):
             # track) saved JSON on every filter, sort or page request. Use the
             # indexed total, but still reject a missing/archived source.
             record=db.execute('SELECT total,done,checked_at,state FROM file_health_scans WHERE source=?',(source,)).fetchone()
+            scope=source
+            if source.startswith('snapshot:'):
+                snapshot_index=db.execute('SELECT scope_key FROM snapshots WHERE id=?',(source[9:],)).fetchone()
+                if snapshot_index is None:
+                    raise ValueError('Choose an existing saved library snapshot')
+                scope=snapshot_index['scope_key'] or ''
             if record:
-                if source.startswith('snapshot:'):
-                    if not db.execute('SELECT 1 FROM snapshots WHERE id=?',(source[9:],)).fetchone():
-                        raise ValueError('Choose an existing saved library snapshot')
-                else:
+                if source.startswith('capture:'):
                     root=owner.DATA/'analyzers'/source[8:]
                     report=root/'report.json'
                     metadata=root/'comparison.json' if (root/'comparison.json').is_file() else root/'metadata.json'
@@ -97,7 +105,21 @@ def register(owner):
                 where+=' AND provider_checked=1 AND (providers & ?)<>0';params.append(1 if provider=='dropbox' else 2)
             elif provider=='other':where+=' AND provider_checked=1 AND providers=0'
             elif provider=='unknown':where+=' AND provider_checked=0'
-            if query:where+=' AND instr(search_text,?)>0';params.append(query)
+            catalog_match = """EXISTS (SELECT 1 FROM catalog_assignments a WHERE a.scope_key=?
+                AND a.provider='beatport' AND a.catalog_track_id=? AND a.track_id=file_health_records.track_id)"""
+            if library_id is not None:
+                where+=' AND track_id=?'
+                params.append(library_id)
+            elif beatport_id is not None:
+                where+=' AND '+catalog_match
+                params.extend((scope, beatport_id))
+            elif query:
+                if query.isascii() and query.isdigit():
+                    where+=' AND (instr(search_text,?)>0 OR '+catalog_match+')'
+                    params.extend((query, scope, query))
+                else:
+                    where+=' AND instr(search_text,?)>0'
+                    params.append(query)
             matched=db.execute('SELECT count(*) FROM file_health_records WHERE '+where,params).fetchone()[0]
             # Whitelisted clauses only: no SQL fragments from request values.
             # Reverse only the selected primary key; stable secondary keys
@@ -128,7 +150,10 @@ def register(owner):
             from cloud_file_evidence import cached_evidence
             cloud_rows,cloud_checks=cached_evidence(owner,source,[row['track_id'] for row in rows])
         else:cloud_rows={}
-        for row in rows:row['cloud_evidence']=cloud_rows.get(row['track_id'],[])
+        catalog=catalog_ids_for_tracks(saved,scope,[row['track_id'] for row in rows]) if rows else {}
+        for row in rows:
+            row['cloud_evidence']=cloud_rows.get(row['track_id'],[])
+            row['catalog_ids']=catalog.get(row['track_id'],{})
         response=jsonify(source=source,source_total=total_records,filtered_source_total=total_records-sidecars['excluded'],sidecars=sidecars,checked=observed,
                        unchecked=max(0,total_records-sidecars['excluded']-observed),scan_state=('partial' if record and record['state']=='running' and observed<total_records-sidecars['excluded'] else record['state']) if record else 'not_started',
                        scan_time=record['checked_at'] if record else None,

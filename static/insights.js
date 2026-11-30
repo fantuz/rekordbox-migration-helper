@@ -261,7 +261,7 @@ function insightTrackTable(rows,basis,separateKey){
     const analysis=track.analysed===true?'Analyzed':track.analysed===false?'Not marked analyzed':'Analysis unknown';
     return `<tr>
       <td><button class="insight-track-title text-button" data-insight-open="${esc(track.id)}">${esc(track.title || I18n.t('Untitled track'))}</button>${MetadataFlags.badges(track)}
-        <span class="insight-track-artist"><bdi>${esc(track.artist || I18n.t('Artist unavailable'))}</bdi>${trackIdentifier(track.id)}</span>
+        <span class="insight-track-artist"><bdi>${esc(track.artist || I18n.t('Artist unavailable'))}</bdi>${catalogTrackIdentifier(track.catalog_ids)}</span>
         ${showReason?`<small class="insight-reason">${esc(I18n.t(track.reason))}</small>`:''}</td>
       <td>${esc(track.genre || I18n.t('(blank tag)'))}<span class="insight-track-note">${esc(track.family)}</span></td>
       <td><span class="insight-play-value">${esc(insightValue(track.plays))}</span></td><td>${InlineRating.render(track.id,track.rating)}</td>

@@ -231,7 +231,7 @@ async function labLoadTracks() {
     const t={...item.original,...Object.fromEntries(Object.entries(item.overrides).map(([k,v])=>[k,v.value]))};
     return '<tr><td><div class="track-cell-line">'+TrackPlayback.button(snapshot,t.id)+
       '<strong class="track-cell-title" dir="auto">'+esc(t.title)+'</strong></div><div class="track-cell-meta">'+
-      trackIdentifier(t.id)+'</div></td><td><bdi>'+esc(t.artist)+'</bdi></td><td><div class="track-metadata-values"><bdi>'+
+      catalogTrackIdentifier(item.catalog_ids)+'</div></td><td><bdi>'+esc(t.artist)+'</bdi></td><td><div class="track-metadata-values"><bdi>'+
       esc(t.year || '—')+'</bdi>'+InlineRating.render(t.id,t.rating,snapshot)+'<bdi>'+esc(t.genre || I18n.t("Unknown"))+
       '</bdi></div></td><td><button class="button secondary" data-lab-edit="'+i+'">'+esc(I18n.t("Inspect / edit"))+
       (Object.keys(item.overrides).length?" "+I18n.t("· staged"):'')+'</button></td></tr>';
@@ -245,7 +245,7 @@ function labEdit(item) {
   labEdited=item;$('#lab-edit-form').hidden=false;
   $('#lab-edit-title').innerHTML='<span class="track-cell-line">'+TrackPlayback.button(labSnapshot(),item.original.id)+
     '<bdi class="track-cell-title">'+esc(item.original.title)+'</bdi></span><span class="track-cell-meta">'+
-    trackIdentifier(item.original.id)+'</span>';
+    catalogTrackIdentifier(item.catalog_ids)+'</span>';
   $('#lab-edit-fields').innerHTML=labInfo.fields.map(field=>{
     const edit=item.overrides[field],value=edit?edit.value:item.original[field];
     return '<label>'+esc(I18n.field(field))+'<input data-lab-field="'+field+'" '+(['rating','year'].includes(field)?'type="number" step="1" '+(field==='rating'?'min="0" max="5"':'min="1000" max="'+(new Date().getFullYear()+1)+'"'):'maxlength="255"')+' value="'+esc(value ?? '')+'" '+(!labUnlocked?'disabled':'')+("><small class=\"subtle\">"+esc(I18n.t("Captured:"))+" ")+esc(item.original[field] ?? I18n.t("Unknown"))+'</small>'+(edit?'<button class="text-button" type="button" data-lab-reset="'+field+'" '+(!labUnlocked?'disabled':'')+(">"+esc(I18n.t("Reset override"))+"</button>"):'')+'</label>';

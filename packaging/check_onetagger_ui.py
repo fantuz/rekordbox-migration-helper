@@ -179,7 +179,9 @@ def check_onetagger_ui(browser,base,store,root,output):
         assert not errors,errors
         from check_onetagger_results_ui import check_onetagger_results_ui
         results=check_onetagger_results_ui(browser,base,store,root,output)
-        return {'sidebar_enrich_entry':True,'standalone_view':True,'map_and_deep_link':True,'navigation_preserves_selection':True,'own_audio_folders':True,
+        from check_catalog_track_ui import check_catalog_track_ui
+        catalog=check_catalog_track_ui(browser,base,store,root,output)
+        return {'catalog_track_ids':catalog,'sidebar_enrich_entry':True,'standalone_view':True,'map_and_deep_link':True,'navigation_preserves_selection':True,'own_audio_folders':True,
                 'm3u_roundtrip':True,'original_references_preserved':True,'tag_rescan':True,'results_json_review':True,'results_workflow':results,
                 'explicit_field_selection':True,'snapshot_unchanged':True,'no_audio_writes':True,
                 'metadata_rendered_as_text':True,'selection_urls_encoded':True,'cli_consent_and_review_controls':True,'no_page_errors':True}

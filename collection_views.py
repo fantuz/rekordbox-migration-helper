@@ -12,6 +12,8 @@ from flask import jsonify, request
 from collection_sources import resolve, source_report
 from duplicate_evidence import EVIDENCE_KEYS, isrc_key, recorded_comparisons
 from history_browser import added_years
+from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
+from track_identity import beatport_filename_hint, beatport_id_query, library_id_query
 from workbench_store import Store
 from chart_views import collection_charts,hide_unknown
 import cloud_analysis
@@ -86,15 +88,26 @@ def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, p
             'scope': 'captured', 'note': 'Captured metadata; unknown fields stay unverified. Relationship counts cover the full source. Audio availability requires a local scan.'}
 
 
-DUPLICATE_BASES = ('path', 'metadata', 'isrc')
+DUPLICATE_BASES = ('path', 'metadata', 'isrc', 'catalog_id', 'filename_id')
 DUPLICATE_REVIEW_STATES = ('unreviewed', 'keep_separate', 'candidate')
 
 
-def duplicate_groups(snapshot, basis='path'):
+def duplicate_groups(snapshot, basis='path', catalog=None):
     if basis not in DUPLICATE_BASES:
         raise ValueError('Choose a supported duplicate grouping basis')
     buckets = defaultdict(list)
+    catalog = catalog or {}
     for t in snapshot['tracks']:
+        if basis == 'catalog_id':
+            for provider, record in catalog.get(t['id'], {}).items():
+                if record['track_id']:
+                    buckets[provider, record['track_id']].append(t)
+            continue
+        if basis == 'filename_id':
+            hint = beatport_filename_hint(t)
+            if hint:
+                buckets['beatport', hint].append(t)
+            continue
         if basis == 'path':
             key = path_key(t.get('current_path'))
         elif basis == 'isrc':
@@ -105,14 +118,40 @@ def duplicate_groups(snapshot, basis='path'):
         if key:
             buckets[key].append(t)
     result = []
-    for members in buckets.values():
+    for key, members in buckets.items():
         if len(members) < 2:
             continue
         members.sort(key=lambda t: t['id'])
-        identity = sha256((basis + '\0' + '\0'.join(t['id'] for t in members)).encode()).hexdigest()[:32]
+        parts = [basis]
+        evidence = None
+        if basis in ('catalog_id', 'filename_id'):
+            provider, track_id = key
+            parts.extend((provider, track_id))
+            evidence = {'provider': provider, 'track_id': track_id, 'confirmed': basis == 'catalog_id'}
+        parts.extend(t['id'] for t in members)
+        identity = sha256('\0'.join(parts).encode()).hexdigest()[:32]
         result.append({'id': identity, 'basis': basis, 'tracks': members, 'count': len(members),
-                       **recorded_comparisons(members)})
+                       'catalog_evidence': evidence, **recorded_comparisons(members)})
     return sorted(result, key=lambda g: (-g['count'], g['id']))
+
+
+def track_search(raw_query, catalog, fields, *, compare_isrc=False):
+    library_id = library_id_query(raw_query)
+    beatport_id = beatport_id_query(raw_query)
+    query = normalized(raw_query).replace('\\', '/')
+    identifier = isrc_key(query) if compare_isrc else None
+
+    def matches(track):
+        if library_id is not None:
+            return track['id'] == library_id
+        confirmed = catalog.get(track['id'], {}).get('beatport', {}).get('track_id')
+        if beatport_id is not None:
+            return bool(beatport_id and confirmed == beatport_id)
+        return (not query or query == confirmed
+                or bool(identifier and identifier == isrc_key(track.get('isrc')))
+                or query in normalized(' '.join(str(track.get(f) or '') for f in fields)).replace('\\', '/'))
+
+    return matches
 
 
 def duplicate_review_keys(source, scope):
@@ -182,6 +221,17 @@ def register(owner):
 
     def cloud_context():return cloud_analysis.context(owner,request.args.get('source',''))
     def cloud_signature():return cloud_analysis.signature(cloud_context())
+    def catalog_signature():
+        key = request.args.get('source', '')
+        saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
+        if key.startswith('snapshot:'):
+            with saved.connection() as db:
+                row = db.execute('SELECT scope_key FROM snapshots WHERE id=?', (key[9:],)).fetchone()
+            key = row['scope_key'] or '' if row else ''
+        return ['catalog-identities-v1', cloud_signature(), catalog_id_revision(saved, key)]
+    def catalog_lookup(snapshot, track_ids=None):
+        return catalog_ids_for_tracks(Store(owner.DATA / 'workbench-sidecar.sqlite3'),
+                                      snapshot.get('scope_key') or '', track_ids)
     def statistics_signature():
         return ['storage-formats-and-coverage-v1', cloud_signature(),
                 collection_storage.observation_signature(owner, request.args.get('source',''))]
@@ -200,7 +250,7 @@ def register(owner):
             cloud_context(), request.args.get('hide_metadata_sidecars',False), owner=owner, source=key))
 
     @app.get('/api/collection/duplicates')
-    @cached_collection(owner,vary=cloud_signature)
+    @cached_collection(owner,vary=catalog_signature)
     def collection_duplicates():
         from track_flags import flags,checked_flag,FLAGS
         flag = checked_flag(request.args.get('flag', ''))
@@ -211,16 +261,15 @@ def register(owner):
         if review_filter and review_filter not in DUPLICATE_REVIEW_STATES:
             raise ValueError('Choose a supported review status')
         key, snapshot = source()
-        original_groups = duplicate_groups(snapshot, request.args.get('basis', 'path'))
+        basis = request.args.get('basis', 'path')
+        query = request.args.get('q', '')
+        catalog = catalog_lookup(snapshot) if query or basis == 'catalog_id' else {}
+        original_groups = duplicate_groups(snapshot, basis, catalog)
         groups,sidecars = sidecar_groups(original_groups,request.args.get('hide_metadata_sidecars',False))
         provider=cloud_analysis.checked_provider(request.args.get('provider','all'));configuration=cloud_context()
         def provider_match(track):return cloud_analysis.matches(cloud_analysis.classify(track,configuration),provider)
-        query = normalized(request.args.get('q', ''))
-        identifier = isrc_key(query)
-        def matches(track):
-            return (not query or bool(identifier and identifier == isrc_key(track.get('isrc')))
-                    or query in normalized(' '.join(str(track.get(field) or '') for field in (
-                        'id', 'title', 'artist', 'album', 'isrc', 'current_path', 'original_path', 'analysis_path'))))
+        matches = track_search(query, catalog, (
+            'id', 'title', 'artist', 'album', 'isrc', 'current_path', 'original_path', 'analysis_path'), compare_isrc=True)
         saved = reviews(key,snapshot)
         rows = []
         for group in groups:
@@ -233,7 +282,7 @@ def register(owner):
             rows.append({'id': group['id'], 'basis': group['basis'], 'count': group['count'],
                          'duration_spread': group['duration_spread'], 'evidence': group['evidence'],
                          'title': tracks[0].get('title'), 'artist': tracks[0].get('artist'),
-                         'review': review, 'flags': sorted({f for t in tracks for f in flags(t)})})
+                         'catalog_evidence': group['catalog_evidence'], 'review': review, 'flags': sorted({f for t in tracks for f in flags(t)})})
         flag_counts={key:sum(key in r['flags'] for r in rows) for key in FLAGS}
         if flag:rows=[r for r in rows if flag in r['flags']]
         sorting = request.args.get('sort', 'count')
@@ -246,15 +295,21 @@ def register(owner):
                        note='Candidates only. Paths and matching tags do not prove identical audio; versions, durations and cues need review. No merge or source write is performed.')
 
     @app.get('/api/collection/duplicates/<identity>')
-    @cached_collection(owner,vary=cloud_signature)
+    @cached_collection(owner,vary=catalog_signature)
     def collection_duplicate(identity):
         key, snapshot = source()
-        groups,sidecars=sidecar_groups(duplicate_groups(snapshot,request.args.get('basis','path')),request.args.get('hide_metadata_sidecars',False))
+        basis = request.args.get('basis', 'path')
+        groups,sidecars=sidecar_groups(duplicate_groups(snapshot,basis,catalog_lookup(snapshot) if basis=='catalog_id' else None),request.args.get('hide_metadata_sidecars',False))
         group = next((g for g in groups if g['id'] == identity), None)
         if group is None:
             raise ValueError('This candidate group is no longer available')
         from track_flags import flags
-        return jsonify(source=key, sidecars=sidecars,id=identity, count=group['count'], review=reviews(key,snapshot).get(identity, 'unreviewed'), **page([{**t,'flags':flags(t)} for t in group['tracks']]))
+        result = page(group['tracks'])
+        catalog = catalog_lookup(snapshot, [t['id'] for t in result['rows']])
+        result['rows'] = [{**t, 'flags': flags(t), 'catalog_ids': catalog.get(t['id'], {})} for t in result['rows']]
+        return jsonify(source=key, sidecars=sidecars, id=identity, count=group['count'],
+                       catalog_evidence=group['catalog_evidence'],
+                       review=reviews(key,snapshot).get(identity, 'unreviewed'), **result)
 
     @app.post('/api/collection/duplicates/<identity>/review')
     def review_duplicate(identity):
@@ -266,7 +321,9 @@ def register(owner):
         if status not in DUPLICATE_REVIEW_STATES:
             raise ValueError('Choose a supported review status')
         snapshot = resolve(owner, key)
-        if not any(g['id'] == identity for g in duplicate_groups(snapshot, b.get('basis', 'path'))):
+        basis = b.get('basis', 'path')
+        catalog = catalog_lookup(snapshot) if basis == 'catalog_id' else None
+        if not any(g['id'] == identity for g in duplicate_groups(snapshot, basis, catalog)):
             raise ValueError('This candidate group is no longer available')
         with owner.lock:
             store = Store(owner.DATA / 'workbench-sidecar.sqlite3')
@@ -277,7 +334,7 @@ def register(owner):
         return jsonify(saved=True, source_writes=False)
 
     @app.get('/api/collection/references')
-    @cached_collection(owner, vary=lambda: ['reference-groups-v2', cloud_signature()])
+    @cached_collection(owner, vary=lambda: ['reference-groups-v2', catalog_signature()])
     def collection_references():
         from reference_views import group_references, reference_rows
 
@@ -290,11 +347,10 @@ def register(owner):
         selected_key = shortcut or request.args.get('key', '')
         if selected_key:
             selected_key = key_notation.selected_group(selected_key)
-        query = normalized('' if shortcut else raw_query).replace('\\', '/')
-        fields = ('id', 'title', 'artist', 'current_path', 'original_path', 'analysis_path', 'xml_location')
-
-        def search(track):
-            return not query or query in normalized(' '.join(str(track.get(field) or '') for field in fields)).replace('\\', '/')
+        search_query = '' if shortcut else raw_query
+        catalog = catalog_lookup(snapshot) if search_query else None
+        search = track_search(search_query, catalog or {},
+                              ('id', 'title', 'artist', 'current_path', 'original_path', 'analysis_path', 'xml_location'))
 
         rows, counts, sidecars, cloud, key_counts = reference_rows(
             snapshot, search, mode, grouping, request.args.get('provider', 'all'),
@@ -303,7 +359,11 @@ def register(owner):
         sorting = request.args.get('sort', 'title')
         direction = request.args.get('direction', 'asc')
         rows = group_references(sort_collection_rows(rows, 'references', sorting, direction), grouping)
-        return jsonify(source=key, **page(rows), sidecars=sidecars, sort=sorting, direction=direction,
+        result = page(rows)
+        if catalog is None:
+            catalog = catalog_lookup(snapshot, [row['id'] for row in result['rows']])
+        result['rows'] = [{**row, 'catalog_ids': catalog.get(row['id'], {})} for row in result['rows']]
+        return jsonify(source=key, **result, sidecars=sidecars, sort=sorting, direction=direction,
                        mode=mode, group_by=grouping, counts=counts, tracks=len(rows),
                        key=selected_key, key_counts=key_counts, key_query=bool(shortcut),
                        source_tracks=len(snapshot['tracks']), cloud=cloud,

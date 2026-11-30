@@ -8,6 +8,7 @@ import os
 from threading import Event,RLock
 
 from flask import abort,jsonify,request
+from werkzeug.exceptions import Conflict
 from file_health import local_request
 from engine import open_master
 from workbench_store import Store,encoded,now
@@ -22,6 +23,11 @@ from stems_eligibility import context as stems_context
 from stems_formats import REPORT_FILTERS
 from result_order import ordered,page_result,scan_statuses,with_status,TRACK_FIELDS
 from history_browser import list_history,history_session
+from audio_paths import mappings_for
+from onetagger_catalog_ids import catalog_ids,catalog_ids_for_tracks
+from onetagger_catalog_tags import read_catalog_ids
+from track_identity import beatport_filename_hint,library_id_query
+from track_playback import available_audio
 from metadata_overrides import FIELDS,FREE_FIELDS,comparable,baseline,validate
 from track_tags import editable_colour,snapshot_colour_support
 from musicbrainz_pilot import MusicBrainzClient,RateGate,SPEEDS,create_batch,batch_record,run_batch,target_options
@@ -175,14 +181,22 @@ def register(owner):
 
     @app.get('/api/lab/tracks')
     def lab_tracks():
-        s=store().snapshot(request.args.get('snapshot',''));state=store().edit_state(s['scope_key']);edits=state['overrides'];query=request.args.get('q','').casefold()
-        tracks=[t for t in s['tracks'] if not query or query in (' '.join(str(t.get(f) or '') for f in ('id','title','artist','album','genre'))).casefold()]
-        statuses=scan_statuses(store(),s)
+        saved=store();s=saved.snapshot(request.args.get('snapshot',''));state=saved.edit_state(s['scope_key']);edits=state['overrides']
+        query=request.args.get('q','').strip().casefold();library_id=library_id_query(query)
+        assignments=catalog_ids(saved,s)
+        if library_id is not None:
+            tracks=[t for t in s['tracks'] if str(t['id']).casefold()==library_id]
+        else:
+            tracks=[t for t in s['tracks'] if not query or query in ' '.join(
+                str(value or '') for value in (t['id'],t.get('title'),t.get('artist'),t.get('album'),t.get('genre'),
+                                               assignments.get(t['id'],{}).get('beatport',{}).get('track_id'))).casefold()]
+        statuses=scan_statuses(saved,s)
         effective=[{**t,**{f:v['value'] for f,v in edits.get(t['id'],{}).items()},'file_status':statuses.get(t['id'])} for t in tracks]
         order=ordered(effective,request.args.get('sort',''),request.args.get('direction','asc'),TRACK_FIELDS)
         by_id={t['id']:t for t in tracks};tracks=[by_id[t['id']] for t in order]
         offset=max(0,int(request.args.get('offset',0)))
-        return jsonify(sort_scope='collection',edit_revision=state['edit_revision'],rows=[{'edit_revision':state['edit_revision'],'file_status':statuses.get(t['id']),'original':{f:t.get(f) for f in ('id',*FIELDS)},'overrides':edits.get(t['id'],{})} for t in tracks[offset:offset+30]],
+        return jsonify(sort_scope='collection',edit_revision=state['edit_revision'],rows=[{'edit_revision':state['edit_revision'],'file_status':statuses.get(t['id']),'original':{f:t.get(f) for f in ('id',*FIELDS)},'overrides':edits.get(t['id'],{}),
+                       'catalog_ids':assignments.get(t['id'],{})} for t in tracks[offset:offset+30]],
                        total=len(tracks),offset=offset,unlocked=s['scope_key'] in edit_unlocked,scope=s['scope_key'],override_fields=sum(len(v) for v in edits.values()))
 
     @app.get('/api/lab/history')
@@ -227,13 +241,21 @@ def register(owner):
 
     @app.get('/api/lab/track')
     def lab_track_detail():
-        s=store().snapshot(request.args.get('snapshot',''));identity=request.args.get('track_id','')
+        saved=store();s=saved.snapshot(request.args.get('snapshot',''));identity=request.args.get('track_id','')
         t=next((t for t in s['tracks'] if t['id']==identity),None)
         if t is None:raise ValueError('Choose a track in this snapshot')
         fields=('id',*FIELDS,'bpm','duration','tonality','color_name','color_hex','color_status','color_basis','play_count','manual_cues','auto_cues','analysed')
         support=snapshot_colour_support(s);original={f:t.get(f) for f in fields};original['colour']=editable_colour(t)
-        state=store().edit_state(s['scope_key'])
+        state=saved.edit_state(s['scope_key'])
+        assignments=catalog_ids_for_tracks(saved,s['scope_key'],[identity]).get(identity,{})
+        file_catalog_ids={}
+        if not assignments and local_request():
+            path=available_audio(t,mappings_for(saved,s))
+            if path and path.suffix.casefold()=='.mp3':
+                try:file_catalog_ids=read_catalog_ids(path)
+                except (OSError,ValueError,Conflict):pass
         return jsonify(original=original,native_evidence=t.get('native_evidence'),edit_revision=state['edit_revision'],overrides=state['overrides'].get(identity,{}),
+                       catalog_ids=assignments,file_catalog_ids=file_catalog_ids,catalog_hint=beatport_filename_hint(t),
                        editable_fields=[f for f in FIELDS if f not in FREE_FIELDS],unlocked=s['scope_key'] in edit_unlocked,
                        scope=s['scope_key'],comment_captured=t.get('comment') is not None,
                        snapshot_label=s.get('label','Library snapshot'),colour_palette=support['palette'],

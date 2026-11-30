@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 from ui_navigation import select_collection, open_collection_picker
+from onetagger_catalog_ids import save_catalog_ids
 
 
 def fake_player_environment(root):
@@ -35,7 +36,9 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
     sid=store.save_snapshot({'scope_key':'synthetic:display-flows','source_kind':'Synthetic UI fixture','tracks':tracks,
                              'playlists':[],'histories':[{'id':'demo','name':'Invented session','entries':[{'track_id':'display-0','position':1},{'track_id':'display-1','position':2}]}],
                              'capabilities':{'history_details':True,'history_order':True}},'Invented display workflows')['id']
-    before=deepcopy(store.snapshot(sid));page_context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
+    before=deepcopy(store.snapshot(sid))
+    save_catalog_ids(store, before, 'display-0', 'beatport', '12457899', '5432100', 0)
+    page_context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
     page_context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.removeItem('library-workbench.display.v1')")
     page=page_context.new_page();errors=[];requests=[];page.on('pageerror',lambda error:errors.append(str(error)))
     page.on('request',lambda request:requests.append({'url':request.url,'method':request.method,'body':request.post_data_json if request.method=='POST' and '/api/playback/' in request.url else None}))
@@ -181,10 +184,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
             assert all(item['weight']>=700 and item['contrast']>=4.5 for item in palette), (theme,palette)
         page.select_option('#theme','light')
         page.locator('#tonal-tracks [data-insight-open="display-0"]').click();page.wait_for_selector('#track-detail-dialog[open]')
-        detail_id=page.locator('#track-detail-metadata .track-id')
-        expect(detail_id).to_have_text('display-0')
-        expect(detail_id).to_have_attribute('dir','ltr')
-        expect(detail_id.locator('xpath=../..')).to_contain_text('Track ID')
+        expect(page.locator('#track-detail-metadata')).not_to_contain_text('display-0')
         detail_key = page.locator('#track-key-value .musical-key-badge')
         expect(detail_key).to_have_text('1m')
         expect(detail_key).to_have_attribute('data-key-wheel','8')
@@ -221,9 +221,23 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         expect(page.locator('#file-health-results tbody tr')).to_have_count(2)
         expect(page.locator('#file-health-results')).to_contain_text('Not available locally')
         health_track=page.locator('#file-health-results [data-file-track="display-0"]')
-        track_id=health_track.locator('.track-cell-meta .track-id')
-        expect(track_id).to_have_text('display-0')
+        track_id=health_track.locator('.track-cell-meta .catalog-track-id')
+        expect(track_id).to_have_text('Beatport · 12457899')
+        expect(track_id).to_have_attribute('dir','ltr')
+        expect(health_track).not_to_contain_text('display-0')
+        expect(page.locator('#file-health-results [data-file-track="display-1"] .catalog-track-id')).to_have_count(0)
         assert track_id.bounding_box()['y'] > health_track.locator('.track-cell-title').bounding_box()['y']
+        health_track.locator('[data-file-health-open]').click()
+        expect(page.locator('#track-detail-dialog')).to_be_visible()
+        page.locator('#track-detail-dialog .close-dialog').click()
+        search = page.locator('#file-health-search')
+        search.fill('library-id:display-0')
+        search.press('Enter')
+        expect(page.locator('#file-health-results tbody tr')).to_have_count(1)
+        expect(health_track).to_be_visible()
+        search.fill('')
+        search.press('Enter')
+        expect(page.locator('#file-health-results tbody tr')).to_have_count(2)
         assert not opener_log.exists()
         page.screenshot(path=str(output/'cloud-file-health-filters.png'))
         play=page.locator('#file-health-results [data-play-track="display-0"]')

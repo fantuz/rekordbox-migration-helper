@@ -201,9 +201,27 @@ def register(owner,unlocked):
             raise Conflict('Wait until the OneTagger operation finishes before changing the executable')
         try:
             saved=store();path=value['path'].strip()
-            saved.set_setting(CLI_PATH_KEY,str(onetagger_cli.resolve_cli_path(path)) if path else None)
+            executable=onetagger_cli.resolve_cli_path(path,allowed_roots=onetagger_cli.cli_installation_roots(owner.DATA)) if path else None
+            saved.set_setting(CLI_PATH_KEY,str(executable) if executable else None)
             return jsonify(**cli_options(saved))
         finally:cli_gate.release()
+
+
+    @owner.app.post('/api/onetagger/catalog-lookup',endpoint='onetagger_catalog_lookup')
+    def catalog_lookup():
+        value=body()
+        if set(value)!={'snapshot','track_id','catalog_track_id'}:
+            raise ValueError('Choose a library track and a Beatport track ID')
+        saved=store();snapshot=saved.snapshot(value['snapshot'])
+        if not any(t['id']==value['track_id'] for t in snapshot['tracks']):
+            raise ValueError('Choose a track in this snapshot')
+        if not cli_gate.acquire(blocking=False):
+            raise Conflict('Wait until the current OneTagger operation finishes')
+        try:
+            candidate=onetagger_cli.run_catalog_lookup(value['catalog_track_id'],cli_path=saved.setting(CLI_PATH_KEY))
+            return jsonify(candidate=candidate)
+        finally:
+            cli_gate.release()
 
     @owner.app.get('/api/onetagger',endpoint='onetagger_selections')
     def selections():
@@ -554,5 +572,8 @@ def register(owner,unlocked):
 
     from onetagger_write_routes import register_writeback
     register_writeback(owner,store,record,context,path_for,body,copy_path,cli_gate)
+
+    from onetagger_catalog_routes import register_catalog_ids
+    register_catalog_ids(owner,store,body,cli_gate)
 
 

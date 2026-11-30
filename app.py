@@ -32,6 +32,9 @@ from cloud_progress import CloudProgress
 import localization
 import documentation
 from workspace_safety import transaction
+from onetagger_catalog_ids import catalog_ids_for_tracks
+from track_identity import library_id_query
+from workbench_store import Store
 
 ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT.parent
@@ -681,7 +684,11 @@ def in_scope(session,row,values,include_evidence=True):
     requested=requested.split(",") if isinstance(requested,str) else requested
     if include_evidence and any(key and not row["evidence"].get(key,False) for key in requested):
         return False
-    query=str(values.get("q","")).casefold()
+    raw_query=values.get("q","")
+    library_id=library_id_query(raw_query)
+    if library_id is not None:
+        return library_id in (row["a"],row["b"])
+    query=str(raw_query).casefold()
     return not query or query in (row["title"]+" "+row["artist"]+" "+row["id"]).casefold()
 
 
@@ -691,12 +698,19 @@ def pairs():
     return jsonify(page(current(),request.args,in_scope,media_evidence))
 
 
+def session_catalog_rows(session, rows):
+    saved=Store(DATA/'workbench-sidecar.sqlite3')
+    catalog=catalog_ids_for_tracks(saved, 'session:'+session['id'], [row['track_id'] for row in rows])
+    return [{**row, 'catalog_ids': catalog.get(row['track_id'], {})} for row in rows]
+
+
 @app.get("/api/pair/<pair_id>")
 def detail(pair_id):
     session=current()
     if pair_id not in session["catalog"].pairs:
         return jsonify(error="Pair not found"),404
     value=session["catalog"].detail(pair_id)
+    value["tracks"]=session_catalog_rows(session, value["tracks"])
     value["group_note"]=session.get("held_pairs",{}).get(pair_id)
     value["media_verification"]=session.get("media_verifications",{}).get(pair_id)
     return jsonify(**value,decision=session["decisions"].get(pair_id))
@@ -1135,7 +1149,8 @@ def group_details():
         raise ValueError("Unknown recording group")
     keeper=ids[0]
     for i in ids[1:]:keeper=cat.preferred({"a":keeper,"b":i})[0]
-    return jsonify(keeper=keeper,tracks=[{**cat.tracks[i],"cue_summary":cat.cue_summary(i)} for i in ids])
+    tracks=[{**cat.tracks[i],"cue_summary":cat.cue_summary(i)} for i in ids]
+    return jsonify(keeper=keeper,tracks=session_catalog_rows(session,tracks))
 
 
 @app.post("/api/inventory/scan")

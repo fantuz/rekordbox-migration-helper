@@ -7,9 +7,11 @@ import re
 import stat
 import subprocess
 import sys
+from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Thread
 from time import monotonic
 
+from onetagger_catalog_ids import catalog_id
 from onetagger_results import MAX_BYTES, decode_report, validate_report
 
 
@@ -56,7 +58,26 @@ def _executable(path):
     return None
 
 
-def resolve_cli_path(value: str) -> Path:
+def cli_installation_roots(data):
+    """Trusted local roots for executable selection through the browser."""
+    roots = [data, Path.home()]
+    if sys.platform == 'win32':
+        roots.extend(Path(os.environ[name]) for name in ('ProgramFiles', 'ProgramFiles(x86)') if os.environ.get(name))
+    else:
+        roots.extend(Path(name) for name in ('/Applications', '/opt', '/usr'))
+    return tuple(root for root in roots if _local_path(root) and root.parent != root)
+
+
+def _within_cli_roots(path, roots):
+    canonical = os.path.realpath(path)
+    for root in roots:
+        base = os.path.join(os.path.realpath(root), '')
+        if canonical.startswith(base):
+            return Path(canonical)
+    raise ValueError('Choose a OneTagger installation in your home, application, or Workbench folders')
+
+
+def resolve_cli_path(value: str, *, allowed_roots=None) -> Path:
     """Find the native CLI at the selected location or beside the desktop app."""
     if not isinstance(value, str) or not 1 <= len(value) <= 4096 or any(ord(c) < 32 for c in value):
         raise ValueError('Enter an absolute local path to OneTagger CLI')
@@ -66,6 +87,8 @@ def resolve_cli_path(value: str) -> Path:
     path = Path(value)
     if not _local_path(path):
         raise ValueError('Enter an absolute local path to OneTagger CLI')
+    if allowed_roots is not None:
+        path = _within_cli_roots(path, allowed_roots)
     try:
         if path.is_dir():
             candidates = _cli_candidates(path)
@@ -86,6 +109,13 @@ def resolve_cli_path(value: str) -> Path:
     except (OSError, ValueError):
         candidates = []
     for candidate in candidates:
+        if allowed_roots is not None:
+            if not _local_path(candidate):
+                continue
+            try:
+                candidate = _within_cli_roots(candidate, allowed_roots)
+            except ValueError:
+                continue
         found = _executable(candidate)
         if found is not None:
             return found
@@ -124,13 +154,14 @@ def cli_status(configured_path=None):
             'error': 'The saved OneTagger CLI is unavailable. Select the CLI again.' if configured_path and not available else None}
 
 
-def _run(executable, arguments, directory, progress, timeout, *, tail=False):
+def _run(executable, arguments, directory, progress, timeout, *, tail=False, stdin=subprocess.DEVNULL,
+         failure='OneTagger could not complete the run. Check that the installed CLI supports selection reports.'):
     """Drain the child's pipe into bounded memory while polling cancellation."""
     progress()
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0
     try:
         process = subprocess.Popen([str(executable), *arguments], cwd=directory, shell=False,
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stdin=stdin, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, creationflags=flags,
                                    umask=0o077 if os.name == 'posix' else -1)
     except OSError:
@@ -172,7 +203,7 @@ def _run(executable, arguments, directory, progress, timeout, *, tail=False):
         progress()
         reader.join(timeout=2)
         if process.returncode != 0:
-            raise ValueError('OneTagger could not complete the run. Check that the installed CLI supports selection reports.')
+            raise ValueError(failure)
         if reader.is_alive() or read_failed or overflow:
             raise ValueError('Could not read a complete OneTagger CLI response')
         return bytes(output)
@@ -192,6 +223,47 @@ def _run(executable, arguments, directory, progress, timeout, *, tail=False):
                 process.wait()
         if reader.is_alive():
             reader.join(timeout=2)
+
+
+def run_catalog_lookup(catalog_track_id, *, cli_path=None):
+    """Fetch catalog evidence for one explicit ID without opening an audio file."""
+    catalog_track_id = catalog_id(catalog_track_id)
+    token = os.environ.get('ONETAGGER_BEATPORT_TOKEN', '')
+    if not (0 < len(token) <= 8192 and all(32 < ord(ch) < 127 for ch in token)):
+        raise ValueError('Configure approved Beatport API access in OneTagger before looking up a track')
+    executable = cli_executable(cli_path)
+    if executable is None:
+        raise ValueError('Select the OneTagger CLI in OneTagger enrichment first')
+
+    failure = 'Beatport lookup failed. Check your approved access and use OneTagger 2.6.1 or newer.'
+    with TemporaryDirectory(prefix='workbench-onetagger-lookup-') as directory:
+        with TemporaryFile(dir=directory) as payload:
+            payload.write(json.dumps({'track_id': catalog_track_id}).encode('utf-8'))
+            payload.seek(0)
+            output = _run(executable, ['lookup', '--json', '--provider', 'beatport'], directory,
+                          lambda: None, 30, stdin=payload, failure=failure)
+    try:
+        reply = decode_report(output)
+    except ValueError:
+        raise ValueError('OneTagger returned invalid catalog evidence') from None
+    if not isinstance(reply, dict) or reply.get('schema') != 2 or reply.get('provider') != 'Beatport':
+        raise ValueError('OneTagger returned unsupported catalog evidence')
+    candidates = reply.get('candidates')
+    if reply.get('status') in ('no_match', 'ambiguous') and candidates == []:
+        return None
+    if reply.get('status') != 'matched' or not isinstance(candidates, list) or len(candidates) != 1:
+        raise ValueError('OneTagger did not return a unique Beatport track')
+    candidate = candidates[0]
+    if not isinstance(candidate, dict) or candidate.get('track_id') != catalog_track_id:
+        raise ValueError('OneTagger returned a different Beatport track ID')
+    try:
+        release_id = catalog_id(candidate.get('release_id'))
+    except ValueError:
+        raise ValueError('OneTagger did not verify a Beatport release ID') from None
+    artist, title = candidate.get('artist'), candidate.get('title')
+    if not all(isinstance(value, str) and value.strip() and len(value) <= 512 for value in (artist, title)):
+        raise ValueError('OneTagger returned incomplete track evidence')
+    return {'track_id': catalog_track_id, 'release_id': release_id, 'artist': artist, 'title': title}
 
 
 def _report_roots():

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import app as application
+from onetagger_catalog_ids import save_catalog_ids
 from workbench_store import Store
 
 
@@ -81,6 +82,19 @@ class FileHealthTests(unittest.TestCase):
         with self.store.connection() as db:
             db.execute('DELETE FROM snapshots WHERE id=?',(self.source[9:],))
         self.assertEqual(self.query().status_code,400)
+
+    def test_exact_library_and_provider_catalog_ids_use_saved_scan(self):
+        self.scan()
+        snapshot = self.store.snapshot(self.source[9:])
+        save_catalog_ids(self.store, snapshot, 'playable', 'beatport', '12345678', '7654321', 0)
+        with patch('file_health.resolve', side_effect=AssertionError('unexpected JSON reload')):
+            row = self.query(q='library-id:playable').json['rows'][0]
+            self.assertEqual(row['track_id'], 'playable')
+            self.assertEqual(row['catalog_ids']['beatport']['track_id'], '12345678')
+            self.assertEqual(self.query(q='library-id:playab').json['total'], 0)
+            for wanted in ('beatport:12345678', '12345678'):
+                self.assertEqual([r['track_id'] for r in self.query(q=wanted).json['rows']], ['playable'])
+            self.assertEqual(self.query(q='beatport:1234567').json['total'], 0)
 
     def test_cloud_location_sort_keeps_unclassified_records_last(self):
         self.assertEqual(self.scan().status_code,200)

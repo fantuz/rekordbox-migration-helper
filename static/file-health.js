@@ -75,14 +75,16 @@ window.FileHealth=(()=>{
       const location=providers?'<div class="cloud-provider-list">'+providers+'</div><small class="subtle">'+esc(evidence)+'</small>':esc(label(t.provider_checked?'No cloud match':'Not classified'));
       const cloudState=t.cloud_state==='online_only'?'Online-only placeholder':t.cloud_state==='not_local'?'Not available locally':'';
       const state=cloudState?'<span class="file-status file-status-cloud">'+esc(label(cloudState))+'</span>':statusBadge(t.status);
+      const name='<button type="button" class="text-button track-cell-title" dir="auto" data-file-health-open="'+esc(t.track_id)+'">'+esc(t.title||label('Untitled'))+'</button>';
       const metadata=(t.filename?'<bdi class="file-health-filename">'+esc(t.filename)+'</bdi>':'')+(t.logical_size!==null&&t.logical_size!==undefined?'<span>'+esc(bytes(t.logical_size))+'</span>':'');
       return '<tr data-file-track="'+esc(t.track_id)+'"><td>'+esc(t.artist||'—')+'</td><td><div class="track-cell-line">'+playback+
-        '<strong class="track-cell-title" dir="auto">'+esc(t.title||label('Untitled'))+'</strong></div>'+
-        '<div class="track-cell-meta">'+trackIdentifier(t.track_id)+metadata+'</div></td><td>'+location+'</td><td data-local-access="'+esc(t.status)+'">'+esc(playable)+'</td><td data-cloud-presence="" data-sort-value="'+esc(cloudPresenceRank(t))+'">'+cloudPresence(t)+'</td><td>'+state+'</td><td>'+esc(when)+'</td></tr>';
+        name+'</div><div class="track-cell-meta">'+catalogTrackIdentifier(t.catalog_ids)+metadata+'</div></td><td>'+location+'</td><td data-local-access="'+esc(t.status)+'">'+esc(playable)+'</td><td data-cloud-presence="" data-sort-value="'+esc(cloudPresenceRank(t))+'">'+cloudPresence(t)+'</td><td>'+state+'</td><td>'+esc(when)+'</td></tr>';
     }).join('');
     node('results').innerHTML='<div class="native-table"><table data-sort-scope="server"><thead><tr>'+heads+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
     for(const button of node('results').querySelectorAll('[data-file-health-sort] button'))
       button.onclick=()=>{const next=button.dataset.fileHealthSort;direction=next===sort&&direction==='asc'?'desc':'asc';sort=next;offset=0;void loadResults();};
+    for(const button of node('results').querySelectorAll('[data-file-health-open]'))
+      button.onclick=wrap(()=>openTrackDetailsFromSource(data.source,button.dataset.fileHealthOpen));
     for(const button of node('results').querySelectorAll('[data-file-cloud-view]'))button.onclick=()=>openCloud(button.dataset.fileCloudView);
     node('prev').disabled=!offset;
     node('next').disabled=offset+50>=data.total;
@@ -155,6 +157,7 @@ window.FileHealth=(()=>{
   const display=document.createElement('div');display.innerHTML=DisplayPreferences.controls({keys:false,unknown:false,sidecars:true});node('find').before(display);DisplayPreferences.sync();
   window.addEventListener('workbench-language',()=>{if(!node('results').closest('.view').hidden)void loadResults();});
   window.addEventListener('workbench-display-preferences',()=>{if(!node('results').closest('.view').hidden){offset=0;void loadResults();}});
+  window.addEventListener('workbench-catalog-ids-saved',()=>{if(!node('results').closest('.view').hidden)void loadResults();});
   window.addEventListener('workbench-audio-paths',()=>{if(!node('results').closest('.view').hidden)void loadResults();});
   window.addEventListener('workbench-cloud-evidence',event=>{if(event.detail?.source===chosen()&&!node('results').closest('.view').hidden)void loadResults();});
   for(const button of document.querySelectorAll('#view-file-health [data-view]'))
