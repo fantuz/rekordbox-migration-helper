@@ -13,6 +13,7 @@ import cloud_attachments
 import cloud_setup
 import dropbox_files
 import google_drive_files
+from dropbox_http import DropboxError
 from workbench_store import Store
 
 
@@ -91,6 +92,19 @@ class CloudSetupTests(unittest.TestCase):
 
     def attach(self,preview,**fields):
         return self.post('attach',preview_token=preview['preview_token'],confirm=True,**fields)
+
+    def mock_dropbox_audio_metadata(self):
+        provider=self.clients['dropbox'].rpc
+        original=provider.side_effect
+        def rpc(route,payload,**kwargs):
+            if route=='files/get_metadata' and payload['path']!='/Music':
+                expected=payload['path'].lower()
+                for entry in self.dropbox_entries:
+                    if entry['path_lower']==expected:return deepcopy(entry)
+                raise DropboxError(status=409,tag='not_found')
+            return original(route,payload,**kwargs)
+        provider.side_effect=rpc
+        return provider
 
     def test_selected_cache_outside_desktop_root_preview_does_not_attach_or_read_audio(self):
         with patch.object(Path,'open',side_effect=AssertionError('Audio opened')):
@@ -353,6 +367,61 @@ class CloudSetupTests(unittest.TestCase):
         self.assertEqual(result['unmapped'], 1)
         self.assertFalse(result['complete'])
         self.assertIsNone(result['preview_token'])
+
+    def test_dropbox_verifies_a_prefix_using_tracks_after_the_sampler_rows(self):
+        prefix='/contents_123456'
+        tracks=[{'id':f'demo-{i}','current_path':f'{prefix}/unknownartist/unknownalbum/demo-{i}.wav'} for i in range(6)]
+        self.dropbox_entries=[]
+        for i in range(18):
+            track=f'/Album/Cloud track {i}.mp3'
+            tracks.append({'id':f'music-{i}','title':f'Cloud track {i}','current_path':prefix+track})
+            self.dropbox_entries.append({'.tag':'file','id':f'id:music-{i}','rev':'abc123','size':12,
+                                         'path_lower':('/Music'+track).lower()})
+        saved=self.saved.save_snapshot({'scope_key':'invented:dropbox-prefix-sample','tracks':tracks,'playlists':[]},
+                                       'Native references with leading sampler rows')
+        source='snapshot:'+saved['id']
+        provider=self.mock_dropbox_audio_metadata()
+        result=self.preview(source=source,recorded_root='',namespace='808')
+        self.assertEqual(result['unmapped'],24)
+        self.assertTrue(any(row['track_id'].startswith('music-') and row['status']=='unmapped' for row in result['examples']))
+        self.assertEqual(result['recommended_recorded_root'],prefix)
+        self.assertEqual(result['recorded_root_evidence'],{'status':'matched','checked':12,'matched':4})
+        self.assertIsNone(result['preview_token'])
+        self.assertIsNone(self.saved.setting('dropbox_mapping'))
+        self.assertTrue(all(call.args[0]=='files/get_metadata' and call.args[1]['path'].startswith('/Music') and
+                            call.kwargs['path_root']=={'.tag':'namespace_id','namespace_id':'808'}
+                            for call in provider.call_args_list))
+        self.assertEqual(self.attach(result).status_code,400)
+
+        matched=self.preview(source=source,recorded_root=result['recommended_recorded_root'],namespace='808')
+        self.assertEqual(matched['matched'],18)
+        self.assertTrue(matched['attachable'])
+        self.assertEqual(self.attach(matched).status_code,200)
+
+    def test_verified_root_attachment_only_maps_native_dropbox_references(self):
+        relative='contents_123456/Album/Cloud.mp3'
+        tracks=[{'id':'cloud','current_path':'/'+relative},
+                {'id':'local','current_path':'/Users/Old/Other/Local.mp3'}]
+        saved=self.saved.save_snapshot({'scope_key':'invented:dropbox-cloud-only-root','tracks':tracks,'playlists':[]},
+                                       'Native cloud and unrelated local paths')
+        source='snapshot:'+saved['id']
+        self.dropbox_entries=[{'.tag':'file','id':'id:cloud','rev':'abc123','size':12,
+                               'path_lower':('/Music/'+relative).lower()}]
+        self.mock_dropbox_audio_metadata()
+        result=self.preview(source=source,recorded_root='')
+        self.assertEqual(result['recommended_recorded_root'],'/')
+        self.assertEqual(result['recorded_root_evidence']['status'],'matched')
+        result=self.preview(source=source,recorded_root='/',recorded_root_cloud_only=True)
+        self.assertEqual(result['matched'],1)
+        self.assertEqual(result['unmapped'],1)
+        response=self.attach(result)
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertFalse(response.json['audio_mapping_applied'])
+        mapping=self.saved.setting('dropbox_mapping')
+        self.assertIs(mapping['recorded_root_cloud_only'],True)
+        self.assertEqual(audio_paths.mappings_for(self.saved,saved),[])
+        self.assertIsNone(dropbox_files.target(tracks[1],mapping))
+        self.assertEqual(dropbox_files.target(tracks[0],mapping)['remote_path'],'/Music/'+relative)
 
 
 if __name__=='__main__':unittest.main()

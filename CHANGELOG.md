@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.3.13 — 2026-11-30
+
+- In Dropbox attachment review, compare exact file paths from a small sample of native Rekordbox tracks against the selected cloud folder. See examples from across the collection, check local availability, and preview a suggested recorded prefix before attaching.
+- Limit the suggested Dropbox root `/` to native cloud references. Manage local remapping separately in Audio folders.
+- Prefer the signed Ubuntu Azure package mirror on hosted runners when all required indexes are available. Browser checks wait for refreshed results before interacting with them.
+
 ## 1.3.12 — 2026-11-30
 
 - Choose Dropbox Member home or Team root and verify the local folder, remote folder, and recorded prefix separately. Skip recursive scans for unmapped libraries and scan only relevant captured content branches when they can be identified. Verify folder identities when Dropbox includes the selected folder in its listing.

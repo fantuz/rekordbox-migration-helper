@@ -8,8 +8,8 @@ import stat
 import unicodedata
 from urllib.parse import urlsplit
 
-from cloud_candidates import CONTENT_FOLDER, recommend_recorded_root as captured_prefix
-from cloud_file_status import lexical_path
+from cloud_candidates import CONTENT_FOLDER, recorded_content_prefix, recommend_recorded_root as captured_prefix
+from cloud_file_status import PATH_FIELDS, lexical_path
 from cloud_locations import provider_roots
 from dropbox_http import DropboxError
 from media import cloud_placeholder
@@ -18,6 +18,7 @@ from track_playback import AUDIO_EXTENSIONS
 MAX_ENTRIES=250000
 MAX_PAGES=150
 MAX_TARGET_SCOPES=32
+MAX_PREFIX_SAMPLE=6
 
 
 def detected_roots():
@@ -126,6 +127,8 @@ def validate_mapping(connection,mapping):
             raise ValueError('The Dropbox folder changed. Verify its mapping again.')
         if not isinstance(mapping['namespace'],str) or not re.fullmatch(r'\d{1,40}',mapping['namespace']):
             raise ValueError('The Dropbox folder changed. Verify its mapping again.')
+        if mapping.get('recorded_root_cloud_only') is True and mapping.get('recorded_root') != '/':
+            raise ValueError('The inferred Dropbox folder changed. Verify its mapping again.')
     except (KeyError,TypeError) as error:
         raise ValueError('Verify the Dropbox folder mapping again before checking files.') from error
     return state
@@ -264,6 +267,71 @@ def map_targets(tracks, mapping, audio_mappings, progress):
 def recommend_recorded_root(tracks, mapping):
     folder_name = mapping['remote_root'].rsplit('/', 1)[-1]
     return captured_prefix(tracks, folder_name, path_key)
+
+
+def recorded_root_evidence(connection, tracks, mapping, progress):
+    """Compare retaining or stripping contents_* using a small exact-file sample."""
+    from cloud_progress import CloudProgress
+
+    total = len(tracks)
+    sample_count = min(total, MAX_PREFIX_SAMPLE)
+    samples = {}
+    for index, track in enumerate(tracks):
+        bucket = index * sample_count // total
+        distance = abs((2 * index + 1) * sample_count - (2 * bucket + 1) * total)
+        if bucket in samples and distance >= samples[bucket][0]:
+            continue
+        for field in PATH_FIELDS:
+            value = track.get(field)
+            path = lexical_path(value)
+            prefix = recorded_content_prefix(path)
+            if prefix and path.suffix.lower() in AUDIO_EXTENSIONS:
+                samples[bucket] = (distance, {field: value}, prefix)
+                break
+
+    targets = {}
+    for _, reference, prefix in samples.values():
+        for recorded_root in ('/', prefix):
+            candidate = target(reference, {**mapping, 'recorded_root': recorded_root})
+            if candidate:
+                key = path_key(candidate['remote_path'])
+                targets.setdefault(key, (candidate['remote_path'], candidate['filename'], set()))[2].add(recorded_root)
+    if not targets:
+        return None, None
+
+    root = {'.tag': 'namespace_id', 'namespace_id': mapping['namespace']}
+    checked = missing = matched = 0
+    matching_prefixes = set()
+    for expected_path, filename, prefixes in targets.values():
+        progress(96 + checked / len(targets), CloudProgress('Dropbox', 'Checking recorded prefix',
+                 item=filename, unit='paths', completed=checked, total=len(targets)))
+        checked += 1
+        try:
+            remote = connection.rpc('files/get_metadata', {'path': expected_path}, path_root=root)
+        except DropboxError as error:
+            if error.status == 409 and error.tag in ('not_found', 'not_file', 'not_folder'):
+                missing += 1
+                continue
+            break
+        if not isinstance(remote, dict):
+            break
+        paths = [remote[field] for field in ('path_lower', 'path_display') if field in remote]
+        if not paths or any(not isinstance(path, str) or path_key(path) != path_key(expected_path) for path in paths):
+            break
+        if remote.get('.tag') == 'folder':
+            missing += 1
+        elif downloadable_metadata(remote, expected_path, require_hash=False):
+            matched += 1
+            matching_prefixes.update(prefixes)
+        else:
+            break
+
+    evidence = {'status': 'unverified', 'checked': checked, 'matched': matched}
+    if matched + missing == len(targets) and len(matching_prefixes) == 1:
+        return matching_prefixes.pop(), {**evidence, 'status': 'matched'}
+    if missing == len(targets):
+        evidence['status'] = 'not_found'
+    return None, evidence
 
 
 def _target_scopes(remote_root, wanted):

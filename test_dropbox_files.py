@@ -155,6 +155,33 @@ class DropboxFileEvidenceTests(unittest.TestCase):
                          ['/Music/contents_001', '/Music/contents_002'])
         self.connection.download.assert_not_called()
 
+    def test_native_prefix_evidence_requires_one_consistent_complete_hypothesis(self):
+        track={'current_path':'/contents_001/Album/Track.mp3'}
+        kept=entry('/Music/contents_001/Album/Track.mp3')
+        stripped=entry('/Music/Album/Track.mp3','id:stripped')
+        missing=DropboxError(status=409,tag='not_found')
+        cases=[([kept,stripped],None,'unverified',2),
+               ([kept,{**stripped,'path_display':'/Other/Track.mp3'}],None,'unverified',1),
+               ([kept,DropboxError(status=429,tag='rate_limit')],None,'unverified',1),
+               ([missing,missing],None,'not_found',0),
+               ([missing,stripped],'/contents_001','matched',1)]
+        for responses,prefix,status,matched in cases:
+            with self.subTest(status=status,responses=responses):
+                self.connection.rpc.reset_mock(side_effect=True)
+                self.connection.rpc.side_effect=responses
+                result=files.recorded_root_evidence(self.connection,[track],self.mapping,lambda *_:None)
+                self.assertEqual(result,(prefix,{'status':status,'checked':2,'matched':matched}))
+        self.connection.download.assert_not_called()
+
+    def test_native_prefix_evidence_stops_after_the_first_provider_failure(self):
+        tracks=[{'current_path':f'/contents_001/Album/Track {i}.mp3'} for i in range(5)]
+        self.connection.rpc.side_effect=DropboxError(status=429,tag='rate_limit')
+        progress=Mock()
+        result=files.recorded_root_evidence(self.connection,tracks,self.mapping,progress)
+        self.assertEqual(result,(None,{'status':'unverified','checked':1,'matched':0}))
+        self.connection.rpc.assert_called_once()
+        progress.assert_called_once()
+
     def test_scoped_recursive_listing_accepts_its_own_verified_folder_echo(self):
         scope = '/Music/contents_001'
         wanted = scope + '/Unknown artist/Unknown album/Noise (2).wav'

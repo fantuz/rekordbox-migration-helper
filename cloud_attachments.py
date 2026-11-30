@@ -11,6 +11,7 @@ import stat
 import unicodedata
 
 from audio_paths import allowed_roots,confined_folder,mapped_path,mapping_applies,recorded
+from cloud_candidates import recorded_content_prefix
 from cloud_file_status import lexical_path
 from cloud_locations import provider_roots
 from media import cloud_placeholder
@@ -126,8 +127,10 @@ def track_target(track,mapping,audio_mappings=None):
             base=local
         else:
             candidate=lexical_path(value)
-            base=prefix if (prefix and candidate and type(prefix) is type(candidate)
-                            and candidate.is_relative_to(prefix)) else local
+            prefix_applies=(prefix and candidate and type(prefix) is type(candidate) and candidate.is_relative_to(prefix))
+            if prefix_applies and mapping.get('recorded_root_cloud_only') is True:
+                prefix_applies=bool(recorded_content_prefix(candidate))
+            base=prefix if prefix_applies else local
         if (not candidate or not base or type(candidate) is not type(base)
                 or not candidate.is_relative_to(base)):
             continue

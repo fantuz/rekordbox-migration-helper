@@ -103,6 +103,8 @@ def _mapping(owner,client,files,value,configuration):
         mapping=files.mapping_record(client,value.get('local_root'),value.get('remote_root',''),
             value.get('namespace') or None,owner=owner,
             sync_mode=configuration['sync_mode'],recorded_root=value.get('recorded_root'))
+        if value.get('recorded_root_cloud_only') is True and mapping.get('recorded_root')=='/':
+            mapping['recorded_root_cloud_only']=True
     else:
         folder = value.get('remote_folder_id') or value.get('remote_root')
         if not isinstance(folder, str) or not folder.strip():
@@ -130,7 +132,7 @@ def _remote_identity(client,provider,mapping):
 def _audio_proposal(owner,snapshot,mapping,saved):
     previous=audio_paths.mappings_for(saved,snapshot)
     prefix=mapping.get('recorded_root')
-    if not prefix:return previous,None
+    if not prefix or mapping.get('recorded_root_cloud_only') is True:return previous,None
     proposed=audio_paths.validate([{'recorded_root':prefix,'local_root':mapping['local_root']}],audio_paths.allowed_roots(owner))[0]
     # An unchanged captured path already under this directory needs no alias.
     def prefix_key(value):
@@ -291,7 +293,10 @@ def register(owner):
             entries, complete = files.inventory(client, mapping, update, targets=paths)
             counts={name:0 for name in ('matched','unmapped','ambiguous','not_found','unverified')}
             matched_examples=[];other_examples=[];warnings=[]
-            for track, destination in zip(matching_tracks(snapshot['tracks'], name, progress), destinations):
+            total=len(destinations)
+            sample_count=min(total,6)
+            sample_indices={((2*index+1)*total)//(2*sample_count) for index in range(sample_count)}
+            for index, (track, destination) in enumerate(zip(matching_tracks(snapshot['tracks'], name, progress), destinations)):
                 if not destination:remote=None;state='unmapped'
                 elif provider=='google_drive':
                     remote,state=files.lookup(entries,destination['relative_path'])
@@ -307,11 +312,18 @@ def register(owner):
                     warnings.append({'track_id':str(track['id']),'recorded_size':expected,'remote_size':remote_size,
                                      'reason':'Recorded size differs from current cloud metadata.'})
                 examples=matched_examples if state=='matched' else other_examples
-                if len(examples)<8:
+                if len(examples)<8 and (paths or index in sample_indices):
                     recorded=next((track.get(k) for k in audio_paths.FIELDS if track.get(k)),'')
                     examples.append({'track_id':str(track['id']),'title':str(track.get('title') or ''),'recorded_path':recorded,
                         **(destination or {}),'remote_size':remote_size,'status':state,'content_verified':False})
                     if destination:examples[-1].update(local_presence(destination['local_path']))
+            recommendation=evidence=None
+            if not paths:
+                if provider=='dropbox':
+                    recommendation,evidence=files.recorded_root_evidence(client,snapshot['tracks'],mapping,update)
+                if not recommendation:
+                    recommendation=files.recommend_recorded_root(snapshot['tracks'],mapping)
+                if recommendation==mapping.get('recorded_root'):recommendation=None
             update(98,CloudProgress(name,'Review and attach',item=mapping.get('remote_name') or mapping.get('local_root')))
             examples=matched_examples[:6]
             examples+=other_examples[:8-len(examples)]
@@ -331,17 +343,14 @@ def register(owner):
                         'audio_proposal':audio_proposal,'configuration':configuration,'remote_identity':remote_identity,
                         'matched':counts['matched']}
             reason=None if attachable else ('The selected folders could not be verified against this collection. Choose matching folders and preview again.')
-            recommendation = None
             if not paths:
-                recommendation = files.recommend_recorded_root(snapshot['tracks'], mapping)
-                if recommendation == mapping.get('recorded_root'):
-                    recommendation = None
                 reason = ('No recorded track paths map to the chosen folders. Set the recorded prefix and verify the cloud folder before trying again.')
             return {'preview_token':token,'expires_in':PREVIEW_SECONDS,'provider':provider,'source':source,
                 'attachable':attachable,'complete':complete,'total':len(snapshot['tracks']),**counts,'counts':counts,
                 'mapping':mapping,'proposed_mapping':mapping,'configuration':configuration,'audio_mapping':audio_proposal,
                 'examples':examples,'metadata_warnings':warnings,'reason':reason,'content_verified':False,'downloads':0,
-                **({'recommended_recorded_root': recommendation} if recommendation else {})}
+                **({'recommended_recorded_root': recommendation} if recommendation else {}),
+                **({'recorded_root_evidence': evidence} if evidence else {})}
         job=owner.launch(work,'Verifying the cloud account and folder attachment')
         return jsonify(job=job)
 

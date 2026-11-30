@@ -4,6 +4,8 @@ from pathlib import Path
 
 
 def check_results_sort_file_health_ui(browser,base,sid,output):
+    from playwright.sync_api import expect
+
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':980})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
     page=context.new_page()
@@ -96,7 +98,8 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
         assert page.locator('#musicbrainz-target-value-label').is_hidden()
         assert 'seed' in page.locator('.musicbrainz-parameters').last.text_content().lower()
         page.select_option('#lab-pilot-target','missing_genre')
-        assert page.locator('#lab-pilot-preview').is_enabled()
+        # Changing the snapshot can refresh the shared library context.
+        expect(page.locator('#lab-pilot-preview')).to_be_enabled()
         assert page.locator('#lab-pilot-start').is_disabled()
         page.select_option('#lab-pilot-target','genre')
         page.wait_for_selector('#lab-pilot-target-value option',state='attached')

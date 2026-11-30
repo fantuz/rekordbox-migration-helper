@@ -59,9 +59,11 @@ def check_sharing_ui(page,base,sid,output):
         assert offline.locator('#offline-bubble-legend span').count()>0
         offline.locator('#offline-bubble-map [role="button"]').first.click()
         offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("view")==="artists"')
+        offline.wait_for_selector('#navigation [data-view="artists"][aria-current="page"]',state='attached')
         assert offline.locator('#metadata-table tbody tr').count()>0
         offline.screenshot(path=str(Path(output)/'public-summary.png'))
         offline.goto(public_path.as_uri(),wait_until='load')
+        offline.wait_for_selector('#navigation [data-view="index"][aria-current="page"]',state='attached')
         offline.select_option('#offline-bubble-dimension','genres')
         offline.evaluate('''() => {
           window.METADATA_SNAPSHOT.aggregates.categories.artists=Array.from({length:57},(_,i)=>({label:'Synthetic artist '+i,count:57-i}));
@@ -80,6 +82,8 @@ def check_sharing_ui(page,base,sid,output):
         assert circle.evaluate('node=>node.isConnected && node===document.querySelector("#offline-bubble-map circle")')
         offline.locator('#offline-bubble-map [role="button"]').first.press('Enter')
         offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("view")==="artists"')
+        # The address changes before the hashchange handler renders the view.
+        offline.wait_for_selector('#navigation [data-view="artists"][aria-current="page"]',state='attached')
         # A page change draws only the new rows, retaining the result header and metrics.
         offline.select_option('#page-size','50')
         head=offline.locator('#metadata-table thead tr').element_handle()
