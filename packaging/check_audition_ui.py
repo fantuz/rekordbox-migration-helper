@@ -43,6 +43,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
                'genre': 'Synthetic', 'duration': duration, 'bpm': 120, 'play_count': 1})
         for identity, path, duration in (('first', first, 12), ('second', second, 9))
     ]
+    tracks[0]['cues'] = [{'kind': 0, 'in_ms': 3000, 'label': 'Private marker label'},
+                          {'kind': 1, 'in_ms': 9000, 'label': 'Private hot-cue label'}]
     snapshot = {'schema': 1, 'scope_key': 'synthetic:audition', 'source_kind': 'Synthetic audition',
                 'tracks': tracks, 'playlists': [], 'capabilities': {}}
     sid = store.save_snapshot(snapshot, 'Audition synthetic collection')['id']
@@ -106,6 +108,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert response.request.post_data_json == {'snapshot': sid, 'track_id': identity}
         preview = response.json()
         assert preview['title'] == titles[identity] and preview['artist'] == artist
+        assert preview['cues'] == ([{'seconds': 3, 'kind': 'memory'}, {'seconds': 9, 'kind': 'hot'}]
+                                   if identity == 'first' else [])
         expect(dock).to_be_visible()
         expect(dock.locator('#audition-title')).to_have_text(titles[identity])
         expect(dock.locator('#audition-artist')).to_have_text(artist)
@@ -166,6 +170,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
                 first_stream = open_audition('first')
             expect(status).to_have_text('Loading audio…')
             expect(dock.locator('#audition-seek')).to_be_disabled()
+            dock_height = dock.bounding_box()['height']
             assert first_reads and first_stream + '/waveform' not in requests
             first_reads[0].continue_()
             page.unroute(stream_pattern)
@@ -173,9 +178,18 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         expect(status).to_have_text('')
         expect(toggle).to_have_accessible_name('Pause')
         expect(toggle).to_be_enabled()
+        expect(toggle).to_have_attribute('data-transport', 'pause')
+        expect(toggle.locator('[data-icon="pause"]')).to_be_visible()
+        markers = dock.locator('#audition-cues span')
+        expect(markers).to_have_count(2)
+        positions = markers.evaluate_all("(nodes) => nodes.map(node => parseFloat(node.style.getPropertyValue('--cue-position')))")
+        assert all(abs(observed - intended) < 0.5 for observed, intended in zip(positions, (25, 75)))
+        expect(dock.locator('#audition-cue-summary')).to_have_text('Cue points at 0:03, 0:09')
         toggle.click()
         page.wait_for_function('document.querySelector("#audition-audio").paused')
         expect(toggle).to_have_accessible_name('Play')
+        expect(toggle).to_have_attribute('data-transport', 'play')
+        expect(toggle.locator('[data-icon="play"]')).to_be_visible()
 
         phase = 'read range and waveform'
         wav = original_audio[first]
@@ -189,6 +203,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert len(peaks) >= 8 and all(0 <= level <= 1 for level in peaks)
         assert max(peaks[-len(peaks) // 4:]) > 2 * max(peaks[:len(peaks) // 4]) > 0
         expect(dock.locator('#audition-waveform')).to_be_visible()
+        assert abs(dock.bounding_box()['height'] - dock_height) <= 1
 
         phase = 'verify bottom alignment and narrow layout'
         for width in (1440, 390):
@@ -239,6 +254,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert first_close.value.status == 204
         assert context.request.get(first_stream, headers={'Range': 'bytes=0-1'}).status == 404
         assert second_stream != first_stream and dock.locator('audio').count() == 1
+        expect(markers).to_have_count(0)
         # Keep focus on the page while waiting for a real media ended event.
         play_button('second').focus()
         audio.evaluate("""player => {
@@ -317,7 +333,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         return {'real_wav': True, 'byte_range': True, 'measured_waveform': True, 'navigation_and_focus': True,
                 'pause_seek_volume': True, 'single_preview': True, 'ended_and_close': True,
                 'explicit_external_fallback': True, 'responsive_bottom_dock': True,
-                'loading_before_waveform': True, 'explicit_stream_retry': True, 'targeted_grant_error': True}
+                'loading_before_waveform': True, 'stable_dock_height': True, 'cue_markers': True,
+                'transport_icons': True, 'explicit_stream_retry': True, 'targeted_grant_error': True}
     except Exception as error:
         page.screenshot(path=str(output / 'audition-dock-failure.png'))
         state = audio.evaluate("""player => ({

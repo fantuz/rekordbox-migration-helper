@@ -1095,6 +1095,20 @@
       "pt-PT": "Analisar ficheiros existentes",
       "pt-BR": "Analisar arquivos existentes"
     },
+    "Cleanup": {
+      "de": "Bereinigung",
+      "fr": "Nettoyage",
+      "it": "Pulizia",
+      "es": "Limpieza",
+      "el": "Εκκαθάριση",
+      "pl": "Porządkowanie",
+      "cs": "Čištění",
+      "ru": "Очистка",
+      "ja": "整理",
+      "ar": "التنظيف",
+      "pt-PT": "Limpeza",
+      "pt-BR": "Limpeza"
+    },
     "Cloud library locations": {
       "de": "Cloud-Bibliotheksorte",
       "fr": "Emplacements des bibliothèques cloud",
@@ -1108,6 +1122,20 @@
       "ar": "مواقع المكتبات السحابية",
       "pt-PT": "Localizações de bibliotecas na nuvem",
       "pt-BR": "Locais de bibliotecas na nuvem"
+    },
+    "Cue points at {positions}": {
+      "de": "Cue-Punkte bei {positions}",
+      "fr": "Points de repère à {positions}",
+      "it": "Punti cue a {positions}",
+      "es": "Puntos cue en {positions}",
+      "el": "Σημεία cue στα {positions}",
+      "pl": "Punkty cue w {positions}",
+      "cs": "Body cue v čase {positions}",
+      "ru": "Точки Cue на {positions}",
+      "ja": "キューポイント {positions}",
+      "ar": "نقاط الإشارة عند {positions}",
+      "pt-PT": "Pontos cue em {positions}",
+      "pt-BR": "Pontos cue em {positions}"
     },
     "Folder and settings evidence does not verify library identity.": {
       "de": "Ordner- und Einstellungsdaten bestätigen nicht die Identität der Bibliothek.",
@@ -1136,6 +1164,20 @@
       "ar": "اسم المجلد فقط",
       "pt-PT": "Apenas o nome da pasta",
       "pt-BR": "Apenas o nome da pasta"
+    },
+    "Help": {
+      "de": "Hilfe",
+      "fr": "Aide",
+      "it": "Aiuto",
+      "es": "Ayuda",
+      "el": "Βοήθεια",
+      "pl": "Pomoc",
+      "cs": "Nápověda",
+      "ru": "Справка",
+      "ja": "ヘルプ",
+      "ar": "المساعدة",
+      "pt-PT": "Ajuda",
+      "pt-BR": "Ajuda"
     },
     "Include subfolders in file inventory (optional)": {
       "de": "Unterordner in die Dateiinventur einbeziehen (optional)",
@@ -6342,6 +6384,20 @@
       "ar": "حُفظ تقرير التحليل ضمن تقارير مختبر المكتبة",
       "pt-PT": "Relatório de análise mantido nos relatórios do Laboratório da biblioteca",
       "pt-BR": "Relatório de análise mantido nos relatórios do Laboratório da biblioteca"
+    },
+    "Insights": {
+      "de": "Einblicke",
+      "fr": "Analyses",
+      "it": "Analisi",
+      "es": "Análisis",
+      "el": "Αναλύσεις",
+      "pl": "Analizy",
+      "cs": "Přehledy",
+      "ru": "Аналитика",
+      "ja": "分析",
+      "ar": "التحليلات",
+      "pt-PT": "Análises",
+      "pt-BR": "Análises"
     },
     "Inspect a pair": {
       "de": "Paar prüfen",

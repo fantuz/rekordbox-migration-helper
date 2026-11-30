@@ -2,10 +2,11 @@
 window.TrackAudition=(()=>{
   const dock=document.getElementById('audition-dock');
   const elements=Object.fromEntries(
-    ['audio','title','artist','toggle','seek','volume','time','status','waveform','external','close']
+    ['audio','title','artist','toggle','seek','volume','time','status','waveform','cues','cue-summary','external','close']
       .map(name=>[name,document.getElementById('audition-'+name)])
   );
-  const {title,artist,toggle,seek,volume,time,status,waveform,external,close}=elements;
+  const {title,artist,toggle,seek,volume,time,status,waveform,cues,external,close}=elements;
+  const cueSummary=elements['cue-summary'];
   const root=document.documentElement;
   const previewPath='/api/playback/preview';
   const t=(key,params)=>I18n.t(key,params);
@@ -70,7 +71,22 @@ window.TrackAudition=(()=>{
     drawWaveform();
   }
 
-  function render(){
+  function renderCues(entry,duration,force=false){
+    if(!force&&entry.cueDuration===duration)return;
+    entry.cueDuration=duration;
+    const visible=duration>0?entry.cues.filter(cue=>cue.seconds<=duration):[];
+    const markers=visible.map(cue=>{
+      const marker=document.createElement('span');
+      marker.dataset.kind=cue.kind;
+      marker.style.setProperty('--cue-position',(100*cue.seconds/duration)+'%');
+      return marker;
+    });
+    cues.replaceChildren(...markers);
+    const positions=visible.slice(0,12).map(cue=>clock(cue.seconds)).join(', ');
+    cueSummary.textContent=positions?t('Cue points at {positions}',{positions}):'';
+  }
+
+  function render(forceCueLabels=false){
     if(!active)return;
     title.textContent=active.title || t('Track audition');
     title.title=active.title || '';
@@ -78,9 +94,14 @@ window.TrackAudition=(()=>{
     artist.title=active.artist;
     artist.hidden=!active.artist;
     const {audio,failed,retryable}=active;
-    I18n.text(toggle,failed&&retryable?'Retry audio preview':audio.paused?'Play':'Pause');
+    toggle.dataset.transport=failed&&retryable?'retry':audio.paused?'play':'pause';
+    const label=t({retry:'Retry audio preview',play:'Play',pause:'Pause'}[toggle.dataset.transport]);
+    toggle.setAttribute('aria-label',label);
+    toggle.title=label;
     toggle.disabled=failed?!retryable:!active.id;
-    seek.disabled=failed||!Number.isFinite(audio.duration)||audio.duration<=0;
+    const duration=Number.isFinite(audio.duration)?audio.duration:0;
+    seek.disabled=failed||duration<=0;
+    renderCues(active,duration,forceCueLabels);
     external.setAttribute('aria-disabled',String(active.openingExternal));
     external.setAttribute('aria-busy',String(active.openingExternal));
     updateTime();
@@ -205,7 +226,7 @@ window.TrackAudition=(()=>{
     audio.volume=Number(volume.value)/100;
     document.getElementById('audition-audio').replaceWith(audio);
     const entry={key,source,trackId,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],failed:false,
-      retryable:true,hasPlayed:false,openingExternal:false,waveformRequest:new AbortController()};
+      cues:[],retryable:true,hasPlayed:false,openingExternal:false,waveformRequest:new AbortController()};
     active=entry;
     for(const event of ['play','loadedmetadata','durationchange']){
       audio.addEventListener(event,()=>{if(active===entry)render();});
@@ -248,6 +269,8 @@ window.TrackAudition=(()=>{
       entry.title=data.title || data.filename || '';
       entry.artist=data.artist || '';
       entry.size=data.size;
+      if(Array.isArray(data.cues))entry.cues=data.cues.slice(0,128).filter(cue=>
+        Number.isFinite(cue?.seconds)&&cue.seconds>=0&&['hot','memory','cue'].includes(cue.kind));
       entry.url=previewPath+'/'+encodeURIComponent(entry.id);
       audio.src=entry.url;
       render();
@@ -295,7 +318,7 @@ window.TrackAudition=(()=>{
   });
   close.addEventListener('click',()=>dismiss(true));
   window.addEventListener('pagehide',()=>dismiss());
-  window.addEventListener('workbench-language',()=>{showStatus(statusKey);render();});
+  window.addEventListener('workbench-language',()=>{showStatus(statusKey);render(true);});
 
   function revealFocus(){
     const focused=document.activeElement;

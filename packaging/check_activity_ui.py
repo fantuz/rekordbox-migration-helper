@@ -13,7 +13,8 @@ def check_activity_ui(browser,base,output):
     context.route('**/*wait-check=*',hold)
     try:
         context.route('**/api/workspace',lambda route:held.update(startup=route))
-        page.goto(base,wait_until='domcontentloaded')
+        with page.expect_request('**/api/workspace'):
+            page.goto(base,wait_until='domcontentloaded')
         startup=page.locator('#view-start')
         expect(startup.locator('.view-load-status')).to_have_text('Loading')
         assert startup.locator('.workflow-hero').evaluate('node=>node.inert')
@@ -25,7 +26,8 @@ def check_activity_ui(browser,base,output):
         expect(startup.locator('.view-load-status')).to_have_count(0)
         page.select_option('#theme','light')
         context.route('**/api/analyzer',lambda route:held.update(view=route))
-        page.locator('.nav[data-view="analyzer"]').click()
+        with page.expect_request('**/api/analyzer'):
+            page.locator('.nav[data-view="analyzer"]').click()
         analyzer=page.locator('#view-analyzer')
         expect(analyzer.locator('.view-load-status')).to_have_text('Loading')
         assert analyzer.locator('.analyzer-layout').evaluate('node=>node.inert')

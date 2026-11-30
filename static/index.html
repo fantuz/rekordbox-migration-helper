@@ -19,24 +19,16 @@
 <a class="brand" href="/"><span class="brand-mark">◉</span><span>Library<br/><strong>Workbench</strong></span></a>
 <label class="sidebar-size"><span data-i18n="Sidebar width">Sidebar width</span><select id="sidebar-size" aria-label="Sidebar width" data-i18n-aria="Sidebar width"><option value="compact" data-i18n="Compact">Compact</option><option value="standard" data-i18n="Standard" selected>Standard</option><option value="wide" data-i18n="Wide">Wide</option></select></label>
 <nav aria-label="Workspace navigation" data-i18n-aria="Workspace navigation">
-<section class="nav-group" data-nav-section="sources"><h2 class="nav-group-title" data-i18n="Sources">Sources</h2>
-<button class="nav active" aria-current="page" data-view="start" data-i18n="Workflow map">Workflow map</button><button class="nav" data-view="investigations" data-i18n="Saved investigations">Saved investigations</button>
+<section class="nav-group" data-nav-section="sources" role="group" aria-labelledby="nav-title-sources">
+<h2 class="nav-group-title" id="nav-title-sources" data-i18n="Sources">Sources</h2>
+<button class="nav active" aria-current="page" data-view="start" data-i18n="Workflow map">Workflow map</button>
+<button class="nav" data-view="investigations" data-i18n="Saved investigations">Saved investigations</button>
 <button class="nav" data-view="files"><span data-i18n="Files &amp; workflow"> Files &amp; workflow</span></button>
 <button class="nav" data-view="journeys" data-i18n="Library journeys">Library journeys</button>
 <button class="nav" data-view="analyzer"><span data-i18n="Source analyzer"> Source analyzer</span></button>
 </section>
-<section class="nav-group" data-nav-section="insights"><h2 class="nav-group-title" data-i18n="Analysis &amp; insights">Analysis &amp; insights</h2>
-<button class="nav" data-view="statistics"><span data-i18n="Collection statistics"> Collection statistics</span></button>
-<button class="nav" data-view="history"><span data-i18n="Play history"> Play history</span></button>
-<button class="nav" data-view="insights"><span data-i18n="DJ insights"> DJ insights</span></button>
-<button class="nav" data-view="bubbles"><span data-i18n="Library bubbles"> Library bubbles</span></button>
-<button class="nav" data-view="intelligence"><span data-i18n="Library intelligence">Library intelligence</span></button>
-<button class="nav" data-view="tonality"><span data-i18n="Tonality &amp; tempo"> Tonality &amp; tempo</span></button>
-</section>
-<section class="nav-group" data-nav-section="enrich"><h2 class="nav-group-title" data-i18n="Enrich">Enrich</h2><button class="nav" data-view="musicbrainz" data-i18n="MusicBrainz">MusicBrainz</button><button class="nav" data-view="onetagger" data-i18n="OneTagger">OneTagger</button></section>
-<section class="nav-group" data-nav-section="cleanup"><h2 class="nav-group-title" data-i18n="Cleanup &amp; migration">Cleanup &amp; migration</h2>
-<button class="nav" data-view="review"><span data-i18n="Duplicate review"> Duplicate review</span></button>
-<button class="nav" data-view="collection-cleanup" data-i18n="Collection cleanup">Collection cleanup</button>
+<section class="nav-group" data-nav-section="files" role="group" aria-labelledby="nav-title-files">
+<h2 class="nav-group-title" id="nav-title-files" data-i18n="Files">Files</h2>
 <button class="nav" data-view="inventory"><span data-i18n="Media inventory"> Media inventory</span></button>
 <button class="nav" data-view="file-health"><span data-i18n="File health">File health</span></button>
 <button class="nav" data-view="reference"><span data-i18n="File references"> File references</span></button>
@@ -44,11 +36,34 @@
 <button class="nav" data-view="cloud-connect" data-i18n="Cloud connections">Cloud connections</button>
 <button class="nav" data-view="google-drive" data-i18n="Google Drive connector">Google Drive connector</button>
 <button class="nav" data-view="dropbox" data-i18n="Dropbox connector">Dropbox connector</button>
+</section>
+<section class="nav-group" data-nav-section="insights" role="group" aria-labelledby="nav-title-insights">
+<h2 class="nav-group-title" id="nav-title-insights" data-i18n="Insights">Insights</h2>
+<button class="nav" data-view="statistics"><span data-i18n="Collection statistics"> Collection statistics</span></button>
+<button class="nav" data-view="history"><span data-i18n="Play history"> Play history</span></button>
+<button class="nav" data-view="insights"><span data-i18n="DJ insights"> DJ insights</span></button>
+<button class="nav" data-view="bubbles"><span data-i18n="Library bubbles"> Library bubbles</span></button>
+<button class="nav" data-view="intelligence"><span data-i18n="Library intelligence">Library intelligence</span></button>
+<button class="nav" data-view="tonality"><span data-i18n="Tonality &amp; tempo"> Tonality &amp; tempo</span></button>
+</section>
+<section class="nav-group" data-nav-section="enrich" role="group" aria-labelledby="nav-title-enrich">
+<h2 class="nav-group-title" id="nav-title-enrich" data-i18n="Enrich">Enrich</h2>
+<button class="nav" data-view="musicbrainz" data-i18n="MusicBrainz">MusicBrainz</button>
+<button class="nav" data-view="onetagger" data-i18n="OneTagger">OneTagger</button>
+</section>
+<section class="nav-group" data-nav-section="cleanup" role="group" aria-labelledby="nav-title-cleanup">
+<h2 class="nav-group-title" id="nav-title-cleanup" data-i18n="Cleanup">Cleanup</h2>
+<button class="nav" data-view="review"><span data-i18n="Duplicate review"> Duplicate review</span></button>
+<button class="nav" data-view="collection-cleanup" data-i18n="Collection cleanup">Collection cleanup</button>
 <button class="nav" data-view="lab"><span data-i18n="Library lab"> Library lab</span></button>
 </section>
-<section class="nav-group" data-nav-section="exports"><h2 class="nav-group-title" data-i18n="Exports &amp; help">Exports &amp; help</h2>
+<section class="nav-group" data-nav-section="migration" role="group" aria-labelledby="nav-title-migration">
+<h2 class="nav-group-title" id="nav-title-migration" data-i18n="Migration">Migration</h2>
 <button class="nav" data-view="exports"><span data-i18n="Prepare export"> Prepare export </span><b id="nav-staged">0</b></button>
 <button class="nav" data-view="quick"><span data-i18n="Share &amp; offline summary">Share &amp; offline summary</span></button>
+</section>
+<section class="nav-group" data-nav-section="help" role="group" aria-labelledby="nav-title-help">
+<h2 class="nav-group-title" id="nav-title-help" data-i18n="Help">Help</h2>
 <button class="nav" data-view="activity"><span data-i18n="Activity &amp; reports"> Activity &amp; reports</span></button>
 <button class="nav" data-view="docs"><span data-i18n="Documentation"> Documentation</span></button>
 </section>
@@ -458,7 +473,13 @@
 <section id="audition-dock" class="audition-dock" aria-label="Track audition" data-i18n-aria="Track audition" hidden>
   <div class="audition-dock-body">
     <div class="audition-track">
-      <button type="button" class="button secondary" id="audition-toggle" data-i18n="Play" disabled>Play</button>
+      <button type="button" class="button secondary" id="audition-toggle" data-transport="play" aria-label="Play" title="Play" disabled>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path data-icon="play" fill="currentColor" d="M4 2v12l10-6z"/>
+          <path data-icon="pause" fill="currentColor" d="M4 2h3v12H4zM9 2h3v12H9z"/>
+          <path data-icon="retry" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M3 6a5.5 5.5 0 1 1 .8 6.4M3 2.5V6h3.5"/>
+        </svg>
+      </button>
       <div class="audition-identity">
         <bdi id="audition-title" class="audition-title" dir="auto"></bdi>
         <bdi id="audition-artist" class="audition-artist" dir="auto" hidden></bdi>
@@ -467,7 +488,9 @@
     <div class="audition-timeline">
       <div class="audition-scrubber">
         <canvas id="audition-waveform" class="audition-waveform" aria-hidden="true" hidden></canvas>
-        <input id="audition-seek" type="range" min="0" max="1" step="any" value="0" aria-label="Seek" data-i18n-aria="Seek" dir="ltr" disabled>
+        <input id="audition-seek" type="range" min="0" max="1" step="any" value="0" aria-label="Seek" data-i18n-aria="Seek" aria-describedby="audition-cue-summary" dir="ltr" disabled>
+        <div id="audition-cues" class="audition-cues" aria-hidden="true"></div>
+        <span id="audition-cue-summary" class="audition-visually-hidden"></span>
       </div>
       <span class="audition-time" id="audition-time" dir="ltr" aria-hidden="true"></span>
     </div>

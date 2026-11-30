@@ -1,6 +1,7 @@
 """Open a captured audio path through the local desktop's default association."""
 from collections import OrderedDict
 import ipaddress
+from itertools import islice
 import os
 from pathlib import Path
 import re
@@ -13,6 +14,7 @@ from threading import Thread, RLock
 from urllib.parse import unquote,urlsplit
 
 from flask import jsonify,request
+from engine import HOT_NUMBERS
 from playback_preview import PlaybackPreviews, preview_headers
 from workbench_store import Store
 
@@ -21,6 +23,9 @@ PATH_FIELDS=('current_path','xml_location','original_path')
 PLAYBACK_FIELDS=(*PATH_FIELDS,'title','artist')
 MAX_CACHED_SOURCES=2
 MAX_CACHED_TRACKS=100_000
+MAX_PLAYBACK_CUES=64
+XML_HOT_NUMBERS=frozenset(HOT_NUMBERS.values())
+CUE_KINDS=frozenset(('hot','memory','cue'))
 
 
 def recorded_path(value):
@@ -71,9 +76,70 @@ def inspect_audio(track, mappings=None):
     return result['status'],result['path']
 
 
+def cue_fields(entries, time_field, kind_field, default_kind=None):
+    if not isinstance(entries,(list,tuple)):
+        return ()
+    timing=[]
+    for entry in islice(entries,MAX_PLAYBACK_CUES*4):
+        if not isinstance(entry,dict):
+            continue
+        value=entry.get(time_field)
+        if type(value) not in (int,float):
+            if not isinstance(value,str) or not 0<len(value)<=32:continue
+            try:value=float(value)
+            except ValueError:continue
+        kind=entry.get(kind_field,default_kind)
+        if type(kind) is not int:
+            if isinstance(kind,str) and re.fullmatch(r'-?[0-9]{1,2}',kind):kind=int(kind)
+            elif not isinstance(kind,str) or kind not in CUE_KINDS:kind=None
+        timing.append((value,kind))
+    return timing
+
+
+def cue_times(fields, layout):
+    """Normalize bounded starts for one selected track."""
+    scale=1000 if layout=='native' else 1
+    markers=set()
+    for value,kind in fields:
+        if not 0<=value<=2**53-1:
+            continue
+        if layout=='saved':
+            kind=kind if isinstance(kind,str) and kind in CUE_KINDS else 'cue'
+        else:
+            if type(kind) is not int:kind='cue'
+            elif kind==(-1 if layout=='xml' else 0):kind='memory'
+            elif kind in (XML_HOT_NUMBERS if layout=='xml' else HOT_NUMBERS):kind='hot'
+            else:kind='cue'
+        markers.add((value/scale,kind))
+        if len(markers)==MAX_PLAYBACK_CUES:break
+    return tuple(sorted(markers))
+
+
+def xml_playback_cue_times(marks):
+    return cue_times(cue_fields(marks,'Start','Num',-1),'xml')
+
+
+def track_cue_fields(track):
+    stored=track.get('playback_cues')
+    if isinstance(stored,tuple):
+        return stored
+    if stored:
+        return cue_fields(stored,'seconds','kind'),'saved'
+    return cue_fields(track.get('cues'),'in_ms','kind'),'native'
+
+
+def compact_playback_track(track):
+    row={field:track[field] for field in PLAYBACK_FIELDS if field in track}
+    if track.get('playback_cues') or track.get('cues'):
+        fields,layout=track_cue_fields(track)
+        if fields:
+            row['playback_cues']=(fields,layout)
+    return row
+
+
 def file_attributes(info, path, *, online_only=False):
     flags = getattr(info, 'st_file_attributes', 0)
-    return {'modified_at': info.st_mtime,
+    return {'modified_at': getattr(info, 'st_mtime', None),
             'read_only': bool(flags & stat.FILE_ATTRIBUTE_READONLY) if os.name == 'nt' else not bool(info.st_mode & 0o222),
             'hidden': bool(flags & stat.FILE_ATTRIBUTE_HIDDEN) if os.name == 'nt' else path.name.startswith('.'),
             'online_only': online_only}
@@ -241,7 +307,7 @@ class SavedPlaybackSources:
             if len(tracks) > MAX_CACHED_TRACKS:
                 return {str(t['id']): t for t in tracks if str(t['id']) in requested}, scope
 
-            index = {str(t['id']): {field: t[field] for field in PLAYBACK_FIELDS if field in t} for t in tracks}
+            index = {str(t['id']): compact_playback_track(t) for t in tracks}
             while self.cache and (len(self.cache) >= MAX_CACHED_SOURCES
                                   or len(index) + sum(len(old[2]) for old in self.cache.values()) > MAX_CACHED_TRACKS):
                 self.cache.popitem(last=False)
@@ -265,11 +331,17 @@ def register(owner):
         value=request.get_json(silent=True)
         if not isinstance(value,dict):raise ValueError('Provide a JSON object')
         return value
-    def tracks(value,saved,ids):
+    def tracks(value,saved,ids,*,include_cues=False):
         if value.get('workspace'):
             session=owner.sessions.get(owner.active)
             if not session or session['id']!=value['workspace']:raise ValueError('This workspace is no longer loaded')
-            return session['catalog'].tracks, 'session:'+session['id']
+            catalog=session['catalog']
+            rows=catalog.tracks
+            if include_cues:
+                cues=getattr(catalog,'cues',{})
+                rows={i:{**rows[i],'playback_cues':(cue_fields(cues.get(i),'InMsec','Kind'),'native')}
+                      for i in ids if i in rows}
+            return rows, 'session:'+session['id']
         return saved_sources.tracks(owner,saved,value,set(ids))
 
     def workspace_current(identity):
@@ -285,14 +357,15 @@ def register(owner):
         identity=value.get('track_id')
         if not isinstance(identity,str) or not 1<=len(identity)<=200:raise ValueError('Choose a captured track')
         saved=Store(owner.DATA/'workbench-sidecar.sqlite3')
-        source,scope=tracks(value,saved,[identity])
+        source,scope=tracks(value,saved,[identity],include_cues=True)
         track=source.get(identity)
         if track is None:raise ValueError('This track is not in the selected library')
         mappings=saved.setting('audio_paths:'+scope,[])
         details=inspect_audio_details(track,mappings)
         if details['path'] is None or details['playback_cloud']:
             raise ValueError('In-app preview requires locally available audio outside synced folders')
-        return preview.create(details['path'],track.get('title'),track.get('artist'),value.get('workspace'))
+        return preview.create(details['path'],track.get('title'),track.get('artist'),value.get('workspace'),
+                              cues=cue_times(*track_cue_fields(track)))
 
     @app.get('/api/playback/preview/<identity>')
     def stream_preview(identity):

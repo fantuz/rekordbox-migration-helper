@@ -340,7 +340,7 @@ def register(owner):
             selected={**s,'tracks':target_selection(s,target,value)}
             from audio_paths import mappings_for,signature
             mappings=mappings_for(saved,s)
-            eligible,excluded=playable_collection(owner,selected,include,progress,mappings,refresh=refresh,store=saved)
+            eligible,excluded=playable_collection(selected,include,progress,mappings,owner=owner,refresh=refresh,store=saved)
             eligible['audio_mapping_revision']=signature(mappings)
             progress(95,'Preparing the local batch preview')
             return create_batch(saved,eligible,b.get('top_genres',5),b.get('seed','preview'),

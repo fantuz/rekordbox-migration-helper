@@ -129,7 +129,7 @@ for(const [view,keysOnly] of [['tonality',false],['insights',true]]){
 function insightBasisControls(prefix){const saved=$('#'+prefix+'-basis').value==='saved';for(const name of ['from','to'])$('#'+prefix+'-'+name).disabled=saved;}
 async function insightSource(prefix){
   const state=insightState[prefix],revision=state.sourceRevision=(state.sourceRevision || 0)+1;
-  const info=await api('/api/lab');
+  const info=await api('/api/lab',{feedback:prefix!=='bubble'});
   if(revision!==state.sourceRevision)return false;
   const select=$('#'+prefix+'-snapshot'),shared=window.Journeys?.context(),old=select.value || window.BrowseState?.value(select.id) || shared?.snapshot || insightLastSnapshot;
   labSelect('#'+prefix+'-snapshot',info.snapshots,r=>r.label+' · '+snapshotMoment(r.created),I18n.t("Choose a saved collection snapshot"));
@@ -145,7 +145,7 @@ async function insightSnapshotOptions(prefix,{restore=true}={}){
   const revision=state.optionsRevision=(state.optionsRevision || 0)+1;
   if(!identity){state.options=null;$('#'+prefix+'-snapshot-note').textContent=I18n.t("Save a collection snapshot in Library lab or capture a loaded XML + ZIP workspace. Saved snapshots remain available after temporary inputs are removed.");return;}
   if(restore)window.BrowseState?.restore($('#'+prefix+'-filter-form'));
-  const options=await api('/api/insights/options?'+new URLSearchParams({snapshot:identity,...DisplayPreferences.args()}));
+  const options=await api('/api/insights/options?'+new URLSearchParams({snapshot:identity,...DisplayPreferences.args()}),{feedback:prefix!=='bubble'});
   if($('#'+prefix+'-snapshot').value!==identity || revision!==state.optionsRevision)return false;
   state.options=options;insightLastSnapshot=identity;
   CloudAnalysis.paint($('#'+prefix+'-provider'),options.cloud_counts);

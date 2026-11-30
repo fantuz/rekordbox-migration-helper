@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Start in-browser audio before waveform loading. Show loading, buffering, and actionable preview errors with a retry and the default media player available.
+- Start in-browser audio before waveform loading. Keep the player height stable while it loads, show saved cue points on the timeline, and use icons for play, pause, and retry. Preview errors explain when to retry or use the default media player.
 - Reuse saved track metadata for playback and keep small browser byte-range requests small. Show local file size, check time, attributes, and the observed path in File References. MusicBrainz previews reuse recent file checks.
 - Show an in-page loading state for slow initial views and keep navigation available. Start independent startup reads together.
+- Group the existing sidebar pages under Sources, Files, Insights, Enrich, Cleanup, Migration, and Help.
 
 ## 1.3.13 — 2026-11-30
 
