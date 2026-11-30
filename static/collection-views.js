@@ -29,7 +29,7 @@ window.NativeCollection=(()=>{
   }
   function heading(field,label,values,cssClass=''){
     const direction=values.sort===field?(values.direction==='asc'?'ascending':'descending'):'none';
-    return '<th scope="col" class="'+esc(cssClass)+'" aria-sort="'+direction+'"><button type="button" class="result-sort-button native-global-sort" data-native-sort="'+esc(field)+'" title="'+text('Sort all results')+'" aria-label="'+text('Sort all results by')+' '+text(label)+'">'+text(label)+'</button></th>';
+    return '<th scope="col" class="'+esc(cssClass)+'" aria-sort="'+direction+'"><button type="button" class="result-sort-button native-global-sort" data-native-sort="'+esc(field)+'" title="'+text('Sort all results')+'" aria-label="'+text('Sort all results by')+' '+text(label)+'"><span class="native-sort-label">'+text(label)+'</span></button></th>';
   }
   function selectFilter(name,label,options,current){
     return '<label>'+text(label)+'<select name="'+name+'">'+options.map(([value,caption])=>

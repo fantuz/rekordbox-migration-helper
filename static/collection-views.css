@@ -8,7 +8,7 @@
 .native-collection .native-table thead th{background:var(--panel2);color:var(--text);font-size:12px;font-weight:650;line-height:1.35;vertical-align:middle;border-bottom:2px solid var(--line)}
 .native-collection .native-table thead th[aria-sort="ascending"],.native-collection .native-table thead th[aria-sort="descending"]{color:var(--accent)}
 .native-collection .native-table .native-global-sort{display:flex;width:100%;justify-content:space-between;align-items:center;gap:6px;padding:5px 3px;border-radius:6px;line-height:1.35;white-space:normal}
-.native-collection .native-table .native-global-sort::after{flex:none;margin-left:auto;font-size:12px}
+.native-collection .native-table .native-global-sort::after{inline-size:auto;font-size:12px}
 .native-collection .native-table .native-global-sort:hover{background:var(--panel)}
 .native-collection[aria-busy="true"] .native-table{opacity:.58;pointer-events:none}
 .native-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px}

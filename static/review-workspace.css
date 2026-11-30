@@ -73,6 +73,8 @@ html[dir=rtl] .review-drawer{border-radius:0 14px 14px 0}
 .native-review-workspace .native-result-count{margin:2px 12px 8px;font-size:12px}
 .native-review-workspace .review-candidates .native-table td,.native-review-workspace .review-candidates .native-table th{padding:6px 9px;line-height:1.45;vertical-align:middle}
 .native-review-workspace .review-candidates .native-table th.native-count{width:8em}
+.native-review-workspace th.native-count .native-global-sort{gap:3px;padding-inline:0}
+.native-review-workspace th.native-count .native-sort-label{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .native-review-workspace .review-candidates .native-table th.native-spread{width:9em}
 .native-review-workspace .review-candidates .native-table th.native-review-state{width:100px}
 .native-review-workspace .review-candidates .native-table th:last-child{width:90px}

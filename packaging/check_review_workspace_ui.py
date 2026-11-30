@@ -36,7 +36,7 @@ def check_review_workspace_ui(browser,base,source,output):
         page.locator('.native-review-workspace').scroll_into_view_if_needed()
         density=page.locator('.review-candidates>.native-table').evaluate('''e=>{
             const bounds=e.getBoundingClientRect(),head=e.querySelector('thead').getBoundingClientRect();
-            const label=document.createRange();label.selectNodeContents(e.querySelector('[data-native-sort="count"]').firstChild);
+            const label=document.createRange();label.selectNodeContents(e.querySelector('[data-native-sort="count"] .native-sort-label'));
             return {visible:[...e.querySelectorAll('tbody tr')].filter(row=>{const r=row.getBoundingClientRect();return r.top>=head.bottom && r.bottom<=bounds.bottom;}).length,
                 countLabelLines:label.getClientRects().length,height:e.clientHeight,scrollWidth:e.scrollWidth,width:e.clientWidth,
                 rows:[...e.querySelectorAll('tbody tr')].slice(0,2).map(row=>({height:row.getBoundingClientRect().height,cells:[...row.cells].map(cell=>({text:cell.textContent,width:cell.clientWidth,padding:getComputedStyle(cell).padding,font:getComputedStyle(cell).fontSize}))}))};
