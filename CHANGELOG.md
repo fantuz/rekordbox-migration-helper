@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Start in-browser audio before waveform loading. Keep the player height stable while it loads, show saved cue points on the timeline, and use icons for play, pause, and retry. Preview errors explain when to retry or use the default media player.
-- Reuse saved track metadata for playback and keep small browser byte-range requests small. Show local file size, check time, attributes, and the observed path in File References. MusicBrainz previews reuse recent file checks.
+- Reuse saved track metadata for playback and keep small browser byte-range requests small. Show local file size, check time, attributes, and the observed path in File References. MusicBrainz previews reuse recent file checks. Keep up to 100,000 observations so large collections can reuse results across passes.
 - Show an in-page loading state for slow initial views and keep navigation available. Start independent startup reads together.
 - Group the existing sidebar pages under Sources, Files, Insights, Enrich, Cleanup, Migration, and Help.
 

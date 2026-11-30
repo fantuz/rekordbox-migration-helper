@@ -15,7 +15,7 @@ from track_playback import inspect_audio_details
 from cloud_file_status import provider_context
 
 SCHEMA = 'file-status-v4-location-evidence'
-MAX_ENTRIES = 20000
+MAX_ENTRIES = 100_000
 MAX_OBSERVED_PATHS = 2000
 _observed_paths = OrderedDict()
 _path_lock = RLock()
