@@ -1,5 +1,6 @@
 """Desktop entry point shared by Linux and the portable Windows application."""
 import argparse
+from contextlib import contextmanager
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -157,9 +158,36 @@ def serve_application(app,port,no_browser=True,instance=None):
         for sig,handler in previous.items():signal.signal(sig,handler)
 
 
+@contextmanager
+def windows_setup_guard():
+    """Tell Windows Setup that it must wait for Workbench to stop."""
+    if os.name != "nt":
+        yield
+        return
+
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateMutexW
+    create.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    handle = create(None, False, r"Local\LibraryWorkbenchInstaller")
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        close(handle)
+
+
 if __name__=="__main__":
     try:
-        main()
+        with windows_setup_guard():
+            main()
     except Exception:
         logging.exception("Application startup failed")
         alert("Library Workbench could not start. See application.log in the LibraryWorkbench data folder for details.")

@@ -2,6 +2,8 @@
 
 Open **Saved investigations** to manage Workbench's own saved work. Original music, rekordbox databases, linked or uploaded inputs and completed exports are outside these cleanup actions.
 
+After updating, keep using the same Workbench data folder. Open **Workflow map → Continue after an update** for shortcuts to saved sessions and investigations. Use **Saved sessions** to resume a linked workspace or reattach its matching XML and ZIP. Use **Saved investigations** to reopen an older snapshot or review what would be archived before starting fresh.
+
 - Source, discovery and storage summary reports are published with an atomic file replacement, so interrupted writes do not expose half-written JSON. SQLite reports already use transactions.
 - **Open report** in Source analyzer reopens saved evidence without scanning the source again. A new analysis is a separate action. The saved collection context and reports persist; custom discovery depth and the analyzer path are not application preferences.
 - Saved-collection statistics, duplicate candidates and file-reference pages reuse a persistent derived-result cache. It is bounded to 64 results and 16 MiB of JSON, with a seven-day expiry. Keys include the selected snapshot digest or saved capture file stamps, filters and duplicate-review decisions. Mutable XML/ZIP workspaces are not cached here. No audio availability or live scan is inferred from a cached result.

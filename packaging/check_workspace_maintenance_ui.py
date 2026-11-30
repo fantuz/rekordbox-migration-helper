@@ -9,7 +9,13 @@ def check_workspace_maintenance_ui(browser,base,output):
     synthetic=r'C:\Users\Example\AppData\Local\LibraryWorkbench\.temporary\0123456789abcdef0123456789abcdef'
     try:
         page.goto(base,wait_until='networkidle')
-        page.locator('.nav[data-view=investigations]').click()
+        guide=page.locator('#workflow-update-guide')
+        assert guide.locator('[data-open-sessions]').is_hidden()
+        guide.locator('summary').click()
+        guide.locator('[data-open-sessions]').click()
+        page.wait_for_selector('#sessions-dialog[open]')
+        page.locator('#sessions-dialog .close-dialog').click()
+        guide.locator('[data-view=investigations]').click()
         page.wait_for_selector('#workspace-maintenance')
         previous=page.locator('#workspace-maintenance').element_handle();pending=[]
         page.route('**/api/investigations/cache/clear',lambda route:pending.append(route))
@@ -43,6 +49,6 @@ def check_workspace_maintenance_ui(browser,base,output):
                 page.screenshot(path=str(output/f'cleanup-path-{theme}-{width}.png'))
                 page.locator('#cleanup-cancel').click()
         assert not errors,errors
-        return {'cache_clear':True,'cache_clear_blocks_competing_actions':True,'fresh_preview_acknowledgment':True,'path_wrap':True,'copy_text_unchanged':True,'themes':['light','dark'],'widths':[1366,768,390],'synthetic':True}
+        return {'update_guide':True,'cache_clear':True,'cache_clear_blocks_competing_actions':True,'fresh_preview_acknowledgment':True,'path_wrap':True,'copy_text_unchanged':True,'themes':['light','dark'],'widths':[1366,768,390],'synthetic':True}
     finally:
         context.close()

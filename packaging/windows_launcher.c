@@ -11,7 +11,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,PWSTR command,int show
     *slash=L'\0';
     if (swprintf(python,32768,L"%ls\\runtime\\pythonw.exe",directory)<0 ||
         swprintf(script,32768,L"%ls\\app\\desktop_launcher.py",directory)<0 ||
-        swprintf(arguments,65536,L"\"%ls\" \"%ls\"",python,script)<0) return 1;
+        swprintf(arguments,65536,L"\"%ls\" -B \"%ls\"",python,script)<0) return 1;
     STARTUPINFOW startup={0};
     PROCESS_INFORMATION process={0};
     startup.cb=sizeof(startup);

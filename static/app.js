@@ -737,7 +737,7 @@ $("#saved-filter").onchange=wrap(async e=>{
   offset=0;await renderStatistics();await loadPairs(reveal);
 });
 $("#apply-metadata").onclick=wrap(async event=>{offset=0;await loadPairs(ResultNavigation.after(event));});
-$("#open-sessions").onclick=wrap(async()=>{
+async function openSavedSessions() {
   const result=await api("/api/sessions");
   $("#sessions-list").innerHTML=result.sessions.map(s=>'<div class="session-option"><div>'+esc(s.name)+'<small>'+num(s.staged)+(" "+I18n.t("Staged")+" \u00b7 ")+esc(new Date(s.updated*1000).toLocaleString(I18n.language))+(s.available?'':" "+I18n.t("· temporary inputs cleaned or originals unavailable"))+'</small></div><button class="button secondary small" '+(s.available?'data-resume':'data-reattach')+'="'+esc(s.id)+'">'+(s.available?I18n.t("Resume"):I18n.t("Reattach originals"))+'</button></div>').join("") || ("<p>"+esc(I18n.t("No saved workspace yet. Load a matching ZIP and XML to begin."))+"</p>");
   $$('[data-reattach]').forEach(b=>b.onclick=wrap(async()=>{
@@ -749,7 +749,8 @@ $("#open-sessions").onclick=wrap(async()=>{
     await poll(result.job);selected=null;currentGroup=null;offset=0;await refresh();notify(I18n.t("Saved workspace resumed"));
   }));
   $("#sessions-dialog").showModal();
-});
+}
+for(const button of $$("[data-open-sessions]"))button.onclick=wrap(openSavedSessions);
 $("#review-mode").onchange=wrap(async e=>{
   groupMode=e.target.value==="groups";currentGroup=null;selected=null;offset=0;await loadPairs();
 });

@@ -32895,6 +32895,48 @@
       "ar": "المزيد من المرشحات · النوع واللون والاستخدام والتجهيز",
       "pt-PT": "Mais filtros · género, cor, utilização e preparação",
       "pt-BR": "Mais filtros · gênero, cor, uso e preparação"
+    },
+    "Continue after an update": {
+      "de": "Nach einem Update weiterarbeiten",
+      "fr": "Reprendre après une mise à jour",
+      "it": "Continua dopo un aggiornamento",
+      "es": "Continuar después de una actualización",
+      "el": "Συνέχεια μετά από ενημέρωση",
+      "pl": "Kontynuuj po aktualizacji",
+      "cs": "Pokračovat po aktualizaci",
+      "ru": "Продолжить после обновления",
+      "ja": "更新後に作業を再開する",
+      "ar": "متابعة العمل بعد التحديث",
+      "pt-PT": "Continuar após uma atualização",
+      "pt-BR": "Continuar após uma atualização"
+    },
+    "Keep using the same Workbench data folder to reopen saved snapshots and staged changes.": {
+      "de": "Verwenden Sie weiterhin denselben Workbench-Datenordner, um gespeicherte Momentaufnahmen und vorgemerkte Änderungen wieder zu öffnen.",
+      "fr": "Continuez à utiliser le même dossier de données Workbench pour retrouver vos instantanés et changements préparés.",
+      "it": "Continua a usare la stessa cartella dati di Workbench per riaprire le istantanee salvate e ritrovare le modifiche predisposte.",
+      "es": "Sigue usando la misma carpeta de datos de Workbench para volver a abrir las instantáneas guardadas y los cambios preparados.",
+      "el": "Συνεχίστε να χρησιμοποιείτε τον ίδιο φάκελο δεδομένων του Workbench για να ανοίξετε ξανά τα αποθηκευμένα στιγμιότυπα και τις προετοιμασμένες αλλαγές.",
+      "pl": "Nadal używaj tego samego folderu danych Workbench, aby ponownie otworzyć zapisane migawki i przygotowane zmiany.",
+      "cs": "Pro opětovné otevření uložených snímků a připravených změn používejte stejnou složku dat Workbench.",
+      "ru": "Чтобы снова открыть сохранённые снимки и подготовленные изменения, продолжайте использовать ту же папку данных Workbench.",
+      "ja": "同じ Workbench データフォルダーを使い続けると、保存済みのスナップショットと準備した変更を再び開けます。",
+      "ar": "واصل استخدام مجلد بيانات Workbench نفسه لإعادة فتح اللقطات المحفوظة والتغييرات المُعدّة.",
+      "pt-PT": "Continue a utilizar a mesma pasta de dados do Workbench para reabrir os instantâneos guardados e as alterações preparadas.",
+      "pt-BR": "Continue usando a mesma pasta de dados do Workbench para reabrir os instantâneos salvos e as alterações preparadas."
+    },
+    "Use Saved sessions to reopen a workspace or reattach its matching XML and ZIP. Use Saved investigations to open older snapshots or preview a reversible archive.": {
+      "de": "Öffnen Sie in den gespeicherten Sitzungen einen Arbeitsbereich erneut oder fügen Sie die passenden XML- und ZIP-Dateien wieder hinzu. In den gespeicherten Untersuchungen können Sie ältere Momentaufnahmen öffnen oder die Vorschau einer rückgängig zu machenden Archivierung ansehen.",
+      "fr": "Dans Sessions enregistrées, rouvrez un espace de travail ou rattachez les fichiers XML et ZIP correspondants. Dans Analyses enregistrées, ouvrez d’anciens instantanés ou consultez l’aperçu d’un archivage réversible.",
+      "it": "In Sessioni salvate puoi riaprire un’area di lavoro o ricollegare i file XML e ZIP corrispondenti. In Analisi salvate puoi aprire istantanee precedenti o vedere l’anteprima di un’archiviazione reversibile.",
+      "es": "En Sesiones guardadas puedes volver a abrir un espacio de trabajo o volver a vincular sus archivos XML y ZIP correspondientes. En Análisis guardados puedes abrir instantáneas anteriores o previsualizar un archivado reversible.",
+      "el": "Στις αποθηκευμένες συνεδρίες μπορείτε να ανοίξετε ξανά έναν χώρο εργασίας ή να συνδέσετε πάλι τα αντίστοιχα αρχεία XML και ZIP. Στις αποθηκευμένες αναλύσεις μπορείτε να ανοίξετε παλαιότερα στιγμιότυπα ή να δείτε την προεπισκόπηση μιας αναστρέψιμης αρχειοθέτησης.",
+      "pl": "W zapisanych sesjach możesz ponownie otworzyć obszar roboczy lub dołączyć odpowiadające mu pliki XML i ZIP. W zapisanych analizach możesz otworzyć starsze migawki lub przejrzeć podgląd odwracalnej archiwizacji.",
+      "cs": "V uložených relacích můžete znovu otevřít pracovní prostor nebo připojit odpovídající soubory XML a ZIP. V uložených analýzách můžete otevřít starší snímky nebo zobrazit náhled vratné archivace.",
+      "ru": "В разделе сохранённых сеансов можно снова открыть рабочую область или повторно подключить соответствующие XML и ZIP. В разделе «Сохранённые исследования» можно открыть прежние снимки или просмотреть, что попадёт в восстанавливаемый архив.",
+      "ja": "保存済みセッションでは、ワークスペースを再開するか、対応する XML と ZIP を再接続できます。保存済みの調査では、以前のスナップショットを開いたり、元に戻せるアーカイブの内容を確認したりできます。",
+      "ar": "استخدم الجلسات المحفوظة لإعادة فتح مساحة عمل أو إعادة إرفاق ملفي XML وZIP المطابقين لها. واستخدم الدراسات المحفوظة لفتح لقطات أقدم أو معاينة أرشفة يمكن التراجع عنها.",
+      "pt-PT": "Em Sessões guardadas, pode reabrir um espaço de trabalho ou voltar a associar os ficheiros XML e ZIP correspondentes. Em Investigações guardadas, pode abrir instantâneos antigos ou pré-visualizar um arquivamento reversível.",
+      "pt-BR": "Em Sessões salvas, você pode reabrir um espaço de trabalho ou vincular novamente os arquivos XML e ZIP correspondentes. Em Investigações salvas, você pode abrir instantâneos antigos ou conferir a prévia de um arquivamento reversível."
     }
   }
 }
