@@ -364,8 +364,8 @@ def register(owner):
             saved=store();recover_batches(saved)
             try:
                 record=batch_record(saved,identity,request.args.get('offset',0),request.args.get('sort','sample'),request.args.get('direction','asc'))
-            except PilotBatchNotFound as error:
-                return jsonify(error=str(error)),404
+            except PilotBatchNotFound:
+                return jsonify(error='Pilot batch not found'),404
             return jsonify(record)
 
     @app.post('/api/lab/musicbrainz/<identity>/start')
