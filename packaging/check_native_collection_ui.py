@@ -8,6 +8,8 @@ from test_discovery_history import native_fixture
 
 
 def check_native_collection_ui(browser, base, data, output, root):
+    from playwright.sync_api import expect
+
     folder = root / 'native-fixture'
     folder.mkdir()
     original = folder / 'master.db'
@@ -96,10 +98,11 @@ def check_native_collection_ui(browser, base, data, output, root):
         assert page.locator('.native-file-summary .file-status-unverified').count() == 1
         page.select_option('.native-status', 'keep_separate')
         page.locator('.native-save').click()
-        page.wait_for_function("document.querySelector('.native-status')?.value==='keep_separate'")
+        # Saving refreshes the inspector and moves focus back to its heading.
+        expect(page.locator('#toast')).to_contain_text('Review saved locally')
         review_form = page.locator('#view-review .native-filter')
         review_form.locator('select[name=mode]').select_option('isrc')
-        review_form.locator('.native-review-more summary').press('Enter')
+        review_form.locator('.native-review-more summary').click()
         review_form.locator('select[name=criterion]').select_option('duration_close')
         review_form.get_by_role('button', name='Apply', exact=True).click()
         page.wait_for_function('document.querySelector("#view-review .native-result-count")?.textContent.includes("0 candidate groups")')
