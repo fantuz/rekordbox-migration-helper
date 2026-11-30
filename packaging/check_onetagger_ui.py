@@ -161,7 +161,8 @@ def check_onetagger_ui(browser,base,store,root,output):
                   'playlists':[],'capabilities':{}}
         (capture_folder/'metadata.json').write_text(json.dumps(metadata),encoding='utf-8')
         (capture_folder/'report.json').write_text(
-            json.dumps({'format':'Synthetic OneTagger '+name,'created':now()}),encoding='utf-8')
+            json.dumps({'id':identity,'source':str(capture_folder),'format':'Synthetic OneTagger '+name,
+                        'created':now(),'read_status':'checked'}),encoding='utf-8')
         captures[name]=capture_source
         if name=='matched':
             capture_snapshot=store.save_snapshot(metadata,'OneTagger matching capture snapshot')['id']

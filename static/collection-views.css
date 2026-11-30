@@ -22,6 +22,7 @@
 .reference-group-row th{background:var(--panel2);overflow-wrap:anywhere}
 .reference-row-flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .reference-row-flags .metadata-flag{margin:0}
+.reference-file-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-block-start:4px}
 .reference-quick-filters button:disabled{cursor:default;opacity:.66}
 #view-investigations fieldset{border:1px solid var(--line,#bdcddd);border-radius:16px;margin:16px 0;padding:14px}
 .investigation-row{display:flex;align-items:center;gap:12px;padding:10px;border-bottom:1px solid var(--line,#bdcddd)}

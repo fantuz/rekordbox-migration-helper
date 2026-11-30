@@ -15,6 +15,7 @@ window.FileReferences=(()=>{
     unrecognized:'Relative or unrecognized path',unknown:'Unknown',other:'No cloud match',
     dropbox:'Dropbox',google_drive:'Google Drive',multiple:'Multiple cloud hints'
   };
+  const localLabels={unchecked:'Unchecked',unverified:'Unverified',playable:'Accessible',missing:'Missing',inaccessible:'Inaccessible'};
   const state={offset:0,provider:'all',mode:'all',group_by:'none',key:'',q:'',sort:'title',direction:'asc'};
   let revision=0,previousScope='';
 
@@ -69,13 +70,18 @@ window.FileReferences=(()=>{
     const flags=row.flags.map(flag=>'<span class="metadata-flag">'+text(filterLabels[flag])+'</span>').join('');
     const action=source==='workspace'?'<button type="button" class="text-button" data-reference-editor="'+esc(row.id)+'">'+
       text('Use in export reference form')+'</button>':'';
+    const localCheck=source!=='workspace'&&play?'<div class="reference-file-actions">'+
+      '<span data-reference-file-status class="file-status file-status-unchecked" role="status" aria-live="off" aria-label="'+
+      text('Local access')+'">'+text('Unchecked')+'</span>'+
+      '<button type="button" class="text-button" data-reference-check aria-label="'+text('Check local file')+
+      ' · '+esc(row.title || I18n.t('Untitled'))+'">'+text('Check local file')+'</button></div>':'';
     const paths=['current_path','original_path','analysis_path'].map(field=>'<td><code dir="ltr">'+
       (row[field]?esc(row[field]):text('Unknown'))+'</code></td>').join('');
     const size=Number.isSafeInteger(row.size)&&row.size>=0?num(row.size):text('Unknown');
     return '<tr data-reference-track="'+esc(row.id)+'"><td><div class="track-cell-line">'+play+
       '<strong class="track-cell-title" dir="auto">'+esc(row.title||I18n.t('Untitled'))+'</strong></div>'+
       '<div class="track-cell-meta">'+(row.artist?'<bdi>'+esc(row.artist)+'</bdi>':'')+catalogTrackIdentifier(row.catalog_ids)+'</div>'+
-      (flags?'<div class="reference-row-flags">'+flags+'</div>':'')+action+'</td><td class="reference-key">'+
+      (flags?'<div class="reference-row-flags">'+flags+'</div>':'')+localCheck+action+'</td><td class="reference-key">'+
       DisplayPreferences.keyBadge(row.tonality)+'</td>'+paths+'<td>'+size+'</td></tr>';
   }
 
@@ -129,6 +135,28 @@ window.FileReferences=(()=>{
       pager(data)+'</article>';
     CloudAnalysis.paint(panel.querySelector('[data-cloud-analysis-provider]'),data.cloud.counts);
     DisplayPreferences.sync();
+    panel.querySelector('.native-table').addEventListener('workbench-file-status',event=>{
+      const badge=event.target.closest('[data-reference-track]')?.querySelector('[data-reference-file-status]');
+      if(!badge)return;
+      const status=Object.hasOwn(localLabels,event.detail?.status)?event.detail.status:'unverified';
+      const label=I18n.t(localLabels[status]);
+      badge.className='file-status file-status-'+status;
+      badge.textContent=label;
+    });
+    for(const button of panel.querySelectorAll('[data-reference-check]'))button.onclick=wrap(async()=>{
+      const row=button.closest('[data-reference-track]');
+      const play=row.querySelector('[data-play-track]');
+      if(!play||button.disabled)return;
+      const focused=document.activeElement===button;
+      row.querySelector('[data-reference-file-status]').setAttribute('aria-live','polite');
+      button.disabled=true;button.setAttribute('aria-busy','true');
+      try{await TrackPlayback.check(play);}
+      finally{
+        button.disabled=false;button.removeAttribute('aria-busy');
+        if(focused&&button.isConnected&&document.activeElement===document.body&&!panel.closest('.view').hidden)
+          button.focus({preventScroll:true});
+      }
+    });
     const form=panel.querySelector('form');
     function capture(){
       state.q=form.elements.query.value.trim();

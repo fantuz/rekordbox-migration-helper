@@ -33875,6 +33875,20 @@
       "ar": "حدّد المقاطع وأنشئ مجموعة تحديد لـ OneTagger.",
       "pt-PT": "Selecione faixas e crie uma seleção OneTagger.",
       "pt-BR": "Selecione faixas e crie uma seleção do OneTagger."
+    },
+    "Check local file": {
+      "de": "Lokale Datei prüfen",
+      "fr": "Vérifier le fichier local",
+      "it": "Verifica il file locale",
+      "es": "Comprobar el archivo local",
+      "el": "Έλεγχος τοπικού αρχείου",
+      "pl": "Sprawdź plik lokalny",
+      "cs": "Zkontrolovat místní soubor",
+      "ru": "Проверить локальный файл",
+      "ja": "ローカルファイルを確認",
+      "ar": "تحقق من الملف المحلي",
+      "pt-PT": "Verificar ficheiro local",
+      "pt-BR": "Verificar arquivo local"
     }
   }
 }
