@@ -34,9 +34,9 @@ def insert_snapshot(db, record):
 
 
 class Store:
-    def __init__(self,path):
+    def __init__(self,path,*,timeout=30):
         self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True)
-        with self.connection() as db:
+        with self.connection(timeout=timeout) as db:
             db.executescript('''
               CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY,label TEXT,created TEXT,source_kind TEXT,scope_key TEXT,digest TEXT,payload TEXT);
               CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,kind TEXT,created TEXT,sources TEXT,summary TEXT);
@@ -90,10 +90,12 @@ class Store:
             db.execute('CREATE INDEX IF NOT EXISTS file_health_cloud_state ON file_health_records(source,cloud_state)')
 
     @contextmanager
-    def connection(self):
-        with closing(sqlite3.connect(self.path,timeout=30)) as db:
-            db.row_factory=sqlite3.Row;db.execute('PRAGMA journal_mode=WAL');db.execute('PRAGMA busy_timeout=30000')
-            with db:yield db
+    def connection(self, *, timeout=30):
+        with closing(sqlite3.connect(self.path, timeout=timeout)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute('PRAGMA journal_mode=WAL')
+            with db:
+                yield db
 
     def snapshots(self):
         with self.connection() as db:return [dict(r) for r in db.execute('SELECT id,label,created,source_kind,scope_key,digest FROM snapshots ORDER BY created DESC LIMIT 100')]

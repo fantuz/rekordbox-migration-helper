@@ -80,6 +80,15 @@ def check_sharing_ui(page,base,sid,output):
         assert circle.evaluate('node=>node.isConnected && node===document.querySelector("#offline-bubble-map circle")')
         offline.locator('#offline-bubble-map [role="button"]').first.press('Enter')
         offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("view")==="artists"')
+        # A page change draws only the new rows, retaining the result header and metrics.
+        offline.select_option('#page-size','50')
+        head=offline.locator('#metadata-table thead tr').element_handle()
+        metric=offline.locator('#metrics article').first.element_handle()
+        offline.locator('#next').click()
+        assert offline.locator('#metadata-table tbody tr').count()==7
+        assert offline.locator('#metadata-table tbody tr').first.locator('td').first.inner_text()=='Synthetic artist 50'
+        assert head.evaluate('node=>node===document.querySelector("#metadata-table thead tr")')
+        assert metric.evaluate('node=>node===document.querySelector("#metrics article")')
         # Minisite navigation must never interpret a DOM-controlled category as a URL scheme.
         minisite=(Path(output)/'index.html').resolve()
         minisite.write_text(html.replace('data-mode="single"','data-mode="multi"'),encoding='utf-8')
@@ -132,10 +141,21 @@ def check_sharing_ui(page,base,sid,output):
         assert offline.locator('#metadata-table tbody').inner_text()=='Other'
 
         title_path=private_path.with_name('synthetic-title-only.html')
-        payload={**private,'columns':['title'],'rows':[['Synthetic title']],'track_count':1}
+        payload={**private,'columns':['title'],'rows':[[f'Synthetic title {i:02}'] for i in range(62)],'track_count':62}
         title_path.write_text(re.sub(r'window\.METADATA_SNAPSHOT=.*?;</script>',lambda _:f'window.METADATA_SNAPSHOT={script_json(payload)};</script>',private_html,count=1,flags=re.S),encoding='utf-8')
         offline.goto(title_path.as_uri(),wait_until='load')
         assert offline.locator('#offline-bubble-panel').is_hidden()
+        offline.locator('#metadata-table thead th button').first.click()
+        head=offline.locator('#metadata-table thead tr').element_handle()
+        metric=offline.locator('#metrics article').first.element_handle()
+        offline.locator('#next').click()
+        assert offline.locator('#metadata-table tbody tr').count()==12
+        assert offline.locator('#metadata-table tbody tr').first.inner_text()=='Synthetic title 50'
+        assert head.evaluate('node=>node===document.querySelector("#metadata-table thead tr")')
+        assert metric.evaluate('node=>node===document.querySelector("#metrics article")')
+        offline.select_option('#page-size','100')
+        assert offline.locator('#metadata-table tbody tr').count()==62
+        assert head.evaluate('node=>node===document.querySelector("#metadata-table thead tr")')
     finally:offline.close()
 
     xml=b'<DJ_PLAYLISTS><PRODUCT Version="7.0"/><COLLECTION Entries="1"><TRACK TrackID="44" Name="XML only private title" Artist="XML artist" Genre="House" AverageBpm="126" TotalTime="300" Location="file://localhost/C:/private-xml/track.mp3"/></COLLECTION><PLAYLISTS><NODE Name="ROOT" Type="0"/></PLAYLISTS></DJ_PLAYLISTS>'
@@ -155,4 +175,4 @@ def check_sharing_ui(page,base,sid,output):
     page.evaluate('(sid)=>Journeys.selectContext("snapshot:"+sid,true)',sid)
     return {'public_aggregate_only':True,'selected_track_list':True,'private_field_omission':True,
             'working_context_preserved':True,'empty_selection_disabled':True,'xml_only_input':True,
-            'public_offline_render':True,'bounded_offline_graph':True,'data':'synthetic fixture only'}
+            'public_offline_render':True,'bounded_offline_graph':True,'bounded_offline_paging':True,'data':'synthetic fixture only'}

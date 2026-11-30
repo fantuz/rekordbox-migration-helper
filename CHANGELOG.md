@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Archive and restore large groups of saved investigations without combining their metadata into one database value. Workspace maintenance shows when it is loading or applying changes and blocks duplicate submissions.
+- Keep offline Explorer paging responsive by reusing the ordered results. Show loading feedback sooner in Library bubbles.
+
 ## 1.3.11 — 2026-11-30
 
 - Play accessible local tracks in a compact audition bar that stays visible across views. Seek with the waveform or slider, adjust volume, and open the track in the system player when needed. The bar closes when the track ends.
