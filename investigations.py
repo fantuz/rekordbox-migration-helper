@@ -296,15 +296,12 @@ def register(owner):
                 with saved.connection(timeout=ARCHIVE_DB_TIMEOUT) as db:
                     db.execute('BEGIN IMMEDIATE')
                     writer = ArchiveWriter(db, identity)
-                    created_folder = False
+                    folder.mkdir(parents=True)
+                    rollback.callback(remove_empty_archive, folder)
                     for r in chosen:
                         if r['kind'] in ('captures', 'workspaces', 'discovery', 'storage'):
                             src = file_location(r['kind'], r['id'])
                             ordinary_path(src)
-                            if not created_folder:
-                                folder.mkdir(parents=True)
-                                rollback.callback(remove_empty_archive, folder)
-                                created_folder = True
                             dst = folder / r['kind'] / r['id']
                             dst.parent.mkdir(parents=True, exist_ok=True)
                             src.rename(dst)

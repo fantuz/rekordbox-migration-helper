@@ -273,10 +273,11 @@ def analyze_folder(source,output,progress,version_hint="",snapshot_root=None,rec
             metadata=db.pop("metadata_snapshot",None)
             result["metadata_available"]=metadata is not None
             if metadata is not None:
-                metadata["version"]=version_hint or None
-                (output/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
+                (output/"metadata.json").write_text(
+                    json.dumps(dict(metadata,version=version_hint or None),ensure_ascii=False,separators=(",",":")),encoding="utf-8")
                 from research_capture import open_capture,capture_private_database
-                with closing(open_capture(private/'master.db')) as captured:comparison=capture_private_database(captured,'capture:'+output.name)
+                with closing(open_capture(private/'master.db')) as captured:
+                    comparison=capture_private_database(captured,'capture:'+output.name,base_snapshot=metadata)
                 comparison.update(captured=result['created'],source_kind='Saved source-folder capture',source_captured=result['created'])
                 (output/'comparison.json').write_text(json.dumps(comparison,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
             paths=db.pop("track_paths",[])

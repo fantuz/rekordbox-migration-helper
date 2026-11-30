@@ -20,12 +20,13 @@ def open_capture(path):
     return mutable_copy(path)
 
 
-def capture_private_database(db,scope_key):
+def capture_private_database(db,scope_key,*,base_snapshot=None):
+    """Extend a detached database snapshot, reusing its basic metadata when supplied."""
     tables={r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
     columns={t:{c[1] for c in db.execute('PRAGMA table_info("'+t.replace('"','""')+'")')} for t in tables}
     if not {'ID','Title','FolderPath'}<=columns.get('djmdContent',set()):raise ValueError('This private copy has no supported track schema')
     db.execute('PRAGMA query_only=ON')
-    snapshot=capture_database(db,columns)
+    snapshot=base_snapshot if base_snapshot is not None else capture_database(db,columns)
     def rows(table,wanted,include_deleted=False):
         if table not in columns:return []
         fields=','.join('"'+f+'"' if f in columns[table] else 'NULL AS "'+f+'"' for f in wanted)

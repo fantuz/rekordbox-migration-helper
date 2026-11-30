@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from analyzer import analyze_folder, snapshot_database
+from metadata_export import capture_database
 
 
 def schema(db):
@@ -47,7 +48,11 @@ class AnalyzerTests(unittest.TestCase):
         for name in ("PIONEER/USBANLZ/P001/A/ANLZ.DAT","PIONEER/USBANLZ/P001/unlinked/ANLZ.EXT"):
             path=self.source/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b"analysis")
         before=hashes(self.source)
-        report=analyze_folder(str(self.source),self.output,lambda *_:None,"7.2.19",recursive_inventory=True)
+        with patch('analyzer.capture_database', wraps=capture_database) as basic_capture, \
+             patch('research_capture.capture_database', wraps=capture_database) as repeated_capture:
+            report=analyze_folder(str(self.source),self.output,lambda *_:None,"7.2.19",recursive_inventory=True)
+        basic_capture.assert_called_once()
+        repeated_capture.assert_not_called()
         self.assertEqual(report["read_status"],"checked")
         self.assertEqual(report["database"]["counters"]["tracks"],2)
         self.assertEqual(report["database"]["counters"]["mixed"],1)
@@ -62,6 +67,14 @@ class AnalyzerTests(unittest.TestCase):
         self.assertEqual(len(metadata["tracks"]),2)
         self.assertEqual(metadata["tracks"][0]["manual_cues"],1)
         self.assertIsNone(metadata["tracks"][0]["bpm"])
+        self.assertEqual(metadata["version"],"7.2.19")
+        self.assertNotIn("scope_key",metadata)
+        comparison=json.loads((self.output/"comparison.json").read_text(encoding="utf-8"))
+        self.assertNotIn("version",comparison)
+        self.assertEqual(comparison["scope_key"],"capture:"+self.output.name)
+        self.assertEqual([t["id"] for t in metadata["tracks"]],[t["id"] for t in comparison["tracks"]])
+        self.assertNotIn("cues",metadata["tracks"][0])
+        self.assertIn("cues",comparison["tracks"][0])
         self.assertNotIn("metadata_snapshot",report["database"])
         self.assertEqual(hashes(self.source),before)
 

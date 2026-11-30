@@ -4,6 +4,7 @@
 
 - Archive and restore large groups of saved investigations without combining their metadata into one database value. Workspace maintenance shows when it is loading or applying changes and blocks duplicate submissions.
 - Keep offline Explorer paging responsive by reusing the ordered results. Show loading feedback sooner in Library bubbles.
+- Skip the duplicate collection context request when opening the Workflow map or Files directly. Reuse the basic metadata capture when preparing richer native snapshots.
 
 ## 1.3.11 — 2026-11-30
 
