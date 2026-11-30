@@ -8,6 +8,7 @@ import stat
 import unicodedata
 from urllib.parse import urlsplit
 
+from cloud_candidates import CONTENT_FOLDER, recommend_recorded_root as captured_prefix
 from cloud_file_status import lexical_path
 from cloud_locations import provider_roots
 from dropbox_http import DropboxError
@@ -17,7 +18,6 @@ from track_playback import AUDIO_EXTENSIONS
 MAX_ENTRIES=250000
 MAX_PAGES=150
 MAX_TARGET_SCOPES=32
-CONTENT_FOLDER = re.compile(r'contents_[A-Za-z0-9_-]+', re.I)
 
 
 def detected_roots():
@@ -262,20 +262,8 @@ def map_targets(tracks, mapping, audio_mappings, progress):
 
 
 def recommend_recorded_root(tracks, mapping):
-    """Recognize recorded cloud-library roots without choosing a Dropbox folder."""
-    roots = {}
-    for track in tracks:
-        for field in ('current_path', 'xml_location', 'original_path'):
-            path = lexical_path(track.get(field))
-            if path is not None and len(path.parts) > 2 and path.parts[0] == '/':
-                name = path.parts[1]
-                if CONTENT_FOLDER.fullmatch(name):
-                    roots.setdefault(path_key(name), name)
-    leaf = mapping['remote_root'].rsplit('/', 1)[-1]
-    if CONTENT_FOLDER.fullmatch(leaf):
-        match = roots.get(path_key(leaf))
-        return '/' + match if match else None
-    return '/' if roots else None
+    folder_name = mapping['remote_root'].rsplit('/', 1)[-1]
+    return captured_prefix(tracks, folder_name, path_key)
 
 
 def _target_scopes(remote_root, wanted):

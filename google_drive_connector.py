@@ -162,10 +162,12 @@ def register(owner):
                 if owner.DATA.resolve()!=profile or context(source)[1]!=key:
                     raise ValueError('Google Drive connection, source or attachment changed. Check metadata again.')
                 progress(amount,message)
-            entries,complete=files.inventory(client,mapped,checkpoint);rows=[]
+            destinations = files.map_targets(snapshot['tracks'], mapped, audio, checkpoint)
+            paths = {row['remote_path'] for row in destinations if row}
+            entries, complete = files.inventory(client, mapped, checkpoint, targets=paths)
+            rows=[]
             coverage={name:getattr(entries,name,None) for name in ('entries_listed','pages_read')}
-            for track in matching_tracks(snapshot['tracks'],'Google Drive',checkpoint):
-                destination=files.target(track,mapped,audio)
+            for track, destination in zip(matching_tracks(snapshot['tracks'], 'Google Drive', progress), destinations):
                 remote,state=files.lookup(entries,destination['relative_path']) if destination else (None,'unmapped')
                 if state=='not_found' and not complete:state='unverified'
                 rows.append({'track_id':str(track['id']),'title':str(track.get('title') or ''),'artist':str(track.get('artist') or ''),

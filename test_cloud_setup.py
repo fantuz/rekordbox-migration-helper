@@ -12,6 +12,7 @@ import audio_paths
 import cloud_attachments
 import cloud_setup
 import dropbox_files
+import google_drive_files
 from workbench_store import Store
 
 
@@ -55,13 +56,16 @@ class CloudSetupTests(unittest.TestCase):
         def google_validate(client,mapping):
             if mapping['account_id']!=client.status()['account']['account_id']:raise ValueError('Account changed')
             cloud_attachments.validate_local(mapping);return client.status()
-        def google_target(track,mapping,audio):
-            value=cloud_attachments.track_target(track,mapping,audio)
-            return {**value,'remote_path':value['relative_path']} if value else None
         def lookup(entries,path):
             return (entries.get(path),'present' if entries.get(path) else 'ambiguous' if path in entries else 'not_found')
+        def google_inventory(*_,targets=None):
+            if targets is None:return deepcopy(self.google_entries),True
+            expected=set(targets)
+            return {key:deepcopy(entry) for key,entry in self.google_entries.items() if key in expected},bool(expected)
         self.google=SimpleNamespace(mapping_record=google_mapping,validate_mapping=google_validate,
-            target=google_target,inventory=lambda *_:(deepcopy(self.google_entries),True),lookup=lookup,
+            target=google_drive_files.target,map_targets=google_drive_files.map_targets,
+            recommend_recorded_root=google_drive_files.recommend_recorded_root,
+            inventory=Mock(side_effect=google_inventory),lookup=lookup,
             _folder=lambda *_:{'id':'remote-google'})
         for target,value in [('cloud_attachments.allowed_roots',lambda _: [self.root]),
                              ('audio_paths.allowed_roots',lambda _: [self.root]),
@@ -109,6 +113,35 @@ class CloudSetupTests(unittest.TestCase):
         self.google_entries={'Album/Google.mp3':None};result=self.preview('google_drive')
         self.assertFalse(result['attachable']);self.assertEqual(result['ambiguous'],1)
         self.assertIsNone(self.saved.setting('google_drive_mapping'))
+
+    def test_google_preview_without_mapped_paths_skips_remote_listing(self):
+        tracks = [{'id': 'track', 'current_path': '/contents_123456/Album/Track.wav'}]
+        saved = self.saved.save_snapshot({'scope_key': 'invented:drive-contents', 'tracks': tracks,
+                                          'playlists': []}, 'Drive native-style references')
+        connection = self.clients['google_drive']
+        connection.rpc.return_value = {'id': 'remote-google', 'name': 'Music',
+                                       'mimeType': google_drive_files.FOLDER_MIME, 'trashed': False}
+        with patch('cloud_setup._provider', return_value=(connection, google_drive_files)):
+            preview = self.preview('google_drive', source='snapshot:' + saved['id'], recorded_root='')
+        self.assertEqual(preview['counts'], dict(matched=0, unmapped=1, ambiguous=0, not_found=0, unverified=0))
+        self.assertFalse(preview['complete'])
+        self.assertFalse(preview['attachable'])
+        self.assertIsNone(preview['preview_token'])
+        self.assertEqual(preview['recommended_recorded_root'], '/')
+        self.assertIsNone(self.saved.setting('google_drive_mapping'))
+        self.assertTrue(all(call.args[0] == 'files/get' for call in connection.rpc.call_args_list))
+
+    def test_google_preview_requires_an_explicit_folder_before_any_provider_requests(self):
+        connection = self.clients['google_drive']
+        connection.rpc.return_value = {'id': 'drive-root', 'name': 'My Drive',
+                                       'mimeType': google_drive_files.FOLDER_MIME, 'trashed': False}
+        with patch('cloud_setup._provider', return_value=(connection, google_drive_files)):
+            response = self.post('preview', provider='google_drive', source=self.source,
+                                 local_root=str(self.google_cache), recorded_root='E:/OldDrive/Music',
+                                 remote_folder_id='')
+        self.assertEqual(response.status_code, 400, response.json)
+        connection.rpc.assert_not_called()
+        self.assertTrue(self.preview('google_drive', remote_folder_id='root')['attachable'])
 
     def test_account_and_folder_identity_changes_invalidate_preview(self):
         result=self.preview();self.states['dropbox']['connection_id']='new-account-session'

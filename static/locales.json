@@ -34113,6 +34113,20 @@
       "ar": "مطابقة المسارات المسجّلة",
       "pt-PT": "A mapear os caminhos registados",
       "pt-BR": "Mapeando os caminhos registrados"
+    },
+    "Browse My Drive or paste a folder link or ID. Choose matching subfolders beneath the local and Drive folders. Set a recorded prefix when the saved path starts elsewhere.": {
+      "de": "Durchsuche „Meine Ablage“ oder füge einen Ordnerlink oder eine ID ein. Wähle passende Unterordner im lokalen Ordner und in Drive. Lege ein gespeichertes Präfix fest, wenn der gespeicherte Pfad an einem anderen Ort beginnt.",
+      "fr": "Parcourez Mon Drive ou collez le lien ou l’identifiant d’un dossier. Choisissez des sous-dossiers correspondants dans le dossier local et dans Drive. Indiquez un préfixe si le chemin enregistré commence ailleurs.",
+      "it": "Sfoglia Il mio Drive o incolla il link o l’ID di una cartella. Scegli sottocartelle corrispondenti nelle cartelle locale e di Drive. Imposta un prefisso se il percorso salvato inizia altrove.",
+      "es": "Explora Mi unidad o pega el enlace o el ID de una carpeta. Elige subcarpetas que coincidan dentro de las carpetas local y de Drive. Indica un prefijo si la ruta guardada empieza en otra ubicación.",
+      "el": "Περιηγήσου στο Drive μου ή επικόλλησε σύνδεσμο ή αναγνωριστικό φακέλου. Επίλεξε αντίστοιχους υποφακέλους στον τοπικό φάκελο και στο Drive. Όρισε πρόθεμα όταν η αποθηκευμένη διαδρομή ξεκινά αλλού.",
+      "pl": "Przeglądaj Mój dysk albo wklej link lub identyfikator folderu. Wybierz odpowiadające sobie podfoldery w folderach lokalnym i na Dysku. Podaj prefiks, jeśli zapisana ścieżka zaczyna się w innym miejscu.",
+      "cs": "Procházejte Můj disk nebo vložte odkaz či ID složky. Vyberte odpovídající podsložky v místní složce a na Disku. Pokud uložená cesta začíná jinde, zadejte předponu.",
+      "ru": "Откройте «Мой диск» или вставьте ссылку либо идентификатор папки. Выберите соответствующие вложенные папки в локальной папке и на Диске. Укажите префикс, если сохранённый путь начинается в другом месте.",
+      "ja": "マイドライブを参照するか、フォルダーのリンクまたは ID を貼り付けます。ローカルとドライブで対応するサブフォルダーを選びます。保存されたパスの起点が異なる場合は、記録済みプレフィックスを設定します。",
+      "ar": "تصفّح ملفاتي أو ألصق رابط مجلد أو معرّفه. اختر المجلدات الفرعية المتطابقة داخل المجلد المحلي ومجلد Drive. عيّن بادئة للمسار المسجّل إذا كان يبدأ في مكان آخر.",
+      "pt-PT": "Navegue em O meu disco ou cole a ligação ou o ID de uma pasta. Escolha subpastas correspondentes nas pastas local e do Drive. Defina um prefixo se o caminho guardado começar noutro local.",
+      "pt-BR": "Navegue em Meu Drive ou cole o link ou o ID de uma pasta. Escolha subpastas correspondentes nas pastas local e do Drive. Defina um prefixo se o caminho salvo começar em outro local."
     }
   }
 }

@@ -13,6 +13,10 @@ window.GoogleDriveConnector=(()=>{
     node('previous').disabled=busy||offset===0;node('next').disabled=busy||offset+pageRows>=totalRows;
     for(const button of node('results').querySelectorAll('[data-google-drive-download]'))button.disabled=busy||!connection?.connected;
   }
+  function folderLabel(mapping){
+    const name=mapping.remote_root_name||mapping.remote_name,identity=mapping.remote_folder_id||mapping.remote_root;
+    return name&&identity&&name!==identity?name+' · '+identity:name||identity||'';
+  }
   function renderConnection(data){
     connection=data;
     if(document.activeElement!==node('client-id'))node('client-id').value=data.client_id||'';
@@ -25,7 +29,7 @@ window.GoogleDriveConnector=(()=>{
     node('storage-state').textContent=t(data.credential_storage?.available===false?'Session-only connection; no secure credential store is available.':node('remember').checked?'Credentials stay in the operating system credential store.':'Session-only connection');
     const mapping=data.mapping||null,summary=node('mapping-summary');summary.replaceChildren();
     if(mapping){
-      for(const [label,value] of [['Folder on this computer',mapping.local_root],['Folder in cloud account',mapping.remote_name||mapping.remote_folder_id||mapping.remote_root]]){
+      for(const [label,value] of [['Folder on this computer',mapping.local_root],['Folder in cloud account',folderLabel(mapping)]]){
         const row=document.createElement('p'),caption=document.createElement('strong'),path=document.createElement('code');
         caption.textContent=t(label);path.textContent=value||'';row.append(caption,path);summary.append(row);
       }
@@ -131,6 +135,6 @@ window.GoogleDriveConnector=(()=>{
     window.BrowseState?.set('google-drive-source',value);return true;
   }
   for(const button of document.querySelectorAll('#view-google-drive [data-view="cloud-connect"]'))button.onclick=()=>{window.CloudConnections?.forSource?.(node('source').value,'google_drive');showView('cloud-connect');};
-  controls();return {load,forSource};
+  controls();return {folderLabel,load,forSource};
 })();
 if(!document.getElementById('view-google-drive').hidden)GoogleDriveConnector.load().catch(error=>notify(error.message,true));
