@@ -1,8 +1,10 @@
-"""Windows file chooser for selecting an installed OneTagger CLI."""
+"""Native file choosers for selecting an installed OneTagger CLI."""
 
 import ctypes
 from functools import partial
-from pathlib import PureWindowsPath
+import os
+from pathlib import Path, PurePosixPath, PureWindowsPath
+import subprocess
 import sys
 from uuid import UUID
 
@@ -57,10 +59,6 @@ _GET_OPTIONS = 10
 _SET_DEFAULT_FOLDER = 11
 _SET_TITLE = 17
 _GET_RESULT = 20
-
-
-def available():
-    return sys.platform == "win32" and hasattr(ctypes, "WinDLL")
 
 
 def _bind(function, result, *arguments):
@@ -129,11 +127,7 @@ def _choose(dialog, free):
         _release(item)
 
 
-def choose_executable():
-    """Return the chosen absolute path, or None if the user cancelled."""
-    if not available():
-        raise OSError("The native executable chooser is available on Windows.")
-
+def _choose_windows():
     ole = ctypes.WinDLL("ole32.dll", winmode=_SYSTEM32)
     initialize = _bind(ole.CoInitializeEx, _HRESULT, _POINTER, _DWORD)
     uninitialize = _bind(ole.CoUninitialize, None)
@@ -151,3 +145,118 @@ def choose_executable():
     finally:
         _release(dialog)
         uninitialize()
+
+_MAC_CHOOSER = "/usr/bin/osascript"
+_ZENITY = "/usr/bin/zenity"
+_KDIALOG = "/usr/bin/kdialog"
+_ZENITY_CANCELLED = 73
+_TITLE = "Choose OneTagger CLI"
+_MAC_SCRIPT = '''
+try
+    set startFolder to path to downloads folder without folder creation
+on error
+    set startFolder to path to home folder without folder creation
+end try
+
+try
+    set cliFile to choose file with prompt "Choose OneTagger CLI" default location startFolder invisibles false showing package contents true
+    return POSIX path of cliFile
+on error number -128
+    return ""
+end try
+'''.strip()
+
+
+def _installed(program):
+    return Path(program).is_file() and os.access(program, os.X_OK)
+
+
+def _linux_chooser():
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return None
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").casefold().split(":")
+    programs = (_KDIALOG, _ZENITY) if "kde" in desktop or "plasma" in desktop else (_ZENITY, _KDIALOG)
+    return next((program for program in programs if _installed(program)), None)
+
+
+def _linux_start_directory():
+    try:
+        home = Path.home()
+        downloads = home / "Downloads"
+        if home.is_absolute():
+            return str(downloads if downloads.is_dir() else home)
+    except (OSError, RuntimeError):
+        pass
+    return "/"
+
+
+def _linux_environment(chooser):
+    env = os.environ.copy()
+    if getattr(sys, "frozen", False):
+        original = env.get("LD_LIBRARY_PATH_ORIG")
+        if original:
+            env["LD_LIBRARY_PATH"] = original
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    if chooser == _ZENITY:
+        # A dedicated cancel code distinguishes a closed dialog from GTK
+        # startup failures that also use exit code 1.
+        env.update(ZENITY_OK="0", ZENITY_CANCEL=str(_ZENITY_CANCELLED),
+                   ZENITY_ESC=str(_ZENITY_CANCELLED), ZENITY_ERROR="2")
+    return env
+
+
+def _choose_posix(command, *, env=None, cancel_status=None, empty_is_cancel=False):
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, shell=False, check=False, env=env)
+    except OSError:
+        raise OSError("The native file chooser could not open.") from None
+    if result.returncode == cancel_status:
+        return None
+    if result.returncode:
+        raise OSError("The native file chooser could not open.")
+
+    output = result.stdout.removesuffix(b"\n")
+    if not output and empty_is_cancel:
+        return None
+    try:
+        selected = output.decode("utf-8")
+    except UnicodeDecodeError:
+        raise OSError("The native file chooser did not return a valid path.") from None
+    if (len(selected) > 4096 or not PurePosixPath(selected).is_absolute()
+            or selected.startswith("//") or any(ord(char) < 32 for char in selected)):
+        raise OSError("The native file chooser did not return an absolute local path.")
+    return selected
+
+
+def _choose_linux(chooser):
+    env = _linux_environment(chooser)
+    folder = _linux_start_directory()
+    if chooser == _KDIALOG:
+        return _choose_posix([chooser, "--title", _TITLE, "--getopenfilename", folder],
+                             env=env, cancel_status=1)
+    return _choose_posix([chooser, "--file-selection", "--title", _TITLE,
+                          "--filename=" + folder.rstrip("/") + "/"],
+                         env=env, cancel_status=_ZENITY_CANCELLED)
+
+
+def available():
+    if sys.platform == "win32":
+        return hasattr(ctypes, "WinDLL")
+    if sys.platform == "darwin":
+        return _installed(_MAC_CHOOSER)
+    return sys.platform == "linux" and _linux_chooser() is not None
+
+
+def choose_executable():
+    """Return the chosen absolute path, or None if the user cancelled."""
+    if sys.platform == "win32" and available():
+        return _choose_windows()
+    if sys.platform == "darwin" and available():
+        return _choose_posix([_MAC_CHOOSER, "-e", _MAC_SCRIPT], empty_is_cancel=True)
+    if sys.platform == "linux":
+        chooser = _linux_chooser()
+        if chooser:
+            return _choose_linux(chooser)
+    raise OSError("A native file chooser is unavailable. Enter the OneTagger CLI path manually.")

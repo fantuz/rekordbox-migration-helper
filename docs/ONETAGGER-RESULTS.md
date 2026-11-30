@@ -117,6 +117,6 @@ Open a track in **Track Details → Catalog IDs**. Workbench shows a numeric Bea
 
 Use `library-id:<id>` in the collection searches that offer Library ID lookup. A shared Beatport track ID identifies a catalog duplicate candidate. Check paths and local file evidence before making cleanup decisions.
 
-On Windows, choose **Browse executable** and select the OneTagger companion CLI. Downloaded copies such as `OneTagger-windows-cli (2).exe` are accepted. The selection fills the path field. Choose **Save CLI path** to keep it. You can also type a path on any platform.
+Choose **Browse executable** to select your OneTagger companion CLI in the desktop file dialog. Workbench uses the Windows and macOS dialogs directly. On Linux, the dialog is available in graphical sessions with Zenity or KDialog. Downloaded Windows copies such as `OneTagger-windows-cli (2).exe` are accepted. The selection fills the path field. Choose **Save CLI path** to keep it, or enter the path manually if the desktop dialog is unavailable.
 
 Workbench checks saved paths against your home, application, or Workbench data folders before use. For a portable installation elsewhere, add its folder to `PATH` or set `LIBRARY_WORKBENCH_ONETAGGER_CLI` to its full executable path before starting Workbench.

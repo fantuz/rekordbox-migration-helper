@@ -216,14 +216,14 @@ def register(owner,unlocked):
         if body():
             raise ValueError('Open the local OneTagger executable picker without a path')
         if not onetagger_picker.available():
-            raise ValueError('Use the CLI path field on this platform')
+            raise ValueError('No file dialog is available on this desktop. Enter the CLI path manually.')
         if not cli_gate.acquire(blocking=False):
             raise Conflict('Wait until the current OneTagger operation finishes')
         try:
             try:
                 selection=onetagger_picker.choose_executable()
             except OSError:
-                raise ValueError('Could not open the Windows file dialog. Enter the CLI path manually.') from None
+                raise ValueError('Could not open the file dialog. Enter the CLI path manually.') from None
             if selection is None:
                 return jsonify(path=None)
             executable=onetagger_cli.resolve_browser_cli_path(selection,onetagger_cli.cli_installation_roots(owner.DATA))

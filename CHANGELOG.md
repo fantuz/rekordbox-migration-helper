@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Use **Browse executable** to select OneTagger in the Windows file dialog. Numbered copies of the CLI download are accepted. Use **Save CLI path** to keep the selection.
+- Use **Browse executable** to select OneTagger in the desktop file dialog on Windows, macOS, or Linux with Zenity or KDialog. Numbered copies of the Windows CLI download are accepted. Use **Save CLI path** to keep the selection.
 
 ## 1.3.8 — 2026-11-30
 

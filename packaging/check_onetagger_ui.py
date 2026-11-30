@@ -38,8 +38,9 @@ def check_cli_controls(page,base,snapshot,identity):
     job='e'*32
     enrich_requests=[];write_requests=[]
     cli_picker_requests=[];cli_save_requests=[]
-    chosen_path=r'C:\Users\Example DJ\OneTagger\OneTagger-windows-cli.exe'
-    picker_responses=iter((None,chosen_path))
+    chosen_paths=(r'C:\Users\Example DJ\OneTagger\OneTagger-windows-cli.exe',
+                  '/home/example-dj/OneTagger/onetagger-cli')
+    picker_responses=iter((None,*chosen_paths))
 
     def browse_cli(route):
         cli_picker_requests.append((route.request.method,route.request.post_data_json))
@@ -97,20 +98,21 @@ def check_cli_controls(page,base,snapshot,identity):
         expect(consent).to_be_checked()
         assert cli_save_requests==[]
 
-        with page.expect_response('**/api/onetagger/cli/browse'):
-            browse.press('Enter')
-        expect(path).to_have_value(chosen_path)
-        expect(path).to_be_focused()
-        expect(save).to_be_enabled()
-        expect(consent).to_be_checked()
-        assert cli_picker_requests==[('POST',{}),('POST',{})]
+        for chosen_path in chosen_paths:
+            with page.expect_response('**/api/onetagger/cli/browse'):
+                browse.press('Enter')
+            expect(path).to_have_value(chosen_path)
+            expect(path).to_be_focused()
+            expect(save).to_be_enabled()
+            expect(consent).to_be_checked()
+        assert cli_picker_requests==[('POST',{})]*3
         assert cli_save_requests==[]
         with page.expect_response('**/api/onetagger/cli'):
             save.click()
-        expect(path).to_have_value(chosen_path)
+        expect(path).to_have_value(chosen_paths[-1])
         expect(save).to_be_disabled()
         expect(consent).not_to_be_checked()
-        assert cli_save_requests==[{'path':chosen_path}]
+        assert cli_save_requests==[{'path':chosen_paths[-1]}]
         consent.check();expect(run).to_be_enabled()
         page.select_option('#onetagger-provider','itunes')
         expect(consent).not_to_be_checked();expect(run).to_be_disabled()

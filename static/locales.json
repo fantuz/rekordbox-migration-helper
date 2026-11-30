@@ -33820,19 +33820,19 @@
       "pt-PT": "Procurar executável",
       "pt-BR": "Procurar executável"
     },
-    "Choose the OneTagger CLI in the Windows file dialog.": {
-      "de": "Wählen Sie die OneTagger-CLI im Windows-Dateidialog aus.",
-      "fr": "Choisissez le CLI OneTagger dans la fenêtre de sélection de fichiers Windows.",
-      "it": "Seleziona la CLI OneTagger nella finestra di selezione file di Windows.",
-      "es": "Elige la CLI de OneTagger en el cuadro de diálogo de Windows.",
-      "el": "Επιλέξτε το OneTagger CLI στο παράθυρο επιλογής αρχείων των Windows.",
-      "pl": "Wybierz OneTagger CLI w oknie wyboru pliku systemu Windows.",
-      "cs": "Vyberte OneTagger CLI v dialogu souborů systému Windows.",
-      "ru": "Выберите OneTagger CLI в окне выбора файла Windows.",
-      "ja": "Windows のファイル選択ダイアログで OneTagger CLI を選択してください。",
-      "ar": "اختر واجهة OneTagger لسطر الأوامر في نافذة اختيار الملفات في Windows.",
-      "pt-PT": "Escolha o OneTagger CLI na caixa de diálogo de ficheiros do Windows.",
-      "pt-BR": "Escolha o OneTagger CLI na caixa de diálogo de arquivos do Windows."
+    "Choose the OneTagger CLI in the file dialog.": {
+      "de": "Wählen Sie die OneTagger-CLI im Dateidialog aus.",
+      "fr": "Choisissez le CLI OneTagger dans la fenêtre de sélection de fichiers.",
+      "it": "Seleziona la CLI OneTagger nella finestra di selezione file.",
+      "es": "Elige la CLI de OneTagger en el cuadro de selección de archivos.",
+      "el": "Επιλέξτε το OneTagger CLI στο παράθυρο επιλογής αρχείων.",
+      "pl": "Wybierz OneTagger CLI w oknie wyboru pliku.",
+      "cs": "Vyberte OneTagger CLI v dialogu výběru souboru.",
+      "ru": "Выберите OneTagger CLI в окне выбора файла.",
+      "ja": "ファイル選択ダイアログで OneTagger CLI を選択してください。",
+      "ar": "اختر واجهة OneTagger لسطر الأوامر في نافذة اختيار الملفات.",
+      "pt-PT": "Escolha o OneTagger CLI na caixa de seleção de ficheiros.",
+      "pt-BR": "Escolha o OneTagger CLI na caixa de seleção de arquivos."
     }
   }
 }
