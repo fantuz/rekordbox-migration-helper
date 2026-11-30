@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.3.6 — 2026-11-30
+
+- Open **Find nearby tracks** in Track Details to start a fresh shortlist in **Tonality & Tempo** using the track's saved collection snapshot and key. The search includes the relative key and adjacent positions on the same Camelot ring.
+- Workbench starts with an editable range of ±4 BPM around the captured tempo. When tempo is unavailable, the search starts with both BPM bounds blank. Edit either bound and apply the filters to refine the shortlist.
+
 ## 1.3.5 — 2026-11-30
 
 This release adds a Windows Setup option and improves how DJs filter, sort and review tracks in Workbench.
