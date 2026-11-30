@@ -48,9 +48,9 @@ window.FileReferences=(()=>{
       esc(label)+' · '+num(count)+'</option>').join('');
   }
 
-  function heading(field,label){
+  function heading(field,label,cssClass=''){
     const order=field===state.sort?(state.direction==='asc'?'ascending':'descending'):'none';
-    return '<th scope="col" aria-sort="'+order+'"><button type="button" class="result-sort-button native-global-sort"'+
+    return '<th scope="col" class="'+cssClass+'" aria-sort="'+order+'"><button type="button" class="result-sort-button native-global-sort"'+
       ' data-native-sort="'+field+'" aria-label="'+text('Sort all results by')+' '+text(label)+'">'+text(label)+'</button></th>';
   }
 
@@ -72,8 +72,9 @@ window.FileReferences=(()=>{
     const paths=['current_path','original_path','analysis_path'].map(field=>'<td><code dir="ltr">'+
       (row[field]?esc(row[field]):text('Unknown'))+'</code></td>').join('');
     const size=Number.isSafeInteger(row.size)&&row.size>=0?num(row.size):text('Unknown');
-    return '<tr data-reference-track="'+esc(row.id)+'"><td>'+play+'<strong>'+esc(row.title||I18n.t('Untitled'))+'</strong><br>'+
-      '<span>'+esc(row.artist||'')+'</span><br><small class="subtle"><bdi>'+esc(row.id)+'</bdi></small>'+
+    return '<tr data-reference-track="'+esc(row.id)+'"><td><div class="track-cell-line">'+play+
+      '<strong class="track-cell-title" dir="auto">'+esc(row.title||I18n.t('Untitled'))+'</strong></div>'+
+      '<div class="track-cell-meta">'+(row.artist?'<bdi>'+esc(row.artist)+'</bdi>':'')+trackIdentifier(row.id)+'</div>'+
       (flags?'<div class="reference-row-flags">'+flags+'</div>':'')+action+'</td><td class="reference-key">'+
       DisplayPreferences.keyBadge(row.tonality)+'</td>'+paths+'<td>'+size+'</td></tr>';
   }
@@ -123,8 +124,8 @@ window.FileReferences=(()=>{
       quickFilters(data.counts)+
       '<p class="subtle cloud-analysis-note">'+[I18n.t(CloudAnalysis.note),DisplayPreferences.sidecarNote(data)].filter(Boolean).map(esc).join(' · ')+'</p>'+
       '<div class="native-table"><table data-sort-scope="server"><thead><tr>'+heading('title','Track')+
-      '<th scope="col" class="reference-key">'+text('Saved tonality')+'</th>'+pathColumns.map(args=>heading(...args)).join('')+
-      '<th scope="col">'+text('Recorded size (bytes)')+'</th></tr></thead>'+tableBodies(data.rows,source)+'</table></div>'+
+      heading('tonality','Saved tonality','reference-key')+pathColumns.map(args=>heading(...args)).join('')+
+      heading('size','Recorded size (bytes)')+'</tr></thead>'+tableBodies(data.rows,source)+'</table></div>'+
       pager(data)+'</article>';
     CloudAnalysis.paint(panel.querySelector('[data-cloud-analysis-provider]'),data.cloud.counts);
     DisplayPreferences.sync();

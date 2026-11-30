@@ -96,7 +96,7 @@ def changelog_notes(version, changelog):
     return notes
 
 
-def release_notes(version, commit, changelog, history=None, previous_tag=None):
+def release_notes(version, commit, changelog, history=None, previous_tag=None, installer_downloads=()):
     version=normalized_version(version)
     intro=changelog_notes(version, changelog)
     repository=os.environ.get('GITHUB_REPOSITORY','fantuz/rekordbox-migration-helper')
@@ -110,7 +110,9 @@ def release_notes(version, commit, changelog, history=None, previous_tag=None):
             ('macos-arm64','Mac Apple Silicon / ARM64','Extract ZIP; open **Library Workbench.app**'),
             ('linux-x86_64','Linux x86-64 portable','Extract TAR.GZ; open **Library Workbench** (Python included)'),
             ('linux-source','Linux source','Extract TAR.GZ; run **start.sh** with Python 3.13+')))
-    downloads+='| Checksums | [SHA256SUMS]('+asset+'SHA256SUMS) | Verify the five archives |\n'
+    for label, name, instruction in installer_downloads:
+        downloads += f'| {label} | [Download now]({asset}{name}) | {instruction} |\n'
+    downloads += '| Checksums | [SHA256SUMS](' + asset + 'SHA256SUMS) | Verify the release packages |\n'
     if history is not None:
         downloads+='| Complete commit history | [COMMIT-LOG.txt]('+asset+'COMMIT-LOG.txt) | All '+str(len(history))+' commits and full messages |\n'
     notes = ("Library Workbench "+version+"\n\n"+intro+"\n\n"
@@ -119,7 +121,7 @@ def release_notes(version, commit, changelog, history=None, previous_tag=None):
             "- macOS: choose arm64 (Apple Silicon) or x86_64 (Intel), extract and open Library Workbench.app. These applications are ad-hoc signed, not notarized.\n"
             "- Linux x86-64: extract the complete portable TAR.GZ and open Library Workbench. Requires glibc 2.28+ and a browser; Python is bundled. Tested on Ubuntu 22.04. ARM and Alpine/musl need the source version.\n"
             "- Linux source: extract the source archive and run start.sh with Python 3.13 or newer.\n\n"
-            "All packages passed their native CI runtime checks and share the release source. SHA256SUMS lists the five archives.\n\n"
+            "All packages passed their native CI runtime checks and share the release source. SHA256SUMS lists the release packages.\n\n"
             "Keep an untouched rekordbox Backup Library backup before transformation. Native ZIP restore inside rekordbox remains experimental; validate in an isolated library first.\n\n"
             "Source commit: [`"+commit[:7]+"`]("+base+"/commit/"+commit+")\n")
 

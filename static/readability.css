@@ -38,3 +38,34 @@ main{padding:24px 28px 0}.topbar{margin-bottom:18px}.header-actions{gap:10px}.ey
   background:var(--panel2);color:var(--text);font-weight:600;cursor:pointer;
 }
 #stats-storage .native-table td{font-variant-numeric:tabular-nums}
+
+/* Track text remains selectable and wraps independently of its controls and ID. */
+.track-cell-line{display:flex;align-items:center;gap:6px;min-inline-size:0}
+.track-cell-line :is(.track-play,input[type=checkbox]){flex:none;margin:0}
+.track-cell-title{min-inline-size:0;overflow-wrap:anywhere}
+.track-cell-meta{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;
+  margin-block-start:2px;color:var(--muted);font-size:12px;line-height:1.4;
+}
+.track-cell-meta:empty{display:none}
+.track-cell-meta>*{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}
+.track-id{font:500 .9em/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--muted);overflow-wrap:anywhere}
+#reference-track{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;direction:ltr;text-align:start}
+.track-metadata-values{display:flex;align-items:center;flex-wrap:wrap;gap:3px 9px;font-variant-numeric:tabular-nums}
+.track-metadata-values>*{min-inline-size:0;overflow-wrap:anywhere}
+
+/* Subtle row backgrounds and a clear hover/focus state help scan dense lists. */
+main :is(.native-table,.lab-table,.insight-table) table :is(th,td){padding-block:8px}
+main :is(.native-table,.lab-table,.insight-table) table th{text-align:start}
+main :is(.native-table,.lab-table,.insight-table) table td{font-variant-numeric:tabular-nums}
+main :is(.native-table,.lab-table,.insight-table) table tbody>tr:nth-child(even)>td{
+  background:color-mix(in srgb,var(--panel2) 38%,transparent);
+}
+main :is(.native-table,.lab-table,.insight-table) table tbody>tr:focus-within>td{
+  background:color-mix(in srgb,var(--accent) 11%,var(--panel));
+}
+@media (hover:hover){
+  main :is(.native-table,.lab-table,.insight-table) table tbody>tr:hover>td{
+    background:color-mix(in srgb,var(--accent) 9%,var(--panel));
+  }
+}

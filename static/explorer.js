@@ -72,7 +72,17 @@
   }
   function details(r){
     $("#detail-title").textContent=r.title || I18n.t("Untitled track");const dl=$("#detail-fields");dl.replaceChildren();
-    for(const field of data.columns){dl.append(node("dt",I18n.field(field)),node("dd",field==="rating"?rating(r[field]):field==="duration"?duration(r[field]):Array.isArray(r[field])?(r[field].join(", ") || I18n.t("None saved")):empty(r[field])?I18n.t("Unknown / not captured"):typeof r[field]==="boolean"?(r[field]?I18n.t("Yes"):I18n.t("No")):String(r[field])));}
+    for(const field of data.columns){
+      const value=field==="rating"?rating(r[field]):field==="duration"?duration(r[field]):
+        Array.isArray(r[field])?(r[field].join(", ") || I18n.t("None saved")):
+        empty(r[field])?I18n.t("Unknown / not captured"):typeof r[field]==="boolean"?
+          (r[field]?I18n.t("Yes"):I18n.t("No")):String(r[field]);
+      const detail=node("dd");
+      if(field==="id" && !empty(r[field])){
+        const id=node("bdi",value,"track-id");id.dir="ltr";detail.append(id);
+      }else detail.textContent=value;
+      dl.append(node("dt",field==="id"?I18n.t("Track ID"):I18n.field(field)),detail);
+    }
     $("#track-detail").showModal();
   }
   function metric(title,value,note){const card=node("article",undefined,"metric");card.append(node("span",title),node("strong",value),node("small",note));return card;}
@@ -184,6 +194,7 @@
     for(const [key,title] of tableColumns){const th=node("th"),button=node("button",title+(order===key?(direction===1?" ↑":" ↓"):""));th.scope="col";th.setAttribute("aria-sort",order===key?(direction===1?"ascending":"descending"):"none");button.onclick=()=>{ascending=sortField===key?!ascending:true;sortField=key;page=0;render();};th.append(button);header.append(th);}head.append(header);
     for(const r of shown.slice(page*pageSize,(page+1)*pageSize)){const tr=node("tr");for(const [field,,numeric] of tableColumns){const td=node("td",undefined,numeric?"numeric":"");
       if(field==="title" || field==="label"){const button=node("button",r[field] || I18n.t("Untitled track"),"cell-link");button.onclick=()=>category?go("tracks",{...state,[category]:r.key}):details(r);td.append(button);}
+      else if(field==="id" && !empty(r[field])){const id=node("bdi",r[field],"track-id");id.dir="ltr";td.append(id);}
       else td.textContent=field==="duration"?(category?hours(r[field]):duration(r[field])):field==="rating"?rating(r[field]):empty(r[field])?I18n.t("Unknown"):field==="year"?String(r[field]):typeof r[field]==="number"?number.format(r[field]):r[field];tr.append(td);
     }body.append(tr);}
     if(!shown.length){const tr=node("tr"),td=node("td",I18n.t("No metadata matches these filters. Reset filters to see the full snapshot."));td.colSpan=tableColumns.length;tr.append(td);body.append(tr);}

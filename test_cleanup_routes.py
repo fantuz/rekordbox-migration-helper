@@ -84,7 +84,12 @@ class CleanupRouteTests(unittest.TestCase):
         self.assertEqual(matches(reason='size'), [])
         self.assertEqual(matches(size_max='1048575'), [])
         self.assertEqual(matches(size_min='1048577'), [])
+        for direction in ('asc', 'desc'):
+            self.assertEqual(matches(sort='recorded_size', direction=direction, signal='same_name_size', limit=1), ['proof'])
+            self.assertEqual(matches(sort='recorded_size', direction=direction, offset=2, limit=1), ['unknown'])
+        self.assertEqual(matches(sort='evidence', direction='desc', offset=1, limit=1), ['conflict'])
         for invalid in ({'size_min':'2','size_max':'1'}, {'size_min':'-1'}, {'size_max':'9223372036854775808'},
+                        {'sort':'unknown'}, {'sort':'recorded_size','direction':'invalid'},
                         {'size_min':'5.5'}):
             response = self.client.get(url, query_string={'source':self.source, **invalid})
             self.assertEqual(response.status_code, 400, response.json)

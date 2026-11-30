@@ -4,11 +4,12 @@
 
 Every pull request and push to `main` runs source tests and exercises the portable applications on Linux, Windows, Mac Intel and Mac Apple Silicon. Open the run under **Actions → Check and package** and scroll to **Artifacts**, or follow the download link in the final check summary.
 
-Platforms run independently. On macOS, each architecture uses one runner for the native build, packaged startup, source suite and source startup check. The source diagnostics and validated portable app remain separate downloads. Each browser worker installs Playwright once and runs the language suite alongside its connector and workflow checks, with separate logs in the language validation artifact. The final required check verifies the complete five-archive set after every source, browser and native package check passes. Current Mac runners are macOS 15 for Intel and macOS 26 for Apple Silicon. Build manifests record the tested runner versions.
+Platforms run independently. On macOS, each architecture uses one runner for the native build, packaged startup, source suite and source startup check. The source diagnostics and validated portable app remain separate downloads. Each browser worker installs Playwright once and runs the language suite alongside its connector and workflow checks, with separate logs in the language validation artifact. The final required check verifies the five archives and Windows installer after every source, browser and native package check passes. Current Mac runners are macOS 15 for Intel and macOS 26 for Apple Silicon. Build manifests record the tested runner versions.
 
 | Download | Artifact |
 | --- | --- |
 | Windows x64 portable | `windows-x64-portable` |
+| Windows x64 Setup | `windows-x64-installer` |
 | Mac Apple Silicon | `macos-arm64-portable` |
 | Mac Intel | `macos-x86_64-portable` |
 | Linux x86-64 portable | `linux-x86_64-portable` |
@@ -18,7 +19,7 @@ GitHub wraps each artifact in an outer ZIP; extract it to find the actual applic
 
 Archive filenames contain the version and architecture without a `-preview` suffix, for example `Library-Workbench-0.4.6-windows-x64.zip` and `Library-Workbench-0.4.6-macos-arm64.zip`. The release channel is separate: alpha/beta/rc versions still publish as prereleases.
 
-The README download buttons always open the latest stable release's **Downloads** table. That table is generated for each release with links to its exact five versioned archives, so no README version edit is needed. Existing published releases keep their original names.
+The README download buttons always open the latest stable release's **Downloads** table. That table is generated for each release with links to its versioned downloads, so no README version edit is needed. Existing published releases keep their original names.
 
 ## Release from a reviewed version bump
 
@@ -29,7 +30,7 @@ Treat each release as a reviewed source milestone, not merely a version override
 3. **Check and package** validates the dated notes alongside the source, browser and native-package tests. For an optional local notes check, run `python packaging/prepare_release.py --check-notes`. Merge after these checks and the security checks pass.
 4. After merging, **Release merged version** automatically follows the successful main-push **Check and package** run. It requires an increasing `VERSION` change against the merge's first parent, a dated non-empty changelog section, all validated artifacts, and successful **Security checks** and CodeQL analysis for the same source commit.
 5. Keep `main` at that commit until the release run starts from it. The trigger starts the existing **Create release** workflow with the version and expected source SHA, publishes stable versions as latest, and keeps alpha/beta/rc versions as prereleases. The workflow reuses the exact validated main build and repeats the dependency audit and archive verification before creating the tag and release.
-6. Verify that `v<version>` points to the validated commit, that the release is the latest stable, and that all five archives, `SHA256SUMS`, `COMMIT-LOG.txt` and release notes are present. Do not consider a release published merely because a development run passed.
+6. Verify that `v<version>` points to the validated commit, that the release is the latest stable, and that all five archives, the Windows installer, `SHA256SUMS`, `COMMIT-LOG.txt` and release notes are present. Do not consider a release published merely because a development run passed.
 
 An explicit release version override is for exceptional releases and requires its own reviewed changelog section on `main`. The usual release starts with a change to `VERSION` on `main`. The release workflow generates the GitHub release body from the changelog and protects existing tags.
 
@@ -48,7 +49,7 @@ Open **Actions → Create release → Run workflow**. Select **main**, enter a v
 - **Publish when complete:** leave unchecked for a draft, or check to publish after every check passes.
 - **Preview / prerelease:** check to publish an optional preview. Plain versions publish as stable/latest by default. Versions containing `-alpha`, `-beta` or `-rc` are always prereleases.
 
-Click **Run workflow**. The workflow audits dependencies and looks for a successful **Check and package** main-push run for the exact source commit and package version. When every required artifact is still available, it reuses that already validated set. Otherwise it builds the selected default-branch commit, runs the complete source checks and exercises the actual Windows/Mac/Linux packaged applications. It attaches five archives, `SHA256SUMS` and `COMMIT-LOG.txt`. The download table links directly to all seven files and gives a short start instruction for each platform. The matching section of [CHANGELOG.md](../CHANGELOG.md), installation instructions, compatibility limits and source commit populate the release notes. A collapsed list links commits in order, oldest first. When the release body approaches GitHub’s size limit, it lists only the most recent commits that fit. The text attachment always preserves all reachable commits, including merged branches, with authors, dates and complete messages. A comparison link shows changes since the previous stable release. A complete history checkout is required, so a shallow checkout stops publication instead of producing a partial log. No local tag, push, personal access token or signing secret is needed.
+Click **Run workflow**. The workflow audits dependencies and looks for a successful **Check and package** main-push run for the exact source commit and package version. When every required artifact is still available, it reuses that already validated set. Otherwise it builds the selected default-branch commit, runs the complete source checks and exercises the actual Windows/Mac/Linux packaged applications. It attaches five archives, the Windows installer, `SHA256SUMS` and `COMMIT-LOG.txt`. The download table links directly to the release files and gives a short start instruction for each platform. The matching section of [CHANGELOG.md](../CHANGELOG.md), installation instructions, compatibility limits and source commit populate the release notes. A collapsed list links commits in order, oldest first. When the release body approaches GitHub’s size limit, it lists only the most recent commits that fit. The text attachment always preserves all reachable commits, including merged branches, with authors, dates and complete messages. A comparison link shows changes since the previous stable release. A complete history checkout is required, so a shallow checkout stops publication instead of producing a partial log. No local tag, push, personal access token or signing secret is needed.
 
 For draft mode, open **Releases**, inspect the completed draft and click **Publish release**. The workflow summary links to it. Use this Actions form when creating a new release from the website; a hand-written release entry does not run the packaging workflow.
 
@@ -70,6 +71,6 @@ No release is published by a pull request. Source and package tests use syntheti
 
 Linux native builds can restore the shared CPython runtime before assembling the application. The cache key includes the build script and the actual inputs used in the pinned manylinux image, including the Python source checksum, compiler, architecture and installed development-package versions. A change to a build dependency therefore selects a new cache entry. Each restore checks the archive digest and build context, then starts the interpreter and imports its compression, TLS, SQLite and shared-library modules. A failed check triggers a build from the pinned source. Only successful trusted `main` builds can save runtime checkpoints. Pull requests can read them.
 
-The job installs application dependencies after runtime validation and checks the Linux application inside the container and on the host. Release publication reuses the five packages from the validated `main` build for the exact release commit and version.
+The job installs application dependencies after runtime validation and checks the Linux application inside the container and on the host. Release publication reuses the validated packages from the `main` build for the exact release commit and version.
 
 Performance measurements and duplicate-query cache rules are documented in [PERFORMANCE.md](PERFORMANCE.md).

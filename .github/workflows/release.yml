@@ -123,11 +123,18 @@ jobs:
           github-token: ${{ github.token }}
           name: linux-source
           path: release-staging
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: ${{ needs.plan.outputs.reuse_run_id || github.run_id }}
+          github-token: ${{ github.token }}
+          pattern: '*-installer'
+          merge-multiple: true
+          path: release-staging
       - name: Collect the five archives from native artifact layouts
         run: python3 packaging/collect_release_assets.py release-staging release-assets "$REQUESTED_RELEASE_VERSION"
       - name: Verify versions, commit, native runtime evidence and all checksums
-        run: python3 packaging/prepare_release.py --assets release-assets
-      - name: Create the release with all five packages
+        run: python3 packaging/prepare_release.py --assets release-assets --installer-artifacts release-staging
+      - name: Create the release with verified downloads
         shell: bash
         run: |
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then
@@ -135,7 +142,7 @@ jobs:
           fi
           args=(--draft --verify-tag --target "$GITHUB_SHA" --title "Library Workbench $REQUESTED_RELEASE_VERSION" --notes-file release-assets/RELEASE-NOTES.md)
           if [[ "$PRERELEASE_REQUESTED" == true ]]; then args+=(--prerelease); fi
-          gh release create "$RELEASE_TAG" release-assets/Library-Workbench-*.zip release-assets/Library-Workbench-*.tar.gz release-assets/SHA256SUMS release-assets/COMMIT-LOG.txt "${args[@]}"
+          gh release create "$RELEASE_TAG" release-assets/Library-Workbench-*.zip release-assets/Library-Workbench-*.tar.gz release-assets/Library-Workbench-*-setup.exe release-assets/SHA256SUMS release-assets/COMMIT-LOG.txt "${args[@]}"
           if [[ "$PUBLISH_REQUESTED" == true ]]; then
             publish_args=(--draft=false)
             if [[ "$PRERELEASE_REQUESTED" != true ]]; then publish_args+=(--latest); fi

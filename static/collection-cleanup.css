@@ -21,7 +21,7 @@
 #cc-rows code, #cc-preview-rows code { display: block; overflow-wrap: anywhere; white-space: normal; unicode-bidi: plaintext; }
 #cc-rows td { vertical-align: top; }
 .cc-finding { display: block; width: max-content; max-width: 100%; padding: 2px 8px; margin-block-end: 4px; border: 1px solid var(--line); border-radius: 999px; font-size: .88em; }
-#cc-rows .cc-keeper { display: block; margin-block-start: 6px; }
+#cc-rows .cc-keeper, #cc-preview-rows .cc-keeper { margin-block-start: 6px; }
 #cc-confirm-dialog { width: min(680px, calc(100% - 30px)); max-height: 90vh; overflow-y: auto; }
 #cc-preview-rows { padding-inline-start: 24px; }
 #cc-preview-rows li { border-bottom: 1px solid var(--line); padding-block: 8px; }

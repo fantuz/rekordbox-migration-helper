@@ -18,14 +18,18 @@ window.NativeCollection=(()=>{
     const panel=document.createElement('div');panel.className='native-collection';panel.hidden=true;host.append(panel);
   }
   function playback(id){const s=source();return TrackPlayback.button(s.startsWith('snapshot:')?s.slice(9):s,id);}
-  function track(t){return playback(t.id)+'<strong>'+esc(t.title || I18n.t('Untitled'))+'</strong>'+'<br><span>'+esc(t.artist || '')+'</span>';}
+  function track(t){
+    return '<div class="track-cell-line">'+playback(t.id)+'<strong class="track-cell-title" dir="auto">'+
+      esc(t.title || I18n.t('Untitled'))+'</strong></div><div class="track-cell-meta">'+
+      (t.artist?'<bdi>'+esc(t.artist)+'</bdi>':'')+trackIdentifier(t.id)+'</div>';
+  }
   function pager(view,data){
     const first=data.total?data.offset+1:0,last=Math.min(data.offset+50,data.total);
     return '<nav class="native-pagination" aria-label="'+text('Results pages')+'"><button type="button" class="button secondary" data-native-prev="'+view+'" '+(!data.offset?'disabled':'')+'>'+text('Previous')+'</button><span class="native-page-range" aria-live="polite">'+num(first)+'–'+num(last)+' '+text('of')+' '+num(data.total)+' '+text('results')+'</span><button type="button" class="button secondary" data-native-next="'+view+'" '+(data.offset+50>=data.total?'disabled':'')+'>'+text('Next')+'</button></nav>';
   }
   function heading(field,label,values,cssClass=''){
     const direction=values.sort===field?(values.direction==='asc'?'ascending':'descending'):'none';
-    return '<th scope="col" class="'+esc(cssClass)+'" aria-sort="'+direction+'"><button type="button" class="result-sort-button native-global-sort" data-native-sort="'+esc(field)+'" title="'+text('Sort all results')+'" aria-label="'+text('Sort all results by')+' '+text(label)+'">'+text(label)+'</button></th>';
+    return '<th scope="col" class="'+esc(cssClass)+'" aria-sort="'+direction+'"><button type="button" class="result-sort-button native-global-sort" data-native-sort="'+esc(field)+'" title="'+text('Sort all results')+'" aria-label="'+text('Sort all results by')+' '+text(label)+'"><span class="native-sort-label">'+text(label)+'</span></button></th>';
   }
   function selectFilter(name,label,options,current){
     return '<label>'+text(label)+'<select name="'+name+'">'+options.map(([value,caption])=>

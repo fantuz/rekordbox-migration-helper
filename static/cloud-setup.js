@@ -223,7 +223,12 @@ window.CloudConnections=(()=>{
     }
     node('review-reason').textContent=value.reason||value.hold_reason||(!value.attachable?t('Choose another folder or recorded prefix, then preview again.'):'');node('review-reason').hidden=!node('review-reason').textContent;
     const warnings=node('review-warnings');warnings.replaceChildren();warnings.hidden=!(value.metadata_warnings||[]).length;
-    for(const warning of (value.metadata_warnings||[]).slice(0,5)){const row=document.createElement('p');row.textContent=String(warning.track_id||'')+' · '+String(warning.reason||'')+' · '+bytes(warning.recorded_size)+' → '+bytes(warning.remote_size);warnings.append(row);}
+    for(const warning of (value.metadata_warnings||[]).slice(0,5)){
+      const row=document.createElement('p');row.className='track-metadata-values';
+      row.innerHTML=trackIdentifier(warning.track_id)+'<span>'+esc(warning.reason)+'</span><bdi dir="ltr">'+
+        esc(bytes(warning.recorded_size)+' → '+bytes(warning.remote_size))+'</bdi>';
+      warnings.append(row);
+    }
     controls();
   }
   async function previewAttachment(){

@@ -38,16 +38,18 @@ window.GoogleDriveConnector=(()=>{
     const data=await api('/api/google-drive/files?'+new URLSearchParams({source:selected,offset:String(offset),q:node('search').value,status:node('status').value}),{feedback:false});
     if(generation!==filesRevision||selected!==node('source').value)return;
     const rows=data.rows||[],table=document.createElement('table'),head=document.createElement('thead'),body=document.createElement('tbody');
-    head.innerHTML='<tr>'+['Track','Artist','File status','Size','Actions'].map(key=>'<th>'+esc((key==='File status'?'Google Drive · ':'')+t(key))+'</th>').join('')+'</tr>';
+    head.innerHTML='<tr>'+['Track','Artist','File status','Size','Actions'].map(key=>'<th scope="col"'+
+      (key==='Size'?' data-sort-type="number"':key==='Actions'?' data-result-sort="off"':'')+'>'+esc((key==='File status'?'Google Drive · ':'')+t(key))+'</th>').join('')+'</tr>';
     for(const row of rows){
       const tr=document.createElement('tr');
       const name=document.createElement('td'),title=document.createElement('strong'),path=document.createElement('small');
-      title.textContent=row.title||row.filename||row.track_id;
+      title.textContent=row.title||row.filename||t('Untitled track');
       name.innerHTML=TrackPlayback.button(selected.startsWith('snapshot:')?selected.slice(9):selected,row.track_id);
       name.append(title);path.className='subtle dropbox-path';path.textContent=row.remote_path||row.filename||'';name.append(path);
+      name.dataset.sortValue=title.textContent;name.insertAdjacentHTML('beforeend','<div class="track-cell-meta">'+trackIdentifier(row.track_id)+'</div>');
       const artist=document.createElement('td');artist.textContent=row.artist||'—';
       const state=document.createElement('td'),badge=document.createElement('span');badge.className='dropbox-evidence dropbox-evidence-'+(Object.hasOwn(statusNames,row.status)?row.status:'unverified');badge.textContent=t(statusNames[row.status]||'Unverified');state.append(badge);
-      const size=document.createElement('td');size.textContent=row.size===null||row.size===undefined?t('Unknown'):bytes(row.size);
+      const size=document.createElement('td');size.dataset.sortValue=row.size??'';size.textContent=row.size==null?t('Unknown'):bytes(row.size);
       const action=document.createElement('td');
       if(row.downloadable===true){const button=document.createElement('button');button.type='button';button.className='button secondary small';button.dataset.googleDriveDownload=row.track_id;button.textContent=t('Download this track');button.onclick=wrap(()=>prepareDownload(selected,row.track_id));action.append(button);}
       else if(row.local_state==='online_only')action.textContent=t('Open cloud-managed audio');

@@ -91,9 +91,21 @@ async function openTrackDetails(snapshot,trackId){
   const record=await api('/api/lab/track?'+new URLSearchParams({snapshot,track_id:trackId}));
   if(revision!==trackDetailRevision)return;
   const s=trackDetailState={snapshot,trackId,record,saving:false};const t=record.original;
-  $('#track-detail-title').innerHTML=TrackPlayback.button(snapshot,trackId)+esc(t.title || I18n.t("Untitled track"));
+  $('#track-detail-title').innerHTML=TrackPlayback.button(snapshot,trackId)+
+    '<bdi class="track-cell-title">'+esc(t.title || I18n.t("Untitled track"))+'</bdi>';
   $('#track-detail-scope').textContent=record.snapshot_label+' · '+record.scope+' · '+(record.scope.startsWith('session:')?I18n.t("Working edits attach to prepared XML/ZIP copies from this workspace."):I18n.t("Source-snapshot edits remain local to this scope; they do not attach to a different XML/ZIP workspace."));
-  $('#track-detail-metadata').innerHTML=[[I18n.t("Artist"),t.artist || I18n.t("Unknown")],[I18n.t("Album"),t.album || I18n.t("Unknown")],[I18n.t("Saved genre"),t.genre || I18n.t("Unknown")],[I18n.t("Tonality"),t.tonality,true],['BPM',insightValue(t.bpm)],[I18n.t("Duration"),insightDuration(t.duration)],[I18n.t("Track colour"),t.color_name || (t.color_status==='unassigned'?I18n.t("No assigned colour"):I18n.t("Not captured"))],[I18n.t("Saved play count"),insightValue(t.play_count)]].map(([label,value,isKey])=>'<div'+(isKey?' id="track-key-value"':'')+'><span>'+esc(label)+'</span>'+(isKey?DisplayPreferences.keyBadge(value)+'<small>'+esc(I18n.t('Captured:')+' '+(value || I18n.t('Unknown')))+'</small>':'<b>'+esc(value)+'</b>')+'</div>').join('');
+  const unknown=I18n.t('Unknown');
+  const metadata=[
+    ['Track ID',trackIdentifier(t.id ?? trackId)],
+    ['Artist',esc(t.artist || unknown)],['Album',esc(t.album || unknown)],
+    ['Saved genre',esc(t.genre || unknown)],
+    ['Tonality',DisplayPreferences.keyBadge(t.tonality)+'<small>'+esc(I18n.t('Captured:')+' '+(t.tonality || unknown))+'</small>','track-key-value'],
+    ['BPM',esc(insightValue(t.bpm))],['Duration',esc(insightDuration(t.duration))],
+    ['Track colour',esc(t.color_name || I18n.t(t.color_status==='unassigned'?'No assigned colour':'Not captured'))],
+    ['Saved play count',esc(insightValue(t.play_count))]
+  ];
+  $('#track-detail-metadata').innerHTML=metadata.map(([label,value,id])=>'<div'+(id?' id="'+id+'"':'')+
+    '><span>'+esc(I18n.t(label))+'</span>'+(id?value:'<b>'+value+'</b>')+'</div>').join('');
   if(!$('#track-key-preferences')){const preferences=document.createElement('div');preferences.id='track-key-preferences';preferences.innerHTML=DisplayPreferences.controls({unknown:false});$('#track-detail-metadata').before(preferences);}DisplayPreferences.sync();
   $('#track-native-evidence').hidden=!record.native_evidence;
   $('#track-native-evidence pre').textContent=record.native_evidence?JSON.stringify(record.native_evidence,null,2):'';

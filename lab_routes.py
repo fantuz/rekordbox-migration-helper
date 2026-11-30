@@ -198,7 +198,7 @@ def register(owner):
         from collection_sources import history_source
         s=history_source(owner, request.args);full=request.path.endswith('/download')
         result=page_result(history_session(s,identity,request.args.get('q',''),all_rows=True),
-                           request.args,('position',*TRACK_FIELDS),statuses=scan_statuses(store(),s),full=full)
+                           request.args,('position','missing_from_active_collection',*TRACK_FIELDS),statuses=scan_statuses(store(),s),full=full)
         if full:return download(result,'saved-play-history.json')
         return jsonify(result)
 

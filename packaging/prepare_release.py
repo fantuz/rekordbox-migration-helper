@@ -63,7 +63,10 @@ def main():
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--assets",type=Path)
     mode.add_argument("--check-notes",action="store_true",help="Validate the changelog section matching VERSION")
+    parser.add_argument("--installer-artifacts", type=Path, help="Directory containing validated installer artifacts")
     args=parser.parse_args()
+    if args.installer_artifacts is not None and args.assets is None:
+        parser.error("--installer-artifacts requires --assets")
     changelog=(ROOT/"CHANGELOG.md").read_text(encoding="utf-8")
     if args.check_notes:
         version=(ROOT/"VERSION").read_text(encoding="utf-8").strip()
@@ -78,15 +81,20 @@ def main():
     validate_release_target(plan,ref,os.environ["GITHUB_SHA"],github_reader(os.environ["GITHUB_REPOSITORY"]),default_branch)
     if args.assets:
         names=verify_assets(args.assets,plan["version"],os.environ["GITHUB_SHA"])
+        installers = ()
+        if args.installer_artifacts is not None:
+            from installer_artifacts import verify_and_collect
+            installers = verify_and_collect(args.installer_artifacts, args.assets, plan["version"], os.environ["GITHUB_SHA"])
         history=commit_history(os.environ["GITHUB_SHA"])
         try:previous_tag=github_reader(os.environ["GITHUB_REPOSITORY"])("releases/latest")["tag_name"]
         except urllib.error.HTTPError as error:
             if error.code!=404:raise
             previous_tag=None
-        notes=release_notes(plan["version"],os.environ["GITHUB_SHA"],changelog,history,previous_tag)
+        notes=release_notes(plan["version"],os.environ["GITHUB_SHA"],changelog,history,previous_tag,
+                            installer_downloads=installers)
         (args.assets/"COMMIT-LOG.txt").write_text(full_commit_log(plan["version"],os.environ["GITHUB_SHA"],history),encoding="utf-8")
         (args.assets/"RELEASE-NOTES.md").write_text(notes,encoding="utf-8")
-        print("Verified",len(names),"archives from the release commit")
+        print("Verified", len(names), "archives and", len(installers), "installers from the release commit")
     else:
         plan['prerelease']='true' if release_is_preview(plan['version'],os.environ.get('REQUESTED_PRERELEASE')=='true') else 'false'
         with Path(os.environ["GITHUB_OUTPUT"]).open("a",encoding="utf-8") as output:

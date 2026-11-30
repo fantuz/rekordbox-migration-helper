@@ -69,6 +69,13 @@ def check_collection_cleanup_ui(browser, base, store, output):
         expect(page.locator('#cc-rows')).to_contain_text(specimens[-1][1])
         expect(page.locator('img[data-cleanup-fixture]')).to_have_count(0)
         assert len(scans) == 1 and scans[0]['source'] == source and not scans[0]['compare_bytes']
+        expect(page.locator('#cc-rows th button')).to_have_count(5)
+        sort_title=page.locator('#cc-rows [data-cleanup-sort="title"]')
+        sort_title.click()
+        expect(page.locator('#cc-rows th[aria-sort="ascending"] button')).to_have_attribute('data-cleanup-sort','title')
+        sort_title.click()
+        expect(page.locator('#cc-rows th[aria-sort="descending"] button')).to_have_attribute('data-cleanup-sort','title')
+        expect(rows.first).to_contain_text('Road Set')
         drives = page.locator('#cc-drives')
         for text in ('Windows','C:','macOS','/Volumes/Synthetic Tour SSD','//fixture-server/archive'):
             expect(drives).to_contain_text(text)

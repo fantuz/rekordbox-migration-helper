@@ -1,0 +1,5 @@
+Setup installs Library Workbench for your Windows account.
+
+If you already use Workbench, close it using Stop and clean up before installing. Your existing workspace stays available, including saved snapshots, reports and staged changes. Open Saved investigations in Workbench to review or archive past work.
+
+If you use a custom workspace, launch Workbench with the same LIBRARY_WORKBENCH_DATA_DIR setting. Uninstall removes program files and the Start menu shortcut. Your workspace is kept.

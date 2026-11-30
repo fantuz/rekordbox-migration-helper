@@ -16,6 +16,7 @@ from workbench_store import Store
 from chart_views import collection_charts,hide_unknown
 import cloud_analysis
 import collection_storage
+import key_notation
 import metadata_sidecars
 
 
@@ -139,24 +140,29 @@ def sidecar_groups(groups, hide=False):
 def sort_collection_rows(rows, view, field, direction):
     """Sort the complete filtered result before taking a 50-row page."""
     allowed = {'duplicates': {'title', 'count', 'duration_spread', 'review'},
-               'references': {'title', 'current_path', 'original_path', 'analysis_path'}}
+               'references': {'title', 'tonality', 'current_path', 'original_path', 'analysis_path', 'size'}}
     if field not in allowed[view] or direction not in ('asc', 'desc'):
         raise ValueError('Choose a supported collection sort column and direction')
     # Stable tie-breaker makes consecutive pages repeatable across requests.
     ordered = sorted(rows, key=lambda row: str(row.get('id') or ''))
     present, unknown = [], []
+    review_rank = {'unreviewed': 0, 'candidate': 1, 'keep_separate': 2}
     for row in ordered:
         value = row.get(field)
-        (unknown if value is None or isinstance(value, str) and not value.strip() else present).append(row)
-    if field in ('count', 'duration_spread'):
-        key = lambda row: row[field]
-    elif field == 'review':
-        rank = {'unreviewed': 0, 'candidate': 1, 'keep_separate': 2}
-        key = lambda row: rank.get(row[field], 99)
-    else:
-        key = lambda row: normalized(row[field])
-    present.sort(key=key, reverse=direction == 'desc')
-    return present + unknown
+        if field == 'tonality':
+            value = key_notation.camelot_sort_key(value)
+        elif field == 'size' and (type(value) is not int or value < 0):
+            value = None
+        elif field == 'review' and value:
+            value = review_rank.get(value, 99)
+        elif field not in ('count', 'duration_spread', 'size'):
+            value = normalized(value) or None
+        if value is None:
+            unknown.append(row)
+        else:
+            present.append((value, row))
+    present.sort(key=lambda item: item[0], reverse=direction == 'desc')
+    return [row for _, row in present] + unknown
 
 
 def register(owner):
@@ -273,7 +279,6 @@ def register(owner):
     @app.get('/api/collection/references')
     @cached_collection(owner, vary=lambda: ['reference-groups-v2', cloud_signature()])
     def collection_references():
-        import key_notation
         from reference_views import group_references, reference_rows
 
         key, snapshot = source()

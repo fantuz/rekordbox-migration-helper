@@ -68,6 +68,18 @@ Keys come from XML `Tonality` or native `djmdKey.ScaleName` through `KeyID`. Cho
 Bold key badges keep the same hue across display notations. Relative keys share
 a hue and keep distinct labels, such as 8A and 8B.
 
+Choose **Nearby keys** in **Key matching**, then select a key and optionally
+enter minimum and maximum BPM. An 8A search includes 8A, its relative key 8B,
+and the adjacent minor keys 7A and 9A. The wheel wraps between 12 and 1. You can
+start with a key that has no saved tracks, such as the key of the track playing
+on a different deck. The same selection applies to the summary, track list and
+CSV export. With either BPM bound set, the results include only tracks with a
+captured BPM inside the requested range, including its endpoints.
+
+Click a track column header to sort the full matching list, or use the sort
+selector for a secondary value such as artist or track ID. Keys sort in Camelot
+wheel order regardless of their display notation. Unknown values sort last.
+
 ## Track comments and responsible edits
 
 Open an individual **File view** from insight tables, a track bubble, Duplicate review or the Library lab editor. **Comments** opens directly. Save a comment or click a labelled colour in the palette without unlocking other metadata. Colour changes preserve unsaved comment text. The file view lists saved working edits, and the final private export report recaps their application. Comments are not displayed in collection tables, CSV, insight reports or shareable HTML. Existing whitespace/newlines are preserved. The editor accepts up to 4,096 characters and rejects invalid XML/control characters. A blank working value explicitly clears the comment in generated copies; resetting removes the working override and restores the captured value. The palette offers the eight standard colours and clear, displays configured native names, and disables unavailable native mappings with an explanation.

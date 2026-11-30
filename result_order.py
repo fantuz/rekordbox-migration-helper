@@ -1,12 +1,20 @@
 """Typed, stable ordering before pagination; missing values always come last."""
 from math import isfinite
+import re
 
 NUMERIC={'year','rating','bpm','duration','position','sequence','tracks','common_tracks','jaccard',
          'playlists','saved_sessions','saved_entries','bpm_delta','plays','same_saved_order','track_count','pair_count','candidate_count','physical_files'}
 TRACK_FIELDS=('title','artist','album','genre','year','rating','bpm','duration','file_status')
 STATUS={'playable':0,'missing':1,'inaccessible':2,'unverified':3}
 
-def ordered(rows,field='',direction='asc',allowed=TRACK_FIELDS):
+def natural_text_key(value):
+    """Sort digit runs numerically without converting arbitrary identifiers to ints."""
+    if value in (None,''):return None
+    return tuple((len(part.lstrip('0')),part.lstrip('0')) if index%2 else part
+                 for index,part in enumerate(re.split(r'([0-9]+)',str(value).casefold())))
+
+
+def ordered(rows,field='',direction='asc',allowed=TRACK_FIELDS,value_key=None):
     if field not in ('',*allowed) or direction not in ('asc','desc'):
         raise ValueError('Choose a supported collection sort')
     if not field:return list(rows)
@@ -16,11 +24,13 @@ def ordered(rows,field='',direction='asc',allowed=TRACK_FIELDS):
         if field in NUMERIC:
             return value if isinstance(value,(int,float)) and isfinite(value) else None
         return str(value).casefold() if value not in (None,'') else None
+    if value_key is not None:key=value_key
     known=[];missing=[]
     for row in rows:
         value=key(row)
-        (missing if value is None else known).append(row)
-    return sorted(known,key=key,reverse=direction=='desc')+missing
+        if value is None:missing.append(row)
+        else:known.append((value,row))
+    return [row for _,row in sorted(known,key=lambda item:item[0],reverse=direction=='desc')]+missing
 
 def scan_statuses(store,snapshot):
     identity=snapshot.get('id','')

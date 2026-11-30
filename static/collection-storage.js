@@ -16,13 +16,14 @@ window.CollectionStorage = (() => {
       const name = item.format === 'other' ? label('Other') : item.format === 'unknown' ? label('Unknown') : esc(item.format);
       const missing = item.known < item.total ? '<br><small class="subtle">' + coverage(item.known, item.total) + '</small>' : '';
       return '<tr data-storage-format="' + esc(item.format) + '"><th scope="row"><bdi>' + name +
-        '</bdi></th><td>' + esc(num(item.total)) + '</td><td>' + size(item.bytes) + missing + '</td></tr>';
+        '</bdi></th><td>' + esc(num(item.total)) + '</td><td data-sort-value="' + esc(item.bytes ?? '') + '">' +
+        size(item.bytes) + missing + '</td></tr>';
     }).join('');
     return '<details id="stats-storage-formats"' + (open ? ' open' : '') + '><summary>' +
       label('Recorded size by format') + '</summary><p class="subtle">' +
       label('The format uses the recorded path extension or saved format. Totals include entries with known sizes.') +
       '</p><div class="native-table"><table><thead><tr><th scope="col">' + label('Format') +
-      '</th><th scope="col">' + label('Entries') + '</th><th scope="col">' + label('Recorded total') +
+      '</th><th scope="col">' + label('Entries') + '</th><th scope="col" data-sort-type="number">' + label('Recorded total') +
       '</th></tr></thead><tbody>' + body + '</tbody></table></div></details>';
   }
 
@@ -52,8 +53,10 @@ window.CollectionStorage = (() => {
         ? '<br><small class="subtle">' + label('Logical size') + ' · ' + size(item.paired_bytes) + '</small>' : '';
       const mismatches = item.paired ? esc(num(item.mismatches)) + ' / ' + esc(num(item.paired)) : label('Unknown');
       return '<tr data-storage-location="' + kind + '"><th scope="row">' + label(title) +
-        '</th><td>' + size(item.bytes) + ' · ' + esc(num(item.entries)) + '</td><td>' + size(item.recorded_bytes) +
-        sameEntries + '</td><td>' + mismatches + '</td></tr>';
+        '</th><td data-sort-value="' + esc(item.bytes ?? '') + '">' + size(item.bytes) + ' · ' + esc(num(item.entries)) +
+        '</td><td data-sort-value="' + esc(item.recorded_bytes ?? '') + '">' + size(item.recorded_bytes) +
+        sameEntries + '</td><td data-sort-value="' + esc(item.paired ? item.mismatches : '') + '">' +
+        mismatches + '</td></tr>';
     }).join('');
     const when = snapshotMoment(new Date(observed.checked_at * 1000).toISOString());
     return '<p class="subtle">' + label('Last checked') + ' · ' + esc(when) + ' · ' +
@@ -61,9 +64,9 @@ window.CollectionStorage = (() => {
       esc(num(observed.checked)) + ' / ' + esc(num(observed.total)) + '</p>' +
       scanCoverage(observed) +
       '<div class="native-table"><table><thead><tr><th scope="col">' + label('Location') +
-      '</th><th scope="col">' + label('Logical size') + ' · ' + label('Entries') +
-      '</th><th scope="col">' + label('Recorded size for these entries') +
-      '</th><th scope="col">' + label('Recorded size differs') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '</th><th scope="col" data-sort-type="number">' + label('Logical size') + ' · ' + label('Entries') +
+      '</th><th scope="col" data-sort-type="number">' + label('Recorded size for these entries') +
+      '</th><th scope="col" data-sort-type="number">' + label('Recorded size differs') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
   function render(storage, source) {

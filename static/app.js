@@ -1,6 +1,9 @@
 const preferences={get(key){try{return localStorage.getItem(key);}catch{return null;}},set(key,value){try{localStorage.setItem(key,value);}catch{}},remove(key){try{localStorage.removeItem(key);}catch{}}};
 const $ = s => document.querySelector(s);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const trackIdentifier = id => id == null || id === ''
+  ? ''
+  : '<bdi class="track-id" dir="ltr">'+esc(id)+'</bdi>';
 const num = n => I18n.number(Number(n || 0));
 const date = d => d ? I18n.date(d) : I18n.t("Unknown");
 // Saved snapshots retain an ISO-8601 timestamp. Display the browser's local
@@ -370,6 +373,7 @@ function renderDetail() {
       <div class="title">${TrackPlayback.button('',t.track_id,session.id)}${esc(t.title)}</div>
       ${InlineRating.render(t.track_id,t.rating,'session:'+session.id)}
       <dl>
+        <dt>${esc(I18n.t("Track ID"))}</dt><dd>${trackIdentifier(t.track_id)}</dd>
         <dt>${esc(I18n.t("Album"))}</dt><dd>${esc(t.album || I18n.t("Unknown"))}</dd>
         <dt>${esc(I18n.t("Cues"))}</dt><dd>${num(t.cue_summary.auto)} ${esc(I18n.t("Auto cues"))} · ${num(t.cue_summary.other)} ${esc(I18n.t("Other cues"))}</dd>
         <dt>${esc(I18n.t("Added"))}</dt><dd>${esc(date(t.date_added))}</dd>
@@ -733,7 +737,7 @@ $("#saved-filter").onchange=wrap(async e=>{
   offset=0;await renderStatistics();await loadPairs(reveal);
 });
 $("#apply-metadata").onclick=wrap(async event=>{offset=0;await loadPairs(ResultNavigation.after(event));});
-$("#open-sessions").onclick=wrap(async()=>{
+async function openSavedSessions() {
   const result=await api("/api/sessions");
   $("#sessions-list").innerHTML=result.sessions.map(s=>'<div class="session-option"><div>'+esc(s.name)+'<small>'+num(s.staged)+(" "+I18n.t("Staged")+" \u00b7 ")+esc(new Date(s.updated*1000).toLocaleString(I18n.language))+(s.available?'':" "+I18n.t("· temporary inputs cleaned or originals unavailable"))+'</small></div><button class="button secondary small" '+(s.available?'data-resume':'data-reattach')+'="'+esc(s.id)+'">'+(s.available?I18n.t("Resume"):I18n.t("Reattach originals"))+'</button></div>').join("") || ("<p>"+esc(I18n.t("No saved workspace yet. Load a matching ZIP and XML to begin."))+"</p>");
   $$('[data-reattach]').forEach(b=>b.onclick=wrap(async()=>{
@@ -745,7 +749,8 @@ $("#open-sessions").onclick=wrap(async()=>{
     await poll(result.job);selected=null;currentGroup=null;offset=0;await refresh();notify(I18n.t("Saved workspace resumed"));
   }));
   $("#sessions-dialog").showModal();
-});
+}
+for(const button of $$("[data-open-sessions]"))button.onclick=wrap(openSavedSessions);
 $("#review-mode").onchange=wrap(async e=>{
   groupMode=e.target.value==="groups";currentGroup=null;selected=null;offset=0;await loadPairs();
 });
@@ -786,7 +791,7 @@ async function refreshGroupPlan(group,box) {
 function renderGroupControls() {
   const group=currentGroup;
   const box=document.createElement("div");box.className="group-toolbar";
-  box.innerHTML='<h4>'+esc(I18n.t("Recording group ·"))+' '+num(group.track_count)+' '+esc(I18n.t("siblings"))+'</h4><p>'+esc(I18n.t("Choose one keeper and include the copies to merge. Leave alternate mixes separate. Existing staged merges are unchanged by exclusions."))+'</p><div class="group-options"><label>'+esc(I18n.t("Keep this sibling"))+'<select id="group-keeper">'+group.detail.tracks.map(t=>'<option value="'+esc(t.track_id)+'" '+(group.keeper===t.track_id?'selected':'')+'>'+esc(t.track_id+' · '+t.cue_summary.other+' '+I18n.t("other cues ·")+' '+date(t.date_added))+'</option>').join('')+'</select></label><label>'+esc(I18n.t("Inspect a pair"))+'<select id="group-comparison">'+group.pair_ids.map(id=>'<option value="'+esc(id)+'" '+(selected.id===id?'selected':'')+'>'+esc(id.replace('~',' ↔ '))+'</option>').join('')+'</select></label></div><div class="group-members" role="table" aria-label="'+esc(I18n.t("Recording group members"))+'">'+group.detail.tracks.map(t=>'<div class="group-member" role="row"><label role="cell"><input type="checkbox" data-group-donor="'+esc(t.track_id)+'" '+(t.track_id===group.keeper?'disabled':group.excluded.has(t.track_id)?'':'checked')+'><span>'+TrackPlayback.button('',t.track_id,session.id)+'<b>'+esc(t.title || t.track_id)+'</b>'+'<small>'+esc(t.artist || I18n.t("Unknown"))+' · '+esc(t.track_id)+'</small></span></label><div role="cell"><span>'+num(t.cue_summary.other)+' '+esc(I18n.t("Other cues"))+' · '+num(t.cue_summary.auto)+' '+esc(I18n.t("Auto cues"))+'</span>'+InlineRating.render(t.track_id,t.rating,'session:'+session.id)+'<small>'+esc(date(t.date_added))+'</small></div><div role="cell" class="group-member-status" data-group-status="'+esc(t.track_id)+'">…</div><code class="group-member-path">'+esc(t.xml_location || t.current_path || t.original_path || '')+'</code></div>').join('')+'</div><div class="group-flags"><label><input type="checkbox" id="group-auto" '+(group.prefer_auto?'checked':'')+'>'+esc(I18n.t("Keep the group keeper’s cue when a donor cue is automatic"))+'</label><label><input type="checkbox" id="group-rating" '+(group.prefer_rating?'checked':'')+'>'+esc(I18n.t("Keep the group keeper’s rating when stars disagree"))+'</label></div><p id="group-plan-summary" class="group-plan-summary" role="status"></p><button class="button" id="stage-group" disabled>'+esc(I18n.t("Stage this recording group"))+'</button>';
+  box.innerHTML='<h4>'+esc(I18n.t("Recording group ·"))+' '+num(group.track_count)+' '+esc(I18n.t("siblings"))+'</h4><p>'+esc(I18n.t("Choose one keeper and include the copies to merge. Leave alternate mixes separate. Existing staged merges are unchanged by exclusions."))+'</p><div class="group-options"><label>'+esc(I18n.t("Keep this sibling"))+'<select id="group-keeper">'+group.detail.tracks.map(t=>'<option value="'+esc(t.track_id)+'" '+(group.keeper===t.track_id?'selected':'')+'>'+esc(t.track_id+' · '+t.cue_summary.other+' '+I18n.t("other cues ·")+' '+date(t.date_added))+'</option>').join('')+'</select></label><label>'+esc(I18n.t("Inspect a pair"))+'<select id="group-comparison">'+group.pair_ids.map(id=>'<option value="'+esc(id)+'" '+(selected.id===id?'selected':'')+'>'+esc(id.replace('~',' ↔ '))+'</option>').join('')+'</select></label></div><div class="group-members" role="table" aria-label="'+esc(I18n.t("Recording group members"))+'">'+group.detail.tracks.map(t=>'<div class="group-member" role="row"><label role="cell"><input type="checkbox" data-group-donor="'+esc(t.track_id)+'" '+(t.track_id===group.keeper?'disabled':group.excluded.has(t.track_id)?'':'checked')+'><span>'+TrackPlayback.button('',t.track_id,session.id)+'<b class="track-cell-title" dir="auto">'+esc(t.title || I18n.t("Untitled"))+'</b><span class="track-cell-meta"><bdi>'+esc(t.artist || I18n.t("Unknown"))+'</bdi>'+trackIdentifier(t.track_id)+'</span></span></label><div role="cell"><span>'+num(t.cue_summary.other)+' '+esc(I18n.t("Other cues"))+' · '+num(t.cue_summary.auto)+' '+esc(I18n.t("Auto cues"))+'</span>'+InlineRating.render(t.track_id,t.rating,'session:'+session.id)+'<small>'+esc(date(t.date_added))+'</small></div><div role="cell" class="group-member-status" data-group-status="'+esc(t.track_id)+'">…</div><code class="group-member-path">'+esc(t.xml_location || t.current_path || t.original_path || '')+'</code></div>').join('')+'</div><div class="group-flags"><label><input type="checkbox" id="group-auto" '+(group.prefer_auto?'checked':'')+'>'+esc(I18n.t("Keep the group keeper’s cue when a donor cue is automatic"))+'</label><label><input type="checkbox" id="group-rating" '+(group.prefer_rating?'checked':'')+'>'+esc(I18n.t("Keep the group keeper’s rating when stars disagree"))+'</label></div><p id="group-plan-summary" class="group-plan-summary" role="status"></p><button class="button" id="stage-group" disabled>'+esc(I18n.t("Stage this recording group"))+'</button>';
   $("#detail-panel").prepend(box);
   $("#group-keeper").onchange=wrap(async e=>{group.keeper=e.target.value;group.excluded.delete(group.keeper);renderDetail();});
   $("#group-comparison").onchange=wrap(async e=>selectPair(e.target.value));

@@ -29,6 +29,15 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
         page.wait_for_function('document.querySelector("#file-health-results tbody tr")!==null')
         page.locator('#file-health-results [data-file-health-sort="title"] button').click()
         page.wait_for_function('document.querySelector("#file-health-results th[data-file-health-sort=title]")?.getAttribute("aria-sort")==="ascending"')
+        page.locator('#file-health-results th[data-file-health-sort="cloud_location"] button').click()
+        page.wait_for_function('''() => document.querySelector(
+          "#file-health-results th[data-file-health-sort=cloud_location]").getAttribute("aria-sort")==="ascending"''')
+        cloud_presence=page.locator('#file-health-results th[data-result-sort="page"] button')
+        assert cloud_presence.get_attribute('aria-label')=='Sort visible rows by Cloud presence'
+        cloud_presence.click()
+        assert page.locator('#file-health-results th[aria-sort="ascending"][data-result-sort="page"]').count()==1
+        assert page.locator('#file-health-results th[data-result-server-order="ascending"][data-file-health-sort="cloud_location"]').count()==1
+        assert page.locator('#file-health-results th button').count()==7
         assert 'source=' not in page.locator('#file-health-state').inner_text()
         page.screenshot(path=str(output/'file-health-explorer.png'))
         page.emulate_media(reduced_motion='reduce')
@@ -56,16 +65,17 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
         page.evaluate('''() => {
           const fixture=document.createElement('div');fixture.id='synthetic-result-sort-fixture';
           fixture.innerHTML='<table><thead><tr><th>Title</th><th data-sort-type="number">Count</th></tr></thead>'+
-            '<tbody><tr><td>Zulu</td><td>12</td></tr><tr><td>Alpha</td><td>3</td></tr><tr><td>Echo</td><td>8</td></tr></tbody></table>';
+            '<tbody><tr><td>Zulu</td><td>12</td></tr><tr><td>Alpha</td><td>3</td></tr><tr><td>Echo</td><td>8</td></tr>'+
+            '<tr><td>Missing</td><td data-sort-value="">Unknown</td></tr></tbody></table>';
           document.querySelector('#view-file-health').append(fixture);
         }''')
         page.wait_for_selector('#synthetic-result-sort-fixture [data-sort-column="0"]')
         page.locator('#synthetic-result-sort-fixture [data-sort-column="0"]').click()
-        assert page.locator('#synthetic-result-sort-fixture tbody tr td:first-child').all_inner_texts()==['Alpha','Echo','Zulu']
+        assert page.locator('#synthetic-result-sort-fixture tbody tr td:first-child').all_inner_texts()==['Alpha','Echo','Missing','Zulu']
         page.locator('#synthetic-result-sort-fixture [data-sort-column="1"]').click()
-        assert page.locator('#synthetic-result-sort-fixture tbody tr td:last-child').all_inner_texts()==['3','8','12']
+        assert page.locator('#synthetic-result-sort-fixture tbody tr td:last-child').all_inner_texts()==['3','8','12','Unknown']
         page.locator('#synthetic-result-sort-fixture [data-sort-column="1"]').click()
-        assert page.locator('#synthetic-result-sort-fixture tbody tr td:last-child').all_inner_texts()==['12','8','3']
+        assert page.locator('#synthetic-result-sort-fixture tbody tr td:last-child').all_inner_texts()==['12','8','3','Unknown']
         assert page.locator('#synthetic-result-sort-fixture th[aria-sort="descending"]').count()==1
         page.evaluate("document.querySelector('#synthetic-result-sort-fixture').remove()")
 

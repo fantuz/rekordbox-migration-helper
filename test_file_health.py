@@ -82,6 +82,18 @@ class FileHealthTests(unittest.TestCase):
             db.execute('DELETE FROM snapshots WHERE id=?',(self.source[9:],))
         self.assertEqual(self.query().status_code,400)
 
+    def test_cloud_location_sort_keeps_unclassified_records_last(self):
+        self.assertEqual(self.scan().status_code,200)
+        with self.store.connection() as db:
+            db.executemany('UPDATE file_health_records SET providers=?,provider_checked=? WHERE source=? AND track_id=?',
+                           [(2,1,self.source,'playable'), (1,1,self.source,'missing'), (0,0,self.source,'unknown')])
+        for direction,expected in [('asc',['missing','playable','unknown']),('desc',['playable','missing','unknown'])]:
+            response=self.query(sort='cloud_location',direction=direction)
+            self.assertEqual(response.status_code,200,response.json)
+            self.assertEqual([row['track_id'] for row in response.json['rows']],expected)
+        filtered=self.query(provider='dropbox',sort='cloud_location').json
+        self.assertEqual([row['track_id'] for row in filtered['rows']],['missing'])
+
     def test_explicit_refresh_recaptures_changed_media_state(self):
         self.scan()
         self.audio.unlink()

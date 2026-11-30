@@ -4,11 +4,12 @@ from pathlib import Path
 from urllib.parse import urlencode
 import urllib.error
 
+from installer_artifacts import INSTALLER_ARTIFACTS
 from prepare_release import github_reader
 from release_tools import ROOT,normalized_version
 
 REQUIRED_ARTIFACTS={'windows-x64-portable','macos-arm64-portable','macos-x86_64-portable',
-                    'linux-x86_64-portable','linux-source','release-set-validation'}
+                    'linux-x86_64-portable','linux-source','release-set-validation'} | INSTALLER_ARTIFACTS
 
 
 def select_build(read,commit,version,source_version,repository,branch='main'):

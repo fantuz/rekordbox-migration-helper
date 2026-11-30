@@ -84,6 +84,27 @@ class ReferenceViewsTests(unittest.TestCase):
         self.assertIsNone(uncaptured['counts']['missing_analysis'])
         self.assertEqual(uncaptured['total'], 0)
 
+    def test_size_and_key_sort_the_full_filtered_collection(self):
+        tracks = [
+            {'id': f'{i:02}', 'title': f'Track {i:02}', 'tonality': 'A minor' if i % 2 else '8A',
+             'current_path': f'/Music/{i}.wav', 'size': i}
+            for i in range(53)
+        ]
+        tracks.extend([
+            {'id': 'adjacent', 'tonality': '9A', 'size': 101},
+            {'id': 'unknown'},
+            {'id': 'unrecognized', 'tonality': 'custom', 'size': 90},
+        ])
+        source = self.source(tracks)
+        for direction, expected in [('asc', [str(i).zfill(2) for i in range(53)] + ['unrecognized', 'adjacent']),
+                                    ('desc', ['adjacent', 'unrecognized'] + [str(i).zfill(2) for i in reversed(range(53))])]:
+            rows = sum((self.get(source, sort='size', direction=direction, offset=offset)['rows']
+                        for offset in (0, 50)), [])
+            self.assertEqual([row['id'] for row in rows], expected + ['unknown'])
+            rows = self.get(source, sort='tonality', direction=direction, offset=50)['rows']
+            last_known = ['50', '51', '52', 'adjacent'] if direction == 'asc' else ['49', '50', '51', '52']
+            self.assertEqual([row['id'] for row in rows], last_known + ['unknown', 'unrecognized'])
+
     def test_cloud_group_uses_recorded_path_hints(self):
         tracks = [
             {'id': 'dual', 'current_path': '/Users/User/Dropbox/one.mp3',

@@ -53,6 +53,61 @@ class KeyNotationTests(unittest.TestCase):
         for raw in ('C/D','0A','13B','8','H minor','8AB','1major','key:0:major','constructor','__proto__'):
             self.assertIsNone(keys.parse(raw),raw)
 
+    def test_nearby_keys_wrap_around_both_rings_and_require_a_recognized_anchor(self):
+        for anchor,expected in (
+            ('6m', ['1A','1B','12A','2A']),
+            ('E major', ['12B','12A','11B','1B']),
+            (keys.parse('Am'), ['8A','8B','7A','9A']),
+        ):
+            with self.subTest(anchor=anchor):
+                self.assertEqual([keys.label(key,'camelot') for key in keys.nearby(anchor)],expected)
+        for anchor in ('Unknown','C/D',keys.MISSING,keys.UNRECOGNIZED,'key:99:minor',123):
+            with self.subTest(anchor=anchor),self.assertRaises(ValueError):
+                keys.nearby(anchor)
+
+    def test_nearby_keys_and_bpm_limits_agree_across_groups_tracks_and_csv(self):
+        values=[('1A',124),('Abm',126),('B major',128),('12A',125),('E♭m',127),
+                ('12B',125),('5A',126),('1B',129),('2A',None),('Unknown',126),('C/D',126),('',126)]
+        source={'scope_key':'synthetic:nearby-keys','tracks':[
+            {'id':str(i),'title':f'Candidate {i}','tonality':key,'bpm':bpm} for i,(key,bpm) in enumerate(values)]}
+        expected={str(i):key for i,(key,_) in enumerate(values[:5])}
+        with TemporaryDirectory() as temp,patch.object(application,'DATA',Path(temp)):
+            store=Store(Path(temp)/'workbench-sidecar.sqlite3')
+            sid=store.save_snapshot(source,'Nearby key fixture')['id']
+            before=store.snapshot(sid)
+            client=workspace_client(application)
+            for mode,anchor in [('source','Abm'),('camelot','1A'),('open_key','6m'),('alpha',keys.parse('1A'))]:
+                with self.subTest(mode=mode):
+                    query={'snapshot':sid,'key_notation':mode,'nearby_key':anchor,
+                           'bpm_min':124,'bpm_max':128,'perspective':'all'}
+                    groups=client.get('/api/insights/tonality',query_string=query)
+                    self.assertEqual(groups.status_code,200,groups.json)
+                    self.assertEqual(groups.json['summary']['entries'],len(expected))
+                    self.assertEqual(sum(group['entries'] for group in groups.json['tonalities']),len(expected))
+                    self.assertEqual(groups.json['context']['nearby_keys'],[keys.parse(key) for key in ('1A','1B','12A','2A')])
+                    tracks=client.get('/api/insights/tracks',query_string=query)
+                    self.assertEqual(tracks.status_code,200,tracks.json)
+                    self.assertEqual({row['id']:row['tonality'] for row in tracks.json['rows']},expected)
+                    download=client.get('/api/insights/tracks.csv',query_string=query)
+                    self.assertEqual(download.status_code,200)
+                    rows=csv.DictReader(StringIO(download.data.decode('utf-8-sig')))
+                    self.assertEqual({row['id']:row['tonality'] for row in rows},expected)
+            for tone, ids in ((keys.parse('1A'),{'0','1'}),('Abm',{'1'}),
+                              (keys.MISSING,{'9','11'}),(keys.UNRECOGNIZED,{'10'})):
+                with self.subTest(exact_source_tone=tone):
+                    exact=client.get('/api/insights/tracks',query_string={
+                        'snapshot':sid,'key_notation':'source','perspective':'all','tone':tone})
+                    self.assertEqual(exact.status_code,200,exact.json)
+                    self.assertEqual({row['id'] for row in exact.json['rows']},ids)
+                    self.assertNotIn('nearby_keys',exact.json['context'])
+            unbounded=client.get('/api/insights/tracks',query_string={
+                'snapshot':sid,'perspective':'all','nearby_key':'1A'})
+            self.assertEqual({row['id'] for row in unbounded.json['rows']},set(expected)|{'7','8'})
+            bad=client.get('/api/insights/tonality',query_string={'snapshot':sid,'nearby_key':'Unknown'})
+            self.assertEqual(bad.status_code,400)
+            self.assertEqual(bad.json['error'],'Choose a recognized key group')
+            self.assertEqual(store.snapshot(sid),before)
+
     def test_format_switch_preserves_canonical_groups_weights_source_tags_and_branches(self):
         source=fixture();before=deepcopy(source);index=InsightIndex(source)
         expected=None

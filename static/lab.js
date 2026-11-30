@@ -173,7 +173,14 @@ async function labLoadReport() {
   labReport=report;
   $('#lab-report-summary').innerHTML=labSummary(labReport.summary);
   const summary=labReport.summary;
-  if(summary.scopes)$('#lab-report-summary').insertAdjacentHTML('beforeend',("<h4>"+esc(I18n.t("Inspected locations"))+"</h4>")+summary.scopes.map(r=>'<p class="subtle">'+esc(r.kind)+' · <code>'+esc(r.path)+'</code></p>').join('')+("<div class=\"lab-table\"><table><thead><tr><th>"+esc(I18n.t("Analysis extension"))+"</th><th>"+esc(I18n.t("Files"))+"</th><th>"+esc(I18n.t("Logical size"))+"</th></tr></thead><tbody>")+summary.analysis_extensions.map(r=>'<tr><td>'+esc(r.extension)+'</td><td>'+num(r.files)+'</td><td>'+esc(bytes(r.bytes))+'</td></tr>').join('')+'</tbody></table></div>');
+  if(summary.scopes){
+    const locations=summary.scopes.map(row=>'<p class="subtle">'+esc(row.kind)+' · <code>'+esc(row.path)+'</code></p>').join('');
+    const formats=summary.analysis_extensions.map(row=>'<tr><td>'+esc(row.extension)+'</td><td>'+num(row.files)+
+      '</td><td data-sort-value="'+esc(row.bytes)+'">'+esc(bytes(row.bytes))+'</td></tr>').join('');
+    $('#lab-report-summary').insertAdjacentHTML('beforeend','<h4>'+esc(I18n.t('Inspected locations'))+'</h4>'+locations+
+      '<div class="lab-table"><table><thead><tr><th>'+esc(I18n.t('Analysis extension'))+'</th><th>'+esc(I18n.t('Files'))+
+      '</th><th data-sort-type="number">'+esc(I18n.t('Logical size'))+'</th></tr></thead><tbody>'+formats+'</tbody></table></div>');
+  }
   if(summary.stems)$('#lab-report-summary').insertAdjacentHTML('beforeend',("<div class=\"stems-summary\"><h3>"+esc(I18n.t("STEMS evidence"))+"</h3><p>")+esc(summary.stems.preparation_status)+'</p>'+labSummary({prepared_tracks:summary.stems.prepared_tracks,related_candidate_files:summary.stems.related_candidate_files,rbsc_drum_capture_files:summary.stems.rbsc_drum_capture_files})+("<p>"+esc(I18n.t("Related candidate file size:"))+" ")+esc(bytes(summary.stems.related_candidate_bytes))+'. '+esc(summary.stems.note)+'</p></div>');
   if(summary.format_inspection)$('#lab-report-summary').insertAdjacentHTML('beforeend','<div class="stems-summary"><h3>'+esc(I18n.t('Format inspection'))+'</h3>'+labSummary(summary.format_inspection)+'</div>');
   const saved=summary.format_inspection?.recordbox_saved_stems;
@@ -220,14 +227,25 @@ async function labLoadTracks() {
   if(revision!==labTracksRevision || snapshot!==labSnapshot())return;
   labTrackRows=r.rows;labUnlocked=r.unlocked;$('#lab-unlock').checked=labUnlocked;
   $('#lab-edit-state').textContent=(labUnlocked?I18n.t("Staging unlocked"):I18n.t("Read-only"))+' · '+num(r.override_fields)+" "+I18n.t("field overrides in this scope. Source database and audio tags stay unchanged.");
-  $('#lab-tracks').innerHTML=("<table><thead><tr><th>"+esc(I18n.t("Track"))+"</th><th>"+esc(I18n.t("Artist"))+"</th><th>"+esc(I18n.t("Year / stars / genre"))+"</th><th></th></tr></thead><tbody>")+r.rows.map((item,i)=>{const t={...item.original,...Object.fromEntries(Object.entries(item.overrides).map(([k,v])=>[k,v.value]))};return '<tr><td>'+TrackPlayback.button(snapshot,t.id)+esc(t.title)+'<br><span class="subtle">'+esc(t.id)+'</span></td><td>'+esc(t.artist)+'</td><td>'+esc(t.year || '—')+' · '+InlineRating.render(t.id,t.rating,snapshot)+' · '+esc(t.genre || I18n.t("Unknown"))+'</td><td><button class="button secondary" data-lab-edit="'+i+("\">"+esc(I18n.t("Inspect / edit"))+"")+(Object.keys(item.overrides).length?" "+I18n.t("· staged"):'')+'</button></td></tr>';}).join('')+'</tbody></table>';
+  $('#lab-tracks').innerHTML=("<table><thead><tr><th>"+esc(I18n.t("Track"))+"</th><th>"+esc(I18n.t("Artist"))+"</th><th>"+esc(I18n.t("Year / stars / genre"))+"</th><th></th></tr></thead><tbody>")+r.rows.map((item,i)=>{
+    const t={...item.original,...Object.fromEntries(Object.entries(item.overrides).map(([k,v])=>[k,v.value]))};
+    return '<tr><td><div class="track-cell-line">'+TrackPlayback.button(snapshot,t.id)+
+      '<strong class="track-cell-title" dir="auto">'+esc(t.title)+'</strong></div><div class="track-cell-meta">'+
+      trackIdentifier(t.id)+'</div></td><td><bdi>'+esc(t.artist)+'</bdi></td><td><div class="track-metadata-values"><bdi>'+
+      esc(t.year || '—')+'</bdi>'+InlineRating.render(t.id,t.rating,snapshot)+'<bdi>'+esc(t.genre || I18n.t("Unknown"))+
+      '</bdi></div></td><td><button class="button secondary" data-lab-edit="'+i+'">'+esc(I18n.t("Inspect / edit"))+
+      (Object.keys(item.overrides).length?" "+I18n.t("· staged"):'')+'</button></td></tr>';
+  }).join('')+'</tbody></table>';
   CollectionSort.bind('#lab-tracks','lab-tracks',['title','artist',['year','rating','genre','album'],null,'file_status'],r.rows,async()=>{labTrackOffset=0;await labLoadTracks();});
   $('#lab-tracks-count').textContent=num(r.total)+' tracks · '+num(labTrackOffset+1)+'–'+num(Math.min(labTrackOffset+30,r.total));$('#lab-tracks-prev').disabled=!labTrackOffset;$('#lab-tracks-next').disabled=labTrackOffset+30>=r.total;
   $$('[data-lab-edit]').forEach(b=>b.onclick=wrap(()=>openTrackDetails(labSnapshot(),labTrackRows[Number(b.dataset.labEdit)].original.id)));
   if(labEdited){const updated=r.rows.find(t=>t.original.id===labEdited.original.id);if(updated)labEdit(updated);else $('#lab-edit-save').disabled=!labUnlocked;}
 }
 function labEdit(item) {
-  labEdited=item;$('#lab-edit-form').hidden=false;$('#lab-edit-title').innerHTML=TrackPlayback.button(labSnapshot(),item.original.id)+esc(item.original.title+' · '+item.original.id);
+  labEdited=item;$('#lab-edit-form').hidden=false;
+  $('#lab-edit-title').innerHTML='<span class="track-cell-line">'+TrackPlayback.button(labSnapshot(),item.original.id)+
+    '<bdi class="track-cell-title">'+esc(item.original.title)+'</bdi></span><span class="track-cell-meta">'+
+    trackIdentifier(item.original.id)+'</span>';
   $('#lab-edit-fields').innerHTML=labInfo.fields.map(field=>{
     const edit=item.overrides[field],value=edit?edit.value:item.original[field];
     return '<label>'+esc(I18n.field(field))+'<input data-lab-field="'+field+'" '+(['rating','year'].includes(field)?'type="number" step="1" '+(field==='rating'?'min="0" max="5"':'min="1000" max="'+(new Date().getFullYear()+1)+'"'):'maxlength="255"')+' value="'+esc(value ?? '')+'" '+(!labUnlocked?'disabled':'')+("><small class=\"subtle\">"+esc(I18n.t("Captured:"))+" ")+esc(item.original[field] ?? I18n.t("Unknown"))+'</small>'+(edit?'<button class="text-button" type="button" data-lab-reset="'+field+'" '+(!labUnlocked?'disabled':'')+(">"+esc(I18n.t("Reset override"))+"</button>"):'')+'</label>';

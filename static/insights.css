@@ -35,3 +35,24 @@
 /* Selection follows both the map and its keyboard-accessible category list. */
 .bubble-node.is-selected circle{stroke:var(--accent);stroke-width:4}
 .bubble-group-button.is-selected{background:var(--soft-blue);box-shadow:inset 3px 0 var(--accent);border-radius:6px}
+
+/* Keep the mixing controls together and the supporting criteria folded. */
+#tonal-filter-form{row-gap:8px}
+.tonal-quick-controls{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(2,minmax(0,.65fr));gap:8px 12px;align-items:end}
+.tonal-quick-controls label,.tonal-quick-controls select,.tonal-quick-controls input{min-width:0}
+.tonal-matching-help{grid-column:1/-2;margin:0;align-self:center}
+.tonal-nearby-summary{align-items:center;flex-wrap:wrap;gap:6px 9px;margin:8px 0;padding:8px 12px;background:var(--panel2);border:1px solid var(--line);border-inline-start:3px solid var(--accent);border-radius:8px;font-size:12px}
+.tonal-nearby-summary:not([hidden]){display:flex}
+.tonal-nearby-summary .musical-key-badge:first-of-type{outline:1px solid currentColor;outline-offset:1px}
+.tonal-nearby-bpm{margin-inline-start:4px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.insight-table :is(th,td){padding:8px 10px}
+.insight-table tbody tr:nth-child(even){background:var(--panel2)}
+.insight-table tbody tr:is(:hover,:focus-within){background:var(--soft-blue)}
+.insight-table td .insight-track-artist{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
+.insight-track-tempo{white-space:nowrap;font-variant-numeric:tabular-nums}
+.insight-track-tempo+.musical-key-badge{margin-inline-start:6px}
+#tonal-keys th,#tonal-keys td{min-width:0;white-space:nowrap}
+#tonal-keys td[data-sort-value]{font-variant-numeric:tabular-nums}
+#tonal-keys td:first-child .text-button{padding:0}
+@media(max-width:900px){.tonal-quick-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.tonal-matching-help{grid-column:1/-1}#tonal-filter-form .insight-filter-actions{justify-content:flex-start}}
