@@ -28,7 +28,7 @@ def check_cli_controls(page,base,snapshot,identity):
     choices=page.request.get(base+'/api/onetagger?snapshot='+snapshot).json()
     choices['cli']={'available':True,'providers':[{'id':'musicbrainz','label':'MusicBrainz'},
                                                {'id':'itunes','label':'iTunes'}],
-                    'max_tracks':100,'max_bytes':16*1024**3}
+                    'max_tracks':100,'max_bytes':16*1024**3,'can_browse':False}
     selection='/api/onetagger/'+identity
     review=page.request.get(base+selection+'/review').json()
     review['scan']['mode']='cli'
@@ -37,6 +37,19 @@ def check_cli_controls(page,base,snapshot,identity):
     review['scan']['rows'][0]['download']=copy
     job='e'*32
     enrich_requests=[];write_requests=[]
+    cli_picker_requests=[];cli_save_requests=[]
+    chosen_path=r'C:\Users\Example DJ\OneTagger\OneTagger-windows-cli.exe'
+    picker_responses=iter((None,chosen_path))
+
+    def browse_cli(route):
+        cli_picker_requests.append((route.request.method,route.request.post_data_json))
+        route.fulfill(json={'path':next(picker_responses)})
+
+    def save_cli(route):
+        body=route.request.post_data_json
+        cli_save_requests.append(body)
+        choices['cli']['path']=body['path']
+        route.fulfill(json=choices['cli'])
 
     def start(route):
         enrich_requests.append(route.request.post_data_json)
@@ -50,6 +63,8 @@ def check_cli_controls(page,base,snapshot,identity):
         route.fulfill(json={'id':identity,'job':job})
 
     routes={'**/api/onetagger?*':lambda route:route.fulfill(json=choices),
+            '**/api/onetagger/cli/browse':browse_cli,
+            '**/api/onetagger/cli':save_cli,
             '**'+selection+'/enrich':start,
             '**'+selection+'/write':write,
             '**/api/tasks/'+job:lambda route:route.fulfill(json={'status':'complete','result':{'id':identity}}),
@@ -59,7 +74,43 @@ def check_cli_controls(page,base,snapshot,identity):
         page.evaluate('()=>OneTaggerBridge.load()')
         expect(page.locator('#onetagger-cli-controls')).to_be_visible()
         run=page.locator('#onetagger-run');consent=page.locator('#onetagger-consent')
+        browse=page.locator('#onetagger-cli-browse');path=page.locator('#onetagger-cli-path')
+        save=page.locator('#onetagger-cli-save')
+        expect(browse).to_be_hidden()
+        expect(path).to_be_enabled()
+        choices['cli']['can_browse']=True
+        page.evaluate('()=>OneTaggerBridge.load()')
+        expect(browse).to_be_visible()
+        expect(browse).to_have_accessible_name('Browse executable')
+        expect(save).to_be_disabled()
         expect(run).to_be_disabled()
+        consent.check();expect(run).to_be_enabled()
+        draft=r'C:\Users\Example DJ\Unfinished.exe'
+        path.fill(draft)
+
+        # Cancellation keeps the typed path, consent, and keyboard position.
+        browse.focus()
+        with page.expect_response('**/api/onetagger/cli/browse'):
+            browse.press('Enter')
+        expect(browse).to_be_focused()
+        expect(path).to_have_value(draft)
+        expect(consent).to_be_checked()
+        assert cli_save_requests==[]
+
+        with page.expect_response('**/api/onetagger/cli/browse'):
+            browse.press('Enter')
+        expect(path).to_have_value(chosen_path)
+        expect(path).to_be_focused()
+        expect(save).to_be_enabled()
+        expect(consent).to_be_checked()
+        assert cli_picker_requests==[('POST',{}),('POST',{})]
+        assert cli_save_requests==[]
+        with page.expect_response('**/api/onetagger/cli'):
+            save.click()
+        expect(path).to_have_value(chosen_path)
+        expect(save).to_be_disabled()
+        expect(consent).not_to_be_checked()
+        assert cli_save_requests==[{'path':chosen_path}]
         consent.check();expect(run).to_be_enabled()
         page.select_option('#onetagger-provider','itunes')
         expect(consent).not_to_be_checked();expect(run).to_be_disabled()
@@ -184,6 +235,6 @@ def check_onetagger_ui(browser,base,store,root,output):
         return {'catalog_track_ids':catalog,'sidebar_enrich_entry':True,'standalone_view':True,'map_and_deep_link':True,'navigation_preserves_selection':True,'own_audio_folders':True,
                 'm3u_roundtrip':True,'original_references_preserved':True,'tag_rescan':True,'results_json_review':True,'results_workflow':results,
                 'explicit_field_selection':True,'snapshot_unchanged':True,'no_audio_writes':True,
-                'metadata_rendered_as_text':True,'selection_urls_encoded':True,'cli_consent_and_review_controls':True,'no_page_errors':True}
+                'metadata_rendered_as_text':True,'selection_urls_encoded':True,'cli_consent_and_review_controls':True,
+                'cli_picker_cancel_and_save':True,'no_page_errors':True}
     finally:context.close()
-

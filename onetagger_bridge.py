@@ -20,6 +20,7 @@ from media import cloud_placeholder
 from metadata_concurrency import require_revision,revision
 from metadata_overrides import comparable,validate
 import onetagger_cli
+import onetagger_picker
 from onetagger_catalog_ids import catalog_ids_for_tracks
 from track_identity import beatport_id_query,library_id_query
 from onetagger_results import IDENTITY,MAX_BYTES,decode_report,validate_report,FIELDS as V1_FIELDS,EXTENDED_FIELDS
@@ -192,7 +193,8 @@ def register(owner,unlocked):
         return {k:manifest[k] for k in ('id','snapshot','created')}|{'tracks':len(manifest['tracks']),'scanned':manifest.get('scan') is not None}
     def cli_options(saved):
         path=saved.setting(CLI_PATH_KEY)
-        return {**onetagger_cli.cli_status(path),'path':path or ''}
+        return {**onetagger_cli.cli_status(path,allowed_roots=onetagger_cli.cli_installation_roots(owner.DATA)),
+                'path':path or '', 'can_browse':onetagger_picker.available()}
 
     @owner.app.post('/api/onetagger/cli',endpoint='onetagger_configure_cli')
     def configure_cli():
@@ -209,6 +211,26 @@ def register(owner,unlocked):
         finally:cli_gate.release()
 
 
+    @owner.app.post('/api/onetagger/cli/browse',endpoint='onetagger_browse_cli')
+    def browse_cli():
+        if body():
+            raise ValueError('Open the local OneTagger executable picker without a path')
+        if not onetagger_picker.available():
+            raise ValueError('Use the CLI path field on this platform')
+        if not cli_gate.acquire(blocking=False):
+            raise Conflict('Wait until the current OneTagger operation finishes')
+        try:
+            try:
+                selection=onetagger_picker.choose_executable()
+            except OSError:
+                raise ValueError('Could not open the Windows file dialog. Enter the CLI path manually.') from None
+            if selection is None:
+                return jsonify(path=None)
+            executable=onetagger_cli.resolve_browser_cli_path(selection,onetagger_cli.cli_installation_roots(owner.DATA))
+            return jsonify(path=str(executable))
+        finally:
+            cli_gate.release()
+
     @owner.app.post('/api/onetagger/catalog-lookup',endpoint='onetagger_catalog_lookup')
     def catalog_lookup():
         value=body()
@@ -220,7 +242,8 @@ def register(owner,unlocked):
         if not cli_gate.acquire(blocking=False):
             raise Conflict('Wait until the current OneTagger operation finishes')
         try:
-            candidate=onetagger_cli.run_catalog_lookup(value['catalog_track_id'],cli_path=saved.setting(CLI_PATH_KEY))
+            candidate=onetagger_cli.run_catalog_lookup(value['catalog_track_id'],cli_path=saved.setting(CLI_PATH_KEY),
+                                                       allowed_roots=onetagger_cli.cli_installation_roots(owner.DATA))
             return jsonify(candidate=candidate)
         finally:
             cli_gate.release()
@@ -423,7 +446,7 @@ def register(owner,unlocked):
                 copy_manifest.update(schema=1,results_version=2,id=generation,tracks=[
                     {'track_id':row['track_id'],'local_path':str(copies[sources[row['track_id']]])}
                     for row in rows if sources[row['track_id']] in copies])
-                runner_options={'cli_path':configured_path} if configured_path is not None else {}
+                runner_options={'cli_path':configured_path,'allowed_roots':installation_roots} if configured_path is not None else {}
                 imported=onetagger_cli.run_autotagger(directory,copy_manifest,provider,overwrite,
                                                       lambda amount,message:progress(30+amount*.55,message),**runner_options)
                 edit_state=saved.edit_state(snapshot['scope_key']);output=[];reads=ReadBatch();retained={}
@@ -485,7 +508,8 @@ def register(owner,unlocked):
 
         try:
             configured_path=saved.setting(CLI_PATH_KEY)
-            if not onetagger_cli.cli_status(configured_path)['available']:
+            installation_roots=onetagger_cli.cli_installation_roots(owner.DATA)
+            if not onetagger_cli.cli_status(configured_path,allowed_roots=installation_roots)['available']:
                 raise ValueError('Install or select a compatible OneTagger CLI before enriching files')
             job=owner.launch(work,'Enriching audio copies with OneTagger',on_finished=finished,local_only=True)
         except Exception:

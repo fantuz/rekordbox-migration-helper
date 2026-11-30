@@ -158,6 +158,7 @@ window.OneTaggerBridge=(()=>{
     const path=typeof status?.path==='string'?status.path:'';
     if($('cli-path').value===cliPath || path!==cliPath)$('cli-path').value=path;
     cliPath=path;
+    $('cli-browse').hidden=status?.can_browse!==true;
     cli=status?.available && providers.length?status:null;
     $('cli-setup').hidden=Boolean(cli);$('cli-controls').hidden=!cli;
     $('cli-setup-state').hidden=!status?.error;
@@ -178,6 +179,7 @@ window.OneTaggerBridge=(()=>{
     $('report-file').disabled=busy || !selection;
     $('stage').disabled=busy || reviewStale || !scan || !$('reviewed').checked || !$('review').querySelector('input:checked');
     $('cli-path').disabled=busy;
+    $('cli-browse').disabled=busy || $('cli-browse').hidden;
     $('cli-save').disabled=busy || $('cli-path').value.trim()===cliPath;
     const current=savedSelections.find(item=>item.id===selection);
     const oversized=cli && current && current.tracks>cli.max_tracks;
@@ -236,6 +238,24 @@ window.OneTaggerBridge=(()=>{
   for(const id of ['provider','overwrite'])$(id).onchange=()=>{resetConsent();controls();};
   $('consent').onchange=controls;
   $('cli-path').oninput=controls;
+  $('cli-browse').onclick=wrap(async event=>{
+    const button=event.currentTarget;
+    if(button.disabled)return;
+    let selected=false;
+    $('cli-browse-status').hidden=false;
+    try{
+      await action(async()=>{
+        const {path}=await post('/cli/browse',{});
+        if(path){
+          $('cli-path').value=path;
+          selected=true;
+        }
+      });
+    }finally{
+      $('cli-browse-status').hidden=true;
+      if(!button.closest('.view').hidden)(selected?$('cli-path'):button).focus({preventScroll:true});
+    }
+  });
   $('cli-path-form').onsubmit=wrap(event=>{
     event.preventDefault();if($('cli-save').disabled)return;
     const path=$('cli-path').value.trim();

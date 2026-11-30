@@ -33805,6 +33805,34 @@
       "ar": "لم يُتحقق من توفر الصوت",
       "pt-PT": "Disponibilidade do áudio por verificar",
       "pt-BR": "Disponibilidade do áudio não verificada"
+    },
+    "Browse executable": {
+      "de": "Programmdatei auswählen",
+      "fr": "Parcourir les exécutables",
+      "it": "Sfoglia per eseguibile",
+      "es": "Buscar ejecutable",
+      "el": "Επιλογή εκτελέσιμου",
+      "pl": "Wybierz plik wykonywalny",
+      "cs": "Vybrat spustitelný soubor",
+      "ru": "Выбрать исполняемый файл",
+      "ja": "実行ファイルを参照",
+      "ar": "تصفح لاختيار ملف تنفيذي",
+      "pt-PT": "Procurar executável",
+      "pt-BR": "Procurar executável"
+    },
+    "Choose the OneTagger CLI in the Windows file dialog.": {
+      "de": "Wählen Sie die OneTagger-CLI im Windows-Dateidialog aus.",
+      "fr": "Choisissez le CLI OneTagger dans la fenêtre de sélection de fichiers Windows.",
+      "it": "Seleziona la CLI OneTagger nella finestra di selezione file di Windows.",
+      "es": "Elige la CLI de OneTagger en el cuadro de diálogo de Windows.",
+      "el": "Επιλέξτε το OneTagger CLI στο παράθυρο επιλογής αρχείων των Windows.",
+      "pl": "Wybierz OneTagger CLI w oknie wyboru pliku systemu Windows.",
+      "cs": "Vyberte OneTagger CLI v dialogu souborů systému Windows.",
+      "ru": "Выберите OneTagger CLI в окне выбора файла Windows.",
+      "ja": "Windows のファイル選択ダイアログで OneTagger CLI を選択してください。",
+      "ar": "اختر واجهة OneTagger لسطر الأوامر في نافذة اختيار الملفات في Windows.",
+      "pt-PT": "Escolha o OneTagger CLI na caixa de diálogo de ficheiros do Windows.",
+      "pt-BR": "Escolha o OneTagger CLI na caixa de diálogo de arquivos do Windows."
     }
   }
 }

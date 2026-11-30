@@ -336,8 +336,12 @@
   </div>
   <form id="onetagger-cli-path-form" class="onetagger-cli-path-settings">
     <label><span data-i18n="OneTagger CLI executable">OneTagger CLI executable</span><input id="onetagger-cli-path" type="text" dir="ltr" maxlength="4096" spellcheck="false" autocomplete="off" aria-describedby="onetagger-cli-path-help"></label>
-    <button id="onetagger-cli-save" type="submit" class="button secondary" disabled data-i18n="Save CLI path">Save CLI path</button>
+    <div class="onetagger-cli-path-actions">
+      <button id="onetagger-cli-browse" type="button" class="button secondary" hidden data-i18n="Browse executable">Browse executable</button>
+      <button id="onetagger-cli-save" type="submit" class="button secondary" disabled data-i18n="Save CLI path">Save CLI path</button>
+    </div>
   </form>
+  <p id="onetagger-cli-browse-status" class="subtle" role="status" hidden data-i18n="Choose the OneTagger CLI in the Windows file dialog.">Choose the OneTagger CLI in the Windows file dialog.</p>
   <p id="onetagger-cli-path-help" class="subtle" data-i18n="Leave the path blank to use PATH. The desktop app needs the companion CLI download.">Leave the path blank to use PATH. The desktop app needs the companion CLI download.</p>
   <div id="onetagger-cli-controls" hidden>
     <div class="onetagger-run-options">
