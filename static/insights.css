@@ -50,8 +50,11 @@
 .insight-table tbody tr:is(:hover,:focus-within){background:var(--soft-blue)}
 .insight-table td .insight-track-artist{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
 .insight-track-tempo{white-space:nowrap;font-variant-numeric:tabular-nums}
-.insight-track-mix{display:flex;justify-content:space-between;align-items:flex-start;gap:6px 10px}
-.insight-track-mix>.musical-key-badge{flex:none;max-inline-size:7rem;text-align:center}
+.insight-track-mix:has(>.musical-key-badge){
+  display:grid;grid-template-columns:max-content minmax(max-content,1fr);
+  align-items:start;column-gap:8px;min-inline-size:min-content
+}
+.insight-track-mix>.musical-key-badge{justify-self:end;margin:0;max-inline-size:7rem;text-align:center}
 #tonal-keys th,#tonal-keys td{min-width:0;white-space:nowrap}
 #tonal-keys td[data-sort-value]{font-variant-numeric:tabular-nums}
 #tonal-keys td:first-child .text-button{padding:0}

@@ -220,12 +220,13 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
                 mix = page.locator('#dj-tracks .insight-track-mix').filter(has_text='120 BPM').first
                 badge = mix.locator('.musical-key-badge')
                 expect(badge).to_be_visible()
-                assert badge.evaluate('''node => {
+                alignment = badge.evaluate('''node => {
                     const badge = node.getBoundingClientRect();
                     const mix = node.parentNode.getBoundingClientRect();
                     const tempo = node.parentNode.querySelector('.insight-track-tempo').getBoundingClientRect();
-                    return Math.abs(badge.top-mix.top)<1 && Math.abs(badge.right-mix.right)<1 && tempo.right<badge.left;
+                    return {top:badge.top-mix.top, right:badge.right-mix.right, gap:badge.left-tempo.right};
                 }''')
+                assert abs(alignment['top']) < 1 and abs(alignment['right']) < 1 and alignment['gap'] > 0, alignment
                 for identity,state,label in [
                     ('display-3','playable','Play in default media player'),
                     ('display-4','unavailable','Audio file unavailable at the recorded library paths'),
