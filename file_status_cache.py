@@ -34,7 +34,7 @@ def fingerprint(track, mappings=None, roots=None):
     return sha256(payload.encode('utf-8')).hexdigest()
 
 
-def inspect(owner, tracks, refresh=False, mappings=None, details=False, roots=None):
+def inspect(owner, tracks, refresh=False, mappings=None, details=False, roots=None, *, store=None):
     """Return (status, cache-hit) maps for server-resolved track IDs.
 
     A separate explicit refresh bypasses the cache, e.g. after reconnecting
@@ -53,7 +53,8 @@ def inspect(owner, tracks, refresh=False, mappings=None, details=False, roots=No
     if not groups:
         return (statuses,hits,evidence) if details else (statuses,hits)
 
-    store = Store(owner.DATA / 'workbench-sidecar.sqlite3')
+    if store is None:
+        store = Store(owner.DATA / 'workbench-sidecar.sqlite3')
     old = {}
     if not refresh:
         keys = list(groups)

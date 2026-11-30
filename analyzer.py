@@ -17,10 +17,6 @@ from platform_paths import database_names
 from report_files import save_json
 
 
-SOURCE_INVENTORY_MAX_ENTRIES = 1_000_000
-SOURCE_INVENTORY_MAX_SECONDS = 120
-
-
 COMPATIBILITY=[
     {"version":"5 and earlier","format":"Legacy .edb database / collection XML","status":"XML statistics; native database file inventory",
      "detail":"Select a collection XML export for track counts, title, artist, BPM, duration and other exported fields. Native .edb track records are not decoded yet, so their item count is unavailable. Full native checks require a converted copy. This row describes tool support, not the condition of a v6/v7 library."},
@@ -80,23 +76,25 @@ def analysis_folder(path):
     return marker+value.split(marker,1)[1].rsplit("/",1)[0] if marker in value else None
 
 
-def footprint(root,progress,recursive=False,max_entries=None,max_seconds=SOURCE_INVENTORY_MAX_SECONDS,max_depth=16):
-    """A bounded metadata walk; ordinary captures never enter subdirectories."""
-    max_entries=max_entries or (SOURCE_INVENTORY_MAX_ENTRIES if recursive else 1000)
-    started=time.monotonic();totals=defaultdict(lambda:{"files":0,"bytes":0})
+def footprint(root,progress,recursive=False,max_entries=None,max_seconds=None,max_depth=16):
+    """A cancellable metadata walk. Ordinary captures never enter subdirectories."""
+    deadline=time.monotonic()+max_seconds if max_seconds is not None else None
+    budget=f" (limit {max_entries:,})" if max_entries is not None else ""
+    totals=defaultdict(lambda:{"files":0,"bytes":0})
     directories=set();warnings=[];files=total=cloud=entries=skipped=unreadable=0
     root_info=Path(root).stat();seen={(root_info.st_dev,root_info.st_ino)};folder_counts=Counter()
     pending=[(Path(root),0)];limit=None
     while pending and not limit:
         folder,depth=pending.pop()
-        progress(30,f"Source file inventory: {entries:,} entries inspected (limit {max_entries:,}) · {str(folder.relative_to(root))[:180]}")
+        location=str(folder.relative_to(root))[:180]
+        progress(30,f"Source file inventory: {entries:,} entries inspected{budget} · {location}")
         try:
             with os.scandir(folder) as children:
                 for item in children:
-                    if entries>=max_entries:limit='entry_limit';break
-                    if time.monotonic()-started>=max_seconds:limit='time_limit';break
+                    if max_entries is not None and entries>=max_entries:limit='entry_limit';break
+                    if deadline is not None and time.monotonic()>=deadline:limit='time_limit';break
                     entries+=1
-                    if entries%128==0:progress(30,f"Source file inventory: {entries:,} entries inspected (limit {max_entries:,}) · {str(folder.relative_to(root))[:180]}")
+                    if entries%128==0:progress(30,f"Source file inventory: {entries:,} entries inspected{budget} · {location}")
                     try:
                         info=item.stat(follow_symlinks=False)
                         if item.is_symlink() or getattr(info,'st_file_attributes',0)&0x400:
@@ -105,7 +103,7 @@ def footprint(root,progress,recursive=False,max_entries=None,max_seconds=SOURCE_
                             if not recursive:continue
                             if depth>=max_depth or cloud_placeholder(info):skipped+=1;continue
                             # Windows DirEntry.stat can omit device/inode identity.
-                            identity_info=os.stat(item.path,follow_symlinks=False)
+                            identity_info=os.stat(item.path,follow_symlinks=False) if os.name=='nt' else info
                             identity=(identity_info.st_dev,identity_info.st_ino)
                             if identity[0]!=root_info.st_dev or (identity[1] and identity in seen):skipped+=1;continue
                             if identity[1]:seen.add(identity)
@@ -120,7 +118,7 @@ def footprint(root,progress,recursive=False,max_entries=None,max_seconds=SOURCE_
                     files+=1;total+=info.st_size
                     relative=path.relative_to(root);folder_counts[relative.parts[0] if len(relative.parts)>1 else "."]+=1
                     if cloud_placeholder(info):cloud+=1
-                    key=analysis_folder(path.relative_to(root))
+                    key=analysis_folder(relative)
                     if key:directories.add(key)
         except InterruptedError:raise
         except OSError as error:

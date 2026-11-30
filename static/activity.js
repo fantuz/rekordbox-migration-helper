@@ -1,7 +1,7 @@
 /* Shared wait feedback. A slow request is not a timeout or proof of failure. */
 window.Activity=(()=>{
   const SHOW_AFTER=200,WAIT_AFTER=1000,LONG_AFTER=30000;
-  const pending=new Map();let timer=null,operation=null;
+  const pending=new Map();let timer=null;
   const toast=document.getElementById('toast');
   const overlay=document.getElementById('progress');
   const workspaceHeader=document.querySelector('main > .topbar');
@@ -40,30 +40,30 @@ window.Activity=(()=>{
     if(toast.parentElement!==parent)parent.append(toast);
   }
   function render(){
-    const now=performance.now(),entries=[...pending.values()],modal=frontDialog();
-    const parent=modal || document.body;
+    const modal=frontDialog();
     placeNotice(modal);
-    const inProgress=modal?.id==='progress' && operation;
-    const entry=inProgress?operation:entries.reduce((old,row)=>!old || row.started<old.started?row:old,null);
-    if(!entry || now-entry.started<SHOW_AFTER){banner.hidden=true;return;}
-    // Keep feedback inside the modal top layer when a dialog is open. No focus
-    // moves, modal opens, or page-wide input locks are needed for ordinary loads.
+    // The locked operation dialog provides its own progress and cancellation.
+    if(overlay.open){banner.hidden=true;return;}
+    const started=pending.values().next().value;
+    const quiet=started===undefined?0:performance.now()-started;
+    if(quiet<SHOW_AFTER){banner.hidden=true;return;}
+    const parent=modal || document.body;
     if(banner.parentElement!==parent)parent.append(banner);
-    const quiet=now-(inProgress?entry.updated:entry.started),waiting=quiet>=WAIT_AFTER;
-    if(inProgress&&!waiting&&document.getElementById('progress-cloud')?.hidden===false){banner.hidden=true;return;}
+    const waiting=quiet>=WAIT_AFTER;
     banner.dataset.waiting=String(waiting);banner.hidden=false;
-    put(title,I18n.t(waiting?'Waiting…':inProgress?'Working':'Loading'));
+    put(title,I18n.t(waiting?'Waiting…':'Loading'));
     put(hint,quiet>=LONG_AFTER?I18n.t('This is taking longer. Avoid starting the same action again.'):
-      waiting?I18n.t(inProgress?'Waiting for the next progress update.':'Waiting for the application to respond.'):'');
+      waiting?I18n.t('Waiting for the application to respond.'):'');
     hint.hidden=!hint.textContent;
-    put(elapsed,I18n.t('Elapsed: {seconds} s',{seconds:Math.floor((now-entry.started)/1000)}));
+    put(elapsed,I18n.t('Elapsed: {seconds} s',{seconds:Math.floor(quiet/1000)}));
   }
   function trackClock(){
-    if((pending.size || operation) && timer===null)timer=setInterval(render,100);
-    if(!pending.size && !operation && timer!==null){clearInterval(timer);timer=null;}
+    const active=pending.size>0 && !overlay.open;
+    if(active && timer===null)timer=setInterval(render,100);
+    if(!active && timer!==null){clearInterval(timer);timer=null;}
   }
   function begin(){
-    const key=Symbol(),started=performance.now();pending.set(key,{started,updated:started});
+    const key=Symbol();pending.set(key,performance.now());
     trackClock();
     render();let finished=false;
     return ()=>{
@@ -71,11 +71,6 @@ window.Activity=(()=>{
       trackClock();
       render();
     };
-  }
-  function progress(value,message){
-    if(!operation){const started=performance.now();operation={started,updated:started};trackClock();}
-    if(operation.value!==value || operation.message!==message){operation.updated=performance.now();operation.value=value;operation.message=message;}
-    render();
   }
   function focusIfVisible(element){
     if(element instanceof HTMLElement && element.isConnected && !element.closest('[hidden],[inert],dialog:not([open])')
@@ -93,6 +88,8 @@ window.Activity=(()=>{
     for(const node of locked)node.inert=true;
     document.documentElement.dataset.operationBusy='true';
     overlay.querySelector('#progress-title').focus({preventScroll:true});
+    trackClock();
+    render();
   }
   function finishProgress(){
     const wasOpen=overlay.open;
@@ -106,7 +103,6 @@ window.Activity=(()=>{
     document.documentElement.dataset.operationBusy='false';
     if(wasOpen && restore)focusIfVisible(overlayFocus);
     overlayFocus=null;
-    operation=null;
     trackClock();
     render();
   }
@@ -179,5 +175,5 @@ window.Activity=(()=>{
   new MutationObserver(render).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
   window.addEventListener('workbench-language',render);
   const responseStatus=error=>diagnostics.get(error)?.status ?? null;
-  return {begin,progress,openProgress,finishProgress,failure,responseStatus,notify};
+  return {begin,openProgress,finishProgress,failure,responseStatus,notify};
 })();

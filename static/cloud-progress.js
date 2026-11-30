@@ -24,8 +24,7 @@ window.CloudOperations=(()=>{
     const countText=parts.join(' · ');
     put(counts,countText);put(item,detail.item||'');
     if(countText)bar.setAttribute('aria-valuetext',countText);else bar.removeAttribute('aria-valuetext');
-    return {label,percent:known&&detail.total>0?100*detail.completed/detail.total:null,
-      activity:[label,countText,item.textContent].join(' · ')};
+    return {label,percent:known&&detail.total>0?100*detail.completed/detail.total:null};
   }
 
   async function run(provider,phase,work,item='',delay=0){

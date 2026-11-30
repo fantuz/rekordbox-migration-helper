@@ -138,6 +138,19 @@ class InvestigationArchiveScaleTests(TestCase):
             with self.store.connection() as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM investigation_archive_entries').fetchone()[0], 0)
 
+    def test_preview_accepts_more_than_ten_thousand_saved_investigations(self):
+        identities = [f'{index:032x}' for index in range(10001)]
+        created = now()
+        payload = encoded({'tracks': []})
+        with self.store.connection() as db:
+            db.executemany('INSERT INTO snapshots VALUES (?,?,?,?,?,?,?)',
+                           ((identity, 'Scale fixture', created, 'Synthetic', 'test', '', payload)
+                            for identity in identities))
+        preview = self.post('preview', {'keys': ['snapshots:' + identity for identity in identities]})
+        self.assertEqual(preview.status_code, 200, preview.json)
+        self.assertEqual(len(preview.json['items']), len(identities))
+        self.assertFalse(preview.json['blockers'])
+
     def test_legacy_single_value_archives_can_be_listed_restored_and_purged(self):
         snapshot = self.new_snapshot('Saved by older Workbench')
         record = self.records()['snapshots'][0]

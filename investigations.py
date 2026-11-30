@@ -211,7 +211,7 @@ def register(owner):
                            'stamp':sha256(encoded(sorted(stamps)).encode()).hexdigest() if fingerprint else '', 'refs':[],'blocked':''})
         return sorted(result, key=lambda r: (str(r.get('created') or ''), r['key']), reverse=True)
     def plan(keys,fresh=False):
-        if not isinstance(keys, list) or (not keys and not fresh) or len(keys) > 10000 or any(not isinstance(k, str) for k in keys):
+        if not isinstance(keys, list) or (not keys and not fresh) or any(not isinstance(k, str) for k in keys):
             raise ValueError('Select saved investigations to archive')
         selected = set(keys)
         items = inventory(allow_active=fresh, fingerprint=True)
@@ -393,7 +393,7 @@ def register(owner):
 
 
     def purge_plan(identities):
-        if not isinstance(identities,list) or not identities or len(identities)>10000 or any(not isinstance(v,str) or not ID.fullmatch(v) for v in identities):
+        if not isinstance(identities,list) or not identities or any(not isinstance(v,str) or not ID.fullmatch(v) for v in identities):
             raise ValueError('Choose archived investigations to delete')
         records=[]
         with store().connection(timeout=ARCHIVE_DB_TIMEOUT) as db:

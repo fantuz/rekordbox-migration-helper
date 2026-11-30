@@ -4,6 +4,7 @@ This is advisory evidence, separate from user review decisions. A full scan
 runs in the existing cancellable job worker, never during page rendering.
 """
 import ipaddress
+from itertools import islice
 import json
 import re
 import time
@@ -68,9 +69,8 @@ def register(owner):
         saved=store()
         with saved.connection() as db:
             db.create_function('metadata_sidecar_name',1,metadata_sidecars.is_name_sidecar,deterministic=True)
-            # After a scan, avoid deserializing the entire (potentially 250k
-            # track) saved JSON on every filter, sort or page request. Use the
-            # indexed total, but still reject a missing/archived source.
+            # After a scan, use the indexed total instead of reloading the
+            # collection on every filter, sort or page request.
             record=db.execute('SELECT total,done,checked_at,state FROM file_health_scans WHERE source=?',(source,)).fetchone()
             scope=source
             if source.startswith('snapshot:'):
@@ -90,7 +90,6 @@ def register(owner):
                 total_records=record['total']
             else:
                 total_records=len(resolve(owner,source)['tracks'])
-            if total_records>250000:raise ValueError('This library exceeds the file-health scan limit')
             # An observed filename wins over an older source-path hint.
             sidecar_predicate="(CASE WHEN filename<>'' THEN metadata_sidecar_name(filename) ELSE coalesce(metadata_sidecar,0) END=1)"
             sidecar_count=db.execute('SELECT count(*) FROM file_health_records WHERE source=? AND '+sidecar_predicate,(source,)).fetchone()[0]
@@ -181,8 +180,8 @@ def register(owner):
         mapping_revision=signature(mappings)
         source_revision=capture_revision(owner,source)
         tracks=snapshot['tracks']
-        if len(tracks)>250000:raise ValueError('This library exceeds the file-health scan limit')
-        if len({str(t['id']) for t in tracks})!=len(tracks):
+        total=len(tracks)
+        if len({str(t['id']) for t in tracks})!=total:
             raise ValueError('File-health scanning requires unique track IDs')
         # Duplicate clicks cannot start multiple scans for the same source.
         jobs=getattr(owner,'tasks',{})
@@ -199,21 +198,22 @@ def register(owner):
                         or previous['source_revision']!=source_revision):
                     db.execute('DELETE FROM file_health_records WHERE source=?',(source,))
                 prior={row[0] for row in db.execute('SELECT track_id FROM file_health_records WHERE source=? AND provider_checked=1',(source,))}
+                done=len(prior)
                 db.execute('INSERT OR REPLACE INTO file_health_scans (source,total,done,checked_at,state,mapping_revision,source_revision) VALUES (?,?,?,?,?,?,?)',
-                           (source,len(tracks),len(prior),started,'running',mapping_revision,source_revision))
+                           (source,total,done,started,'running',mapping_revision,source_revision))
             from cloud_file_status import provider_context
-            roots=provider_context()
-            remaining=[t for t in tracks if str(t['id']) not in prior]
             finished=False
             try:
-                for index in range(0,len(remaining),BATCH_SIZE):
+                roots=provider_context()
+                remaining=(t for t in tracks if str(t['id']) not in prior)
+                while batch:=list(islice(remaining,BATCH_SIZE)):
                     if signature(mappings_for(saved,snapshot))!=mapping_revision:
                         raise ValueError('Audio folder mappings changed. Start a new File health scan.')
-                    batch=remaining[index:index+BATCH_SIZE]
                     probes={str(t['id']):t for t in batch}
                     # A scan is an explicit request for current filesystem
                     # evidence, never merely a replay of the status TTL.
-                    states,_,details=cached_inspect(owner,probes,refresh=True,mappings=mappings,details=True,roots=roots)
+                    states,_,details=cached_inspect(
+                        owner,probes,refresh=True,mappings=mappings,details=True,roots=roots,store=saved)
                     with saved.connection() as db:
                         db.executemany('INSERT OR REPLACE INTO file_health_records (source,track_id,title,artist,genre,status,checked_at,search_text,providers,provider_checked,cloud_state,logical_size,filename,provider_evidence,metadata_sidecar,observed_location) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                             [(source,identity,str(t.get('title') or ''),str(t.get('artist') or ''),
@@ -223,11 +223,11 @@ def register(owner):
                               details[identity]['logical_size'],details[identity]['filename'],json.dumps(details[identity]['provider_evidence']),int(metadata_sidecars.is_sidecar({**t,'filename':details[identity].get('filename') or t.get('filename')})),
                               details[identity].get('observed_location'))
                              for identity,t in probes.items()])
-                        done=len(prior)+index+len(batch)
+                        done+=len(batch)
                         db.execute('UPDATE file_health_scans SET done=?,checked_at=? WHERE source=?',(done,time.time(),source))
-                    progress(100*done/max(1,len(tracks)),f'Checking local files: {done:,} / {len(tracks):,}')
+                    progress(100*done/max(1,total),f'Checking local files: {done:,} / {total:,}')
                 finished=True
-                return {'source':source,'tracks':len(tracks),'checked':len(tracks),'audio_files_modified':False,
+                return {'source':source,'tracks':total,'checked':done,'audio_files_modified':False,
                         'audio_contents_read':False,'cloud_api_requests':False}
             finally:
                 with saved.connection() as db:

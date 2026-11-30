@@ -137,7 +137,6 @@ function progress(n, text, cancel, cloud=null, cancelRequested=false) {
   $("#progress-percent").textContent=value===null?'—':I18n.number(measured?Math.floor(value):Math.round(value))+'%';
   if(value===null)$("#progress-bar").removeAttribute('value');else $("#progress-bar").value=value;
   Activity.openProgress();
-  Activity.progress(value,measured?measured.activity:label);
 }
 function finishProgress(){
   progressCancel=null;progressCancelling=false;$("#progress-cancel").hidden=true;

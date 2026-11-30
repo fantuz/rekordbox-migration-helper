@@ -1,5 +1,7 @@
-"""Synthetic bounded source-folder inspection, including cancellation and links."""
-from contextlib import closing
+"""Synthetic source-folder inspection, including cancellation and links."""
+from contextlib import closing, nullcontext
+from itertools import repeat
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -20,32 +22,42 @@ class SourceInventoryTests(unittest.TestCase):
         (self.child/'nested.DAT').write_bytes(b'analysis')
 
     def test_default_never_opens_subdirectories(self):
-        import os
         scandir=os.scandir;opened=[]
         def inspect(path):opened.append(Path(path));return scandir(path)
         with patch('analyzer.os.scandir',side_effect=inspect):report,assets=footprint(self.root,lambda *_:None)
         self.assertEqual(opened,[self.root]);self.assertEqual(report['files'],1)
         self.assertEqual(report['scope'],'top_level');self.assertIsNone(assets)
 
+    def test_top_level_default_inspects_more_than_1000_entries(self):
+        with os.scandir(self.root) as entries:
+            entry=next(e for e in entries if e.name=='master.db')
+        with patch('analyzer.os.scandir',return_value=nullcontext(repeat(entry,1001))):
+            report,assets=footprint(self.root,lambda *_:None)
+        self.assertEqual(report['entries_inspected'],1001)
+        self.assertEqual(report['files'],1001)
+        self.assertIsNone(report['entry_limit']);self.assertTrue(report['complete'])
+        self.assertIsNone(assets)
+
     def test_recursive_entry_limit_is_partial_and_does_not_claim_missing_assets(self):
         report,assets=footprint(self.root,lambda *_:None,recursive=True,max_entries=1)
         self.assertLessEqual(report['entries_inspected'],1);self.assertFalse(report['complete'])
         self.assertEqual(report['limit_reached'],'entry_limit');self.assertIsNone(assets)
 
-    def test_recursive_default_budgets_are_extended(self):
+    def test_recursive_default_has_no_entry_or_time_cutoff(self):
         report,assets=footprint(self.root,lambda *_:None,recursive=True)
-        self.assertEqual(report['entry_limit'],1_000_000)
-        self.assertEqual(report['max_seconds'],120)
+        self.assertIsNone(report['entry_limit'])
+        self.assertIsNone(report['max_seconds'])
         self.assertTrue(report['complete']);self.assertIsNotNone(assets)
 
-    def test_30_seconds_does_not_stop_recursive_inventory(self):
-        with patch('analyzer.time.monotonic',side_effect=[0]+[31]*10):
+    def test_default_inventory_continues_past_the_previous_deadline(self):
+        with patch('analyzer.time.monotonic',side_effect=[0]+[121]*10):
             report,assets=footprint(self.root,lambda *_:None,recursive=True)
         self.assertIsNone(report['limit_reached'])
         self.assertTrue(report['complete']);self.assertIsNotNone(assets)
 
     def test_elapsed_limit_is_partial(self):
-        with patch('analyzer.time.monotonic',side_effect=[0,121]):report,assets=footprint(self.root,lambda *_:None,recursive=True)
+        with patch('analyzer.time.monotonic',side_effect=[0,121]):
+            report,assets=footprint(self.root,lambda *_:None,recursive=True,max_seconds=120)
         self.assertEqual(report['limit_reached'],'time_limit');self.assertIsNone(assets)
         self.assertEqual(report['max_seconds'],120)
 

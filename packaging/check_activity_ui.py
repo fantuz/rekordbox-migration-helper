@@ -79,9 +79,20 @@ def check_activity_ui(browser,base,output):
         assert notice.evaluate('e=>getComputedStyle(e).position==="static"')
         notice.get_by_role('button',name='Dismiss').click()
         expect(notice).to_be_hidden()
-        # A failed cancellation leaves the foreground controls available for
-        # a retry, without losing progress ownership or unlocking the app.
+        # A pending standalone request must hide its feedback while locked
+        # progress is open, then resume its own feedback when the dialog closes.
+        page.evaluate("() => {void api('/api/status?wait-check=while-locked').then(()=>waitResults.unlocked=true);}")
+        expect(page.locator('#request-activity')).to_be_visible()
+        expect(page.locator('#request-activity strong')).to_have_text('Waiting…')
         page.evaluate('''() => {
+            const banner=document.querySelector('#request-activity');
+            const dialog=document.querySelector('#progress');
+            window.duplicateProgressNotice=false;
+            window.progressNoticeObserver=new MutationObserver(()=>{
+                if(dialog.open && !banner.hidden)window.duplicateProgressNotice=true;
+            });
+            progressNoticeObserver.observe(banner,{attributes:true,attributeFilter:['hidden']});
+            progressNoticeObserver.observe(dialog,{attributes:true,attributeFilter:['open']});
             document.querySelector('#theme').focus();
             window.cancelAttempts=0;
             progress(35,'Synthetic cancellable operation',()=>{
@@ -102,8 +113,13 @@ def check_activity_ui(browser,base,output):
         page.keyboard.press('Tab')
         assert page.evaluate('document.querySelector("#progress").contains(document.activeElement)')
         cancel=page.locator('#progress-cancel')
-        expect(page.locator('#progress #request-activity strong')).to_have_text('Waiting…')
+        # Leave the dialog and regular request pending beyond the wait threshold.
+        page.wait_for_timeout(1250)
+        expect(page.locator('#request-activity')).to_be_hidden()
+        assert page.evaluate('!window.duplicateProgressNotice')
+        assert page.locator('#progress-label').inner_text()=='Synthetic cancellable operation'
         assert cancel.evaluate('e=>Math.abs(e.getBoundingClientRect().top-window.cancelBeforeWait)<1')
+        # A failed cancellation stays in the active dialog and permits a retry.
         cancel.click()
         page.wait_for_function('window.cancelAttempts===1')
         failure=page.locator('#progress #toast')
@@ -116,12 +132,17 @@ def check_activity_ui(browser,base,output):
         expect(page.locator('#progress')).to_be_hidden()
         assert page.evaluate('!document.querySelector("main").inert && !document.querySelector(".sidebar").inert')
         assert page.evaluate('document.activeElement.id==="theme"')
+        expect(page.locator('body > #request-activity')).to_be_visible()
+        expect(page.locator('#request-activity strong')).to_have_text('Waiting…')
+        held['while-locked'].continue_()
+        page.wait_for_function('window.waitResults.unlocked && document.querySelector("#request-activity").hidden')
         # Completing the most recent foreground task restores earlier pending
         # work and releases the busy state only after both tasks have settled.
         context.route('**/api/tasks/activity-older',lambda route:held.update({'activity-older':route}))
         context.route('**/api/tasks/activity-newer',lambda route:route.fulfill(json={'status':'complete','result':{}}))
         page.evaluate('''() => {void poll('activity-older').then(()=>waitResults.older=true);}''')
-        page.wait_for_selector('#progress #request-activity',state='visible')
+        expect(page.locator('#progress')).to_be_visible()
+        expect(page.locator('#request-activity')).to_be_hidden()
         page.evaluate('''() => {void poll('activity-newer').then(()=>waitResults.newer=true);}''')
         page.wait_for_function('window.waitResults.newer')
         expect(page.locator('#progress')).to_be_visible()
@@ -131,20 +152,35 @@ def check_activity_ui(browser,base,output):
         expect(page.locator('#progress')).to_be_hidden()
         context.unroute('**/api/tasks/activity-older')
         context.unroute('**/api/tasks/activity-newer')
-        # Unchanged backend reports must not restart the waiting clock. A genuine
-        # update does, while total elapsed time continues and cancellation works.
-        page.evaluate('''() => {window.activityCancelled=false;progress(40,'Synthetic analysis step',()=>{activityCancelled=true;finishProgress();});window.repeatProgress=setInterval(()=>progress(40,'Synthetic analysis step'),300);}''')
-        page.wait_for_function('document.querySelector("#progress #request-activity strong")?.textContent==="Waiting…"',timeout=2500)
-        assert page.locator('#progress-label').inner_text()=='Synthetic analysis step'
-        assert page.locator('#progress-bar').get_attribute('value')=='40'
-        page.wait_for_function('document.querySelector("#request-activity p").textContent.startsWith("This is taking longer.")',timeout=35000)
-        assert page.locator('#progress-cancel').is_enabled()
-        page.screenshot(path=str(output/'activity-long-operation.png'))
-        page.evaluate("clearInterval(repeatProgress);progress(60,'Synthetic next step')")
-        assert page.locator('#request-activity strong').inner_text()=='Working'
-        assert page.locator('#progress-bar').get_attribute('value')=='60'
+        # A quiet Dropbox checkpoint keeps its exact status and stable controls
+        # without adding a second waiting indicator to the shared dialog.
+        page.evaluate('''() => {
+            window.activityCancelled=false;
+            window.cloudCheckpoint={provider:'Dropbox',phase:'Downloading audio',unit:'bytes',
+                completed:40,total:100,item:'Synthetic.mp3'};
+            const cancel=()=>{activityCancelled=true;finishProgress();};
+            progress(null,'',cancel,cloudCheckpoint);
+            window.cloudCancelTop=document.querySelector('#progress-cancel').getBoundingClientRect().top;
+            window.repeatProgress=setInterval(()=>progress(null,'',cancel,cloudCheckpoint),300);
+        }''')
+        page.wait_for_timeout(1250)
+        expect(page.locator('#progress')).to_be_visible()
+        expect(page.locator('#request-activity')).to_be_hidden()
+        assert page.evaluate('!window.duplicateProgressNotice')
+        expect(page.locator('#progress-label')).to_have_text('Dropbox · Downloading audio')
+        expect(page.locator('#progress-counts')).to_have_text('Bytes 40 / 100')
+        expect(page.locator('#progress-item')).to_have_text('Synthetic.mp3')
+        expect(page.locator('#progress-bar')).to_have_attribute('value','40')
+        expect(page.locator('#progress-cancel')).to_be_enabled()
+        assert page.locator('#progress-cancel').evaluate('e=>Math.abs(e.getBoundingClientRect().top-window.cloudCancelTop)<1')
+        page.screenshot(path=str(output/'activity-cloud-progress.png'))
+        page.evaluate("clearInterval(repeatProgress);progress(null,'',null,{...cloudCheckpoint,completed:60})")
+        expect(page.locator('#progress-bar')).to_have_attribute('value','60')
+        expect(page.locator('#request-activity')).to_be_hidden()
         page.locator('#progress-cancel').click()
         page.wait_for_function('window.activityCancelled && !document.querySelector("#progress").open && document.querySelector("#request-activity").hidden')
+        assert page.evaluate('!window.duplicateProgressNotice')
+        page.evaluate('progressNoticeObserver.disconnect()')
         # Generic modal feedback stays in the top layer, fits mobile/RTL, and
         # honours reduced motion without moving keyboard focus.
         page.set_viewport_size({'width':390,'height':844});page.emulate_media(reduced_motion='reduce')
@@ -163,8 +199,8 @@ def check_activity_ui(browser,base,output):
         page.evaluate('document.querySelector("#sessions-dialog").close()')
         assert not errors,errors
         return {'navigation':True,'concurrent_requests':True,'fast_requests_quiet':True,'background_quiet':True,
-                'error_and_abort_cleanup':True,'unchanged_progress_waits':True,'progress_updates_reset_wait':True,
-                'long_wait_notice':True,'cancellation':True,'inert_overlay_and_restored_focus':True,
+                'error_and_abort_cleanup':True,'locked_progress_single_status':True,'pending_feedback_resumes':True,
+                'dropbox_progress_counts':True,'cancellation':True,'inert_overlay_and_restored_focus':True,
                 'cancel_retry':True,'overlapping_progress':True,'safe_diagnostics':True,
                 'modal_mobile_rtl':True,'reduced_motion':True,'show_after_ms':200,'wait_after_ms':1000,'synthetic':True}
     finally:
