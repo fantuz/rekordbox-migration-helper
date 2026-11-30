@@ -5,6 +5,8 @@
   let number=new Intl.NumberFormat(I18n.language), collator=new Intl.Collator(I18n.language,{numeric:true,sensitivity:"base"});
   const pages={get index(){return I18n.t("Overview");},get tracks(){return I18n.t("Tracks");},get genres(){return I18n.t("Genres");},get years(){return I18n.t("Release years");},get added(){return I18n.t("Added by year");},get artists(){return I18n.t("Artists");},get albums(){return I18n.t("Albums");},get bpm(){return I18n.t("BPM ranges");},get ratings(){return I18n.t("Ratings");},get duration(){return I18n.t("Duration");},get formats(){return I18n.t("Formats");},get playlists(){return I18n.t("Playlists");},get tonality(){return I18n.t("Tonality");},get colours(){return I18n.t("Track colours");}};
   const facet={genres:"genre",years:"year",added:"added_year",artists:"artist",albums:"album",bpm:"bpm_group",ratings:"rating_group",duration:"duration_group",formats:"format",playlists:"playlist",tonality:"tonality",colours:"color_group"};
+  const facetFields=Object.values(facet);
+  const filterFields=[...facetFields,'q','rating','format_filter','bpm_min','bpm_max','duration_min','duration_max'];
   const bpmBins=[[80,'Under 80'],[100,"80–99.99"],[120,"100–119.99"],[130,"120–129.99"],[140,"130–139.99"],[160,"140–159.99"],[180,"160–179.99"],[Infinity,"180+"]];
   const durationBins=[[60,'Under 1 min'],[180,'1–2.99 min'],[360,'3–5.99 min'],[600,'6–9.99 min'],[1800,'10–29.99 min'],[Infinity,'30 min+']];
   const missing="missing", empty=v=>v===null || v===undefined || v==="", folded=v=>String(v).normalize("NFKC").toLocaleLowerCase();
@@ -27,6 +29,7 @@
     r._search=folded([r.id,r.title,r.artist,r.album,r.genre,r.label,r.composer].join(" "));
   }
   let state={}, view="index", page=0, pageSize=50, sortField="", ascending=true, shown=[], tableColumns=[];
+  let filterSignature='', filteredCache=null;
   const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
   const single=document.body.dataset.mode==="single";
   const pagePaths={index:"index.html",tracks:"tracks.html",genres:"genres.html",years:"years.html",added:"added.html",artists:"artists.html",albums:"albums.html",bpm:"bpm.html",ratings:"ratings.html",duration:"duration.html",formats:"formats.html",playlists:"playlists.html",tonality:"tonality.html",colours:"colours.html"};
@@ -44,27 +47,38 @@
   function filtered(){
     const ranges=[["bpm_min","bpm_max"],["duration_min","duration_max"]];
     const invalid=ranges.some(([a,b])=>(state[a]!==undefined && (!Number.isFinite(Number(state[a])) || Number(state[a])<0)) || (state[b]!==undefined && (!Number.isFinite(Number(state[b])) || Number(state[b])<0)) || (state[a]!==undefined && state[b]!==undefined && Number(state[a])>Number(state[b])));
-    $("#filter-error").hidden=!invalid;$("#filter-error").textContent=I18n.t("Use non-negative limits, with the minimum no greater than the maximum.");
-    if(invalid)return [];
+    const error=$("#filter-error");error.hidden=!invalid;
+    if(invalid){error.textContent=I18n.t("Use non-negative limits, with the minimum no greater than the maximum.");return [];}
+    if(filteredCache?.signature===filterSignature)return filteredCache.rows;
+    if(!filterFields.some(field=>state[field]!==undefined))return tracks;
     const query=folded(state.q || "");
-    return tracks.filter(r=>{
+    const categories=facetFields.filter(field=>state[field]!==undefined);
+    const limits=[["bpm_min","bpm",1,true],["bpm_max","bpm",1,false],["duration_min","duration",60,true],["duration_max","duration",60,false]]
+      .filter(([key])=>state[key]!==undefined).map(([key,field,scale,lower])=>[field,Number(state[key])*scale,lower]);
+    const rows=tracks.filter(r=>{
       if(query && !r._search.includes(query))return false;
-      for(const field of Object.values(facet))if(state[field]!==undefined){
+      for(const field of categories){
         const values=field==="playlist"?(r.playlists.length?r.playlists:[null]):[r[field]];
         if(!values.some(v=>canonical(v)===state[field]))return false;
       }
       if(state.rating && (state.rating==="unrated"?r.rating!==0:state.rating==="unknown"?!empty(r.rating):r.rating!==Number(state.rating)))return false;
       if(state.format_filter && r.format!==state.format_filter)return false;
-      for(const [key,field,scale,lower] of [["bpm_min","bpm",1,true],["bpm_max","bpm",1,false],["duration_min","duration",60,true],["duration_max","duration",60,false]])if(state[key]!==undefined){
-        if(empty(r[field]) || (lower?r[field]<Number(state[key])*scale:r[field]>Number(state[key])*scale))return false;
+      for(const [field,value,lower] of limits){
+        if(empty(r[field]) || (lower?r[field]<value:r[field]>value))return false;
       }
       return true;
     });
+    filteredCache={signature:filterSignature,rows};
+    return rows;
+  }
+  function categoryLabel(value,field){
+    if(empty(value)||!['bpm_group','duration_group','rating_group'].includes(field))return label(value);
+    return field==='rating_group'&&/^\d+ stars$/.test(value)?rating(Number(value.split(' ')[0])):I18n.t(String(value));
   }
   function groups(rows,field){
     const result=new Map();
     for(const r of rows){const values=field==="playlist"?(r.playlists.length?r.playlists:[null]):[r[field]];
-      for(const value of values){const key=canonical(value),derived=['bpm_group','duration_group'].includes(field)||field==='rating_group';if(!result.has(key))result.set(key,{key,label:derived&&!empty(value)?(field==='rating_group' && /^(\d+) stars$/.test(value)?rating(Number(String(value).split(' ')[0])):I18n.t(String(value))):label(value),count:0,duration:0,rated:0,plays:0,bpm_total:0,bpm_count:0});
+      for(const value of values){const key=canonical(value);if(!result.has(key))result.set(key,{key,label:categoryLabel(value,field),count:0,duration:0,rated:0,plays:0,bpm_total:0,bpm_count:0});
         const g=result.get(key);g.count++;g.duration+=r.duration || 0;g.rated+=r.rating>0;g.plays+=r.play_count || 0;if(!empty(r.bpm)){g.bpm_total+=r.bpm;g.bpm_count++;}
       }
     }
@@ -97,78 +111,121 @@
   }
   const offlineBubbleDims=[['genres','Genres'],['artists','Artists'],['albums','Albums'],['years','Release years'],['bpm','BPM ranges'],['duration','Duration'],['formats','Formats'],['tonality','Tonality'],['colours','Track colours']];
   const bubbleMetricField={genres:'genre',artists:'artist',albums:'album',years:'year',bpm:'bpm_group',duration:'duration_group',formats:'format',tonality:'tonality',colours:'color_group'};
+  const bubbleMap=$('#offline-bubble-map'),bubbleLimit=45;
+  let bubbleRenderKey='',bubbleGroups=[],bubbleDimension='';
   const svgNS='http://www.w3.org/2000/svg';
   function bubbleElement(tag,attributes={}){
     const element=document.createElementNS(svgNS,tag);
     for(const [key,value] of Object.entries(attributes))element.setAttribute(key,String(value));
     return element;
   }
-  function bubbleCategories(key){
-    if(aggregateOnly)return (data.aggregates.categories[key]||[]).map(g=>({label:label(g.label),count:g.count,key:canonical(g.label)}));
-    return groups(filtered(),bubbleMetricField[key]).map(g=>({label:g.label,count:g.count,key:g.key}));
+  function* bubbleCategories(key){
+    if(aggregateOnly){
+      for(const group of data.aggregates.categories[key] || [])yield {label:label(group.label),count:group.count};
+      return;
+    }
+    const field=bubbleMetricField[key],counts=new Map();
+    if(!field)return;
+    for(const track of filtered()){
+      const value=track[field],identity=canonical(value);
+      if(!counts.has(identity))counts.set(identity,{key:identity,label:categoryLabel(value,field),count:0});
+      counts.get(identity).count++;
+    }
+    yield* counts.values();
   }
+  function topBubbleCategories(dimension){
+    const compare=(a,b)=>b.count-a.count||collator.compare(a.label,b.label);
+    const top=[];
+    let count=0,categories=0;
+    for(const group of bubbleCategories(dimension)){
+      if(!(group.count>0))continue;
+      count+=group.count;categories++;
+      if(top.length===bubbleLimit&&compare(group,top.at(-1))>=0)continue;
+      let lo=0,hi=top.length;
+      while(lo<hi){const mid=(lo+hi)>>1;if(compare(group,top[mid])<0)hi=mid;else lo=mid+1;}
+      top.splice(lo,0,group);
+      if(top.length>bubbleLimit)top.pop();
+    }
+    return {top,count,categories,extra:count-top.reduce((total,group)=>total+group.count,0)};
+  }
+  function layoutOfflineBubbles(groups,count){
+    const gap=8,margin=12,rows=[];
+    const circles=groups.map(group=>({...group,r:Math.max(8,Math.min(68,Math.sqrt(group.count/count)*265))}));
+    const rowLimit=Math.max(340,Math.sqrt(circles.reduce((area,group)=>area+(2*group.r+gap)**2,0)*1.65));
+    let row={circles:[],width:0,height:0};
+    for(const circle of circles){
+      const diameter=2*circle.r;
+      if(row.circles.length&&row.width+diameter+gap>rowLimit){rows.push(row);row={circles:[],width:0,height:0};}
+      row.width+=diameter+(row.circles.length?gap:0);
+      row.height=Math.max(row.height,diameter);row.circles.push(circle);
+    }
+    rows.push(row);
+    const packedHeight=rows.reduce((height,row)=>height+row.height,0)+gap*(rows.length-1);
+    const width=Math.max(340,Math.max(...rows.map(row=>row.width))+2*margin),height=packedHeight+2*margin;
+    let top=margin;
+    for(const row of rows){
+      let left=(width-row.width)/2;
+      for(const circle of row.circles){circle.x=left+circle.r;circle.y=top+row.height/2;left+=2*circle.r+gap;}
+      top+=row.height+gap;
+    }
+    return {circles,width,height};
+  }
+  const bubbleSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
+  function shortBubbleLabel(text,limit){
+    if(text.length<=limit)return text;
+    let visible='',length=0;
+    for(const character of bubbleSegmenter?bubbleSegmenter.segment(text):text){
+      if(length++===limit)return visible+'…';
+      visible+=character.segment ?? character;
+    }
+    return visible;
+  }
+  function openOfflineBubble(event){
+    if(event.type==='keydown'&&event.key!=='Enter'&&event.key!==' ')return;
+    const node=event.target.closest('[data-offline-bubble]');
+    const group=node&&bubbleGroups[Number(node.dataset.offlineBubble)];
+    if(!group)return;
+    event.preventDefault();
+    if(aggregateOnly||group.aggregate)go(bubbleDimension,{});
+    else go('tracks',{...state,[bubbleMetricField[bubbleDimension]]:group.key});
+  }
+  bubbleMap.addEventListener('click',openOfflineBubble);
+  bubbleMap.addEventListener('keydown',openOfflineBubble);
   function renderOfflineBubbles(){
-    const panel=$('#offline-bubble-panel');
-    if(!panel)return;
-    const select=$('#offline-bubble-dimension'),key=select.value;
-    const all=bubbleCategories(key).filter(g=>g.count>0).sort((a,b)=>b.count-a.count||collator.compare(a.label,b.label));
-    const top=all.slice(0,45),extra=all.slice(45).reduce((n,g)=>n+g.count,0);
-    if(extra)top.push({label:'Other',count:extra});
-    const svg=$('#offline-bubble-map');svg.replaceChildren();
-    const count=top.reduce((n,g)=>n+g.count,0);
-    if(!count){$('#offline-bubble-note').textContent=I18n.t('0 results');$('#offline-bubble-legend').replaceChildren();return;}
-    // Deterministic area-proportional bubbles, placed without overlaps in a
-    // bounded spiral. No additional library or copied track-level payload.
-    const nodes=[],width=960,height=510,centerX=width/2,centerY=height/2;
-    const min=8,max=68;
-    const raw=top.map(g=>Math.sqrt(g.count/count)*265);
-    const radii=raw.map(r=>Math.max(min,Math.min(max,r)));
-    const placed=[];
-    for(let index=0;index<top.length;index++){
-      const radius=radii[index];let chosen=null;
-      for(let step=0;step<12000;step++){
-        const angle=step*2.399963229728653+index*0.3,distance=step===0?0:1.6*Math.sqrt(step)*3;
-        const x=centerX+Math.cos(angle)*distance,y=centerY+Math.sin(angle)*distance;
-        if(x-radius<3||x+radius>width-3||y-radius<3||y+radius>height-3)continue;
-        if(placed.some(n=>(n.x-x)**2+(n.y-y)**2<(n.r+radius+3)**2))continue;
-        chosen={x,y,r:radius};break;
-      }
-      if(!chosen)continue;
-      placed.push(chosen);
-      nodes.push({...chosen,...top[index]});
-    }
-    for(const [i,g] of nodes.entries()){
-      const group=bubbleElement('g');
+    const panel=$('#offline-bubble-panel'),dimension=$('#offline-bubble-dimension').value;
+    panel.hidden=view!=='index'||!dimension;
+    if(panel.hidden)return;
+    const renderKey=JSON.stringify([dimension,I18n.language,aggregateOnly?'':filterSignature]);
+    if(renderKey===bubbleRenderKey)return;
+    bubbleRenderKey=renderKey;bubbleDimension=dimension;
+    const {top,count,categories,extra}=topBubbleCategories(dimension);
+    if(extra)top.push({label:I18n.t('Other'),count:extra,aggregate:true});
+    bubbleGroups=top;
+    bubbleMap.toggleAttribute('hidden',!count);
+    const fragment=document.createDocumentFragment(),legend=$('#offline-bubble-legend'),note=$('#offline-bubble-note');
+    if(!count){bubbleMap.replaceChildren();legend.replaceChildren();note.textContent=I18n.t('0 results');return;}
+    const {circles,width,height}=layoutOfflineBubbles(top,count);
+    bubbleMap.setAttribute('viewBox','0 0 '+width+' '+height);
+    for(const [i,g] of circles.entries()){
+      const caption=g.label+' · '+number.format(g.count);
+      const group=bubbleElement('g',{class:'offline-bubble-node',tabindex:0,role:'button','data-offline-bubble':i,'aria-label':caption+' '+I18n.t('tracks')});
       const hue=(i*137.508+175)%360;
-      group.classList.add('offline-bubble-node');
-      group.setAttribute('tabindex','0');group.setAttribute('role','button');
-      group.setAttribute('aria-label',(g.label==='Other'?I18n.t('Other'):g.label)+' · '+number.format(g.count)+' '+I18n.t('tracks'));
-      const open=()=>{
-        if(aggregateOnly || g.label==='Other')go(key,{});
-        else go('tracks',{...state,[bubbleMetricField[key]]:g.key});
-      };
-      group.addEventListener('click',open);
-      group.addEventListener('keydown',event=>{
-        if(event.key==='Enter' || event.key===' '){event.preventDefault();open();}
-      });
       group.append(bubbleElement('circle',{cx:g.x,cy:g.y,r:g.r,fill:'hsl('+hue+' 48% 59%)',stroke:'hsl('+hue+' 45% 35%)','stroke-width':2}));
-      const title=bubbleElement('title');title.textContent=(g.label==='Other'?I18n.t('Other'):g.label)+' · '+number.format(g.count);group.append(title);
+      const title=bubbleElement('title');title.textContent=caption;group.append(title);
       if(g.r>20){
-        const caption=bubbleElement('text',{x:g.x,y:g.y,'text-anchor':'middle','dominant-baseline':'middle',fill:'#152732','font-size':g.r>44?12:10,'font-weight':600});
-        const trimmed=g.label.length>Math.floor(g.r/3)?g.label.slice(0,Math.floor(g.r/3))+'…':g.label;
-        caption.textContent=trimmed;group.append(caption);
+        const font=g.r>44?12:10;
+        const text=bubbleElement('text',{x:g.x,y:g.y,'text-anchor':'middle','dominant-baseline':'middle',fill:'#152732','font-size':font,'font-weight':600});
+        text.textContent=shortBubbleLabel(g.label,Math.floor((2*g.r-10)/font)-1);group.append(text);
       }
-      svg.append(group);
+      fragment.append(group);
     }
-    $('#offline-bubble-note').textContent=I18n.t('Tracks')+': '+number.format(count)+' · '+I18n.t('Categories')+': '+number.format(all.length)+(extra?' · '+I18n.t('Other')+': '+number.format(extra):'');
-    const legend=$('#offline-bubble-legend');legend.replaceChildren();
-    for(const g of all.slice(0,15)){const span=node('span',(g.label==='Other'?I18n.t('Other'):g.label)+' · '+number.format(g.count));legend.append(span);}
+    bubbleMap.replaceChildren(fragment);
+    note.textContent=I18n.t('Tracks')+': '+number.format(count)+' · '+I18n.t('Categories')+': '+number.format(categories)+(extra?' · '+I18n.t('Other')+': '+number.format(extra):'');
+    legend.replaceChildren(...top.filter(group=>!group.aggregate).slice(0,15).map(group=>node('span',group.label+' · '+number.format(group.count))));
   }
   function initializeOfflineBubbles(){
     const options=offlineBubbleDims.filter(([key])=>aggregateOnly?Object.hasOwn(data.aggregates.categories,key):included.has({bpm:'bpm',duration:'duration',years:'year',colours:'color_status'}[key]||bubbleMetricField[key]));
-    const panel=$('#offline-bubble-panel'),select=$('#offline-bubble-dimension'),previous=select.value;
-    panel.hidden=!options.length;
-    if(!options.length)return;
+    const select=$('#offline-bubble-dimension'),previous=select.value;
     select.replaceChildren(...options.map(([key,label])=>{const option=node('option',I18n.t(label));option.value=key;return option;}));
     if(options.some(([key])=>key===previous))select.value=previous;
     select.onchange=renderOfflineBubbles;
@@ -180,7 +237,7 @@
       ...(included.has("rating")?[metric(I18n.t("Personal stars"),number.format(rows.filter(r=>r.rating>0).length),I18n.t("Tracks with a saved rating"))]:[]),
       ...(included.has("analysed")?[metric(I18n.t("Saved as analyzed"),number.format(rows.filter(r=>r.analysed===true).length),I18n.t("Status from captured metadata"))]:[]),
       ...(included.has("duration")?[metric(I18n.t("Recorded duration"),hours(totalDuration(rows)),I18n.t("Sum of available track lengths"))]:[]));
-    overview(rows);if(view==='index')renderOfflineBubbles();$('#offline-bubble-panel').hidden=view!=='index';const category=facet[view];
+    overview(rows);renderOfflineBubbles();const category=facet[view];
     shown=category?groups(rows,category):rows.slice();
     tableColumns=category?[["label",pages[view],false],["count",I18n.t("Tracks"),true],...(included.has('duration')?[["duration",I18n.t("Recorded duration"),true]]:[]),...(included.has('rating')?[["rated",I18n.t("Starred tracks"),true]]:[]),...(included.has('bpm')?[["average_bpm",I18n.t("Mean saved BPM"),true]]:[]),...(included.has('play_count')?[["plays",I18n.t("Saved plays"),true]]:[])]:
       [["title",I18n.t("Track"),false],["artist",I18n.t("Artist"),false],["album",I18n.t("Album"),false],["genre",I18n.t("Genre"),false],["year",I18n.t("Year"),true],["bpm","BPM",true],["rating",I18n.t("Personal stars"),true],["duration",I18n.t("Duration"),true],["format",I18n.t("Format"),false],["play_count",I18n.t("Plays"),true]];
@@ -206,7 +263,7 @@
   function renderAggregates(){
     const summary=data.aggregates, category=view==='index'?'genres':view;
     $('#metrics').replaceChildren(metric(I18n.t('Tracks'),number.format(summary.tracks),I18n.t('Aggregate summary')),metric(I18n.t('Recorded duration'),hours(summary.duration),number.format(summary.duration_known)+' '+I18n.t('tracks')),metric(I18n.t('Mean saved BPM'),summary.average_bpm===null?I18n.t('Unknown'):number.format(summary.average_bpm),number.format(summary.bpm_known)+' '+I18n.t('tracks')));
-    $('#overview').hidden=true;$('#offline-bubble-panel').hidden=view!=='index';if(view==='index')renderOfflineBubbles();
+    $('#overview').hidden=true;renderOfflineBubbles();
     shown=(summary.categories[category] || []).map(g=>({...g,label:label(g.label)}));
     const direction=sortField?(ascending?1:-1):-1, order=sortField || 'count';
     shown.sort((a,b)=>direction*(typeof a[order]==='number'&&typeof b[order]==='number'?a[order]-b[order]:collator.compare(String(a[order]??''),String(b[order]??''))));
@@ -222,6 +279,7 @@
     for(const a of document.querySelectorAll('#navigation a'))a.href=href(a.dataset.view,{});
   }
   function route(){state=Object.fromEntries(new URLSearchParams(location.hash.slice(1)));view=single?(state.view || "index"):document.body.dataset.view;if(!availablePages.includes(view))view="index";delete state.view;page=0;sortField="";
+    filterSignature=JSON.stringify(filterFields.map(field=>state[field]));
     const theme=["system","dark","light"].includes(state.theme)?state.theme:"system";$("#theme").value=theme;document.body.dataset.theme=theme;
     for(const [id,key] of [["search","q"],["rating-filter","rating"],["format-filter","format_filter"],["bpm-min","bpm_min"],["bpm-max","bpm_max"],["duration-min","duration_min"],["duration-max","duration_max"]])$("#"+id).value=state[key] || "";
     for(const a of document.querySelectorAll("#navigation a")){if(a.dataset.view===view)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");}render();

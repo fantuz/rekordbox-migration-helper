@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import re
 
+from metadata_export import script_json
+
 
 def embedded_data(document):
     match=re.search(r'window\.METADATA_SNAPSHOT=(.*?);</script>',document,re.S)
@@ -59,6 +61,25 @@ def check_sharing_ui(page,base,sid,output):
         offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("view")==="artists"')
         assert offline.locator('#metadata-table tbody tr').count()>0
         offline.screenshot(path=str(Path(output)/'public-summary.png'))
+        offline.goto(public_path.as_uri(),wait_until='load')
+        offline.select_option('#offline-bubble-dimension','genres')
+        offline.evaluate('''() => {
+          window.METADATA_SNAPSHOT.aggregates.categories.artists=Array.from({length:57},(_,i)=>({label:'Synthetic artist '+i,count:57-i}));
+        }''')
+        offline.select_option('#offline-bubble-dimension','artists')
+        geometry=offline.locator('#offline-bubble-map').evaluate('''svg => {
+          const bounds=svg.viewBox.baseVal;
+          const circles=[...svg.querySelectorAll('circle')].map(c=>[c.cx.baseVal.value,c.cy.baseVal.value,c.r.baseVal.value]);
+          return {count:circles.length,valid:circles.every(([x,y,r],i)=>r>0 && x-r>=0 && y-r>=0 && x+r<=bounds.width && y+r<=bounds.height &&
+            circles.slice(0,i).every(([a,b,s])=>Math.hypot(x-a,y-b)>=r+s))};
+        }''')
+        assert geometry=={'count':46,'valid':True},geometry
+        circle=offline.locator('#offline-bubble-map circle').first.element_handle()
+        offline.locator('#metadata-table thead th button').first.click()
+        offline.select_option('#page-size','100')
+        assert circle.evaluate('node=>node.isConnected && node===document.querySelector("#offline-bubble-map circle")')
+        offline.locator('#offline-bubble-map [role="button"]').first.press('Enter')
+        offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("view")==="artists"')
         # Minisite navigation must never interpret a DOM-controlled category as a URL scheme.
         minisite=(Path(output)/'index.html').resolve()
         minisite.write_text(html.replace('data-mode="single"','data-mode="multi"'),encoding='utf-8')
@@ -92,11 +113,30 @@ def check_sharing_ui(page,base,sid,output):
     for checkbox in page.locator('[data-share-field]').all():checkbox.set_checked(checkbox.get_attribute('data-share-field')=='genre')
     page.locator('#share-working').check()
     page.wait_for_function('document.querySelector("#share-disclosure").textContent.includes("Metadata state: Working metadata") && !document.querySelector("#quick-generate").disabled')
-    _,private,_=generate()
+    _,private,private_html=generate()
     assert private['columns']==['genre'] and private['data_state']=='working'
     assert private['rows']==[['Unknown'] if i%2==0 else ['House'] for i in range(12)]
     assert not private['staged_changes_applied']
     page.screenshot(path=str(Path(output)/'sharing-disclosure.png'))
+    offline=page.context.new_page()
+    try:
+        private_path=(Path(output)/'synthetic-private-bubble.html').resolve()
+        payload={**private,'rows':[['Other'],['House']],'track_count':2}
+        private_path.write_text(re.sub(r'window\.METADATA_SNAPSHOT=.*?;</script>',lambda _:f'window.METADATA_SNAPSHOT={script_json(payload)};</script>',private_html,count=1,flags=re.S),encoding='utf-8')
+        offline.goto(private_path.as_uri(),wait_until='load')
+        offline.fill('#search','no matching track')
+        offline.wait_for_selector('#offline-bubble-map',state='hidden')
+        offline.fill('#search','')
+        offline.locator('#offline-bubble-map [aria-label^="Other ·"]').click()
+        offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("genre")==="v:other"')
+        assert offline.locator('#metadata-table tbody').inner_text()=='Other'
+
+        title_path=private_path.with_name('synthetic-title-only.html')
+        payload={**private,'columns':['title'],'rows':[['Synthetic title']],'track_count':1}
+        title_path.write_text(re.sub(r'window\.METADATA_SNAPSHOT=.*?;</script>',lambda _:f'window.METADATA_SNAPSHOT={script_json(payload)};</script>',private_html,count=1,flags=re.S),encoding='utf-8')
+        offline.goto(title_path.as_uri(),wait_until='load')
+        assert offline.locator('#offline-bubble-panel').is_hidden()
+    finally:offline.close()
 
     xml=b'<DJ_PLAYLISTS><PRODUCT Version="7.0"/><COLLECTION Entries="1"><TRACK TrackID="44" Name="XML only private title" Artist="XML artist" Genre="House" AverageBpm="126" TotalTime="300" Location="file://localhost/C:/private-xml/track.mp3"/></COLLECTION><PLAYLISTS><NODE Name="ROOT" Type="0"/></PLAYLISTS></DJ_PLAYLISTS>'
     page.locator('#quick-xml-input').set_input_files({'name':'synthetic-collection.xml','mimeType':'application/xml','buffer':xml})
@@ -115,4 +155,4 @@ def check_sharing_ui(page,base,sid,output):
     page.evaluate('(sid)=>Journeys.selectContext("snapshot:"+sid,true)',sid)
     return {'public_aggregate_only':True,'selected_track_list':True,'private_field_omission':True,
             'working_context_preserved':True,'empty_selection_disabled':True,'xml_only_input':True,
-            'public_offline_render':True,'data':'synthetic fixture only'}
+            'public_offline_render':True,'bounded_offline_graph':True,'data':'synthetic fixture only'}

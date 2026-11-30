@@ -57,6 +57,112 @@ def check_bubble_labels_ui(page,base,sid,output,store):
             page.evaluate('()=>{window.bubbleNavigationDiagnostics.cleanup();delete window.bubbleNavigationDiagnostics;}')
 
 
+def check_incremental_bubble_rendering(page, snapshot):
+    """Count browser work explicitly so a busy CI runner cannot skew the check."""
+    paths = {'/api/insights/bubbles', '/api/insights/tracks'}
+    requests = []
+    unapplied = 'Unapplied search that should never reach the graph'
+
+    def record_request(request):
+        url = urlsplit(request.url)
+        query = parse_qs(url.query)
+        if url.path in paths and query.get('snapshot') == [snapshot]:
+            requests.append((url.path, query))
+
+    def only_request(path, params, action, settled):
+        def matches(response):
+            url = urlsplit(response.url)
+            query = parse_qs(url.query)
+            return url.path == path and query.get('snapshot') == [snapshot] and all(
+                query.get(name) == [value] for name, value in params.items())
+
+        requests.clear()
+        with page.expect_response(matches) as response:
+            action()
+        assert response.value.ok
+        page.wait_for_function(settled)
+        assert [url for url, _ in requests] == [path], requests
+        assert unapplied not in requests[0][1].get('q', []), requests
+
+    panel = page.locator('#bubble-filter-panel')
+    was_open = panel.evaluate('node=>node.open')
+    search = page.locator('#bubble-search')
+    original_search = search.input_value()
+    sort = page.locator('#bubble-tracks [data-table-sort="bubble-tracks"] select').first
+    original_sort = sort.input_value()
+    page.evaluate('''()=>{
+        const prototype=SVGTextContentElement.prototype;
+        const measure=prototype.getComputedTextLength;
+        const probe={textMeasurements:0};
+        probe.capture=()=>{
+            probe.circle=document.querySelector('#library-bubbles .bubble-node circle');
+            probe.trackTable=document.querySelector('#bubble-tracks table');
+        };
+        probe.capture();
+        prototype.getComputedTextLength=function(){
+            if(this.ownerSVGElement?.id==='library-bubbles')probe.textMeasurements++;
+            return measure.call(this);
+        };
+        probe.restore=()=>{prototype.getComputedTextLength=measure;};
+        window.bubbleRenderingProbe=probe;
+    }''')
+    page.on('request', record_request)
+    completed = False
+    try:
+        if not was_open:
+            panel.locator(':scope > summary').click()
+        search.fill(unapplied)
+        assert panel.get_attribute('data-dirty') == 'true'
+
+        tracks = '/api/insights/tracks'
+        bubbles = '/api/insights/bubbles'
+        tracks_replaced = 'window.bubbleRenderingProbe.trackTable!==document.querySelector("#bubble-tracks table")'
+        unchanged_graph = 'window.bubbleRenderingProbe.circle===document.querySelector("#library-bubbles .bubble-node circle")'
+        only_request(tracks, {'offset': '50'}, page.locator('#bubble-tracks-next').click,
+                     tracks_replaced + ' && !document.querySelector("#bubble-tracks-prev").disabled')
+        assert page.evaluate(unchanged_graph), 'Paging the track table replaced the graph'
+
+        page.evaluate('()=>window.bubbleRenderingProbe.capture()')
+        new_sort = 'artist' if original_sort == 'title' else 'title'
+        only_request(tracks, {'offset': '0', 'sort': new_sort}, lambda: sort.select_option(new_sort),
+                     tracks_replaced + ' && document.querySelector("#bubble-tracks-prev").disabled')
+        assert page.evaluate(unchanged_graph), 'Sorting the track table replaced the graph'
+
+        page.evaluate('()=>window.bubbleRenderingProbe.capture()')
+        only_request(bubbles, {'dimension': 'tracks'}, lambda: page.select_option('#bubble-dimension', 'tracks'),
+                     'insightState.bubble.result?.dimension==="tracks" && document.querySelectorAll(".bubble-node").length===60')
+        assert not page.evaluate(tracks_replaced), 'Grouping the graph replaced the track table'
+        only_request(bubbles, {'group_offset': '60'}, page.locator('#bubble-groups-next').click,
+                     'insightState.bubble.result?.group_offset===60 && !document.querySelector("#bubble-groups-prev").disabled')
+        assert not page.evaluate(tracks_replaced), 'Paging categories replaced the track table'
+        only_request(bubbles, {'metric': 'duration'}, lambda: page.select_option('#bubble-metric', 'duration'),
+                     'insightState.bubble.result?.metric==="duration" && document.querySelector(".bubble-node circle")')
+        assert not page.evaluate(tracks_replaced), 'Resizing circles replaced the track table'
+        assert search.input_value() == unapplied and panel.get_attribute('data-dirty') == 'true'
+
+        page.evaluate('()=>window.bubbleRenderingProbe.capture()')
+        initial_fill = page.locator('#library-bubbles .bubble-node circle').first.evaluate('node=>getComputedStyle(node).fill')
+        requests.clear()
+        page.select_option('#bubble-color', 'rating')
+        page.wait_for_function('(fill)=>getComputedStyle(document.querySelector("#library-bubbles .bubble-node circle")).fill!==fill', arg=initial_fill)
+        page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+        assert page.evaluate(unchanged_graph), 'Recoloring replaced the graph'
+        assert not page.evaluate(tracks_replaced), 'Recoloring replaced the track table'
+        assert not requests, requests
+        measurements = page.evaluate('window.bubbleRenderingProbe.textMeasurements')
+        assert measurements == 0, f'Used {measurements} live SVG text-length probes'
+        completed = True
+        return {'tracks_only_requests': 2, 'graph_only_requests': 3, 'recolor_requests': 0,
+                'live_svg_text_measurements': measurements, 'unapplied_search_ignored': True}
+    finally:
+        page.remove_listener('request', record_request)
+        with suppress(Exception) if not completed else nullcontext():
+            page.evaluate('''()=>{window.bubbleRenderingProbe.restore();delete window.bubbleRenderingProbe;}''')
+            search.fill(original_search)
+            if not was_open:
+                panel.locator(':scope > summary').click()
+
+
 def _check_bubble_labels_ui(page,base,sid,output,store):
     viewport=page.viewport_size;theme=page.locator('#theme').input_value();colour=page.locator('#bubble-color').input_value()
     source=deepcopy(store.snapshot(sid));source['tracks']=[]
@@ -224,8 +330,10 @@ def _check_bubble_labels_ui(page,base,sid,output,store):
         assert page.locator('#bubble-summary strong').first.inner_text()=='30'
         if key=='Space':
             # Pressing a breadcrumb and releasing outside it cancels navigation.
-            root_crumb.hover();page.mouse.down()
-            assert root_crumb.evaluate('button=>button===document.activeElement')
+            root_crumb.hover()
+            focus_before=page.evaluate_handle('document.activeElement')
+            page.mouse.down()
+            assert focus_before.evaluate('node=>node===document.activeElement')
             box=root_crumb.bounding_box()
             page.mouse.move(box['x']+box['width']/2,box['y']-5);page.mouse.up()
             assert page.evaluate('insightState.bubble.path.length===1')
@@ -291,6 +399,7 @@ def _check_bubble_labels_ui(page,base,sid,output,store):
     target=output/'bubble-labels.svg';downloaded.value.save_as(target)
     assert 'bubble-label' in target.read_text(encoding='utf-8')
     page.keyboard.press('Escape');page.wait_for_selector('#bubble-expanded',state='hidden');verify()
+    incremental=check_incremental_bubble_rendering(page,record)
     page.select_option('#theme',theme);page.select_option('#bubble-color',colour);page.set_viewport_size(viewport)
     assert store.snapshot(record)==frozen
     page.evaluate('(id)=>Journeys.selectContext("snapshot:"+id,true)',sid)
@@ -299,4 +408,5 @@ def _check_bubble_labels_ui(page,base,sid,output,store):
             'controls_after_counters':True,'fifteen_visible_legend_rows':True,'scrollbar_contrast_and_wheel':True,
             'legend_mouse_and_keyboard_drilldown':True,'breadcrumb_navigation':True,
             'zero_weight_categories_accessible':True,'ignored_activation_preserves_focus':True,
-            'superseded_navigation_preserves_focus':True,'source_snapshot_preserved':True}
+            'superseded_navigation_preserves_focus':True,'source_snapshot_preserved':True,
+            'incremental_rendering':incremental}

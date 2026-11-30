@@ -436,6 +436,7 @@ async function saveDecision(action) {
   notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
 function showView(view,{nearbyTrack}={}) {
+  if(view!=='bubbles' && !$('#view-bubbles').hidden)suspendBubbleExplorer();
   window.CollectionNavigation?.restore();
   window.BrowseState?.enter(view);
   if(view!=="review")ReviewWorkspace.closeAll();
