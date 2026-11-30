@@ -62,12 +62,16 @@ class PlaybackTests(TestCase):
             states,hits=cached_inspect(owner,tracks)
             self.assertEqual(states,{'one':'playable','two':'playable'})
             self.assertEqual(hits,{'one':False,'two':False})
-            states,hits=cached_inspect(owner,tracks)
+            states,hits,evidence=cached_inspect(owner,tracks,details=True)
             self.assertTrue(all(hits.values()))
+            self.assertEqual(evidence['one']['logical_size'],len(b'synthetic'))
+            self.assertEqual(evidence['one']['observed_path'],str(audio.resolve()))
+            self.assertEqual(evidence['one']['modified_at'],audio.stat().st_mtime)
             with Store(root/'workbench-sidecar.sqlite3').connection() as db:
-                rows=db.execute('SELECT key,status,checked_at FROM file_status_cache').fetchall()
+                rows=db.execute('SELECT key,status,checked_at,evidence FROM file_status_cache').fetchall()
                 self.assertEqual(len(rows),1)
                 self.assertNotIn(str(audio),str(tuple(rows[0])))
+                self.assertNotIn(audio.name,rows[0]['evidence'])
             audio.unlink()
             self.assertEqual(cached_inspect(owner,tracks)[0]['one'],'playable')  # cached, advisory only
             self.assertEqual(cached_inspect(owner,tracks,refresh=True)[0]['one'],'missing')
@@ -108,12 +112,16 @@ class PlaybackTests(TestCase):
             self.assertEqual(evidence['tracks'],{'a':True,'missing':False})
             self.assertEqual(evidence['statuses'],{'a':'playable','missing':'unverified'})
             self.assertEqual(evidence['fresh_for_ms'],{'a':60_000,'missing':0})
+            self.assertEqual(evidence['evidence']['a']['logical_size'],len(b'fixture'))
+            self.assertEqual(evidence['evidence']['a']['observed_path'],str(audio.resolve()))
+            self.assertNotIn('missing',evidence['evidence'])
             audio.unlink()
             # A cached positive must never authorize a launch, and callers may
             # request new evidence after storage or path changes.
             refreshed=client.post('/api/playback/availability',json={'snapshot':sid,'track_ids':['a'],'refresh':True},headers=headers).json
             self.assertEqual(refreshed['statuses']['a'],'missing')
             self.assertFalse(refreshed['cached']['a'])
+            self.assertNotIn('observed_path',refreshed['evidence']['a'])
             with saved.connection() as db:
                 db.execute('UPDATE file_status_cache SET checked_at=?',(time.time()-60,))
             near_expiry=client.post('/api/playback/availability',json={'snapshot':sid,'track_ids':['a']},headers=headers).json

@@ -1,7 +1,7 @@
 /* Shared wait feedback. A slow request is not a timeout or proof of failure. */
 window.Activity=(()=>{
   const SHOW_AFTER=200,WAIT_AFTER=1000,LONG_AFTER=30000;
-  const pending=new Map();let timer=null;
+  const pending=new Map(),viewLoads=new Map(),loadedViews=new WeakSet();let timer=null;
   const toast=document.getElementById('toast');
   const overlay=document.getElementById('progress');
   const workspaceHeader=document.querySelector('main > .topbar');
@@ -43,7 +43,10 @@ window.Activity=(()=>{
     const modal=frontDialog();
     placeNotice(modal);
     // The locked operation dialog provides its own progress and cancellation.
-    if(overlay.open){banner.hidden=true;return;}
+    if(overlay.open || (!modal && Array.from(viewLoads.keys()).some(view=>!view.hidden))){
+      banner.hidden=true;
+      return;
+    }
     const started=pending.values().next().value;
     const quiet=started===undefined?0:performance.now()-started;
     if(quiet<SHOW_AFTER){banner.hidden=true;return;}
@@ -71,6 +74,55 @@ window.Activity=(()=>{
       trackClock();
       render();
     };
+  }
+  async function loadView(view, reads){
+    if(!view || !reads.length)return;
+    const previous=viewLoads.get(view);
+    const alreadyShowing=Boolean(previous?.status.isConnected);
+    previous?.release();
+    const status=document.createElement('div');
+    status.className='view-load-status';
+    status.setAttribute('role','status');
+    status.innerHTML='<span class="spinner" aria-hidden="true"></span><span></span>';
+    const label=status.lastElementChild;
+    label.textContent=I18n.t('Loading');
+    const contents=new Set();
+    const focused=view.contains(document.activeElement)?document.activeElement:null;
+    const lock=()=>{
+      for(const child of view.children){
+        if(child===status || child.inert)continue;
+        child.inert=true;contents.add(child);
+      }
+    };
+    const observer=new MutationObserver(lock);
+    const show=()=>{
+      view.prepend(status);view.dataset.viewLoading='true';
+      lock();observer.observe(view,{childList:true});
+    };
+    const showTimer=alreadyShowing?null:setTimeout(show,loadedViews.has(view)?WAIT_AFTER:SHOW_AFTER);
+    const waitTimer=setTimeout(()=>{label.textContent=I18n.t('This is taking longer. Avoid starting the same action again.');},LONG_AFTER);
+    function release(){
+      clearTimeout(showTimer);clearTimeout(waitTimer);observer.disconnect();
+      status.remove();delete view.dataset.viewLoading;
+      for(const child of contents)child.inert=false;
+    }
+    const state={status,release};
+    viewLoads.set(view,state);
+    if(alreadyShowing)show();
+    render();
+    try{
+      const results=await Promise.allSettled(reads);
+      if(viewLoads.get(view)!==state)return;
+      const failed=results.find(result=>result.status==='rejected');
+      if(failed)throw failed.reason;
+      loadedViews.add(view);
+    }finally{
+      if(viewLoads.get(view)===state){
+        release();viewLoads.delete(view);
+        if(document.activeElement===document.body)focusIfVisible(focused);
+        render();
+      }
+    }
   }
   function focusIfVisible(element){
     if(element instanceof HTMLElement && element.isConnected && !element.closest('[hidden],[inert],dialog:not([open])')
@@ -175,5 +227,5 @@ window.Activity=(()=>{
   new MutationObserver(render).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
   window.addEventListener('workbench-language',render);
   const responseStatus=error=>diagnostics.get(error)?.status ?? null;
-  return {begin,openProgress,finishProgress,failure,responseStatus,notify};
+  return {begin,loadView,openProgress,finishProgress,failure,responseStatus,notify};
 })();

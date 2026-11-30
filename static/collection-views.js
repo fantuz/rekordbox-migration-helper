@@ -289,7 +289,7 @@ window.Investigations=(()=>{
   async function load(){
     const version=++revision;invalidate();loading=true;updateBusyState();
     try{
-      const data=await api('/api/investigations');
+      const data=await api('/api/investigations',{feedback:false});
       if(version!==revision)return;
       render(data,version);
       updateBusyState();

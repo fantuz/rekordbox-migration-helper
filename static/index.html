@@ -19,24 +19,16 @@
 <a class="brand" href="/"><span class="brand-mark">◉</span><span>Library<br/><strong>Workbench</strong></span></a>
 <label class="sidebar-size"><span data-i18n="Sidebar width">Sidebar width</span><select id="sidebar-size" aria-label="Sidebar width" data-i18n-aria="Sidebar width"><option value="compact" data-i18n="Compact">Compact</option><option value="standard" data-i18n="Standard" selected>Standard</option><option value="wide" data-i18n="Wide">Wide</option></select></label>
 <nav aria-label="Workspace navigation" data-i18n-aria="Workspace navigation">
-<section class="nav-group" data-nav-section="sources"><h2 class="nav-group-title" data-i18n="Sources">Sources</h2>
-<button class="nav active" aria-current="page" data-view="start" data-i18n="Workflow map">Workflow map</button><button class="nav" data-view="investigations" data-i18n="Saved investigations">Saved investigations</button>
+<section class="nav-group" data-nav-section="sources" role="group" aria-labelledby="nav-title-sources">
+<h2 class="nav-group-title" id="nav-title-sources" data-i18n="Sources">Sources</h2>
+<button class="nav active" aria-current="page" data-view="start" data-i18n="Workflow map">Workflow map</button>
+<button class="nav" data-view="investigations" data-i18n="Saved investigations">Saved investigations</button>
 <button class="nav" data-view="files"><span data-i18n="Files &amp; workflow"> Files &amp; workflow</span></button>
 <button class="nav" data-view="journeys" data-i18n="Library journeys">Library journeys</button>
 <button class="nav" data-view="analyzer"><span data-i18n="Source analyzer"> Source analyzer</span></button>
 </section>
-<section class="nav-group" data-nav-section="insights"><h2 class="nav-group-title" data-i18n="Analysis &amp; insights">Analysis &amp; insights</h2>
-<button class="nav" data-view="statistics"><span data-i18n="Collection statistics"> Collection statistics</span></button>
-<button class="nav" data-view="history"><span data-i18n="Play history"> Play history</span></button>
-<button class="nav" data-view="insights"><span data-i18n="DJ insights"> DJ insights</span></button>
-<button class="nav" data-view="bubbles"><span data-i18n="Library bubbles"> Library bubbles</span></button>
-<button class="nav" data-view="intelligence"><span data-i18n="Library intelligence">Library intelligence</span></button>
-<button class="nav" data-view="tonality"><span data-i18n="Tonality &amp; tempo"> Tonality &amp; tempo</span></button>
-</section>
-<section class="nav-group" data-nav-section="enrich"><h2 class="nav-group-title" data-i18n="Enrich">Enrich</h2><button class="nav" data-view="musicbrainz" data-i18n="MusicBrainz">MusicBrainz</button><button class="nav" data-view="onetagger" data-i18n="OneTagger">OneTagger</button></section>
-<section class="nav-group" data-nav-section="cleanup"><h2 class="nav-group-title" data-i18n="Cleanup &amp; migration">Cleanup &amp; migration</h2>
-<button class="nav" data-view="review"><span data-i18n="Duplicate review"> Duplicate review</span></button>
-<button class="nav" data-view="collection-cleanup" data-i18n="Collection cleanup">Collection cleanup</button>
+<section class="nav-group" data-nav-section="files" role="group" aria-labelledby="nav-title-files">
+<h2 class="nav-group-title" id="nav-title-files" data-i18n="Files">Files</h2>
 <button class="nav" data-view="inventory"><span data-i18n="Media inventory"> Media inventory</span></button>
 <button class="nav" data-view="file-health"><span data-i18n="File health">File health</span></button>
 <button class="nav" data-view="reference"><span data-i18n="File references"> File references</span></button>
@@ -44,11 +36,34 @@
 <button class="nav" data-view="cloud-connect" data-i18n="Cloud connections">Cloud connections</button>
 <button class="nav" data-view="google-drive" data-i18n="Google Drive connector">Google Drive connector</button>
 <button class="nav" data-view="dropbox" data-i18n="Dropbox connector">Dropbox connector</button>
+</section>
+<section class="nav-group" data-nav-section="insights" role="group" aria-labelledby="nav-title-insights">
+<h2 class="nav-group-title" id="nav-title-insights" data-i18n="Insights">Insights</h2>
+<button class="nav" data-view="statistics"><span data-i18n="Collection statistics"> Collection statistics</span></button>
+<button class="nav" data-view="history"><span data-i18n="Play history"> Play history</span></button>
+<button class="nav" data-view="insights"><span data-i18n="DJ insights"> DJ insights</span></button>
+<button class="nav" data-view="bubbles"><span data-i18n="Library bubbles"> Library bubbles</span></button>
+<button class="nav" data-view="intelligence"><span data-i18n="Library intelligence">Library intelligence</span></button>
+<button class="nav" data-view="tonality"><span data-i18n="Tonality &amp; tempo"> Tonality &amp; tempo</span></button>
+</section>
+<section class="nav-group" data-nav-section="enrich" role="group" aria-labelledby="nav-title-enrich">
+<h2 class="nav-group-title" id="nav-title-enrich" data-i18n="Enrich">Enrich</h2>
+<button class="nav" data-view="musicbrainz" data-i18n="MusicBrainz">MusicBrainz</button>
+<button class="nav" data-view="onetagger" data-i18n="OneTagger">OneTagger</button>
+</section>
+<section class="nav-group" data-nav-section="cleanup" role="group" aria-labelledby="nav-title-cleanup">
+<h2 class="nav-group-title" id="nav-title-cleanup" data-i18n="Cleanup">Cleanup</h2>
+<button class="nav" data-view="review"><span data-i18n="Duplicate review"> Duplicate review</span></button>
+<button class="nav" data-view="collection-cleanup" data-i18n="Collection cleanup">Collection cleanup</button>
 <button class="nav" data-view="lab"><span data-i18n="Library lab"> Library lab</span></button>
 </section>
-<section class="nav-group" data-nav-section="exports"><h2 class="nav-group-title" data-i18n="Exports &amp; help">Exports &amp; help</h2>
+<section class="nav-group" data-nav-section="migration" role="group" aria-labelledby="nav-title-migration">
+<h2 class="nav-group-title" id="nav-title-migration" data-i18n="Migration">Migration</h2>
 <button class="nav" data-view="exports"><span data-i18n="Prepare export"> Prepare export </span><b id="nav-staged">0</b></button>
 <button class="nav" data-view="quick"><span data-i18n="Share &amp; offline summary">Share &amp; offline summary</span></button>
+</section>
+<section class="nav-group" data-nav-section="help" role="group" aria-labelledby="nav-title-help">
+<h2 class="nav-group-title" id="nav-title-help" data-i18n="Help">Help</h2>
 <button class="nav" data-view="activity"><span data-i18n="Activity &amp; reports"> Activity &amp; reports</span></button>
 <button class="nav" data-view="docs"><span data-i18n="Documentation"> Documentation</span></button>
 </section>
@@ -303,7 +318,7 @@
 <p class="subtle" data-i18n="Serato path preview only. On Linux, target paths are simulated; no Serato installation or database writes are needed.">Serato path preview only. On Linux, target paths are simulated; no Serato installation or database writes are needed.</p><label class="backup-acknowledgement"><input type="checkbox" id="serato-ack"/><span data-i18n="I understand this draft needs validation in Serato">I understand this draft needs validation in Serato</span></label><div class="action-row"><button class="button" id="serato-preview" data-i18n="Preview Serato export">Preview Serato export</button><button disabled class="button secondary" id="serato-export" data-i18n="Download Serato draft ZIP">Download Serato draft ZIP</button></div><div id="serato-report" aria-live="polite"></div></details>
 <div class="result-actions"><button id="intelligence-save" class="button secondary" disabled data-i18n="Save evidence report">Save evidence report</button><a id="intelligence-download" class="button secondary" hidden data-i18n="Download JSON report ↓">Download JSON report ↓</a></div><div id="intelligence-results" aria-live="polite"></div><div id="intelligence-pagination" class="lab-actions" hidden><button id="intelligence-prev" class="button secondary" data-i18n="Previous">Previous</button><span id="intelligence-count"></span><button id="intelligence-next" class="button secondary" data-i18n="Next">Next</button></div></article>
 </section>
-<section class="view" hidden="" id="view-musicbrainz"><div class="section-heading"><div><span class="eyebrow" data-i18n="Enrich">Enrich</span><h2 data-i18n="MusicBrainz metadata">MusicBrainz metadata</h2><p data-i18n="Preview community matches, years, genres and available ratings.">Preview community matches, years, genres and available ratings.</p></div></div><article class="wide-card musicbrainz-source"><label><span data-i18n="Collection context">Collection context</span><select id="musicbrainz-library"></select></label><p data-i18n="Use this library to prepare its current metadata locally.">Use this library to prepare its current metadata locally.</p><button class="button" id="musicbrainz-prepare" data-i18n="Use this library">Use this library</button><p id="musicbrainz-source-note" class="subtle" data-i18n="Load a library or connect a Rekordbox source to start new lookups. Saved batches remain available for review.">Load a library or connect a Rekordbox source to start new lookups. Saved batches remain available for review.</p><button class="button secondary" data-view="files" data-i18n="Library preparation">Library preparation</button><button class="button secondary" data-view="analyzer" data-i18n="Source analysis">Source analysis</button><details><summary data-i18n="Source snapshot">Source snapshot</summary><select id="musicbrainz-snapshot" aria-label="Source snapshot" data-i18n-aria="Source snapshot"></select></details></article><div id="musicbrainz-audio-paths"></div><div class="musicbrainz-pilot" id="lab-panel-pilot"><article class="wide-card"><span class="eyebrow" data-i18n="EXPERIMENTAL · OPT-IN · GET ONLY">EXPERIMENTAL · OPT-IN · GET ONLY</span><h3 data-i18n="Enrich current library">Enrich current library</h3><p data-i18n="Choose a larger sample; lookups run in the background while you explore. Keep the application running. {slot0}">Choose a larger sample; lookups run in the background while you explore. Keep the application running. <button class="text-button help-link" data-help-doc="community-ratings" data-i18n="ⓘ Details" type="button">ⓘ Details</button></p><details class="musicbrainz-parameters"><summary data-i18n="Privacy and matching details">Privacy and matching details</summary><p data-i18n="Queries send selected artist/title or ISRC to MusicBrainz. No paths, audio, artwork or fingerprints are uploaded. Filename fallbacks need identity review. Audio identification would require a separate AcoustID integration.">Queries send selected artist/title or ISRC to MusicBrainz. No paths, audio, artwork or fingerprints are uploaded. Filename fallbacks need identity review. Audio identification would require a separate AcoustID integration.</p></details><label class="backup-acknowledgement"><input type="checkbox" id="lab-pilot-include-unavailable"/><span data-i18n="Include tracks with unavailable or unverified audio">Include tracks with unavailable or unverified audio</span></label><p class="subtle" data-i18n="Accessible tracks only">Accessible tracks only</p><div class="musicbrainz-quick-targets">
+<section class="view" hidden="" id="view-musicbrainz"><div class="section-heading"><div><span class="eyebrow" data-i18n="Enrich">Enrich</span><h2 data-i18n="MusicBrainz metadata">MusicBrainz metadata</h2><p data-i18n="Preview community matches, years, genres and available ratings.">Preview community matches, years, genres and available ratings.</p></div></div><article class="wide-card musicbrainz-source"><label><span data-i18n="Collection context">Collection context</span><select id="musicbrainz-library"></select></label><p data-i18n="Use this library to prepare its current metadata locally.">Use this library to prepare its current metadata locally.</p><button class="button" id="musicbrainz-prepare" data-i18n="Use this library">Use this library</button><p id="musicbrainz-source-note" class="subtle" data-i18n="Load a library or connect a Rekordbox source to start new lookups. Saved batches remain available for review.">Load a library or connect a Rekordbox source to start new lookups. Saved batches remain available for review.</p><button class="button secondary" data-view="files" data-i18n="Library preparation">Library preparation</button><button class="button secondary" data-view="analyzer" data-i18n="Source analysis">Source analysis</button><details><summary data-i18n="Source snapshot">Source snapshot</summary><select id="musicbrainz-snapshot" aria-label="Source snapshot" data-i18n-aria="Source snapshot"></select></details></article><div id="musicbrainz-audio-paths"></div><div class="musicbrainz-pilot" id="lab-panel-pilot"><article class="wide-card"><span class="eyebrow" data-i18n="EXPERIMENTAL · OPT-IN · GET ONLY">EXPERIMENTAL · OPT-IN · GET ONLY</span><h3 data-i18n="Enrich current library">Enrich current library</h3><p data-i18n="Choose a larger sample; lookups run in the background while you explore. Keep the application running. {slot0}">Choose a larger sample; lookups run in the background while you explore. Keep the application running. <button class="text-button help-link" data-help-doc="community-ratings" data-i18n="ⓘ Details" type="button">ⓘ Details</button></p><details class="musicbrainz-parameters"><summary data-i18n="Privacy and matching details">Privacy and matching details</summary><p data-i18n="Queries send selected artist/title or ISRC to MusicBrainz. No paths, audio, artwork or fingerprints are uploaded. Filename fallbacks need identity review. Audio identification would require a separate AcoustID integration.">Queries send selected artist/title or ISRC to MusicBrainz. No paths, audio, artwork or fingerprints are uploaded. Filename fallbacks need identity review. Audio identification would require a separate AcoustID integration.</p></details><label class="backup-acknowledgement"><input type="checkbox" id="lab-pilot-include-unavailable"/><span data-i18n="Include tracks with unavailable or unverified audio">Include tracks with unavailable or unverified audio</span></label><p class="subtle" data-i18n="Accessible tracks only">Accessible tracks only</p><label class="backup-acknowledgement"><input type="checkbox" id="lab-pilot-refresh-local"/><span data-i18n="Refresh file evidence">Refresh file evidence</span></label><div class="musicbrainz-quick-targets">
 <label><span data-i18n="Quick enrichment target">Quick enrichment target</span><select id="lab-pilot-target">
 <option value="balanced" data-i18n="Balanced genres">Balanced genres</option>
 <option value="random" data-i18n="Random selection">Random selection</option>
@@ -458,7 +473,13 @@
 <section id="audition-dock" class="audition-dock" aria-label="Track audition" data-i18n-aria="Track audition" hidden>
   <div class="audition-dock-body">
     <div class="audition-track">
-      <button type="button" class="button secondary" id="audition-toggle" data-i18n="Play" disabled>Play</button>
+      <button type="button" class="button secondary" id="audition-toggle" data-transport="play" aria-label="Play" data-i18n-aria="Play" title="Play" data-i18n-title="Play" disabled>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path data-icon="play" fill="currentColor" d="M4 2v12l10-6z"/>
+          <path data-icon="pause" fill="currentColor" d="M4 2h3v12H4zM9 2h3v12H9z"/>
+          <path data-icon="retry" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M3 6a5.5 5.5 0 1 1 .8 6.4M3 2.5V6h3.5"/>
+        </svg>
+      </button>
       <div class="audition-identity">
         <bdi id="audition-title" class="audition-title" dir="auto"></bdi>
         <bdi id="audition-artist" class="audition-artist" dir="auto" hidden></bdi>
@@ -467,7 +488,9 @@
     <div class="audition-timeline">
       <div class="audition-scrubber">
         <canvas id="audition-waveform" class="audition-waveform" aria-hidden="true" hidden></canvas>
-        <input id="audition-seek" type="range" min="0" max="1" step="any" value="0" aria-label="Seek" data-i18n-aria="Seek" dir="ltr" disabled>
+        <input id="audition-seek" type="range" min="0" max="1" step="any" value="0" aria-label="Seek" data-i18n-aria="Seek" aria-describedby="audition-cue-summary" dir="ltr" disabled>
+        <div id="audition-cues" class="audition-cues" aria-hidden="true"></div>
+        <span id="audition-cue-summary" class="audition-visually-hidden"></span>
       </div>
       <span class="audition-time" id="audition-time" dir="ltr" aria-hidden="true"></span>
     </div>

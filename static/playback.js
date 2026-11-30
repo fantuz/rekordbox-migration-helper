@@ -37,25 +37,30 @@ window.TrackPlayback=(()=>{
   function restore(b){
     const old=remembered(b);if(!old)return false;
     writeCache(buttonKey(b),old);
-    status(b,old.available,old.fileState,old.cloud);
+    status(b,old.available,old.fileState,old.cloud,old.evidence);
     return true;
   }
-  function status(b,available,fileState='unverified',cloud){
+  function status(b,available,fileState='unverified',cloud,evidence){
     const remote=!available&&!cloud?.can_open&&fileState!=='inaccessible'&&Boolean(b.dataset.dropboxPlaySource);
     b.disabled=opening.has(b)||(!available&&!cloud?.can_open&&!remote);b.dataset.available=String(available);b.dataset.fileStatus=fileState;b.dataset.cloudOpen=String(Boolean(cloud?.can_open));b.dataset.dropboxDownloadReady=String(remote);b.setAttribute('aria-busy','false');
     const unavailable=fileState==='missing'||fileState==='inaccessible';
     b.dataset.playState=available?'playable':remote||cloud?.can_open?'cloud':unavailable?'unavailable':'unchecked';
-    b.title=t(remote?'Download and play this track':cloud?.can_open?'Open cloud-managed audio':available?
-      'Audition track':unavailable?'Audio file unavailable at the recorded library paths':'Unverified');
+    playbackLabel(b);
+    b.dispatchEvent(new CustomEvent('workbench-file-status',{bubbles:true,detail:{status:fileState,evidence}}));
+  }
+  function playbackLabel(b){
+    const {available,fileStatus,cloudOpen,dropboxDownloadReady}=b.dataset;
+    b.title=t(dropboxDownloadReady==='true'?'Download and play this track':cloudOpen==='true'?'Open cloud-managed audio':
+      available==='true'?'Audition track':fileStatus==='missing'||fileStatus==='inaccessible'?
+      'Audio file unavailable at the recorded library paths':'Unverified');
     b.setAttribute('aria-label',b.title);
-    b.dispatchEvent(new CustomEvent('workbench-file-status',{bubbles:true,detail:{status:fileState}}));
   }
   const observer=new IntersectionObserver(entries=>{
     if(suspended)return;
     for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);queue.add(entry.target);}
     schedule();
   });
-  function schedule(){if(queue.size&&!timer&&!activeCheck&&!suspended)timer=setTimeout(flush,100);}
+  function schedule(){if(queue.size&&!timer&&!activeCheck&&!suspended)timer=setTimeout(flush,0);}
   function check(button){
     const pending=requestedChecks.get(button);
     if(pending)return pending.promise;
@@ -117,13 +122,13 @@ window.TrackPlayback=(()=>{
               continue;
             }
             const available=r.tracks[identity],fileState=r.statuses?.[identity]||(available?'playable':'unverified');
-            const cloud=r.cloud?.[identity],id=key(source,identity);
+            const cloud=r.cloud?.[identity],evidence=r.evidence?.[identity],id=key(source,identity);
             const expires=started+(r.fresh_for_ms?.[identity]??FALLBACK_FRESHNESS_MS);
-            if(expires>performance.now())writeCache(id,{source:sourceKey(source),identity,available,fileState,cloud,expires});
+            if(expires>performance.now())writeCache(id,{source:sourceKey(source),identity,available,fileState,cloud,evidence,expires});
             forceRefresh.delete(id);
             const peers=force&&buttons.some(b=>requestedChecks.has(b))
               ?[...document.querySelectorAll('[data-play-track]')].filter(b=>buttonKey(b)===id):buttons;
-            for(const b of peers)if(b.isConnected)status(b,available,fileState,cloud);
+            for(const b of peers)if(b.isConnected)status(b,available,fileState,cloud,evidence);
             if(force)for(const b of buttons)finishCheck(b,{status:fileState,cloud});
           }
         }
@@ -213,7 +218,7 @@ window.TrackPlayback=(()=>{
   window.addEventListener('pageshow',()=>{
     if(suspended){suspended=false;recheck({force:true});}
   });
-  window.addEventListener('workbench-language',()=>{for(const b of document.querySelectorAll('[data-play-track]'))if(b.dataset.available)status(b,b.dataset.available==='true',b.dataset.fileStatus,{can_open:b.dataset.cloudOpen==='true'});});
+  window.addEventListener('workbench-language',()=>{for(const b of document.querySelectorAll('[data-play-track]'))if(b.dataset.available)playbackLabel(b);});
   function recheck(options={}){
     const source=options.source,identity=options.track_id,force=options.force===true;
     const invalidated=force||options.invalidate===true;

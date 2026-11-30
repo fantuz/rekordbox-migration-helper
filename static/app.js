@@ -236,11 +236,12 @@ async function refresh() {
     select.innerHTML=("<option value=\"\">"+esc(I18n.t("Any playlist"))+"</option>")+(session.metadata.playlist_options || []).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("");
     select.value=old;
   }
-  await loadPresets();
-  await loadWorkspace();
-  await loadAnalyzer();
-  await loadStorageInfo();
-  await loadQuickExports();
+  await Promise.all([
+    loadPresets(),
+    loadWorkspace(),
+    loadAnalyzer().then(loadStorageInfo),
+    loadQuickExports()
+  ]);
   if (typeof loadLab === 'function') await loadLab();
   if (window.Journeys) await Journeys.load();
 }
@@ -434,7 +435,9 @@ async function saveDecision(action) {
   session=result.session;renderSession();await loadPairs();await selectPair(selected.id);
   notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
-function showView(view,{nearbyTrack,refreshJourneys=true}={}) {
+function showView(view,{nearbyTrack,refreshJourneys=true,refreshWorkspace=true}={}) {
+  const reads=[];
+  const read=promise=>{if(promise)reads.push(promise);};
   if(view!=='bubbles' && !$('#view-bubbles').hidden)suspendBubbleExplorer();
   window.CollectionNavigation?.restore();
   window.BrowseState?.enter(view);
@@ -446,28 +449,28 @@ function showView(view,{nearbyTrack,refreshJourneys=true}={}) {
     const current=n.dataset.view===view;n.classList.toggle("active",current);
     if(current)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');
   });
-  if(view==='journeys')GuidedJourneys.load().catch(notifyError);
-  if (view==="statistics") renderStatistics().catch(notifyError);
-  if (view==="inventory") loadInventory().catch(notifyError);
+  if(view==='journeys')read(GuidedJourneys.load());
+  if (view==="statistics") read(renderStatistics());
+  if (view==="inventory") read(loadInventory());
   window.CollectionCleanup?.enter(view);
-  if (view==="file-health") window.FileHealth?.load().catch(notifyError);
-  if (view==="analyzer") loadAnalyzer().catch(notifyError);
-  if (view==="storage") loadStorageInfo().catch(notifyError);
-  if (view==="quick") loadQuickExports().catch(notifyError);
-  if(view==='musicbrainz')loadMusicBrainz().catch(notifyError);
-  if(view==='onetagger')window.OneTaggerBridge?.load().catch(notifyError);
-  if(view==='dropbox')window.DropboxConnector?.load().catch(notifyError);
-  if(view==='google-drive')window.GoogleDriveConnector?.load().catch(notifyError);
-  if(view==='cloud-connect')window.CloudConnections?.load().catch(notifyError);
-  if (view==="lab") loadLab().catch(notifyError);
-  if (view==="history") loadHistory().catch(notifyError);
-  if (view==="insights") loadDJInsights().catch(notifyError);
+  if (view==="file-health") read(window.FileHealth?.load());
+  if (view==="analyzer") read(loadAnalyzer());
+  if (view==="storage") read(loadStorageInfo());
+  if (view==="quick") read(loadQuickExports());
+  if(view==='musicbrainz')read(loadMusicBrainz());
+  if(view==='onetagger')read(window.OneTaggerBridge?.load());
+  if(view==='dropbox')read(window.DropboxConnector?.load());
+  if(view==='google-drive')read(window.GoogleDriveConnector?.load());
+  if(view==='cloud-connect')read(window.CloudConnections?.load());
+  if (view==="lab") read(loadLab());
+  if (view==="history") read(loadHistory());
+  if (view==="insights") read(loadDJInsights());
   if (view==="bubbles") loadBubbleExplorer().catch(notifyError);
-  if (view==="tonality") loadTonalityInsights(nearbyTrack).catch(notifyError);
+  if (view==="tonality") read(loadTonalityInsights(nearbyTrack));
   if (view==="docs" && typeof loadDocumentation==='function') loadDocumentation().catch(notifyError);
-  if (view==="intelligence") Intelligence.load().catch(notifyError);
-  if (refreshJourneys && (view==="files" || view==="start") && window.Journeys) Journeys.load().catch(notifyError);
-  if (view==="files" || view==="exports") loadWorkspace().catch(notifyError);
+  if (view==="intelligence") read(Intelligence.load());
+  if (refreshJourneys && (view==="files" || view==="start") && window.Journeys)read(Journeys.load());
+  if (refreshWorkspace && (view==="files" || view==="exports"))read(loadWorkspace());
   $("#collection-metrics").hidden=["start","files","analyzer","storage","inventory","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
   $(".dataset-bar").hidden=["start","analyzer","storage","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
   $("#page-title").textContent={get start(){return I18n.t("Workflow map");},get files(){return I18n.t("Library preparation");},get analyzer(){return I18n.t("Source analysis");},get storage(){return I18n.t("Cloud and local storage");},get quick(){return I18n.t("Offline metadata export");},get review(){return I18n.t("Duplicate review");},get reference(){return I18n.t("File references");},get activity(){return I18n.t("Activity and reports");},get statistics(){return I18n.t("Collection statistics");},get inventory(){return I18n.t("Media inventory");},get exports(){return I18n.t("Library export");}}[view];
@@ -488,7 +491,8 @@ function showView(view,{nearbyTrack,refreshJourneys=true}={}) {
   if (view==='quick') $('#page-title').textContent=I18n.t('Share & offline summary');
   if (view==='docs'){$('#page-title').textContent=I18n.t('Documentation');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
   if(view==='investigations'){$('#page-title').textContent=I18n.t('Saved investigations');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;Investigations.load().catch(notifyError);}
-  window.NativeCollection?.update(view);
+  read(window.NativeCollection?.update(view));
+  Activity.loadView(document.getElementById('view-'+view),reads).catch(notifyError);
   if(!ResultNavigation.restore(view))window.scrollTo(0,0);
   window.HeaderInformation?.refresh(view);
 }
@@ -976,9 +980,9 @@ $("#storage-form").onsubmit=wrap(async event=>{
   const result=await poll(started.job);storageOffset=0;await loadStorageAudit(result.id);await loadStorageInfo();$("#storage-result").scrollIntoView({behavior:"smooth",block:"start"});notify(I18n.t("Folder comparison saved · no media content read"));
 });
 document.addEventListener('DOMContentLoaded',wrap(async()=>{
-  await refresh();
-  // The initial refresh already populated the shared collection context.
-  window.BrowseState?.start({refreshJourneys:false});
+  await Activity.loadView($('#view-start'),[refresh()]);
+  // The initial refresh already populated the shared context and workspace.
+  window.BrowseState?.start({refreshJourneys:false,refreshWorkspace:false});
 }),{once:true});
 
 window.addEventListener('workbench-stale',()=>{

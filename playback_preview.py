@@ -102,7 +102,7 @@ class PlaybackPreviews:
         # never leaves the Workbench process.
         return hmac.digest(self.signing_key, identity.encode('ascii'), 'sha256').hex()
 
-    def create(self, path, title, artist, workspace):
+    def create(self, path, title, artist, workspace, *, cues=()):
         filename = path.name
         try:
             # The library resolver has already resolved recorded paths, mappings, and cloud roots.
@@ -125,7 +125,8 @@ class PlaybackPreviews:
                 del self.grants[next(iter(self.grants))]
             self.grants[identity] = grant
         response = jsonify(id=identity, title=str(title or filename)[:300], artist=str(artist or '')[:300],
-                           filename=filename, size=info.st_size)
+                           filename=filename, size=info.st_size,
+                           cues=[{'seconds':seconds,'kind':kind} for seconds,kind in cues])
         response.set_cookie(COOKIE_NAME, self.browser_proof(identity), max_age=PREVIEW_TTL, path=f'{ROUTE}/{identity}',
                             httponly=True, samesite='Strict', secure=request.is_secure)
         return response
@@ -197,6 +198,11 @@ class PlaybackPreviews:
                 response.response = ()
                 response.content_length = 0
                 return response
+            if response.status_code == 206:
+                # Browsers can probe just a few bytes before beginning playback.
+                # Werkzeug trims that response, but the wrapper would still read
+                # an entire chunk from disk unless we shrink it after validation.
+                chunks.buffer_size = min(chunks.buffer_size, response.content_length)
             data = response.response
             length = response.content_length
 

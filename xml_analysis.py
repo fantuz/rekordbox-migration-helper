@@ -10,6 +10,7 @@ from engine import parse_xml,path_key,is_auto
 from media import file_record
 from metadata_export import track
 from migration_readiness import finite
+from track_playback import xml_playback_cue_times
 from track_tags import xml_colour,xml_colour_support
 
 
@@ -32,6 +33,9 @@ def analyze_xml(source,output,progress):
                  'comment':a.get('Comments'),'tonality':a.get('Tonality'),**xml_colour(a.get('Colour'))})
         t.update(cues=None,raw_tags={'year':a.get('Year'),'bpm':a.get('AverageBpm'),'duration':a.get('TotalTime'),'rating':rating},uuid=None,isrc=a.get('ISRC',''),
                  xml_bpm=finite(a.get('AverageBpm')),grid_bpms=list(record['grid_bpms']),tempo_markers=record['tempo'])
+        markers=xml_playback_cue_times(marks)
+        if markers:
+            t['playback_cues']=[{'seconds':seconds,'kind':kind} for seconds,kind in markers]
         # Preserve distinctions in all exported catalog fields, including ones not displayed by Workbench.
         fields={k:v for k,v in a.items() if k not in ('TrackID','Location')}
         t['cleanup_metadata']=sha256(json.dumps(fields,sort_keys=True).encode()).hexdigest()

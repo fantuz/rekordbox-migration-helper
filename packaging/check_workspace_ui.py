@@ -67,7 +67,21 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
     assert 'File → Library → Restore Library' in restore.inner_text()
     assert 'Do not import it after restoring the ZIP.' in restore.inner_text()
     page.screenshot(path=str(output/'restore-file-guide.png'))
-    assert page.locator('.nav-group').count()==5
+    navigation=page.get_by_role('navigation',name='Workspace navigation')
+    groups={
+        'Sources':['start','investigations','files','journeys','analyzer'],
+        'Files':['inventory','file-health','reference','storage','cloud-connect','google-drive','dropbox'],
+        'Insights':['statistics','history','insights','bubbles','intelligence','tonality'],
+        'Enrich':['musicbrainz','onetagger'],
+        'Cleanup':['review','collection-cleanup','lab'],
+        'Migration':['exports','quick'],
+        'Help':['activity','docs'],
+    }
+    assert navigation.get_by_role('group').count()==len(groups)
+    assert navigation.locator('.nav[data-view]').count()==sum(map(len,groups.values()))
+    for name,views in groups.items():
+        buttons=navigation.get_by_role('group',name=name,exact=True).get_by_role('button')
+        assert buttons.evaluate_all('nodes=>nodes.map(node=>node.dataset.view)')==views
     for size in ('compact','standard','wide'):
         page.select_option('#sidebar-size',size)
         bounds=page.locator('.sidebar').bounding_box()
@@ -189,6 +203,9 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
         assert other.locator('#sidebar-size').input_value()=='standard'
         other.select_option('#language','de');other.wait_for_function('document.documentElement.lang==="de" && document.documentElement.dataset.languageBusy!=="true"')
         assert other.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1')
+        assert other.locator('.sidebar .nav-group').evaluate_all(
+            'nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1)'
+        )
         other.screenshot(path=str(output/('narrow-'+locale+'.png')))
         if not blocked:other.reload(wait_until='networkidle');assert other.locator('html').get_attribute('lang')=='de'
         assert not errors,errors

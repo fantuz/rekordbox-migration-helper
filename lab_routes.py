@@ -325,23 +325,25 @@ def register(owner):
 
     @app.post('/api/lab/musicbrainz/preview')
     def lab_pilot_preview():
-        b=body();s=store().effective(snapshot(b));speed=b.get('speed','balanced')
+        b=body();saved=store();s=saved.effective(saved.snapshot(b.get('snapshot','')));speed=b.get('speed','balanced')
         from enrichment_context import require_snapshot,playable_collection
         require_snapshot(owner,s)
         if speed not in SPEEDS:raise ValueError('Choose gentle, balanced or fast lookup pacing')
         include=b.get('include_unavailable',False)
         if not isinstance(include,bool):raise ValueError('Choose whether to include unavailable audio')
+        refresh=b.get('refresh_local',False)
+        if not isinstance(refresh,bool):raise ValueError('Choose whether to refresh local file evidence')
         def work(progress):
             require_snapshot(owner,s)
             from musicbrainz_pilot import target_selection
             target=b.get('target','balanced');value=b.get('target_value','')
             selected={**s,'tracks':target_selection(s,target,value)}
             from audio_paths import mappings_for,signature
-            mappings=mappings_for(store(),s)
-            eligible,excluded=playable_collection(selected,include,progress,mappings)
+            mappings=mappings_for(saved,s)
+            eligible,excluded=playable_collection(selected,include,progress,mappings,owner=owner,refresh=refresh,store=saved)
             eligible['audio_mapping_revision']=signature(mappings)
             progress(95,'Preparing the local batch preview')
-            return create_batch(store(),eligible,b.get('top_genres',5),b.get('seed','preview'),
+            return create_batch(saved,eligible,b.get('top_genres',5),b.get('seed','preview'),
                                 SPEEDS[speed],b.get('sample_size'),target,value,
                                 playable_only=not include,excluded_unplayable=excluded)
         return jsonify(job=owner.launch(work,'Checking local audio before batch preview'))

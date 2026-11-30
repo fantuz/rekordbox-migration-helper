@@ -95,16 +95,22 @@ def prepare(owner, store, source, progress):
     return {**store.save_snapshot(payload,details['label']), 'source':source}
 
 
-def playable_collection(snapshot, include_unavailable, progress, mappings=None):
+def playable_collection(snapshot, include_unavailable, progress, mappings=None, *, owner=None, refresh=False, store=None):
     if not isinstance(include_unavailable,bool):raise ValueError('Choose whether to include unavailable audio')
     if include_unavailable:return snapshot,0
+    from file_status_cache import inspect
     from track_playback import inspect_audio
     tracks=snapshot['tracks']
     if len(tracks)>250000:raise ValueError('This collection exceeds the local availability scan limit')
     playable=[]
-    for n,track in enumerate(tracks):
-        if n%100==0:progress(90*n/max(1,len(tracks)),f'Checking playable audio: {n:,} / {len(tracks):,}')
-        if inspect_audio(track,mappings)[0]=='playable':playable.append(track)
+    for offset in range(0,len(tracks),100):
+        progress(90*offset/len(tracks),f'Checking playable audio: {offset:,} / {len(tracks):,}')
+        batch=dict(enumerate(tracks[offset:offset+100]))
+        if owner is None:
+            playable.extend(track for track in batch.values() if inspect_audio(track,mappings)[0]=='playable')
+        else:
+            statuses,_=inspect(owner,batch,refresh=refresh,mappings=mappings,store=store)
+            playable.extend(track for index,track in batch.items() if statuses[index]=='playable')
     if not playable:
         raise ValueError('No readable audio files were found. If this library came from Windows or another computer, map its recorded folder to your local mount in Audio folders, then preview again. You can also explicitly include unavailable audio.')
     return {**snapshot,'tracks':playable},len(tracks)-len(playable)

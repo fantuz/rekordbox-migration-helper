@@ -7,11 +7,15 @@ from unittest import TestCase
 from unittest.mock import patch
 import os
 import time
+import json
 
 from flask import Flask, jsonify, request
+from werkzeug.wsgi import FileWrapper
 
+from collection_sources import resolve
 from playback_preview import PREVIEW_TTL, ROUTE
 from track_playback import register
+from workbench_store import Store, insert_snapshot, snapshot_record
 
 
 class PlaybackPreviewTests(TestCase):
@@ -49,7 +53,7 @@ class PlaybackPreviewTests(TestCase):
         response = self.client.post(ROUTE, json=self.source, headers=self.headers)
         self.assertEqual(response.status_code, 200, response.json)
         self.assertEqual(response.json, {'id': response.json['id'], 'size': len(self.data),
-                                        'title': 'Title', 'artist': 'Artist', 'filename': self.path.name})
+                                        'title': 'Title', 'artist': 'Artist', 'filename': self.path.name, 'cues': []})
         self.assertRegex(response.json['id'], r'^[a-f0-9]{48}$')
         self.assertIn('HttpOnly', response.headers['Set-Cookie'])
         self.assertIn('SameSite=Strict', response.headers['Set-Cookie'])
@@ -83,6 +87,100 @@ class PlaybackPreviewTests(TestCase):
         invalid = self.client.get(url, headers={'Range': f'bytes={len(self.data)}-'})
         self.assertEqual(invalid.status_code, 416)
         self.assertEqual(invalid.headers['Content-Range'], f'bytes */{len(self.data)}')
+
+    def test_first_small_range_does_not_read_a_full_stream_chunk(self):
+        url = self.start()
+        sizes = []
+
+        class RecordingWrapper(FileWrapper):
+            def __next__(self):
+                sizes.append(self.buffer_size)
+                return super().__next__()
+
+        with patch('playback_preview.FileWrapper', RecordingWrapper):
+            response = self.client.get(url, headers={'Range': 'bytes=0-1'}, buffered=True)
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(response.data, self.data[:2])
+        self.assertEqual(sizes, [2])
+
+    def test_first_saved_source_is_reused_and_archival_revokes_new_playback(self):
+        store = Store(self.root / 'workbench-sidecar.sqlite3')
+        payload = {'scope_key': 'fixture', 'tracks': [{'id': 'track', 'current_path': str(self.path),
+                                                      'title': 'Café', 'artist': 'Artist',
+                                                      'cues': [{'kind': 1, 'in_ms': 750, 'label': 'Private cue label'}]}]}
+        identity = store.save_snapshot(payload, 'Saved playback')['id']
+        source = {'snapshot': identity, 'track_id': 'track'}
+        hydrate = Store.snapshot
+        with patch.object(Store, 'snapshot', autospec=True, side_effect=hydrate) as load:
+            availability = self.client.post('/api/playback/availability',
+                                            json={'snapshot': identity, 'track_ids': ['track']},
+                                            headers=self.headers)
+            self.assertEqual(availability.json['tracks'], {'track': True})
+            preview = self.client.post(ROUTE, json=source, headers=self.headers)
+            self.assertEqual(preview.json['title'], 'Café')
+            self.assertEqual(preview.json['cues'], [{'seconds': 0.75, 'kind': 'hot'}])
+            with patch('track_playback.open_audio') as open_audio:
+                opened = self.client.post('/api/playback/open', json=source, headers=self.headers)
+            self.assertEqual(opened.status_code, 200)
+            open_audio.assert_called_once_with(self.path.resolve())
+            self.assertEqual(load.call_count, 1)
+
+            payload['tracks'][0]['title'] = 'Édition'
+            payload['tracks'][0]['cues'][0]['in_ms'] = 1250
+            with store.connection() as db:
+                db.execute('DELETE FROM snapshots WHERE id=?', (identity,))
+                insert_snapshot(db, snapshot_record(payload, 'Updated saved playback', identity))
+            updated = self.client.post(ROUTE, json=source, headers=self.headers)
+            self.assertEqual(updated.json['title'], 'Édition')
+            self.assertEqual(updated.json['cues'], [{'seconds': 1.25, 'kind': 'hot'}])
+            self.assertEqual(load.call_count, 2)
+            with store.connection() as db:
+                db.execute('DELETE FROM snapshots WHERE id=?', (identity,))
+            self.assertEqual(self.client.post(ROUTE, json=source, headers=self.headers).status_code, 400)
+            self.assertEqual(load.call_count, 2)
+
+    def test_capture_cache_follows_selected_data_file_and_requires_the_report(self):
+        capture = self.root / 'analyzers' / ('c' * 32)
+        capture.mkdir(parents=True)
+        report = capture / 'report.json'
+        report.write_text('{}', encoding='utf-8')
+        payload = {'tracks': [{'id': 'track', 'current_path': str(self.path), 'title': 'Captured'}]}
+        (capture / 'metadata.json').write_text(json.dumps(payload), encoding='utf-8')
+        source = {'snapshot': 'capture:' + capture.name, 'track_id': 'track'}
+        with patch('collection_sources.resolve', wraps=resolve) as load:
+            for _ in range(2):
+                preview = self.client.post(ROUTE, json=source, headers=self.headers)
+                self.assertEqual(preview.json['title'], 'Captured')
+                self.assertEqual(preview.json['cues'], [])
+            self.assertEqual(load.call_count, 1)
+            payload['tracks'][0]['title'] = 'More detailed capture'
+            payload['tracks'][0]['cues'] = [{'kind': 0, 'in_ms': 500, 'out_ms': 750, 'uuid': 'Private ID'}]
+            (capture / 'comparison.json').write_text(json.dumps(payload), encoding='utf-8')
+            updated = self.client.post(ROUTE, json=source, headers=self.headers)
+            self.assertEqual(updated.json['title'], 'More detailed capture')
+            self.assertEqual(updated.json['cues'], [{'seconds': 0.5, 'kind': 'memory'}])
+            self.assertEqual(load.call_count, 2)
+            report.unlink()
+            self.assertEqual(self.client.post(ROUTE, json=source, headers=self.headers).status_code, 400)
+            self.assertEqual(load.call_count, 2)
+
+    def test_workspace_preview_normalizes_cue_starts_without_private_fields(self):
+        catalog = self.owner.sessions['fixture']['catalog']
+        catalog.cues = {'track': [
+            {'Kind': 3, 'InMsec': 750, 'OutMsec': 1000, 'Comment': 'Private hot label', 'ID': 'private-1'},
+            {'Kind': 0, 'InMsec': 0, 'Comment': 'Private memory label'},
+            {'Kind': 3, 'InMsec': 750},
+            {'Kind': 4, 'InMsec': 1250},
+            {'Kind': 0, 'InMsec': -10},
+            {'Kind': 0, 'InMsec': float('nan')},
+            {'Kind': 1, 'InMsec': True},
+            {'Kind': 1, 'InMsec': None},
+        ]}
+        response = self.client.post(ROUTE, json=self.source, headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json['cues'], [{'seconds': 0, 'kind': 'memory'},
+                                                 {'seconds': 0.75, 'kind': 'hot'},
+                                                 {'seconds': 1.25, 'kind': 'cue'}])
 
     def test_revokes_active_stream_on_close(self):
         url = self.start()

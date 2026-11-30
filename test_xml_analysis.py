@@ -38,7 +38,11 @@ class XmlStatisticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);source=root/'v5-collection.xml';output=root/'report'
             source.write_text('''<DJ_PLAYLISTS><PRODUCT Version="5.8.6"/><COLLECTION Entries="2">
-              <TRACK TrackID="1" Name="First" Artist="An artist" Album="Album" Genre="House" TotalTime="240" AverageBpm="125" Year="2018" Rating="153" Location="file://localhost/C:/Music/first.mp3"/>
+              <TRACK TrackID="1" Name="First" Artist="An artist" Album="Album" Genre="House" TotalTime="240" AverageBpm="125" Year="2018" Rating="153" Location="file://localhost/C:/Music/first.mp3">
+                <POSITION_MARK Name="Private cue label" Type="0" Start="12.5" Num="0"/>
+                <POSITION_MARK Name="Private memory loop" Type="4" Start="3.25" End="5" Num="-1"/>
+                <POSITION_MARK Name="Invalid time" Type="0" Start="NaN" Num="1"/>
+              </TRACK>
               <TRACK TrackID="2" Name="Second" Artist="Another artist" Location="file://localhost/C:/Music/second.mp3"/>
               </COLLECTION><PLAYLISTS><NODE Name="ROOT" Type="0"><NODE Name="Set" Type="1" KeyType="0"><TRACK Key="1"/></NODE>
               <NODE Name="By location" Type="1" KeyType="1"><TRACK Key="file://localhost/C:/Music/second.mp3"/></NODE></NODE></PLAYLISTS></DJ_PLAYLISTS>''',encoding='utf-8')
@@ -50,6 +54,11 @@ class XmlStatisticsTests(unittest.TestCase):
             self.assertEqual(metadata['tracks'][0]['bpm'],125);self.assertEqual(metadata['tracks'][0]['duration'],240)
             self.assertEqual(metadata['tracks'][0]['rating'],3);self.assertIsNone(metadata['tracks'][1]['bpm'])
             self.assertEqual(metadata['tracks'][1]['playlists'],['By location'])
+            self.assertEqual(metadata['tracks'][0]['playback_cues'],
+                             [{'seconds':3.25,'kind':'memory'},{'seconds':12.5,'kind':'hot'}])
+            self.assertNotIn('playback_cues',metadata['tracks'][1])
+            self.assertIsNone(metadata['tracks'][0]['cues'])
+            self.assertFalse(metadata['capabilities']['cue_positions'])
             self.assertEqual(sha256(source.read_bytes()).hexdigest(),before)
 
     def test_xml_entity_declarations_are_rejected(self):

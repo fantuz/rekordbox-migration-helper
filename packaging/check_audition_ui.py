@@ -3,6 +3,7 @@
 from array import array
 from copy import deepcopy
 from math import pi, sin
+import re
 from sys import byteorder
 import wave
 
@@ -42,6 +43,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
                'genre': 'Synthetic', 'duration': duration, 'bpm': 120, 'play_count': 1})
         for identity, path, duration in (('first', first, 12), ('second', second, 9))
     ]
+    tracks[0]['cues'] = [{'kind': 0, 'in_ms': 3000, 'label': 'Private marker label'},
+                          {'kind': 1, 'in_ms': 9000, 'label': 'Private hot-cue label'}]
     snapshot = {'schema': 1, 'scope_key': 'synthetic:audition', 'source_kind': 'Synthetic audition',
                 'tracks': tracks, 'playlists': [], 'capabilities': {}}
     sid = store.save_snapshot(snapshot, 'Audition synthetic collection')['id']
@@ -66,6 +69,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('request', lambda request: requests.append(request.url))
     grant_url = base + '/api/playback/preview'
+    stream_pattern = re.compile(re.escape(grant_url) + r'/[a-f0-9]{48}$')
+    status = dock.locator('#audition-status')
 
     def record_media(response):
         if response.url.startswith(grant_url):
@@ -93,7 +98,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         expect(button).to_have_attribute('aria-label', 'Audition track')
         return button
 
-    def start_audition(identity):
+    def open_audition(identity):
         button = play_button(identity)
         button.focus()
         with page.expect_response(lambda response: response.url == grant_url and response.request.method == 'POST') as grant:
@@ -103,16 +108,25 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert response.request.post_data_json == {'snapshot': sid, 'track_id': identity}
         preview = response.json()
         assert preview['title'] == titles[identity] and preview['artist'] == artist
+        assert preview['cues'] == ([{'seconds': 3, 'kind': 'memory'}, {'seconds': 9, 'kind': 'hot'}]
+                                   if identity == 'first' else [])
         expect(dock).to_be_visible()
         expect(dock.locator('#audition-title')).to_have_text(titles[identity])
         expect(dock.locator('#audition-artist')).to_have_text(artist)
         expect(page.locator('#track-detail-dialog')).to_be_hidden()
         expect(button).to_be_focused()
+        return grant_url + '/' + preview['id']
+
+    def wait_audition(stream):
         page.wait_for_function("""src => {
             const player=document.querySelector('#audition-audio');
             return player.currentSrc===src && player.readyState>=2 && !player.paused && player.currentTime>0;
-        }""", arg=grant_url + '/' + preview['id'])
-        return grant_url + '/' + preview['id']
+        }""", arg=stream)
+
+    def start_audition(identity):
+        stream = open_audition(identity)
+        wait_audition(stream)
+        return stream
 
     def set_fraction(locator, fraction):
         locator.evaluate("""(slider, fraction) => {
@@ -140,14 +154,42 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         expect(dock).to_be_hidden()
 
         phase = 'start and pause first track'
+        first_reads = []
+
+        def hold_first_audio(route):
+            if route.request.method == 'GET' and not first_reads:
+                first_reads.append(route)
+            else:
+                route.continue_()
+
+        page.route(stream_pattern, hold_first_audio)
         with page.expect_response(lambda response: response.url.startswith(grant_url + '/') and
                                   response.url.endswith('/waveform')) as waveform:
-            first_stream = start_audition('first')
+            with page.expect_request(lambda request: stream_pattern.fullmatch(request.url) and
+                                     request.method == 'GET'):
+                first_stream = open_audition('first')
+            expect(status).to_have_text('Loading audio…')
+            expect(dock.locator('#audition-seek')).to_be_disabled()
+            dock_height = dock.bounding_box()['height']
+            assert first_reads and first_stream + '/waveform' not in requests
+            first_reads[0].continue_()
+            page.unroute(stream_pattern)
+            wait_audition(first_stream)
+        expect(status).to_have_text('')
         expect(toggle).to_have_accessible_name('Pause')
         expect(toggle).to_be_enabled()
+        expect(toggle).to_have_attribute('data-transport', 'pause')
+        expect(toggle.locator('[data-icon="pause"]')).to_be_visible()
+        markers = dock.locator('#audition-cues span')
+        expect(markers).to_have_count(2)
+        positions = markers.evaluate_all("(nodes) => nodes.map(node => parseFloat(node.style.getPropertyValue('--cue-position')))")
+        assert all(abs(observed - intended) < 0.5 for observed, intended in zip(positions, (25, 75)))
+        expect(dock.locator('#audition-cue-summary')).to_have_text('Cue points at 0:03, 0:09')
         toggle.click()
         page.wait_for_function('document.querySelector("#audition-audio").paused')
         expect(toggle).to_have_accessible_name('Play')
+        expect(toggle).to_have_attribute('data-transport', 'play')
+        expect(toggle.locator('[data-icon="play"]')).to_be_visible()
 
         phase = 'read range and waveform'
         wav = original_audio[first]
@@ -161,6 +203,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert len(peaks) >= 8 and all(0 <= level <= 1 for level in peaks)
         assert max(peaks[-len(peaks) // 4:]) > 2 * max(peaks[:len(peaks) // 4]) > 0
         expect(dock.locator('#audition-waveform')).to_be_visible()
+        assert abs(dock.bounding_box()['height'] - dock_height) <= 1
 
         phase = 'verify bottom alignment and narrow layout'
         for width in (1440, 390):
@@ -211,6 +254,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert first_close.value.status == 204
         assert context.request.get(first_stream, headers={'Range': 'bytes=0-1'}).status == 404
         assert second_stream != first_stream and dock.locator('audio').count() == 1
+        expect(markers).to_have_count(0)
         # Keep focus on the page while waiting for a real media ended event.
         play_button('second').focus()
         audio.evaluate("""player => {
@@ -236,6 +280,32 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         expect(play_button('first')).to_be_focused()
         assert not launches
 
+        phase = 'diagnose a refused media stream and retry explicitly'
+        refused_reads = []
+
+        def refuse_media(route):
+            refused_reads.append(route.request.method)
+            route.fulfill(status=404, body='')
+
+        page.route(stream_pattern, refuse_media)
+        refused = open_audition('first')
+        expect(status).to_have_text('This preview expired or the audio file changed. Retry the preview.')
+        expect(toggle).to_have_accessible_name('Retry audio preview')
+        expect(toggle).to_be_enabled()
+        assert refused_reads.count('HEAD') == 1 and 'GET' in refused_reads
+        assert not launches
+        page.unroute(stream_pattern)
+        with page.expect_response(lambda response: response.url == grant_url and
+                                  response.request.method == 'POST') as retry:
+            toggle.click()
+        assert retry.value.ok
+        retried = grant_url + '/' + retry.value.json()['id']
+        assert retried != refused
+        wait_audition(retried)
+        expect(status).to_have_text('')
+        close.click()
+        expect(dock).to_be_hidden()
+
         # A refused preview remains usable through the explicit external
         # action, with no automatic operating-system launch.
         phase = 'verify external fallback'
@@ -243,11 +313,11 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         page.route('**/api/playback/preview', lambda route: held.append(route))
         with page.expect_request(lambda request: request.url == grant_url and request.method == 'POST'):
             play_button('first').click()
-        expect(dock.locator('#audition-status')).to_contain_text('Loading')
+        expect(status).to_have_text('Loading audio…')
         assert not launches and len(held) == 1
-        held[0].fulfill(status=400, json={'error': 'Synthetic audition refusal'})
+        held[0].fulfill(status=400, json={'error': 'This track is no longer available for local preview'})
         page.unroute('**/api/playback/preview')
-        expect(dock.locator('#audition-status')).to_contain_text('Audio preview unavailable')
+        expect(status).to_have_text('This track is no longer available for local preview')
         fallback = dock.locator('#audition-external')
         expect(fallback).to_have_accessible_name('Open in default media player')
         expect(fallback).to_be_enabled()
@@ -262,7 +332,9 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert all(path.read_bytes() == before for path, before in original_audio.items())
         return {'real_wav': True, 'byte_range': True, 'measured_waveform': True, 'navigation_and_focus': True,
                 'pause_seek_volume': True, 'single_preview': True, 'ended_and_close': True,
-                'explicit_external_fallback': True, 'responsive_bottom_dock': True}
+                'explicit_external_fallback': True, 'responsive_bottom_dock': True,
+                'loading_before_waveform': True, 'stable_dock_height': True, 'cue_markers': True,
+                'transport_icons': True, 'explicit_stream_retry': True, 'targeted_grant_error': True}
     except Exception as error:
         page.screenshot(path=str(output / 'audition-dock-failure.png'))
         state = audio.evaluate("""player => ({
