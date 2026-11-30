@@ -90,7 +90,9 @@ async function openTrackDetails(snapshot,trackId){
   const revision=++trackDetailRevision;
   const record=await api('/api/lab/track?'+new URLSearchParams({snapshot,track_id:trackId}));
   if(revision!==trackDetailRevision)return;
-  const s=trackDetailState={snapshot,trackId,record,saving:false};const t=record.original;
+  const t=record.original,key=DisplayPreferences.group(t.tonality);
+  const nearbyKey=Object.hasOwn(window.WORKBENCH_KEY_NOTATION.keys,key)?key:null;
+  const s=trackDetailState={snapshot,trackId,record,nearbyKey,saving:false};
   $('#track-detail-title').innerHTML=TrackPlayback.button(snapshot,trackId)+
     '<bdi class="track-cell-title">'+esc(t.title || I18n.t("Untitled track"))+'</bdi>';
   $('#track-detail-scope').textContent=record.snapshot_label+' · '+record.scope+' · '+(record.scope.startsWith('session:')?I18n.t("Working edits attach to prepared XML/ZIP copies from this workspace."):I18n.t("Source-snapshot edits remain local to this scope; they do not attach to a different XML/ZIP workspace."));
@@ -106,6 +108,9 @@ async function openTrackDetails(snapshot,trackId){
   ];
   $('#track-detail-metadata').innerHTML=metadata.map(([label,value,id])=>'<div'+(id?' id="'+id+'"':'')+
     '><span>'+esc(I18n.t(label))+'</span>'+(id?value:'<b>'+value+'</b>')+'</div>').join('');
+  const nearby=$('#track-find-nearby');
+  nearby.hidden=!nearbyKey;
+  nearby.disabled=false;
   if(!$('#track-key-preferences')){const preferences=document.createElement('div');preferences.id='track-key-preferences';preferences.innerHTML=DisplayPreferences.controls({unknown:false});$('#track-detail-metadata').before(preferences);}DisplayPreferences.sync();
   $('#track-native-evidence').hidden=!record.native_evidence;
   $('#track-native-evidence pre').textContent=record.native_evidence?JSON.stringify(record.native_evidence,null,2):'';
@@ -137,6 +142,17 @@ async function openWorkspaceTrack(trackId){
   }
   await openTrackDetails(saved.id,trackId);
 }
+$('#track-find-nearby').onclick=wrap(async event=>{
+  const action=event.currentTarget,s=trackDetailState,dialog=$('#track-detail-dialog');
+  if(!s?.nearbyKey || s.saving || !dialog.open || action.disabled)return;
+  action.disabled=true;
+  try{
+    if(Journeys.context()?.snapshot!==s.snapshot)await Journeys.selectContext('snapshot:'+s.snapshot);
+    if(trackDetailState!==s || !dialog.open || Journeys.context()?.snapshot!==s.snapshot)return;
+    dialog.close();
+    showView('tonality',{nearbyTrack:{snapshot:s.snapshot,key:s.nearbyKey,bpm:s.record.original.bpm}});
+  }finally{if(trackDetailState===s)action.disabled=false;}
+});
 $('#track-comment-save').onclick=wrap(async()=>{
   const s=trackDetailState;if(!s)return;
   if(await trackStoreEdit(s,'comment',$('#track-comment-text').value))notify(I18n.t("Working comment saved"));

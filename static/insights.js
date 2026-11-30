@@ -123,14 +123,17 @@ for(const [view,keysOnly] of [['tonality',false],['insights',true]]){
 }
 function insightBasisControls(prefix){const saved=$('#'+prefix+'-basis').value==='saved';for(const name of ['from','to'])$('#'+prefix+'-'+name).disabled=saved;}
 async function insightSource(prefix){
-  const info=await api('/api/lab'),select=$('#'+prefix+'-snapshot'),shared=window.Journeys?.context(),old=select.value || window.BrowseState?.value(select.id) || shared?.snapshot || insightLastSnapshot;
+  const state=insightState[prefix],revision=state.sourceRevision=(state.sourceRevision || 0)+1;
+  const info=await api('/api/lab');
+  if(revision!==state.sourceRevision)return false;
+  const select=$('#'+prefix+'-snapshot'),shared=window.Journeys?.context(),old=select.value || window.BrowseState?.value(select.id) || shared?.snapshot || insightLastSnapshot;
   labSelect('#'+prefix+'-snapshot',info.snapshots,r=>r.label+' · '+snapshotMoment(r.created),I18n.t("Choose a saved collection snapshot"));
   const scoped=info.snapshots.filter(s=>!shared || s.scope_key===shared.scope_key);
   const wanted=shared?.snapshot || (scoped.some(s=>s.id===old)?old:scoped[0]?.id);
   if(wanted)select.value=wanted;
   if(shared)select.value=info.snapshots.some(s=>s.id===wanted)?wanted:'';else if(!select.value && info.snapshots.length)select.value=info.snapshots[0].id;
   $$('[data-insight-capture="'+prefix+'"]').forEach(button=>button.disabled=!shared && !info.workspace);
-  await insightSnapshotOptions(prefix);
+  return insightSnapshotOptions(prefix);
 }
 async function insightSnapshotOptions(prefix,{restore=true}={}){
   const state=insightState[prefix],identity=$('#'+prefix+'-snapshot').value;
@@ -161,9 +164,34 @@ async function insightSnapshotOptions(prefix,{restore=true}={}){
     $('#bubble-genre-rules').innerHTML='<dl>'+options.genre_rules.families.map(r=>'<dt>'+esc(r.family)+'</dt><dd>'+esc(r.aliases.join(', '))+'</dd>').join('')+'</dl><p class="subtle">'+esc(options.genre_rules.fallback)+'</p>';
   }
 }
-async function loadDJInsights(){await insightSource('dj');await loadDJData();}
-async function loadBubbleExplorer(){await insightSource('bubble');await loadBubbleData();}
-async function loadTonalityInsights(){await insightSource('tonal');await loadTonalData();}
+async function loadDJInsights(){if(await insightSource('dj')!==false)await loadDJData();}
+async function loadBubbleExplorer(){if(await insightSource('bubble')!==false)await loadBubbleData();}
+async function loadTonalityInsights(anchor){
+  const focused=document.activeElement;
+  if(anchor)insightState.tonal.revision++;
+  if(await insightSource('tonal')===false)return;
+  if(anchor){
+    if($('#view-tonality').hidden || $('#tonal-snapshot').value!==anchor.snapshot)return;
+    $('#tonal-filter-form').reset();
+    $('#tonal-more-criteria').open=false;
+    $('#tonal-tone').value=JSON.stringify(anchor.key);
+    $('#tonal-key-matching').value='nearby';
+    updateTonalMatching();insightBasisControls('tonal');
+
+    const bpm=Number(anchor.bpm),radius=4,maxBpm=10000;
+    const tempoKnown=Number.isFinite(bpm) && bpm>0 && bpm<=maxBpm;
+    if(tempoKnown){
+      $('#tonal-bpm-min').value=Number(Math.max(0,bpm-radius).toFixed(3));
+      $('#tonal-bpm-max').value=Number(Math.min(maxBpm,bpm+radius).toFixed(3));
+    }
+    window.BrowseState?.set('tonal-snapshot',anchor.snapshot);
+    window.BrowseState?.remember();
+    if(document.activeElement===focused)$(tempoKnown?'#tonal-bpm-min':'#tonal-tone').focus({preventScroll:true});
+    await applyInsightFilters('tonal');
+    return;
+  }
+  await loadTonalData();
+}
 $$('[data-insight-capture]').forEach(button=>button.onclick=wrap(async()=>{
   if(busy)return;await LibraryPreparation.open(undefined,{dj:'insights',bubble:'bubbles',tonal:'tonality'}[button.dataset.insightCapture]);
 }));

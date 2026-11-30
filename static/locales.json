@@ -32937,6 +32937,20 @@
       "ar": "استخدم الجلسات المحفوظة لإعادة فتح مساحة عمل أو إعادة إرفاق ملفي XML وZIP المطابقين لها. واستخدم الدراسات المحفوظة لفتح لقطات أقدم أو معاينة أرشفة يمكن التراجع عنها.",
       "pt-PT": "Em Sessões guardadas, pode reabrir um espaço de trabalho ou voltar a associar os ficheiros XML e ZIP correspondentes. Em Investigações guardadas, pode abrir instantâneos antigos ou pré-visualizar um arquivamento reversível.",
       "pt-BR": "Em Sessões salvas, você pode reabrir um espaço de trabalho ou vincular novamente os arquivos XML e ZIP correspondentes. Em Investigações salvas, você pode abrir instantâneos antigos ou conferir a prévia de um arquivamento reversível."
+    },
+    "Find nearby tracks": {
+      "de": "Tracks in benachbarten Tonarten finden",
+      "fr": "Trouver des pistes aux tonalités proches",
+      "it": "Trova brani in tonalità vicine",
+      "es": "Buscar pistas en tonalidades cercanas",
+      "el": "Βρείτε κομμάτια σε κοντινές τονικότητες",
+      "pl": "Znajdź utwory w pokrewnych tonacjach",
+      "cs": "Najít skladby v příbuzných tóninách",
+      "ru": "Найти треки в близких тональностях",
+      "ja": "近いキーのトラックを探す",
+      "ar": "البحث عن مقاطع بمقامات قريبة",
+      "pt-PT": "Encontrar faixas em tonalidades próximas",
+      "pt-BR": "Encontrar faixas em tonalidades próximas"
     }
   }
 }

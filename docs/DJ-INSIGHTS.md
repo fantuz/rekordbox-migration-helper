@@ -76,6 +76,12 @@ on a different deck. The same selection applies to the summary, track list and
 CSV export. With either BPM bound set, the results include only tracks with a
 captured BPM inside the requested range, including its endpoints.
 
+From a track's **File view**, choose **Find nearby tracks** to start a fresh
+search in that track's snapshot. Workbench uses the captured key as the anchor
+and fills a range of ±4 BPM around the captured tempo. Edit either bound and
+apply the filters again to narrow or widen the search. A recognized key with
+no usable BPM opens a key-only search with both bounds blank.
+
 Click a track column header to sort the full matching list, or use the sort
 selector for a secondary value such as artist or track ID. Keys sort in Camelot
 wheel order regardless of their display notation. Unknown values sort last.

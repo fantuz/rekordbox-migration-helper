@@ -18,6 +18,7 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
         ('13', 'F · Unrelated', '10A', 120.1),
         ('14', 'G · No BPM', '9A', None),
         ('15', 'H · Wraparound', '12A', 120.7),
+        ('16', 'I · Unrecognized key', 'Unsupported', 121.3),
     ]
     tracks = [dict(id=identity, title=title, tonality=key, bpm=bpm, artist='Synthetic artist')
               for identity, title, key, bpm in examples]
@@ -35,6 +36,8 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
     scope = page.locator('#tonal-nearby-summary')
     key = page.locator('#tonal-tone')
     matching = page.locator('#tonal-key-matching')
+    dialog = page.locator('#track-detail-dialog')
+    nearby_action = dialog.locator('#track-find-nearby')
 
     def expect_rows(identities):
         page.wait_for_function('''ids=>JSON.stringify([...document.querySelectorAll('#tonal-tracks [data-insight-open]')]
@@ -42,6 +45,15 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
 
     def apply_filters():
         page.locator('#tonal-filter-form [type=submit]').click()
+
+    def inspect_dj_track(track_id):
+        page.locator('.nav[data-view="insights"]').click()
+        page.wait_for_function('(sid)=>insightState.dj.options?.snapshot.id===sid', arg=identity)
+        perspective = page.locator('#dj-perspective')
+        if perspective.input_value() != 'all':
+            perspective.select_option('all')
+        page.locator(f'#dj-tracks [data-insight-open="{track_id}"]').click()
+        expect(dialog).to_be_visible()
 
     try:
         page.goto(base, wait_until='networkidle')
@@ -116,11 +128,54 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
         expect(results).to_have_count(len(tracks))
         expect(matching).to_be_disabled()
         expect(scope).to_be_hidden()
+
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        page.locator('#tonal-more-criteria > summary').click()
+        page.fill('#tonal-search', 'Unrelated')
+        apply_filters()
+        expect_rows(['13'])
+
+        inspect_dj_track('2')
+        expect(nearby_action).to_have_text('Find nearby tracks')
+        nearby_action.click()
+        expect(dialog).to_be_hidden()
+        expect(page.locator('#view-tonality')).to_be_visible()
+        expect_rows(['2', '3', '10', '11', '12'])
+        expect(page.locator('#tonal-snapshot')).to_have_value(identity)
+        expect(page.locator('#tonal-search')).to_have_value('')
+        expect(matching).to_have_value('nearby')
+        expect(key).to_have_value('"key:9:minor"')
+        expect(scope.locator('[data-key-badge]')).to_have_text(['8A', '8B', '7A', '9A'])
+        assert page.locator('#tonal-bpm-min').evaluate('(input)=>input.valueAsNumber') == 117.2
+        assert page.locator('#tonal-bpm-max').evaluate('(input)=>input.valueAsNumber') == 125.2
+
+        page.fill('#tonal-bpm-min', '120.05')
+        page.fill('#tonal-bpm-max', '122.9')
+        apply_filters()
+        expect_rows(['2', '10', '11'])
+
+        inspect_dj_track('14')
+        page.evaluate('(id)=>Journeys.selectContext("snapshot:"+id)', original_sid)
+        expect(page.locator('#journey-context-source')).to_have_value('snapshot:'+original_sid)
+        nearby_action.click()
+        expect_rows(['2', '3', '12', '13', '14'])
+        expect(page.locator('#tonal-snapshot')).to_have_value(identity)
+        expect(page.locator('#journey-context-source')).to_have_value('snapshot:'+identity)
+        expect(scope.locator('[data-key-badge]')).to_have_text(['9A', '9B', '8A', '10A'])
+        expect(page.locator('#tonal-bpm-min')).to_have_value('')
+        expect(page.locator('#tonal-bpm-max')).to_have_value('')
+
+        inspect_dj_track('16')
+        expect(nearby_action).to_be_hidden()
+        dialog.locator('.close-dialog').click()
         assert store.snapshot(identity) == before
         assert not errors, errors
         return {'bpm_boundaries': True, 'canonical_aliases': True, 'relative_and_adjacent': True,
                 'uncaptured_anchor_wraparound': True, 'csv_matches_filter': True, 'columns_sortable': True, 'sort_preserves_applied_filters': True,
-                'keyboard_sort_focus': True, 'track_id_sort': True, 'reload': True, 'narrow_layout': True}
+                'keyboard_sort_focus': True, 'track_id_sort': True, 'reload': True, 'narrow_layout': True,
+                'track_detail_shortcut': True, 'editable_bpm_shortlist': True,
+                'unbounded_unknown_bpm': True, 'unrecognized_key_action_hidden': True,
+                'track_detail_snapshot_overrides_previous_context': True}
     except Exception:
         page.screenshot(path=str(output / 'tonality-nearby-keys-failure.png'))
         raise
