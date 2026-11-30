@@ -20,6 +20,8 @@ from media import cloud_placeholder
 from metadata_concurrency import require_revision,revision
 from metadata_overrides import comparable,validate
 import onetagger_cli
+from onetagger_catalog_ids import catalog_ids_for_tracks
+from track_identity import beatport_id_query,library_id_query
 from onetagger_results import IDENTITY,MAX_BYTES,decode_report,validate_report,FIELDS as V1_FIELDS,EXTENDED_FIELDS
 from track_playback import available_audio
 from workbench_store import Store,encoded,now
@@ -201,7 +203,7 @@ def register(owner,unlocked):
             raise Conflict('Wait until the OneTagger operation finishes before changing the executable')
         try:
             saved=store();path=value['path'].strip()
-            executable=onetagger_cli.resolve_cli_path(path,allowed_roots=onetagger_cli.cli_installation_roots(owner.DATA)) if path else None
+            executable=onetagger_cli.resolve_browser_cli_path(path,onetagger_cli.cli_installation_roots(owner.DATA)) if path else None
             saved.set_setting(CLI_PATH_KEY,str(executable) if executable else None)
             return jsonify(**cli_options(saved))
         finally:cli_gate.release()
@@ -232,8 +234,19 @@ def register(owner,unlocked):
             try:offset=int(request.args.get('offset',0))
             except (TypeError,ValueError):raise ValueError('Choose a valid selection page') from None
             if not 0<=offset<=250000 or len(query)>200:raise ValueError('Choose a valid selection page and search')
-            matching=[t for t in snapshot['tracks'] if not query or query in ' '.join(str(t.get(k) or '') for k in ('id','title','artist')).casefold()]
-            total=len(matching);tracks=[{k:t.get(k) for k in ('id','title','artist')} for t in matching[offset:offset+50]]
+            library_id=library_id_query(query);beatport_id=beatport_id_query(query)
+            scope=snapshot['scope_key']
+            if library_id is not None:
+                matching=[t for t in snapshot['tracks'] if t['id'].casefold()==library_id]
+            elif beatport_id is not None:
+                ids=catalog_ids_for_tracks(saved,scope)
+                matching=[t for t in snapshot['tracks'] if ids.get(t['id'],{}).get('beatport',{}).get('track_id')==beatport_id]
+            else:
+                matching=[t for t in snapshot['tracks'] if not query or query in ' '.join(str(t.get(k) or '') for k in ('id','title','artist')).casefold()]
+            page=matching[offset:offset+50]
+            ids=catalog_ids_for_tracks(saved,scope,[row['id'] for row in page])
+            total=len(matching)
+            tracks=[{k:t.get(k) for k in ('id','title','artist')}|{'catalog_ids':ids.get(t['id'],{})} for t in page]
             with saved.connection() as db:
                 for row in db.execute("SELECT value FROM settings WHERE name LIKE 'onetagger:%'"):
                     manifest=json.loads(row[0])

@@ -437,7 +437,7 @@ class OneTaggerCatalogLookupTests(TestCase):
         unrelated = self.executable.parent / 'allowed'
         unrelated.mkdir()
         with self.assertRaises(ValueError):
-            onetagger_cli.resolve_cli_path(str(self.executable), allowed_roots=(unrelated,))
+            onetagger_cli.resolve_browser_cli_path(str(self.executable), (unrelated,))
         self.assertEqual(onetagger_cli.resolve_cli_path(str(self.executable)), self.executable)
 
     def test_id_only_request_and_read_only_candidate(self):

@@ -11,13 +11,14 @@ window.OneTaggerBridge=(()=>{
     if(text!==undefined)node.textContent=String(text);
     return node;
   }
-  function trackCell(name,id){
+  function trackCell(name,catalogIds){
     const cell=element('td'),title=element('strong',name||t('Untitled'));
-    cell.dataset.sortValue=name||id||'';
+    cell.dataset.sortValue=name||'';
     title.className='track-cell-title';title.dir='auto';cell.append(title);
-    if(id!=null&&id!==''){
+    const catalog=catalogTrackIdentifier(catalogIds);
+    if(catalog){
       const metadata=element('div');metadata.className='track-cell-meta';
-      metadata.innerHTML=trackIdentifier(id);cell.append(metadata);
+      metadata.innerHTML=catalog;cell.append(metadata);
     }
     return cell;
   }
@@ -44,7 +45,7 @@ window.OneTaggerBridge=(()=>{
         box.checked?selected.add(track.id):selected.delete(track.id);controls();
       };
       choice.append(box);
-      row.append(choice,trackCell(track.title,track.id),element('td',track.artist||'—'));result.body.append(row);
+      row.append(choice,trackCell(track.title,track.catalog_ids),element('td',track.artist||'—'));result.body.append(row);
     }
     page.onchange=()=>{
       for(const box of result.body.querySelectorAll('input')){box.checked=page.checked;box.onchange();}
@@ -67,7 +68,7 @@ window.OneTaggerBridge=(()=>{
     const result=table(['Stage','Track','Field','Current value','Proposed value']);
     function message(row,text){
       const node=element('tr'),value=element('td',text);value.colSpan=3;
-      node.append(element('td','—'),trackCell(row.title,row.track_id),value);result.body.append(node);
+      node.append(element('td','—'),trackCell(row.title,row.catalog_ids),value);result.body.append(node);
     }
     for(const row of scan.rows){
       const download=copyLink(row);
@@ -90,7 +91,7 @@ window.OneTaggerBridge=(()=>{
         box.setAttribute('aria-label',t('Stage')+' · '+change.field+' · '+(row.title||row.track_id));
         box.onchange=controls;choice.append(box);
         const current=String(change.working_value??'—')+(change.replaces_staged_edit?' · '+t('Staged'):'');
-        node.append(choice,trackCell(row.title,row.track_id),element('td',t(change.field)),element('td',current),element('td',change.value??'—'));
+        node.append(choice,trackCell(row.title,row.catalog_ids),element('td',t(change.field)),element('td',current),element('td',change.value??'—'));
         result.body.append(node);
       }
     }
@@ -127,7 +128,7 @@ window.OneTaggerBridge=(()=>{
         box.type='checkbox';box.dataset.onetaggerWriteTrack=row.track_id;
         box.setAttribute('aria-label',t('Select track')+' · '+(row.title||row.track_id));
         box.onchange=()=>{$('write-confirm').checked=false;controls();};
-        choice.append(box);item.append(choice,trackCell(row.title,row.track_id));result.body.append(item);
+        choice.append(box);item.append(choice,trackCell(row.title,row.catalog_ids));result.body.append(item);
       }
       target.append(result.node);
     }
@@ -146,7 +147,7 @@ window.OneTaggerBridge=(()=>{
       for(const row of writeback.rows){
         const tr=element('tr'),status=element('td',outcome(row.status));
         if(row.error)status.append(element('p',row.error));
-        tr.append(trackCell(row.title,row.track_id),status);detail.body.append(tr);
+        tr.append(trackCell(row.title,row.catalog_ids),status);detail.body.append(tr);
       }
       const wrap=element('div');wrap.className='native-table';wrap.append(detail.node);report.append(wrap);
     }

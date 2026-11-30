@@ -46,7 +46,7 @@ window.GoogleDriveConnector=(()=>{
       title.textContent=row.title||row.filename||t('Untitled track');
       name.innerHTML=TrackPlayback.button(selected.startsWith('snapshot:')?selected.slice(9):selected,row.track_id);
       name.append(title);path.className='subtle dropbox-path';path.textContent=row.remote_path||row.filename||'';name.append(path);
-      name.dataset.sortValue=title.textContent;name.insertAdjacentHTML('beforeend','<div class="track-cell-meta">'+trackIdentifier(row.track_id)+'</div>');
+      name.dataset.sortValue=title.textContent;
       const artist=document.createElement('td');artist.textContent=row.artist||'—';
       const state=document.createElement('td'),badge=document.createElement('span');badge.className='dropbox-evidence dropbox-evidence-'+(Object.hasOwn(statusNames,row.status)?row.status:'unverified');badge.textContent=t(statusNames[row.status]||'Unverified');state.append(badge);
       const size=document.createElement('td');size.dataset.sortValue=row.size??'';size.textContent=row.size==null?t('Unknown'):bytes(row.size);

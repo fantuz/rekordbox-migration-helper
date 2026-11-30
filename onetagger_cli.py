@@ -68,58 +68,72 @@ def cli_installation_roots(data):
     return tuple(root for root in roots if _local_path(root) and root.parent != root)
 
 
-def _within_cli_roots(path, roots):
-    canonical = os.path.realpath(path)
-    for root in roots:
-        base = os.path.join(os.path.realpath(root), '')
-        if canonical.startswith(base):
-            return Path(canonical)
-    raise ValueError('Choose a OneTagger installation in your home, application, or Workbench folders')
-
-
-def resolve_cli_path(value: str, *, allowed_roots=None) -> Path:
-    """Find the native CLI at the selected location or beside the desktop app."""
+def _installation_path(value):
     if not isinstance(value, str) or not 1 <= len(value) <= 4096 or any(ord(c) < 32 for c in value):
         raise ValueError('Enter an absolute local path to OneTagger CLI')
     value = value.strip()
     if value.startswith('"') and value.endswith('"'):
         value = value[1:-1]  # Windows Copy as path includes double quotes.
-    path = Path(value)
-    if not _local_path(path):
+    if not _local_path(Path(value)):
         raise ValueError('Enter an absolute local path to OneTagger CLI')
-    if allowed_roots is not None:
-        path = _within_cli_roots(path, allowed_roots)
+    return value
+
+
+def _installation_candidates(path):
     try:
         if path.is_dir():
             candidates = _cli_candidates(path)
             if path.name.casefold() == 'onetagger.app':
                 candidates.extend(_cli_candidates(path / 'Contents' / 'MacOS'))
-                candidates.extend(_cli_candidates(path.parent))
-        elif path.is_file():
+            return candidates + _cli_candidates(path.parent)
+        if path.is_file():
             candidates = [path]
             if path.name.casefold() in ('onetagger', 'onetagger.exe', 'onetagger-windows.exe'):
                 candidates.extend(_cli_candidates(path.parent))
-                # A bundled GUI binary can have a separate CLI next to its app.
-                for parent in path.parents:
-                    if parent.name.casefold() == 'onetagger.app':
-                        candidates.extend(_cli_candidates(parent.parent))
-                        break
-        else:
-            candidates = []
+            for parent in path.parents:
+                if parent.name.casefold() == 'onetagger.app':
+                    candidates.extend(_cli_candidates(parent.parent))
+                    break
+            return candidates
     except (OSError, ValueError):
-        candidates = []
-    for candidate in candidates:
-        if allowed_roots is not None:
-            if not _local_path(candidate):
-                continue
-            try:
-                candidate = _within_cli_roots(candidate, allowed_roots)
-            except ValueError:
-                continue
-        found = _executable(candidate)
+        pass
+    return []
+
+
+def resolve_cli_path(value: str) -> Path:
+    """Find a CLI selected by the local process configuration."""
+    for path in _installation_candidates(Path(_installation_path(value))):
+        found = _executable(path)
         if found is not None:
             return found
     raise ValueError('No OneTagger CLI was found there. Select the CLI executable or its folder.')
+
+
+def resolve_browser_cli_path(value, roots):
+    """Resolve browser input within a trusted installation root before accessing it."""
+    requested = _installation_path(value)
+    absolute = os.path.normpath(requested)
+    for root in roots:
+        base = os.path.join(os.path.realpath(root), '')
+        lexical_base = os.path.join(os.path.normpath(root), '')
+        if not absolute.startswith(base) and not absolute.startswith(lexical_base):
+            continue
+        canonical = os.path.normpath(os.path.realpath(absolute))
+        if not canonical.startswith(base):
+            continue
+        for path in _installation_candidates(Path(canonical)):
+            if not _local_path(path):
+                continue
+            candidate = os.path.normpath(str(path))
+            if not candidate.startswith(base):
+                continue
+            resolved = os.path.normpath(os.path.realpath(candidate))
+            if not resolved.startswith(base):
+                continue
+            found = _executable(Path(resolved))
+            if found is not None:
+                return found
+    raise ValueError('Select a OneTagger CLI in your home, application, or Workbench folders')
 
 
 def cli_executable(configured_path=None):

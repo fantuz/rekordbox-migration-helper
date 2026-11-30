@@ -102,6 +102,7 @@ function renderTrackCatalog(state,initialize=false){
     const ids=assigned || fileIds;
     track.value=ids?.track_id ?? '';release.value=ids?.release_id ?? '';
     $('#track-catalog-panel').open=false;
+    $('#track-catalog-library').textContent=state.trackId;
     $('#track-catalog-candidate').textContent='';
     $('#track-catalog-status').textContent=assigned?I18n.t('Catalog IDs saved in Workbench'):
       fileIds?.track_id?I18n.t('Catalog IDs read from MP3 tags'):'';
@@ -226,7 +227,6 @@ async function openTrackDetails(snapshot,trackId){
   $('#track-detail-scope').textContent=record.snapshot_label+' · '+record.scope+' · '+(record.scope.startsWith('session:')?I18n.t("Working edits attach to prepared XML/ZIP copies from this workspace."):I18n.t("Source-snapshot edits remain local to this scope; they do not attach to a different XML/ZIP workspace."));
   const unknown=I18n.t('Unknown');
   const metadata=[
-    ['Library ID',esc(t.id ?? trackId)],
     ['Artist',esc(t.artist || unknown)],['Album',esc(t.album || unknown)],
     ['Saved genre',esc(t.genre || unknown)],
     ['Tonality',DisplayPreferences.keyBadge(t.tonality)+'<small>'+esc(I18n.t('Captured:')+' '+(t.tonality || unknown))+'</small>','track-key-value'],
