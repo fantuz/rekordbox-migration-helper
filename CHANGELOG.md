@@ -5,7 +5,7 @@
 ## 1.3.10 — 2026-11-30
 
 - Library bubbles fits labels with fewer browser layout operations. The graph stays in place when tracks are paged or sorted, and changing the graph’s colour leaves its position and selection intact.
-- Browse categories and tracks independently. Any draft collection filters stay pending until you apply them. A failed collection query clears its outdated results and download links.
+- Browse categories and tracks independently. Draft filters stay pending until you apply them, and a failed query clears outdated collection results and download links. Breadcrumbs move focus after navigation completes, so WebKit keeps the button in place during a mouse click.
 - Standalone web exports place bubbles without a collision search and keep the graph when the table is sorted or paged. A real category named Other opens its tracks, and exports without category data hide the graph.
 
 ## 1.3.9 — 2026-11-30

@@ -330,8 +330,10 @@ def _check_bubble_labels_ui(page,base,sid,output,store):
         assert page.locator('#bubble-summary strong').first.inner_text()=='30'
         if key=='Space':
             # Pressing a breadcrumb and releasing outside it cancels navigation.
-            root_crumb.hover();page.mouse.down()
-            assert root_crumb.evaluate('button=>button===document.activeElement')
+            root_crumb.hover()
+            focus_before=page.evaluate_handle('document.activeElement')
+            page.mouse.down()
+            assert focus_before.evaluate('node=>node===document.activeElement')
             box=root_crumb.bounding_box()
             page.mouse.move(box['x']+box['width']/2,box['y']-5);page.mouse.up()
             assert page.evaluate('insightState.bubble.path.length===1')

@@ -455,16 +455,20 @@ function renderBubbleBreadcrumbs(crumbs){
   $('#bubble-breadcrumbs').innerHTML=("<button data-bubble-back=\"0\">"+esc(I18n.t("Collection"))+"</button>")+crumbs.map((p,i)=>'<span>›</span><button data-bubble-back="'+(i+1)+'">'+esc(p.dimension==='colour'?colourDisplayLabel(p.key,p.label):p.label)+'</button>').join('');
   $$('[data-bubble-back]').forEach(button=>{
     button.onmousedown=event=>{
-      if(event.button!==0)return;
-      // WebKit can scroll the pressed button out from under the pointer on focus.
-      event.preventDefault();
-      button.focus({preventScroll:true});
+      // In WebKit even programmatic focus can scroll the breadcrumb away
+      // before mouseup. Move focus after a completed navigation instead.
+      if(event.button===0)event.preventDefault();
     };
     button.onclick=wrap(async()=>{
-      const state=insightState.bubble,depth=Number(button.dataset.bubbleBack);
+      const state=insightState.bubble,depth=Number(button.dataset.bubbleBack),focused=document.activeElement;
       state.dimension=state.path[depth]?.dimension || state.dimension;
       state.path=state.path.slice(0,depth);state.offset=0;state.groupOffset=0;
-      $('#bubble-track-detail').hidden=true;await loadBubbleData();
+      $('#bubble-track-detail').hidden=true;
+      const loading=loadBubbleData(),revision=state.revision;
+      if(await loading && revision===state.revision &&
+        (document.activeElement===focused || (!focused?.isConnected && document.activeElement===document.body))){
+        $('#bubble-breadcrumbs button:last-child')?.focus({preventScroll:true});
+      }
     });
   });
 }
