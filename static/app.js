@@ -420,7 +420,7 @@ async function saveDecision(action) {
   session=result.session;renderSession();await loadPairs();await selectPair(selected.id);
   notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
-function showView(view) {
+function showView(view,{nearbyTrack}={}) {
   window.CollectionNavigation?.restore();
   window.BrowseState?.enter(view);
   if(view!=="review")ReviewWorkspace.closeAll();
@@ -448,7 +448,7 @@ function showView(view) {
   if (view==="history") loadHistory().catch(notifyError);
   if (view==="insights") loadDJInsights().catch(notifyError);
   if (view==="bubbles") loadBubbleExplorer().catch(notifyError);
-  if (view==="tonality") loadTonalityInsights().catch(notifyError);
+  if (view==="tonality") loadTonalityInsights(nearbyTrack).catch(notifyError);
   if (view==="docs" && typeof loadDocumentation==='function') loadDocumentation().catch(notifyError);
   if (view==="intelligence") Intelligence.load().catch(notifyError);
   if ((view==="files" || view==="start") && window.Journeys) Journeys.load().catch(notifyError);
