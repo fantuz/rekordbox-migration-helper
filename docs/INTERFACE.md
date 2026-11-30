@@ -49,9 +49,11 @@ individual Play flow. See [Dropbox setup](DROPBOX-CONNECTOR.md) and
 In saved native snapshot **Duplicate review** and **File references**, click a sortable column heading to order the entire filtered collection, not only the visible 50 rows. Click again to reverse direction; changing the column resets to page one, and Previous/Next retain the chosen sort. The arrows indicate direction, while the Review action column is not sortable. Large requests use the shared Loading / Waiting feedback without locking the page. File health independently sorts its full scanned SQLite index before paging.
 
 The **Enrich** sidebar group contains separate **MusicBrainz** and
-**OneTagger bridge** pages. The Workflow map opens OneTagger directly. The
-bridge retains its own snapshot, folder mappings, saved handoffs and report
-review without loading the MusicBrainz page.
+**OneTagger enrichment** pages. The Workflow map opens OneTagger directly.
+Choose the CLI path and a snapshot, scan the current tags, and run batches
+of up to 100 tracks. Review the tagged copies and choose which originals to
+replace with backups. The page also retains folder mappings, manual handoffs
+and report review. [OneTagger setup and workflow](AUDIO-MATCHING-AND-ONETAGGER.md#run-onetagger-in-workbench)
 
 ## Compact collection navigation and charts
 

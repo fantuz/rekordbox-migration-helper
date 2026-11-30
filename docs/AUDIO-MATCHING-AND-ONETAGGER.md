@@ -16,11 +16,31 @@ Open **Search and match evidence** to inspect original tags, cleanup, each attem
 
 The approach takes inspiration from [OneTagger MatchingUtils](https://github.com/fantuz/onetagger/blob/master/crates/onetagger-tagger/src/lib.rs). It is a bounded tag-search workflow, without acoustic fingerprinting or audio uploads.
 
+## Run OneTagger in Workbench
+
+Open **Enrich → OneTagger enrichment**. Choose the absolute path of a trusted
+CLI executable on the computer running Workbench and save the path. You can
+also choose its containing folder or a OneTagger desktop install that includes
+the companion CLI. Download the matching CLI from [OneTagger v2.6.0](https://github.com/fantuz/onetagger/releases/tag/v2.6.0).
+On Windows the release binary is `OneTagger-windows-cli.exe`. Workbench can
+also discover `onetagger-cli` on its `PATH` or use the
+`LIBRARY_WORKBENCH_ONETAGGER_CLI` environment variable.
+
+1. Choose a saved snapshot and create a selection of up to 100 accessible tracks for a run. Use **Scan current tags** to inspect the source tags. A run can copy up to 16 GiB of audio. Use **Audio folders** if the recorded paths refer to another computer.
+2. Choose MusicBrainz, iTunes or Deezer. Review the provider notice, then choose **Run OneTagger**. The provider receives metadata used to match the selected files. Workbench runs AutoTagger on local copies with the chosen provider. The default policy fills missing tags. You can allow replacement on the copies before running again.
+3. Workbench checks the written tags against the OneTagger report and shows the changed fields. Select and confirm the files you want to replace with their complete tagged copies. Workbench rechecks the originals, backs them up, and replaces each file in place. The result lists the backup location and any files that could not be replaced.
+4. You can also download tagged copies or stage individual fields in the working library. Tagged copies are temporary. Download them before another successful run or before closing Workbench. Backups have an `original-paths.json` file that maps each backup to its original path.
+
+The CLI run targets album, genre, label and release year. The review remains
+available as metadata evidence after a temporary copy expires. Staging library
+fields uses its own edit revision, including when audio files have been written.
+Provider catalog coverage determines which fields the CLI can fill.
+
 ## OneTagger handoff
 
-1. Open **Enrich → OneTagger bridge** in the sidebar, or choose OneTagger on the Workflow map. Expand **Collection snapshot** above the header to select a saved snapshot. Use **Audio folders** on the bridge page when its recorded paths belong to another computer.
+1. Open **Enrich → OneTagger enrichment** in the sidebar, or choose OneTagger on the Workflow map. Expand **Collection snapshot** above the header to select a saved snapshot. Use **Audio folders** when its recorded paths belong to another computer.
 2. Search and select up to 500 accessible tracks. Selections persist across result pages. Click **Create OneTagger selection**.
-3. Download the JSON selection manifest. In a OneTagger build with results support, load it under **Auto tag → Input & Tags → Helper selection manifest (optional)**. Review providers and tag settings, disable file moves, and start tagging. OneTagger edits the selected audio files and saves a results JSON; Workbench itself does not write audio tags or launch OneTagger.
+3. Download the JSON selection manifest. In a OneTagger build with results support, load it under **Auto tag → Input & Tags → Helper selection manifest (optional)**. For this manual handoff, OneTagger edits the selected source files and saves a results JSON. Review providers and tag settings, disable file moves, and start tagging.
 4. Keep the files at their selected locations. Return to the saved selection and use **Import OneTagger results JSON**. The Helper checks the selection identity and independently compares current files and tags with the report before preparing review. Alternatively, drop the exported M3U into OneTagger's playlist area and use **Rescan tags after OneTagger** afterward. Read failures and invalid tags remain visible. Missing tags do not clear captured library values.
 5. Review changes to title, artist, album, genre and year. Select only the fields you want, unlock metadata edits and confirm **I reviewed the selected tag changes.**, then **Stage selected fields**. Fields are unchecked initially. Personal stars, cues, grids and references are excluded.
 
@@ -32,4 +52,4 @@ Supported handoff/read-back formats are MP3, FLAC, AIF/AIFF, M4A, WAV, OGG and O
 
 See [results JSON instructions and contract](ONETAGGER-RESULTS.md) for limits, statuses and provider evidence. OneTagger v1.7.2 supports the M3U/rescan workflow; JSON report exchange requires builds containing the linked integration changes.
 
-The M3U behavior follows [OneTagger's playlist reader](https://github.com/fantuz/onetagger/blob/master/crates/onetagger-playlist/src/lib.rs). Synthetic tests cover the handoff and review contract; an installed OneTagger application is not launched by the Helper tests.
+The M3U behavior follows [OneTagger's playlist reader](https://github.com/fantuz/onetagger/blob/master/crates/onetagger-playlist/src/lib.rs). Synthetic tests cover the handoff and the browser-driven copy and review workflow. Live provider availability varies by catalog.

@@ -1,12 +1,12 @@
 # OneTagger results exchange, versions 1 and 2
 
-This is a local, same-computer workflow: export a selection from rekordbox Migration Helper, load its JSON manifest in OneTagger, tag the selected files, then import the results JSON into that saved Helper selection.
+This is a local, same-computer workflow. Workbench can use the installed OneTagger CLI to tag temporary copies and verify the resulting report. The manual handoff exchanges a selection manifest and results JSON with OneTagger. [Run OneTagger in Workbench](AUDIO-MATCHING-AND-ONETAGGER.md#run-onetagger-in-workbench)
 
 The original five-field workflow uses [OneTagger #47](https://github.com/fantuz/onetagger/pull/47) and the merged Helper #67/#68 changes. Label/composer support is paired in [OneTagger #48](https://github.com/fantuz/onetagger/pull/48) and [Helper #70](https://github.com/fantuz/rekordbox-migration-helper/pull/70). Development builds can retain the same application version; check the build commit and negotiated report version. Workbench acceptance does not certify an installed OneTagger application.
 
-## Use the bridge
+## Manually exchange a selection and report
 
-1. Open **Enrich → OneTagger bridge** in the Helper. Choose a source using **Collection snapshot** above the header, then create a selection of 1–500 accessible tracks and download its JSON manifest.
+1. Open **Enrich → OneTagger enrichment** in Workbench. Choose a source using **Collection snapshot** above the header, then create a selection of 1–500 accessible tracks and download its JSON manifest.
 2. In OneTagger, open **Auto tag → Input & Tags → Helper selection manifest (optional)** and choose that file. The manifest supplies the entire input selection and enables **Save tagging results JSON**. Review providers and tags, and disable both success and failure file moves.
 3. Start tagging. The completion panel shows the results JSON path and an **Open results JSON** button. Reports are saved in the application's data directory under `runs/tagging-results-<run_id>.json`.
 4. Return to the same saved Helper selection and use **Import OneTagger results JSON**. The Helper independently reads the selected audio and compares it with the report.
@@ -30,7 +30,7 @@ onetagger-cli autotagger --path . --config config.json --selection-manifest onet
 
 The CLI still requires `--path`, but the manifest replaces that input with its exact selection. For a normal folder run, add `--report` to save results without a Helper identity. Generic reports cannot be imported into a saved Helper selection.
 
-The bridge has its own sidebar page and direct `#onetagger` link. Navigation
+The OneTagger page retains its direct `#onetagger` link. Navigation
 back from MusicBrainz retains an unfinished selection; reloading restores the
 selected snapshot. **Audio folders** is available on the bridge itself. Saved
 handoffs and reports remain available through **Saved selections**.
@@ -77,6 +77,14 @@ The Helper requires the supported report version and an exact saved selection id
 Import prepares a review only. Explicit field selection, edit unlock, revision checks, current-file revalidation and atomic staging remain required. Changed mappings, snapshots, files, reviews or staged metadata invalidate stale approval. Personal stars, cues, beat grids, play counts and playlist membership are outside this first contract. Library export continues through the Helper's existing XML/native ZIP writers.
 
 Move/rename operations are excluded from Helper-bound tagging runs. Create a new selection after moving files. Generic reports can record final paths but do not authorize the Helper to relocate a library.
+
+For in-app CLI runs, Workbench supplies temporary paths in the manifest and
+checks report membership and file state against those copies. Only values that
+changed on a verified copy are eligible for a new field proposal. Confirming
+file writes applies the entire tagged copy to each selected original after a
+fresh file check and backup. Staging individual library fields uses its own
+edit revision. Download links for tagged copies expire when those copies are
+cleaned up.
 
 ## Validation and limits
 

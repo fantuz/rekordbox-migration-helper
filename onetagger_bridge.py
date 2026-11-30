@@ -2,31 +2,47 @@
 from hashlib import sha256
 from datetime import date
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import stat
+from threading import Lock
 from urllib.parse import quote
 from uuid import uuid4
 
-from flask import jsonify,request
+from flask import jsonify,request,send_file
 from werkzeug.exceptions import Conflict
 
 from audio_paths import mappings_for,signature
 from file_health import local_request
+from media import cloud_placeholder
 from metadata_concurrency import require_revision,revision
 from metadata_overrides import comparable,validate
-from onetagger_results import MAX_BYTES,decode_report,validate_report,FIELDS as V1_FIELDS,EXTENDED_FIELDS
+import onetagger_cli
+from onetagger_results import IDENTITY,MAX_BYTES,decode_report,validate_report,FIELDS as V1_FIELDS,EXTENDED_FIELDS
 from track_playback import available_audio
 from workbench_store import Store,encoded,now
 
 FIELDS=EXTENDED_FIELDS
 LIMIT=500
+CLI_PATH_KEY='onetagger_cli_path'
 TAGGABLE={'.mp3','.flac','.aif','.aiff','.m4a','.wav','.ogg','.opus'}
 SCALAR_LIST_FORMATS={'.mp3','.aif','.aiff','.m4a','.wav'}
 
 
-def stamp(path):
-    value=path.stat()
+def file_state(value):
     return [value.st_dev,value.st_ino,value.st_size,value.st_mtime_ns,value.st_ctime_ns]
+
+
+def stamp(path):
+    return file_state(path.stat())
+
+
+def opened_matches(details,expected):
+    state=file_state(details)
+    # Windows descriptor timestamps can round differently from path stat.
+    return state[:3]==expected[:3] if os.name=='nt' else state==expected
 
 
 def read_tags(path):
@@ -71,6 +87,71 @@ class ReadBatch:
         return result
 
 
+def verified_tags(path,reads,fields,evidence):
+    tags,file_stamp,warnings=reads.read(path)
+    tags={field:value for field,value in tags.items() if field in fields}
+    if evidence:
+        expected,state=evidence['after'],evidence['file_state']
+        if expected is None or state is None or evidence['after_error']:
+            raise ValueError('OneTagger could not verify the final tags; rescan the file before reviewing changes')
+        if (state['size'],state['modified_ns'])!=(file_stamp[2],str(file_stamp[3])):
+            raise Conflict('Audio file changed after the OneTagger report. Rescan or create a new report.')
+        expected={field:validate(field,value) for field,value in expected.items() if value not in (None,'')}
+        if any(comparable(field,expected.get(field))!=comparable(field,tags.get(field)) for field in fields):
+            raise Conflict('Audio tags differ from the report. Rescan and review the current file.')
+    return tags,file_stamp,warnings
+
+
+def changes_for(track,tags,edit_state):
+    overrides=edit_state['overrides'].get(track['id'],{})
+    changes=[]
+    for field,value in tags.items():
+        saved=overrides.get(field)
+        before=saved['value'] if saved else track.get(field)
+        if comparable(field,before)!=comparable(field,value):
+            changes.append({'field':field,'library_value':track.get(field),'working_value':before,'value':value,'replaces_staged_edit':saved is not None})
+    return changes
+
+
+def build_scan(generation,rows,edit_state,imported=None,**extra):
+    scan={'generation':generation,'created':now(),'rows':rows,'edit_revision':edit_state['edit_revision'],**extra}
+    if imported:scan['report']={key:value for key,value in imported.items() if key!='rows'}
+    scan['summary']={'tracks':len(rows),'verified':sum(row['status']=='read' for row in rows),
+                     'unreadable':sum(row['status']=='unreadable' for row in rows),
+                     'not_written':sum(row['status']=='reported' for row in rows),
+                     'changes':sum(len(row['changes']) for row in rows)}
+    scan['review_revision']=sha256(encoded(scan).encode()).hexdigest()
+    return scan
+
+
+def open_checked(path,expected):
+    if path.is_symlink() or path.is_junction():raise Conflict('An audio file changed during OneTagger enrichment. Try again.')
+    flags=os.O_RDONLY|getattr(os,'O_BINARY',0)|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0)
+    stream=os.fdopen(os.open(path,flags),'rb')
+    try:
+        details=os.fstat(stream.fileno())
+        if (not stat.S_ISREG(details.st_mode) or cloud_placeholder(details) or
+                not opened_matches(details,expected) or stamp(path)!=expected):
+            raise Conflict('An audio file changed during OneTagger enrichment. Try again.')
+        return stream
+    except BaseException:
+        stream.close()
+        raise
+
+
+def copy_audio(path,target,expected,checkpoint):
+    remaining=expected[2]
+    with open_checked(path,expected) as source,target.open('xb') as output:
+        while remaining:
+            checkpoint()
+            chunk=source.read(min(remaining,1024*1024))
+            if not chunk:break
+            output.write(chunk)
+            remaining-=len(chunk)
+        if remaining or not opened_matches(os.fstat(source.fileno()),expected) or stamp(path)!=expected:
+            raise Conflict('An audio file changed during OneTagger enrichment. Try again.')
+
+
 def playlist(manifest):
     # OneTagger percent-decodes M3U entries. Encode literal percent signs too,
     # so a filename such as "100%20Mix" does not become "100 Mix".
@@ -78,6 +159,8 @@ def playlist(manifest):
 
 
 def register(owner,unlocked):
+    cli_gate=Lock()
+    cli_latest=None
     def store():return Store(owner.DATA/'workbench-sidecar.sqlite3')
     def local():
         if not local_request():raise ValueError('The OneTagger bridge requires the local application')
@@ -105,6 +188,22 @@ def register(owner,unlocked):
         return path
     def summary(manifest):
         return {k:manifest[k] for k in ('id','snapshot','created')}|{'tracks':len(manifest['tracks']),'scanned':manifest.get('scan') is not None}
+    def cli_options(saved):
+        path=saved.setting(CLI_PATH_KEY)
+        return {**onetagger_cli.cli_status(path),'path':path or ''}
+
+    @owner.app.post('/api/onetagger/cli',endpoint='onetagger_configure_cli')
+    def configure_cli():
+        value=body()
+        if set(value)!={'path'} or not isinstance(value['path'],str) or len(value['path'])>4096:
+            raise ValueError('Enter the absolute path to the OneTagger CLI')
+        if not cli_gate.acquire(blocking=False):
+            raise Conflict('Wait until the OneTagger operation finishes before changing the executable')
+        try:
+            saved=store();path=value['path'].strip()
+            saved.set_setting(CLI_PATH_KEY,str(onetagger_cli.resolve_cli_path(path)) if path else None)
+            return jsonify(**cli_options(saved))
+        finally:cli_gate.release()
 
     @owner.app.get('/api/onetagger',endpoint='onetagger_selections')
     def selections():
@@ -121,7 +220,7 @@ def register(owner,unlocked):
                 for row in db.execute("SELECT value FROM settings WHERE name LIKE 'onetagger:%'"):
                     manifest=json.loads(row[0])
                     if manifest['snapshot']==identity:jobs.append(summary(manifest))
-        return jsonify(snapshots=choices,tracks=tracks,total=total,selections=sorted(jobs,key=lambda r:r['created'],reverse=True)[:20],limit=LIMIT)
+        return jsonify(snapshots=choices,tracks=tracks,total=total,selections=sorted(jobs,key=lambda r:r['created'],reverse=True)[:20],limit=LIMIT,cli=cli_options(saved))
 
     @owner.app.post('/api/onetagger/export',endpoint='onetagger_handoff')
     def handoff():
@@ -155,7 +254,19 @@ def register(owner,unlocked):
             content=json.dumps({k:v for k,v in manifest.items() if k not in ('scan','scan_generation')},ensure_ascii=False,indent=2)
             mime='application/json';filename='onetagger-selection.json'
         elif kind=='review':
-            result=jsonify(id=identity,snapshot=manifest['snapshot'],scan=manifest.get('scan'),
+            scan=manifest.get('scan')
+            with owner.lock:
+                if scan and scan.get('mode')=='cli':
+                    retained=(cli_latest is not None and cli_latest[0]==scan['generation']==manifest['scan_generation']
+                              and cli_latest[1].is_dir())
+                    rows=[]
+                    for number,row in enumerate(scan['rows']):
+                        public={k:v for k,v in row.items() if k not in ('copy_file','copy_stamp')}
+                        if retained and row.get('copy_file'):
+                            public['download']=f"/api/onetagger/{identity}/copy/{scan['generation']}/{number}"
+                        rows.append(public)
+                    scan={**scan,'rows':rows}
+            result=jsonify(id=identity,snapshot=manifest['snapshot'],scan=scan,writeback=manifest.get('writeback'),
                            edit_revision=store().edit_state(manifest['scope_key'])['edit_revision'])
             if request.args.get('download')=='1':result.headers['Content-Disposition']='attachment; filename="onetagger-review.json"'
             return result
@@ -180,39 +291,19 @@ def register(owner,unlocked):
                     if evidence and evidence['status']!='written':
                         output.append({'track_id':track['id'],'title':track.get('title'),'status':'reported',
                                        'verification':'not_written','report':evidence,'changes':[]});continue
-                    path=path_for(track,row,mappings);tags,file_stamp,warnings=reads.read(path)
-                    tags={f:v for f,v in tags.items() if f in fields}
-                    if evidence:
-                        expected=evidence['after'];state=evidence['file_state']
-                        if expected is None or state is None or evidence['after_error']:
-                            raise ValueError('OneTagger could not verify the final tags; rescan the file before reviewing changes')
-                        if state['size']!=file_stamp[2] or state['modified_ns']!=str(file_stamp[3]):
-                            raise Conflict('Audio file changed after the OneTagger report. Rescan or create a new report.')
-                        expected={f:validate(f,v) for f,v in expected.items() if v not in (None,'')}
-                        if any(comparable(f,expected.get(f))!=comparable(f,tags.get(f)) for f in fields):
-                            raise Conflict('Audio tags differ from the report. Rescan and review the current file.')
-                    changes=[]
-                    for field,value in tags.items():
-                        staged=edit_state['overrides'].get(track['id'],{}).get(field)
-                        before=staged['value'] if staged else track.get(field)
-                        if comparable(field,before)!=comparable(field,value):
-                            changes.append({'field':field,'library_value':track.get(field),'working_value':before,'value':value,'replaces_staged_edit':staged is not None})
+                    path=path_for(track,row,mappings)
+                    tags,file_stamp,warnings=verified_tags(path,reads,fields,evidence)
+                    changes=changes_for(track,tags,edit_state)
                     output.append({'track_id':track['id'],'title':track.get('title'),'status':'read','verification':'verified',
                                    'tags':tags,'file_stamp':file_stamp,'warnings':warnings,'changes':changes,**({'report':evidence} if evidence else {})})
                 except (OSError,ValueError,Conflict) as error:
                     output.append({'track_id':track['id'],'title':track.get('title'),'status':'unreadable','verification':'not_verified',
                                    'error':str(error),'changes':[],**({'report':evidence} if evidence else {})})
-            scan={'generation':generation,'created':now(),'rows':output,'edit_revision':edit_state['edit_revision']}
-            if imported:scan['report']={k:v for k,v in imported.items() if k!='rows'}
-            scan['summary']={'tracks':len(output),'verified':sum(r['status']=='read' for r in output),
-                             'unreadable':sum(r['status']=='unreadable' for r in output),
-                             'not_written':sum(r['status']=='reported' for r in output),
-                             'changes':sum(len(r['changes']) for r in output)}
-            scan['review_revision']=sha256(encoded(scan).encode()).hexdigest()
+            scan=build_scan(generation,output,edit_state,imported)
             with owner.lock:
                 current=record(saved,identity);context(saved,current)
                 if current['scan_generation']!=generation:raise Conflict('A newer rescan replaced this request')
-                current['scan']=scan;saved.set_setting('onetagger:'+identity,current)
+                current['scan']=scan;current.pop('writeback',None);saved.set_setting('onetagger:'+identity,current)
             return {'id':identity,'tracks':len(output),'changes':sum(len(r['changes']) for r in output),'unreadable':sum(r['status']=='unreadable' for r in output)}
         return jsonify(job=owner.launch(work,'Reading tags after OneTagger'),id=identity)
 
@@ -235,6 +326,173 @@ def register(owner,unlocked):
         imported['digest_basis']='uploaded_json_bytes'
         return scan_selection(identity,imported)
 
+    @owner.app.post('/api/onetagger/<identity>/enrich',endpoint='onetagger_enrich')
+    def enrich(identity):
+        b=body();provider=b.get('provider');overwrite=b.get('overwrite',False)
+        if set(b)-{'provider','overwrite','acknowledged'} or not isinstance(provider,str) or provider not in onetagger_cli.PROVIDERS or type(overwrite) is not bool:
+            raise ValueError('Choose a supported OneTagger provider and tag policy')
+        if b.get('acknowledged') is not True:
+            raise ValueError('Confirm the OneTagger provider lookup before enriching copies')
+        saved=store();manifest=record(saved,identity)
+        if not 1<=len(manifest['tracks'])<=onetagger_cli.MAX_TRACKS:
+            raise ValueError('Select up to 100 tracks for OneTagger CLI enrichment')
+
+        if not cli_gate.acquire(blocking=False):raise Conflict('A OneTagger operation is already active')
+        reserved=True
+
+        def finished(_status):
+            nonlocal reserved
+            with owner.lock:
+                if reserved:
+                    reserved=False
+                    cli_gate.release()
+
+        def copy_and_review(progress):
+            nonlocal cli_latest
+            generation=uuid4().hex
+            snapshot,mappings,tracks=context(saved,manifest)
+            rows=manifest['tracks'];sources={};states={}
+            progress(0,'Checking the selected audio')
+            for row in rows:
+                path=path_for(tracks[row['track_id']],row,mappings)
+                sources[row['track_id']]=path
+                if path not in states:states[path]=stamp(path)
+            total=sum(value[2] for value in states.values())
+            if not 0<total<=onetagger_cli.MAX_AUDIO_BYTES:
+                raise ValueError('Choose up to 16 GiB of accessible audio for OneTagger enrichment')
+
+            root=owner.TEMPORARY.folder('onetagger-cli').resolve(strict=True)
+            for prior in root.iterdir():
+                # A Windows download may still have an old copy open. Retry its cleanup
+                # before allocating another set so failed deletions cannot accumulate.
+                if re.fullmatch('[0-9a-f]{32}',prior.name) and prior.is_dir() and not (prior.is_symlink() or prior.is_junction()):
+                    if cli_latest is None or prior!=cli_latest[1]:
+                        try:shutil.rmtree(prior)
+                        except OSError as error:raise Conflict('Finish downloading the previous OneTagger copies before starting another run') from error
+            if shutil.disk_usage(root).free<total:
+                raise ValueError('Free space in the Workbench temporary folder before enriching copies')
+
+            directory=root/generation;directory.mkdir(mode=0o700)
+            published=False
+            try:
+                audio=directory/'audio';audio.mkdir(mode=0o700)
+                copies={};before={};unreadable={}
+                for number,(path,expected) in enumerate(states.items(),1):
+                    amount=30*(number-1)/len(states)
+                    def checkpoint():progress(amount,'Copying selected audio for OneTagger')
+                    copy=audio/(f'{number:04d}'+path.suffix.lower())
+                    copy_audio(path,copy,expected,checkpoint)
+                    try:before[path]=read_tags(copy)[0]
+                    except ValueError as error:
+                        unreadable[path]=str(error)
+                        copy.unlink()
+                    else:copies[path]=copy
+                if not copies:raise ValueError('None of the selected audio copies could be read for OneTagger enrichment')
+                copy_manifest={key:manifest[key] for key in IDENTITY}
+                copy_manifest.update(schema=1,results_version=2,id=generation,tracks=[
+                    {'track_id':row['track_id'],'local_path':str(copies[sources[row['track_id']]])}
+                    for row in rows if sources[row['track_id']] in copies])
+                runner_options={'cli_path':configured_path} if configured_path is not None else {}
+                imported=onetagger_cli.run_autotagger(directory,copy_manifest,provider,overwrite,
+                                                      lambda amount,message:progress(30+amount*.55,message),**runner_options)
+                edit_state=saved.edit_state(snapshot['scope_key']);output=[];reads=ReadBatch();retained={}
+                fields=V1_FIELDS if imported['version']==1 else FIELDS
+                for number,row in enumerate(rows):
+                    progress(85+13*number/len(rows),'Checking enriched audio copies')
+                    track=tracks[row['track_id']];path=sources[track['id']]
+                    result={'track_id':track['id'],'title':track.get('title'),'changes':[]}
+                    if path in unreadable:
+                        output.append({**result,'status':'unreadable','verification':'not_verified','error':unreadable[path]});continue
+                    copy=copies[path]
+                    evidence=imported['rows'][track['id']]
+                    result['report']=evidence
+                    if evidence['status']!='written':
+                        output.append({**result,'status':'reported','verification':'not_written'});continue
+                    try:
+                        if copy.is_symlink() or copy.is_junction() or not copy.is_file():
+                            raise ValueError('A OneTagger audio copy is unavailable')
+                        tags,copy_stamp,warnings=verified_tags(copy,reads,fields,evidence)
+                        changed={field:value for field,value in tags.items()
+                                 if field in onetagger_cli.ENRICH_FIELDS and comparable(field,value)!=comparable(field,before[path].get(field))}
+                        # An already-tagged file can differ from stale library tags even
+                        # when the CLI changed nothing. Only offer actual tag changes.
+                        if changed:
+                            retained[copy]=copy_stamp[2]
+                            result.update(copy_file=copy.name,copy_stamp=copy_stamp)
+                        output.append({**result,'status':'read','verification':'verified','tags':tags,'file_stamp':states[path],
+                                       'warnings':warnings,'changes':changes_for(track,changed,edit_state)})
+                    except (ValueError,Conflict,OSError) as error:
+                        message=str(error) if not isinstance(error,OSError) else 'A OneTagger audio copy is unavailable'
+                        output.append({**result,'status':'unreadable','verification':'not_verified','error':message})
+                if sum(retained.values())>onetagger_cli.MAX_AUDIO_BYTES:
+                    raise ValueError('The enriched audio copies exceed the 16 GiB limit')
+                for copy in set(copies.values())-retained.keys():copy.unlink(missing_ok=True)
+                scan=build_scan(generation,output,edit_state,imported,mode='cli',provider=provider)
+                progress(99,'Saving the OneTagger review')
+                with owner.lock:
+                    current=record(saved,identity);context(saved,current)
+                    if current['scan_generation']!=manifest['scan_generation']:
+                        raise Conflict('A newer rescan replaced this request')
+                    for row in rows:
+                        path=path_for(tracks[row['track_id']],row,mappings)
+                        if stamp(path)!=states[path]:raise Conflict('An audio file changed during OneTagger enrichment. Try again.')
+                    current.update(scan=scan,scan_generation=generation)
+                    current.pop('writeback',None)
+                    saved.set_setting('onetagger:'+identity,current)
+                    previous=cli_latest
+                    cli_latest=(generation,directory) if retained else None
+                    published=bool(retained)
+                if previous:shutil.rmtree(previous[1],ignore_errors=True)
+                return {'id':identity,**scan['summary']}
+            finally:
+                if not published:shutil.rmtree(directory,ignore_errors=True)
+
+        def work(progress):
+            try:return copy_and_review(progress)
+            except InterruptedError:raise
+            except OSError as error:raise ValueError('Could not read or copy selected audio for OneTagger enrichment') from error
+
+        try:
+            configured_path=saved.setting(CLI_PATH_KEY)
+            if not onetagger_cli.cli_status(configured_path)['available']:
+                raise ValueError('Install or select a compatible OneTagger CLI before enriching files')
+            job=owner.launch(work,'Enriching audio copies with OneTagger',on_finished=finished,local_only=True)
+        except Exception:
+            finished('error')
+            raise
+        return jsonify(id=identity,job=job)
+
+    def copy_path(manifest,generation,number):
+        scan=manifest.get('scan')
+        if (not scan or scan.get('mode')!='cli' or scan['generation']!=generation or
+                manifest['scan_generation']!=generation or cli_latest is None or cli_latest[0]!=generation or
+                type(number) is not int or not 0<=number<len(scan['rows'])):
+            raise Conflict('This OneTagger audio copy is no longer available. Enrich a new selection.')
+        row=scan['rows'][number];filename=row.get('copy_file','')
+        if not re.fullmatch(r'[0-9]{4}\.[a-z0-9]+',filename) or Path(filename).suffix not in TAGGABLE or row['status']!='read':
+            raise ValueError('Choose a verified OneTagger audio copy')
+        path=cli_latest[1]/'audio'/filename
+        if (path.is_symlink() or path.is_junction() or path.parent.is_symlink() or path.parent.is_junction() or
+                not path.is_file() or not path.resolve().is_relative_to(cli_latest[1])):
+            raise Conflict('This OneTagger audio copy is no longer available. Enrich a new selection.')
+        return path
+
+    @owner.app.get('/api/onetagger/<identity>/copy/<generation>/<int:number>',endpoint='onetagger_enriched_copy')
+    def enriched_copy(identity,generation,number):
+        local()
+        with owner.lock:
+            manifest=record(store(),identity);path=copy_path(manifest,generation,number)
+            try:stream=open_checked(path,manifest['scan']['rows'][number]['copy_stamp'])
+            except OSError as error:raise Conflict('This OneTagger audio copy is no longer available. Enrich a new selection.') from error
+        try:
+            name=Path(manifest['tracks'][number]['local_path']).name
+            result=send_file(stream,mimetype='application/octet-stream',as_attachment=True,download_name=name,conditional=False)
+            result.headers['Cache-Control']='no-store'
+            return result
+        except Exception:
+            stream.close()
+            raise
+
     @owner.app.post('/api/onetagger/<identity>/stage',endpoint='onetagger_stage')
     def stage(identity):
         b=body();saved=store();manifest=record(saved,identity);snapshot,mappings,tracks=context(saved,manifest);unlocked(snapshot)
@@ -255,6 +513,10 @@ def register(owner,unlocked):
         fields=V1_FIELDS if scan.get('report',{}).get('version')==1 else FIELDS
         for track_id in {i for i,_ in pairs}:
             path=path_for(tracks[track_id],selected_rows[track_id],mappings)
+            if scan.get('mode')=='cli':
+                if stamp(path)!=checked[track_id]['file_stamp']:
+                    raise Conflict('Original audio changed since the OneTagger review. Enrich the selection again.')
+                continue
             tags,file_stamp,_=reads.read(path)
             tags={f:v for f,v in tags.items() if f in fields}
             if file_stamp!=checked[track_id]['file_stamp'] or tags!=checked[track_id]['tags']:
@@ -267,6 +529,8 @@ def register(owner,unlocked):
             current_row=db.execute('SELECT value FROM settings WHERE name=?',('onetagger:'+identity,)).fetchone()
             current=json.loads(current_row[0])
             if current['scan_generation']!=scan['generation']:raise Conflict('A newer rescan replaced this review')
+            if current['scan']['review_revision']!=scan['review_revision']:
+                raise Conflict('Tag review changed. Rescan and review the selection again.')
             live_maps=db.execute('SELECT value FROM settings WHERE name=?',('audio_paths:'+snapshot['scope_key'],)).fetchone()
             if signature(json.loads(live_maps[0]) if live_maps else [])!=manifest['mapping_revision']:raise Conflict('Audio folders changed. Create a new selection.')
             for track_id,field in pairs:
@@ -276,7 +540,8 @@ def register(owner,unlocked):
                 report_origin={}
                 if scan.get('report'):
                     report_origin={'report':scan['report'],'attempts':checked[track_id]['report']['attempts']}
-                origin=encoded({**report_origin,'provider':'OneTagger bridge','selection_id':identity,'review_revision':scan['review_revision'],'scanned_at':scan['created'],'reviewed_at':now()})
+                source='OneTagger CLI' if scan.get('mode')=='cli' else 'OneTagger bridge'
+                origin=encoded({**report_origin,'provider':source,'selection_id':identity,'review_revision':scan['review_revision'],'scanned_at':scan['created'],'reviewed_at':now()})
                 db.execute('INSERT INTO override_history VALUES (?,?,?,?,?,?,?)',(uuid4().hex,snapshot['scope_key'],track_id,field,old['value'] if old else None,encoded(value),now()))
                 db.execute('INSERT OR REPLACE INTO overrides VALUES (?,?,?,?,?,?,?)',(snapshot['scope_key'],track_id,field,encoded(value),encoded(baseline),origin,now()))
             # If files changed while staging, roll back values, history and revisions.
@@ -286,5 +551,8 @@ def register(owner,unlocked):
                     raise Conflict('Audio tags changed while staging the review. Rescan before staging them.')
             stamp_value=revision(db,snapshot['scope_key'])
         return jsonify(staged=len(pairs),edit_revision=stamp_value,audio_files_modified=False,recorded_references_modified=False)
+
+    from onetagger_write_routes import register_writeback
+    register_writeback(owner,store,record,context,path_for,body,copy_path,cli_gate)
 
 

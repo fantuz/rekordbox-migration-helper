@@ -22,6 +22,50 @@ def add_tags(path):
     original=path.read_bytes();path.write_bytes(original[:4]+struct.pack('<I',len(original)-8+len(chunk))+original[8:]+chunk)
 
 
+def check_cli_controls(page,base,snapshot,identity):
+    from playwright.sync_api import expect
+
+    choices=page.request.get(base+'/api/onetagger?snapshot='+snapshot).json()
+    choices['cli']={'available':True,'providers':[{'id':'musicbrainz','label':'MusicBrainz'},
+                                               {'id':'itunes','label':'iTunes'}],
+                    'max_tracks':100,'max_bytes':16*1024**3}
+    selection='/api/onetagger/'+identity
+    review=page.request.get(base+selection+'/review').json()
+    review['scan']['mode']='cli'
+    generation=review['scan']['generation']
+    copy=selection+'/copy/'+generation+'/0'
+    review['scan']['rows'][0]['download']=copy
+    job='e'*32
+    submitted=[]
+
+    def start(route):
+        submitted.append(route.request.post_data_json)
+        route.fulfill(json={'id':identity,'job':job})
+
+    routes={'**/api/onetagger?*':lambda route:route.fulfill(json=choices),
+            '**'+selection+'/enrich':start,
+            '**/api/tasks/'+job:lambda route:route.fulfill(json={'status':'complete','result':{'id':identity}}),
+            '**'+selection+'/review':lambda route:route.fulfill(json=review)}
+    for pattern,handler in routes.items():page.route(pattern,handler)
+    try:
+        page.evaluate('()=>OneTaggerBridge.load()')
+        expect(page.locator('#onetagger-cli-controls')).to_be_visible()
+        run=page.locator('#onetagger-run');consent=page.locator('#onetagger-consent')
+        expect(run).to_be_disabled()
+        consent.check();expect(run).to_be_enabled()
+        page.select_option('#onetagger-provider','itunes')
+        expect(consent).not_to_be_checked();expect(run).to_be_disabled()
+        consent.check()
+        run.click()
+        expect(page.locator('#onetagger-report-summary h4')).to_have_text('OneTagger CLI report')
+        expect(page.locator('#onetagger-review').get_by_role('link',name='Download tagged copy',exact=False)).to_have_attribute('href',copy)
+        expect(consent).not_to_be_checked()
+        expect(page.locator('#onetagger-stage')).to_be_disabled()
+        assert submitted==[{'provider':'itunes','overwrite':False,'acknowledged':True}],submitted
+    finally:
+        for pattern,handler in routes.items():page.unroute(pattern,handler)
+
+
 def check_onetagger_ui(browser,base,store,root,output):
     folder=root/'onetagger-synthetic';folder.mkdir();audio=folder/'100%20 Synthetic.wav'
     with wave.open(str(audio),'wb') as stream:
@@ -40,7 +84,7 @@ def check_onetagger_ui(browser,base,store,root,output):
         assert page.locator('#view-onetagger').is_visible() and page.locator('#view-musicbrainz').is_hidden()
         assert page.locator('#view-musicbrainz #onetagger-bridge').count()==0
         assert page.locator('.nav[data-view="onetagger"]').get_attribute('aria-current')=='page'
-        assert page.locator('#page-title').inner_text()=='OneTagger bridge'
+        assert page.locator('#page-title').inner_text()=='OneTagger enrichment'
         # The landing map and direct links reach the same independent view.
         page.locator('.nav[data-view="start"]').click()
         page.locator('#view-start [data-view="onetagger"]').click()
@@ -100,6 +144,7 @@ def check_onetagger_ui(browser,base,store,root,output):
         assert edits['genre']['value']=='Techno';assert store.snapshot(sid)==before
         assert json.loads(edits['genre']['origin'])['report']['run_id']==report['run_id']
         assert audio.read_bytes()==retagged;assert not errors,errors
+        check_cli_controls(page,base,sid,identity)
         # Selection IDs read from the DOM stay a single URL component, even
         # if a compromised response supplies quotes, markup or separators.
         hostile='"><img src=x onerror="window.bridgeInjected=true">/../other'
@@ -119,6 +164,6 @@ def check_onetagger_ui(browser,base,store,root,output):
         return {'sidebar_enrich_entry':True,'standalone_view':True,'map_and_deep_link':True,'navigation_preserves_selection':True,'own_audio_folders':True,
                 'm3u_roundtrip':True,'original_references_preserved':True,'tag_rescan':True,'results_json_review':True,'results_workflow':results,
                 'explicit_field_selection':True,'snapshot_unchanged':True,'no_audio_writes':True,
-                'metadata_rendered_as_text':True,'selection_urls_encoded':True,'no_page_errors':True}
+                'metadata_rendered_as_text':True,'selection_urls_encoded':True,'cli_consent_and_review_controls':True,'no_page_errors':True}
     finally:context.close()
 
