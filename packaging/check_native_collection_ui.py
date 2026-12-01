@@ -68,7 +68,7 @@ def check_duplicate_advice_ui(browser, base, store):
         expect(mode.locator('option[value=path]')).to_have_text('Same recorded path · 2')
         expect(mode.locator('option[value=metadata]')).to_have_text('Same artist and title · 5')
         assert len(facets) == 1
-        presets = form.locator('.native-duplicate-presets')
+        presets = review.locator('.native-duplicate-presets')
         expect(presets.locator('button')).to_have_count(4)
         expect(presets.locator('[data-native-preset=stale_path] [data-native-preset-count]')).to_have_text('1')
         expect(presets.locator('[data-native-preset=relative_path]')).to_have_attribute(

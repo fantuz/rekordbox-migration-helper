@@ -147,7 +147,7 @@ window.NativeCollection=(()=>{
     const tier=confidenceTiers[row.confidence_tier];
     return tier?'<span class="native-confidence-label" title="'+esc(confidenceReason(row))+'">'+text(tier[0])+'</span>':'—';
   }
-  async function paintFacetCounts(select,scope,sidecars,customRoots,reviewStatus){
+  async function paintFacetCounts(select,presets,scope,sidecars,customRoots,reviewStatus){
     const key=JSON.stringify([scope,sidecars,customRoots]);
     if(facetRequest?.key!==key || facetRequest.expires<=Date.now()){
       const pending={key,scope,sidecars,expires:Infinity};
@@ -172,7 +172,7 @@ window.NativeCollection=(()=>{
       const option=select.querySelector('option[value="'+basis+'"]');
       if(option && Number.isInteger(counts[basis]))option.textContent=I18n.t(label)+' · '+num(counts[basis]);
     }
-    for(const button of select.form.querySelectorAll('[data-native-preset]')){
+    for(const button of presets.querySelectorAll('[data-native-preset]')){
       const count=result?.preset_counts?.[button.dataset.nativePreset]?.[reviewStatus];
       button.querySelector('[data-native-preset-count]').textContent=Number.isInteger(count)?num(count):'—';
     }
@@ -317,6 +317,14 @@ window.NativeCollection=(()=>{
     }).join('');
     const references=result.reference_count?' · '+num(result.reference_count)+' '+text(result.reference_count===1?'Recorded path link':'Recorded path links'):'';
     return `
+      <div class="native-review-shortcuts">
+        ${presetChips(values)}
+        <p class="subtle native-review-preset-note">${text('Presets replace the other review filters. Counts cover the loaded snapshot and selected review status.')}</p>
+        <div class="native-metadata-filters">${MetadataFlags.controls(result.flag_counts,values.flag)}</div>
+        ${values.basis==='metadata'?'<p class="subtle native-metadata-basis">'+
+          text('Same artist and title needs meaningful saved values in both fields. Blank and placeholder values are skipped.')+
+          ' <button type="button" class="text-button" data-review-missing-artists>'+text('Review missing artists in DJ Insights')+'</button></p>':''}
+      </div>
       <div class="review-workspace native-review-workspace">
         <article class="wide-card review-candidates">
           <h2>${text('Captured duplicate candidates')}</h2>
@@ -334,15 +342,9 @@ window.NativeCollection=(()=>{
               ${values.basis==='relative_path'?rootEditor(result.custom_roots||[]):''}
             </details>
             <div class="native-quick-filters">
-              ${presetChips(values)}
-              <p class="subtle native-review-preset-note">${text('Presets replace the other review filters. Counts cover the loaded snapshot and selected review status.')}</p>
               ${countChips(result.record_counts,values)}
-              <div class="native-metadata-filters">${MetadataFlags.controls(result.flag_counts,values.flag)}</div>
             </div>
           </form>
-          ${values.basis==='metadata'?'<p class="subtle native-metadata-basis">'+
-            text('Same artist and title needs meaningful saved values in both fields. Blank and placeholder values are skipped.')+
-            ' <button type="button" class="text-button" data-review-missing-artists>'+text('Review missing artists in DJ Insights')+'</button></p>':''}
           <p class="native-result-count">${num(result.groups)} ${text('candidate groups')} · ${num(result.tracks)} ${text('tracks')}${references}</p>
           <div class="native-table">
             <table data-sort-scope="server"><thead><tr>
@@ -408,9 +410,10 @@ window.NativeCollection=(()=>{
     }
     const form=panel.querySelector('form'),fields=form.elements;
     fields.mode.title=I18n.t('Same recorded path is used first. Workbench remembers your choice in this tab. Counts cover the selected collection before review filters.');
-    const refreshCounts=()=>paintFacetCounts(fields.mode,scope,params.hide_metadata_sidecars,r.custom_roots||[],fields.review_status.value);
+    const presets=panel.querySelector('.native-duplicate-presets');
+    const refreshCounts=()=>paintFacetCounts(fields.mode,presets,scope,params.hide_metadata_sidecars,r.custom_roots||[],fields.review_status.value);
     fields.review_status.onchange=()=>{void refreshCounts();};
-    form.querySelectorAll('[data-native-preset]').forEach(button=>button.onclick=wrap(async event=>{
+    presets.querySelectorAll('[data-native-preset]').forEach(button=>button.onclick=wrap(async event=>{
       const [, , filters]=duplicatePresets[button.dataset.nativePreset];
       staleScope=null;
       Object.assign(values,presetFilters,filters,{review_status:fields.review_status.value,offset:0});
