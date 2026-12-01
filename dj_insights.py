@@ -96,10 +96,12 @@ class InsightIndex:
         self.reference=saved_date(snapshot.get('captured')) or saved_date(snapshot.get('source_captured'))
         self.info={k:snapshot.get(k) for k in ('id','label','captured','source_kind')}
         identities=set();families={};initials={}
+        from track_flags import metadata_gaps
         for source in snapshot.get('tracks',[]):
             t={k:source.get(k) for k in TRACK_FIELDS};t['id']=str(t['id'])
             t.update(cloud_analysis.classify(source,cloud_context))
             t['_metadata_sidecar']=metadata_sidecars.is_sidecar(source)
+            t['_metadata_gaps']=tuple(metadata_gaps(source))
             if t['id'] in identities:raise ValueError('Snapshot track IDs are not unique')
             identities.add(t['id'])
             for field in ('title','artist','album','genre','format','tonality'):t[field]=str(t.get(field) or '')
@@ -294,7 +296,8 @@ def public_track(t,reason=''):
     from track_flags import flags
     return {k:t.get(k) for k in TRACK_FIELDS}|{'family':t['family'],'preparation':t['preparation'],'plays':t['plays'],
                                             'evidence_last_date':t['_evidence_last'].isoformat() if t['_evidence_last'] else None,
-                                            'evidence_date_after_snapshot':t['evidence_date_after_snapshot'],'reason':reason,'flags':flags(t),
+                                            'evidence_date_after_snapshot':t['evidence_date_after_snapshot'],'reason':reason,
+                                            'flags':flags(t,gaps=t['_metadata_gaps']),
                                             'providers':t['providers'],'provider_checked':t['provider_checked']}
 
 
@@ -359,9 +362,15 @@ def ranking(index,args,all_rows=False,limit=50,*,compact=False):
                 'last_used':lambda t:known(t) and t['plays']>0 and t['_evidence_last'] is not None and not t['evidence_date_after_snapshot'],
                 'preparation':lambda t:t['analysed'] is False or t['preparation'] in ('auto','none'),
                 'random':lambda t:True,'all':lambda t:True}
-    selected=[t for t in rows if predicates[mode](t)]
-    quality_counts={key:sum(key in flags(t) for t in selected) for key in FLAGS}
-    if quality:selected=[t for t in selected if quality in flags(t)]
+    selected=[];quality_counts=dict.fromkeys(FLAGS,0)
+    for t in rows:
+        if not predicates[mode](t):
+            continue
+        track_quality=flags(t,gaps=t['_metadata_gaps'])
+        for key in track_quality:
+            quality_counts[key]+=1
+        if not quality or quality in track_quality:
+            selected.append(t)
     eligible=len(selected)
     if mode=='random':
         random_key=lambda t:sha256((seed+'\0'+t['id']).encode()).digest()

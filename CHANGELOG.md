@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.3.16 — 2026-12-01
+
+- Open common captured duplicate searches with one click. The presets count matching results across the saved collection and follow the selected review status.
+- Find missing artists, missing albums and placeholder metadata in DJ Insights. Open the selected snapshot in MusicBrainz or OneTagger for review. Same artist and title matching requires a meaningful saved value in both fields.
+- Retry Playwright dependencies against Ubuntu’s signed archive when the Azure mirror fails. Let WebKit finish a background request before reloading in the delivery test.
+- Includes the 1.3.15 improvements to duplicate path and size comparisons, saved analysis folder evidence, and advisory keeper scores.
+
 ## 1.3.15 — 2026-12-01
 
 - Compare advisory keeper scores in captured Duplicate review. Saved manual cues take priority, and each card shows the score inputs, playlist memberships and recent file evidence.

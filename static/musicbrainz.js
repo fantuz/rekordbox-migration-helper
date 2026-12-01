@@ -33,7 +33,7 @@ function musicBrainzSourceButtons(){
   snapshot.disabled=pending || snapshot.options.length<2;
   $('#musicbrainz-prepare').disabled=pending || !source;
   $('#lab-pilot-enabled').disabled=pending || musicBrainzFeatureWrite || musicBrainzInfo?.musicbrainz_forced_off || !source;
-  $('#musicbrainz-source-note').hidden=pending || Boolean(musicBrainzContext.sources.length);
+  $('#musicbrainz-source-note').hidden=pending || Boolean(source);
   const region=library.closest('.musicbrainz-source');
   region.setAttribute('aria-busy',String(pending));
   musicBrainzIndicator($('#musicbrainz-source-note'),'musicbrainz-source-reading',pending,musicBrainzPreparing?'Working':'Loading');
@@ -98,7 +98,7 @@ async function musicBrainzTargetOptions(){
   }
   labPilotButtons();
 }
-async function loadMusicBrainz(sync=false){
+async function loadMusicBrainz(sync=false,requestedSnapshot=''){
   const revision=++musicBrainzRevision;
   musicBrainzSourceRead=true;musicBrainzSourceButtons();
   try{
@@ -111,9 +111,12 @@ async function loadMusicBrainz(sync=false){
     labSelect('#musicbrainz-library',context.sources,s=>s.label);
     const shared=window.Journeys?.context?.();
     const sharedScope=info.snapshots.find(s=>s.id===shared?.snapshot)?.scope_key||shared?.source;
-    const source=context.sources.find(s=>sync&&s.id===sharedScope)||context.sources.find(s=>s.id===oldSource)||context.sources.find(s=>s.id===sharedScope)||context.sources.find(s=>s.kind==='workspace')||context.sources[0];
+    const requestedScope=context.snapshots.find(s=>s.id===requestedSnapshot)?.scope_key;
+    const source=requestedSnapshot
+      ? context.sources.find(s=>s.id===requestedScope)
+      : context.sources.find(s=>sync&&s.id===sharedScope)||context.sources.find(s=>s.id===oldSource)||context.sources.find(s=>s.id===sharedScope)||context.sources.find(s=>s.kind==='workspace')||context.sources[0];
     $('#musicbrainz-library').value=source?.id||'';
-    musicBrainzSelectPrepared();
+    musicBrainzSelectPrepared(requestedSnapshot);
     if(previousSnapshot && (previousSource!==$('#musicbrainz-library').value || previousSnapshot!==musicBrainzSnapshot()))
       musicBrainzSelectionChanged();
     if(!musicBrainzFeatureWrite)$('#lab-pilot-enabled').checked=info.musicbrainz_enabled;
@@ -127,9 +130,9 @@ async function loadMusicBrainz(sync=false){
   if(labBatch && revision===musicBrainzRevision && !labPilotResultRead)
     await labLoadPilot(labPilotPaintedBatch!==labBatch);
 }
-function musicBrainzSelectPrepared(){
+function musicBrainzSelectPrepared(requestedSnapshot=''){
   const choices=musicBrainzContext.snapshots.filter(s=>s.scope_key===$('#musicbrainz-library').value);
-  const old=musicBrainzSnapshot() || window.BrowseState?.value('musicbrainz-snapshot');
+  const old=requestedSnapshot || musicBrainzSnapshot() || window.BrowseState?.value('musicbrainz-snapshot');
   labSelect('#musicbrainz-snapshot',choices,s=>s.label+' · '+snapshotMoment(s.created));
   $('#musicbrainz-snapshot').value=choices.some(s=>s.id===old)?old:choices[0]?.id||'';
 }

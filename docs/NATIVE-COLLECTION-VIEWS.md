@@ -110,6 +110,19 @@ checkout. Repository tests and browser fixtures use invented records only. Do no
 commit private databases, extracted metadata, download links or personal screenshots.
 
 
+### Captured duplicate review presets
+
+Choose a preset to compare relative paths across roots, conflicting saved sizes,
+same-path entries with a missing artist, or rekordbox USB path evidence. Each
+chip counts results in the saved collection under the current review status and
+sidecar preference. Choosing a preset clears the other review filters. Path and
+size evidence describe saved library records.
+
+**Same artist and title** requires meaningful saved values in both fields.
+Blank or placeholder tags leave a record out of this mode. **Review missing
+artists in DJ Insights** opens the metadata list for the same collection. If
+the capture has no saved snapshot, choose **Save snapshot** in DJ Insights.
+
 ### File health in duplicate review
 
 The comparison pane includes cached local file evidence: **Playable**, **Missing**, **Inaccessible** and **Unverified**, with a summary and optional filter. Use **Refresh file evidence** when a removable drive has been connected or a path has been repaired. A status is about reachability on this computer, not about whether recordings are equivalent. Inaccessible and unverified records should be investigated rather than discarded; even a file reported missing may still exist elsewhere or on another computer. This feature neither deletes files nor changes the saved keep-separate/candidate review decision.

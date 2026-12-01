@@ -52,6 +52,10 @@ class DuplicateConfidenceTests(unittest.TestCase):
         self.assertEqual(tier(first, {**second, 'duration': 0}), 'limited')
         self.assertEqual(tier(first, {**second, 'artist': '  '}), 'limited')
         self.assertEqual(tier(first, {**second, 'title': 'Track A (Another Mix)'}), 'limited')
+        self.assertEqual(tier({**first, 'artist': 'UNKNOWN ARTIST'},
+                              {**second, 'artist': 'unknown artist'}), 'limited')
+        self.assertEqual(tier({**first, 'title': 'Unknown Title'},
+                              {**second, 'title': 'unknown title'}), 'limited')
 
     def test_known_conflicts_override_agreement_even_with_unknown_members(self):
         first = {'current_path': '/Music/Track A.wav', 'size': 300, 'duration': 298,

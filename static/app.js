@@ -435,7 +435,7 @@ async function saveDecision(action) {
   session=result.session;renderSession();await loadPairs();await selectPair(selected.id);
   notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
-function showView(view,{nearbyTrack,stalePaths,refreshJourneys=true,refreshWorkspace=true}={}) {
+function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true}={}) {
   const reads=[];
   const read=promise=>{if(promise)reads.push(promise);};
   if(view!=='bubbles' && !$('#view-bubbles').hidden)suspendBubbleExplorer();
@@ -457,14 +457,14 @@ function showView(view,{nearbyTrack,stalePaths,refreshJourneys=true,refreshWorks
   if (view==="analyzer") read(loadAnalyzer());
   if (view==="storage") read(loadStorageInfo());
   if (view==="quick") read(loadQuickExports());
-  if(view==='musicbrainz')read(loadMusicBrainz());
-  if(view==='onetagger')read(window.OneTaggerBridge?.load());
+  if(view==='musicbrainz')read(loadMusicBrainz(Boolean(enrichmentSnapshot),enrichmentSnapshot));
+  if(view==='onetagger')read(window.OneTaggerBridge?.load(enrichmentSnapshot));
   if(view==='dropbox')read(window.DropboxConnector?.load());
   if(view==='google-drive')read(window.GoogleDriveConnector?.load());
   if(view==='cloud-connect')read(window.CloudConnections?.load());
   if (view==="lab") read(loadLab());
   if (view==="history") read(loadHistory());
-  if (view==="insights") read(loadDJInsights());
+  if (view==="insights") read(loadDJInsights(metadataGap));
   if (view==="bubbles") loadBubbleExplorer().catch(notifyError);
   if (view==="tonality") read(loadTonalityInsights(nearbyTrack));
   if (view==="docs" && typeof loadDocumentation==='function') loadDocumentation().catch(notifyError);

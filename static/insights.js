@@ -24,7 +24,7 @@ function insightFilterMarkup(prefix){
   const tone=field('tone','Saved tonality',select([['','All keys / unknown']]));
   const tempo=field('bpm-min','Minimum BPM',number(' step="any"'))+field('bpm-max','Maximum BPM',number(' step="any"'));
   const actions='<div class="insight-filter-actions"><button type="submit" class="button">'+I18n.html('Apply filters')+'</button><button type="button" class="text-button" id="'+prefix+'-filter-reset">'+I18n.html('Reset')+'</button></div>';
-  const common=(prefix==='dj'?field('perspective','Perspective',select(modes))+field('quality','Metadata flags',select([['','All records'],['zero_duration','Zero duration'],['zero_size','Zero recorded size']])):'')+
+  const common=(prefix==='dj'?field('perspective','Perspective',select(modes))+field('quality','Metadata flags',select(MetadataFlags.options())):'')+
     field('basis','Usage evidence',select([['saved','Saved play count'],['history','Captured history entries'],['sessions','Distinct captured sessions']]))+
     field('family','Genre family',select([['','All families']]))+
     field('genre','Saved genre tag',select([['','All saved tags']]))+
@@ -169,7 +169,19 @@ async function insightSnapshotOptions(prefix,{restore=true}={}){
     $('#bubble-genre-rules').innerHTML='<dl>'+options.genre_rules.families.map(r=>'<dt>'+esc(r.family)+'</dt><dd>'+esc(r.aliases.join(', '))+'</dd>').join('')+'</dl><p class="subtle">'+esc(options.genre_rules.fallback)+'</p>';
   }
 }
-async function loadDJInsights(){if(await insightSource('dj')!==false)await loadDJData();}
+async function loadDJInsights(metadataGap){
+  if(await insightSource('dj')===false)return;
+  if(metadataGap){
+    if($('#view-insights').hidden)return;
+    $('#dj-filter-form').reset();
+    $('#dj-perspective').value='all';
+    $('#dj-quality').value=metadataGap;
+    insightBasisControls('dj');
+    insightState.dj.offset=0;
+    BrowseState.remember();
+  }
+  await loadDJData();
+}
 async function prepareBubbleSource(read){
   const state=insightState.bubble,revision=++state.revision;
   // A new source selection supersedes an earlier collection list or options read.
@@ -339,6 +351,7 @@ async function loadDJData(reveal){
     $('#dj-quality-quick').querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async()=>{
       $('#dj-quality').value=button.dataset.metadataFlag;BrowseState.set('dj-quality',button.dataset.metadataFlag);await applyInsightFilters('dj');
     }));
+    MetadataFlags.showEnrichment($('#dj-quality-quick'),args.snapshot,r.quality);
     $('#dj-result-title').textContent=insightModes[r.perspective] || r.title;$('#dj-evidence').textContent=insightEvidence(r.context);
     CloudAnalysis.paint($('#dj-provider'),r.context.provider_counts);
     $('#dj-summary').innerHTML=insightCards(r.result_stats);$('#dj-tempo-stats').innerHTML=insightTempoLine(r.result_stats);

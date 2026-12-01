@@ -7,9 +7,7 @@ ubuntu_archive=https://archive.ubuntu.com/ubuntu
 ubuntu_security=https://security.ubuntu.com/ubuntu
 ubuntu_azure_mirror=https://azure.archive.ubuntu.com/ubuntu
 
-# Hosted Azure runners can time out on the public archive endpoints. Select
-# the Azure mirror only when it serves every required index. APT verifies
-# their signatures and expiry using the runner's Ubuntu archive keyring.
+# Callers handling package download failures can choose either signed mirror explicitly.
 azure_indexes_available() {
   local suite
   for suite in noble noble-updates noble-security; do
@@ -17,10 +15,20 @@ azure_indexes_available() {
       "$ubuntu_azure_mirror/dists/$suite/InRelease" >/dev/null || return 1
   done
 }
-if azure_indexes_available; then
-  ubuntu_archive=$ubuntu_azure_mirror
-  ubuntu_security=$ubuntu_azure_mirror
+
+mirror=${1:-auto}
+if [[ $mirror == auto ]]; then
+  mirror=archive
+  if azure_indexes_available; then mirror=azure; fi
 fi
+case $mirror in
+  azure)
+    ubuntu_archive=$ubuntu_azure_mirror
+    ubuntu_security=$ubuntu_azure_mirror
+    ;;
+  archive) ;;
+  *) printf 'Unknown Ubuntu mirror: %s\n' "$1" >&2; exit 2 ;;
+esac
 printf 'Ubuntu package indexes: %s and %s\n' "$ubuntu_archive" "$ubuntu_security"
 
 sudo tee /etc/apt/workbench-noble.sources >/dev/null <<SOURCES
@@ -42,6 +50,7 @@ sudo mkdir -p /etc/apt/workbench-sourceparts
 sudo tee /etc/apt/apt.conf.d/99workbench-sources >/dev/null <<'CONFIG'
 Dir::Etc::sourcelist "/etc/apt/workbench-noble.sources";
 Dir::Etc::sourceparts "/etc/apt/workbench-sourceparts";
-Acquire::Retries "3";
+Acquire::Retries "2";
+Acquire::https::Timeout "20";
 APT::Update::Error-Mode "any";
 CONFIG

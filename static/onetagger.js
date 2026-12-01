@@ -2,7 +2,7 @@
 window.OneTaggerBridge=(()=>{
   const $=id=>document.getElementById('onetagger-'+id),t=(key,params)=>I18n.t(key,params);
   let snapshot='',selection='',offset=0,total=0,rows=[],scan=null,sequence=0,reviewSequence=0,busy=false,languageRefresh=false,reviewStale=false;
-  let cli=null,cliPath='',savedSelections=[],writeback=null,contextKey=null,contextRefresh=false;
+  let cli=null,cliPath='',savedSelections=[],writeback=null,contextKey=null,contextRefresh=false,pendingSnapshot='';
   let loadingTracks=false,loadingReview=false;
   const selected=new Set();
   const post=(path,body)=>api('/api/onetagger'+path,{method:'POST',body:JSON.stringify(body)});
@@ -238,16 +238,18 @@ window.OneTaggerBridge=(()=>{
     selection='';$('selections').value='';resetConsent();clearReview();selectionLinks();
     showMissingSelection();
   }
-  async function load(){
+  async function load(requestedSnapshot=''){
     const revision=++sequence,context=window.Journeys?.context(),key=collectionKey(context),focus=document.activeElement;
     const changed=contextKey!==null && contextKey!==key;
     const saved=window.BrowseState?.value('onetagger-snapshot');
     const remembered=$('snapshot').value || snapshot || (/^[0-9a-f]{32}$/.test(saved)?saved:'');
-    const chosen=(changed?'':remembered) || context?.snapshot || '';
+    const chosen=requestedSnapshot || (changed?'':remembered) || context?.snapshot || '';
     const search=$('search'),limit=search.maxLength;
     const q=Array.from(search.value.trim()).slice(0,limit).join('');
     if(search.value.trim()!==q)search.value=q;
-    const params=new URLSearchParams({snapshot:chosen,scope:context?.scope_key || '',q,offset:String(changed?0:offset)});
+    const exact=Boolean(requestedSnapshot);
+    const params=new URLSearchParams({snapshot:chosen,scope:exact?'':(context?.scope_key || ''),q,
+      offset:String(changed || (exact && requestedSnapshot!==snapshot)?0:offset)});
     loadingTracks=true;controls();$('source-state').hidden=true;
     let missing='';
     try{
@@ -315,8 +317,10 @@ window.OneTaggerBridge=(()=>{
     }finally{
       busy=false;controls();restoreFocus(focus);
       if(languageRefresh || contextRefresh){
+        const requestedSnapshot=pendingSnapshot;
         languageRefresh=contextRefresh=false;
-        await load();await review();
+        pendingSnapshot='';
+        await load(requestedSnapshot);await review();
       }
     }
   }
@@ -414,14 +418,14 @@ window.OneTaggerBridge=(()=>{
   window.addEventListener('workbench-language',()=>{if(!$('bridge').closest('.view').hidden){if(busy)languageRefresh=true;else void load().then(review).catch(error=>notify(error.message,true));}});
   window.addEventListener('workbench-context',event=>{
     if($('bridge').closest('.view').hidden || collectionKey(event.detail)===contextKey)return;
-    if(busy)contextRefresh=true;
+    if(busy){contextRefresh=true;pendingSnapshot='';}
     else void load().catch(error=>notify(error.message,true));
   });
   window.addEventListener('workbench-audio-paths',()=>{resetConsent();clearReview();});
   controls();
-  return {load:async()=>{
-    if(busy){contextRefresh=true;return;}
-    await load();
+  return {load:async requestedSnapshot=>{
+    if(busy){contextRefresh=true;pendingSnapshot=requestedSnapshot || '';return;}
+    await load(requestedSnapshot);
   }};
 })();
 

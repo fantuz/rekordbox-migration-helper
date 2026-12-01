@@ -15,4 +15,5 @@ def select_collection(page, selector, value):
     node.select_option(value)
     group = node.locator('xpath=ancestor::details[1]')
     if group.count() and group.get_attribute('open') is not None:
-        node.press('Escape')
+        # Selecting a collection can replace the select before Escape is delivered.
+        group.locator(':scope > summary').press('Escape')

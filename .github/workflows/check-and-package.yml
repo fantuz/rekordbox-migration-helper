@@ -335,13 +335,25 @@ jobs:
           python-version: '3.13'
           cache: pip
       - run: python -m pip install -r requirements.txt -r requirements-test.txt -r requirements-browser.txt
-      - name: Configure the signed Ubuntu package indexes
-        run: bash .github/scripts/configure-noble-apt.sh
-      - run: python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Install browser dependencies from signed Ubuntu archives
+        env:
+          WORKBENCH_TEST_BROWSER: ${{ matrix.browser }}
+        run: |
+          bash .github/scripts/configure-noble-apt.sh azure
+          if ! python -m playwright install-deps "$WORKBENCH_TEST_BROWSER"; then
+            echo 'Retrying browser dependencies against the official Ubuntu archive.'
+            bash .github/scripts/configure-noble-apt.sh archive
+            python -m playwright install-deps "$WORKBENCH_TEST_BROWSER"
+          fi
+      - name: Install the Playwright browser
+        env:
+          WORKBENCH_TEST_BROWSER: ${{ matrix.browser }}
+        run: python -m playwright install "$WORKBENCH_TEST_BROWSER"
       - name: Check the desktop UI, languages and cloud connections
+        id: browser_checks
         run: bash .github/scripts/check-browser-suites.sh ${{ matrix.browser }} ci-output/languages
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
+        if: ${{ !cancelled() && (steps.browser_checks.outcome == 'success' || hashFiles('ci-output/languages/**') != '') }}
         with:
           name: language-validation-${{ matrix.browser }}-attempt-${{ github.run_attempt }}
           path: ci-output/languages/

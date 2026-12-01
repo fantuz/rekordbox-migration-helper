@@ -68,6 +68,12 @@ def check_duplicate_advice_ui(browser, base, store):
         expect(mode.locator('option[value=path]')).to_have_text('Same recorded path · 2')
         expect(mode.locator('option[value=metadata]')).to_have_text('Same artist and title · 5')
         assert len(facets) == 1
+        presets = review.locator('.native-duplicate-presets')
+        expect(presets.locator('button')).to_have_count(4)
+        expect(presets.locator('[data-native-preset=stale_path] [data-native-preset-count]')).to_have_text('1')
+        expect(presets.locator('[data-native-preset=relative_path]')).to_have_attribute(
+            'title', 'Group records with the same relative folder and filename under at least two recorded roots.'
+        )
         mode.select_option('metadata')
         with page.expect_response(lambda response: duplicate_response(response, basis='metadata')):
             form.get_by_role('button', name='Apply', exact=True).click()
@@ -108,12 +114,32 @@ def check_duplicate_advice_ui(browser, base, store):
         expect(rows.locator('td.native-confidence')).to_be_hidden()
         expect(rows.locator('.native-confidence-inline')).to_have_text('Conflicting evidence', use_inner_text=True)
         expect(rows.locator('.native-confidence-inline')).to_be_visible()
+        expect(presets).to_be_visible()
+        assert presets.locator('button').evaluate_all('nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1)')
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
         page.set_viewport_size({'width': 1715, 'height': 1000})
         page.reload(wait_until='networkidle')
         expect(mode).to_have_value('metadata')
         expect(rows).to_have_count(5)
+        expect(review.locator('[data-review-missing-artists]')).to_be_visible()
+        if not advanced.evaluate('node=>node.open'):
+            advanced.locator('summary').click()
+        status = form.locator('select[name=review_status]')
+        status.select_option('candidate')
+        expect(presets.locator('[data-native-preset-count]')).to_have_text(['0'] * 4)
+        for preset, expected in (
+            ('relative_path', {'basis': 'relative_path', 'min_roots': '2'}),
+            ('stale_path', {'basis': 'stale_path', 'criterion': 'size_differs'}),
+            ('missing_artist', {'basis': 'path', 'flag': 'missing_artist'}),
+            ('usb_export', {'basis': 'usb_export'}),
+        ):
+            chip = presets.locator(f'[data-native-preset={preset}]')
+            with page.expect_response(lambda response: duplicate_response(response, review_status='candidate', **expected)):
+                chip.click()
+            expect(chip).to_have_attribute('aria-pressed', 'true')
+            expect(status).to_have_value('candidate')
+            expect(rows).to_have_count(0)
     finally:
         context.close()
 
