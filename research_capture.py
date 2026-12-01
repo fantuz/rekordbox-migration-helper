@@ -20,7 +20,7 @@ def open_capture(path):
     return mutable_copy(path)
 
 
-def capture_private_database(db,scope_key,*,base_snapshot=None):
+def capture_private_database(db,scope_key,*,base_snapshot=None,analysis_folder_bytes=None):
     """Extend a detached database snapshot, reusing its basic metadata when supplied."""
     tables={r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
     columns={t:{c[1] for c in db.execute('PRAGMA table_info("'+t.replace('"','""')+'")')} for t in tables}
@@ -78,7 +78,21 @@ def capture_private_database(db,scope_key,*,base_snapshot=None):
     snapshot['smart_rule_lookups']={'keys':{str(r['ID']):r['ScaleName'] for r in rows('djmdKey',('ID','ScaleName'))},
                                   'mytags':{str(r['ID']):{'name':r['Name'],'parent_id':r['ParentID']} for r in rows('djmdMyTag',('ID','Name','ParentID'))}}
     references=[t['analysis_path'] for t in snapshot['tracks'] if t.get('analysis_path')]
-    references.extend(r['Path'] for r in rows('contentFile',('Path',)) if r['Path'])
+    if analysis_folder_bytes is None:
+        references.extend(r['Path'] for r in rows('contentFile',('Path',)) if r['Path'])
+    else:
+        from duplicate_analysis import analysis_folder_key
+        recorded = {track['id']: analysis_folder_key(track.get('analysis_path')) for track in snapshot['tracks']}
+        uncertain = set()
+        for item in rows('contentFile', ('ContentID', 'Path')):
+            if not item['Path']:
+                continue
+            references.append(item['Path'])
+            folder = analysis_folder_key(item['Path'])
+            if folder in analysis_folder_bytes and recorded.get(str(item['ContentID'])) != folder:
+                uncertain.add(folder)
+        snapshot.update(analysis_folder_bytes=analysis_folder_bytes,
+                        analysis_shared_or_unknown_folders=sorted(uncertain))
     snapshot.update(schema=1,scope_key=scope_key,asset_references=references,
                     capabilities={'cue_positions':{'ContentID','Kind','InMsec'}<=columns.get('djmdCue',set()),
                                   'playlist_order':{'ContentID','PlaylistID','TrackNo'}<=columns.get('djmdSongPlaylist',set()),

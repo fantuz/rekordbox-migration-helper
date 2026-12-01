@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from analyzer import analyze_folder, snapshot_database
+from analyzer import analyze_folder, footprint, snapshot_database
 from metadata_export import capture_database
 
 
@@ -44,9 +44,22 @@ class AnalyzerTests(unittest.TestCase):
             schema(db);add_track(db);add_track(db,"b");add_track(db,"retired",1)
             db.executemany("INSERT INTO djmdCue VALUES (?,?,?,0)",[("1","a","CUE(Auto)"),("2","a","My transition"),("3","b","1.1Bars"),("4","retired","Old cue")])
             db.executemany("INSERT INTO djmdPlaylist VALUES (?,?,0)",[("playlist",0),("folder",1)])
+            db.execute("ALTER TABLE contentFile ADD COLUMN ContentID TEXT")
+            db.executemany("INSERT INTO contentFile(Path, ContentID) VALUES (?,?)", [
+                ("/PIONEER/USBANLZ/P001/A/ANLZ.EXT", "a"),
+                ("/PIONEER/USBANLZ/P001/B/ANLZ.DAT", "b"),
+            ])
             db.commit()
-        for name in ("PIONEER/USBANLZ/P001/A/ANLZ.DAT","PIONEER/USBANLZ/P001/unlinked/ANLZ.EXT"):
-            path=self.source/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b"analysis")
+        files = {
+            "PIONEER/USBANLZ/P001/A/ANLZ.DAT": b"analysis",
+            "PIONEER/USBANLZ/P001/A/ANLZ.EXT": b"ext",
+            "PIONEER/USBANLZ/P001/B/ANLZ.DAT": b"second",
+            "PIONEER/USBANLZ/P001/unlinked/ANLZ.EXT": b"analysis",
+            "PIONEER/NOTUSBANLZ/P001/A/ANLZ.DAT": b"not an analysis folder",
+            "Unrelated/ANLZ.EXT": b"not an analysis folder",
+        }
+        for name, contents in files.items():
+            path=self.source/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(contents)
         before=hashes(self.source)
         with patch('analyzer.capture_database', wraps=capture_database) as basic_capture, \
              patch('research_capture.capture_database', wraps=capture_database) as repeated_capture:
@@ -61,7 +74,7 @@ class AnalyzerTests(unittest.TestCase):
         self.assertEqual(report["database"]["health"]["broken_track_links"],1)
         self.assertEqual(report["database"]["health"]["duplicate_recorded_path_groups"],1)
         self.assertEqual(report["database"]["health"]["unlinked_analysis_folders"],1)
-        self.assertEqual(report["footprint"]["files"],3)
+        self.assertEqual(report["footprint"]["files"],7)
         self.assertTrue(report["metadata_available"])
         metadata=json.loads((self.output/"metadata.json").read_text(encoding="utf-8"))
         self.assertEqual(len(metadata["tracks"]),2)
@@ -75,8 +88,41 @@ class AnalyzerTests(unittest.TestCase):
         self.assertEqual([t["id"] for t in metadata["tracks"]],[t["id"] for t in comparison["tracks"]])
         self.assertNotIn("cues",metadata["tracks"][0])
         self.assertIn("cues",comparison["tracks"][0])
+        self.assertEqual(comparison['analysis_folder_bytes'], {
+            'usbanlz/p001/a': 11, 'usbanlz/p001/b': 6, 'usbanlz/p001/unlinked': 8,
+        })
+        self.assertEqual(comparison['analysis_shared_or_unknown_folders'], ['usbanlz/p001/b'])
         self.assertNotIn("metadata_snapshot",report["database"])
         self.assertEqual(hashes(self.source),before)
+
+    def test_duplicate_physical_analysis_folders_have_unknown_bytes(self):
+        with closing(sqlite3.connect(self.source/'master.db')) as db:
+            schema(db)
+            add_track(db)
+            db.commit()
+        for name in ('PIONEER/USBANLZ/P001/A/ANLZ.DAT', 'Other/usbanlz/p001/a/ANLZ.EXT'):
+            path = self.source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'analysis')
+        report = analyze_folder(str(self.source), self.output, lambda *_: None, recursive_inventory=True)
+        self.assertEqual(report['database']['health']['analysis_folders_found'], 1)
+        comparison = json.loads((self.output / 'comparison.json').read_text(encoding='utf-8'))
+        self.assertEqual(comparison['analysis_folder_bytes'], {'usbanlz/p001/a': None})
+
+    def test_partial_recursive_inventory_does_not_supply_analysis_bytes(self):
+        with closing(sqlite3.connect(self.source/'master.db')) as db:
+            schema(db)
+            add_track(db)
+            db.commit()
+        path = self.source / 'PIONEER/USBANLZ/P001/A/ANLZ.DAT'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'analysis')
+        with patch('analyzer.footprint', side_effect=lambda *args, **kwargs: footprint(*args, max_entries=2, **kwargs)):
+            report = analyze_folder(str(self.source), self.output, lambda *_: None, recursive_inventory=True)
+        self.assertFalse(report['footprint']['complete'])
+        self.assertIsNone(report['database']['health']['analysis_folders_found'])
+        comparison = json.loads((self.output / 'comparison.json').read_text(encoding='utf-8'))
+        self.assertNotIn('analysis_folder_bytes', comparison)
 
     def test_encrypted_wal_commits_are_read_from_the_private_copy(self):
         from native_export import mutable_copy
@@ -150,6 +196,8 @@ class AnalyzerTests(unittest.TestCase):
         self.assertIsNone(report['database']['counters']['cue_rows'])
         self.assertIsNone(report['database']['counters']['playlists'])
         self.assertIsNone(report['database']['health']['unlinked_analysis_folders'])
+        comparison = json.loads((self.output / 'comparison.json').read_text(encoding='utf-8'))
+        self.assertNotIn('analysis_folder_bytes', comparison)
 
 
 if __name__=="__main__":unittest.main()

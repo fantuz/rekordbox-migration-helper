@@ -1,10 +1,17 @@
 /* Native captures share the collection selector; source files are never mutated. */
 window.NativeCollection=(()=>{
   const revisions={review:0};
-  const state={review:{offset:0,basis:'path',q:'',sort:'count',direction:'desc',provider:'all',
-    criterion:'',review_status:'',flag:window.BrowseState?.value('native-zero-filter')||'',
+  const bases=[
+    ['path','Same recorded path'],['stale_path','Same current path, recorded sizes differ'],
+    ['relative_path','Same relative path under different roots'],['usb_export','rekordbox USB filename matches'],
+    ['metadata','Same artist and title'],['isrc','Same recorded ISRC'],
+    ['catalog_id','Same confirmed catalog track ID'],['filename_id','Same filename ID hint']
+  ];
+  const storedBasis=window.BrowseState?.value('native-review-basis');
+  const state={review:{offset:0,basis:bases.some(([key])=>key===storedBasis)?storedBasis:'path',q:'',sort:'count',direction:'desc',provider:'all',
+    criterion:'',confidence:'',review_status:'',flag:window.BrowseState?.value('native-zero-filter')||'',
     exact_records:'',min_records:'',min_roots:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:''}};
-  let staleScope=null;
+  let staleScope=null,facetRequest=null;
   const sizeChoices={
     small_bytes:['Up to 4 KiB','within_bytes','4096'],
     small_percent:['Up to 1%','within_percent','1'],
@@ -17,6 +24,19 @@ window.NativeCollection=(()=>{
     collision_suffix:'Collision suffix',truncated_name:'Truncated filename',same_size:'Same recorded size',
     close_duration:'Close recorded duration',recorded_original:'Recorded original path'
   };
+  const confidenceTiers={
+    same_path:['Same path','All candidates carry the same recorded current path.'],
+    normalized_path_size:['Path and size','The recorded paths normalize to the same location and all recorded sizes agree.'],
+    metadata_duration:['Tags and duration','Artist and title agree and all recorded durations are within two seconds.'],
+    limited:['Limited evidence','Only limited captured evidence supports this group.'],
+    conflicting:['Conflicting evidence','Recorded sizes, durations or ISRCs disagree.']
+  };
+  const keeperReasons={
+    manual_cues:'Manual cues gave this record priority.',
+    highest_score:'This record had the highest score.',
+    tied_score:'Scores tied. The stable track ID broke the tie.',
+    no_evidence:'No captured evidence contributed to a keeper score.'
+  };
   const labels={unreviewed:'Unreviewed',keep_separate:'Keep separate',candidate:'Candidate for later cleanup'};
   const fileStates=['playable','missing','inaccessible','unverified'];
   const fileStateLabels={playable:'Accessible',missing:'Missing',inaccessible:'Inaccessible',unverified:'Unverified'};
@@ -24,7 +44,7 @@ window.NativeCollection=(()=>{
   const source=()=>window.Journeys?.context()?.source || '';
   const active=()=>source().startsWith('capture:') || source().startsWith('snapshot:');
   const text=s=>esc(I18n.t(s));
-  const byteNumber=value=>value==null?text('Unknown'):esc(I18n.number(value));
+  const numberOrUnknown=value=>value==null?text('Unknown'):esc(I18n.number(value));
   function staleArgs(basis){
     return basis==='stale_path' && staleScope?.source===source()?staleScope.filters:{};
   }
@@ -32,7 +52,7 @@ window.NativeCollection=(()=>{
     const filters={min,max};
     if(hide_metadata_sidecars!=null)filters.hide_metadata_sidecars=hide_metadata_sidecars;
     staleScope={source:source(),filters};
-    Object.assign(state.review,{basis:'stale_path',q:'',criterion:'',review_status:'',provider,
+    Object.assign(state.review,{basis:'stale_path',q:'',criterion:'',confidence:'',review_status:'',provider,
       flag:'',exact_records:'',min_records:'',min_roots:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:'',
       sort:'count',direction:'desc',offset:0});
     return update('review');
@@ -79,7 +99,7 @@ window.NativeCollection=(()=>{
     const delta=row.recorded_size_delta;
     if(delta==null)return text('Unknown');
     const percent=row.recorded_size_delta_percent;
-    return byteNumber(delta)+(percent==null?'':' · '+esc(I18n.number(percent/100,{style:'percent',maximumFractionDigits:2})))+
+    return numberOrUnknown(delta)+(percent==null?'':' · '+esc(I18n.number(percent/100,{style:'percent',maximumFractionDigits:2})))+
       (row.recorded_size_known<row.count?' <small>'+text('Partial size evidence')+'</small>':'');
   }
   function pathRules(rules){
@@ -98,20 +118,159 @@ window.NativeCollection=(()=>{
       text(label)+' · '+num(roots.length)+'</summary><ul>'+
       roots.map(root=>'<li><code dir="auto">'+esc(root)+'</code></li>').join('')+'</ul></details>';
   }
+  function confidenceReason(row){
+    const tier=confidenceTiers[row.confidence_tier];
+    if(row.confidence_tier==='conflicting'){
+      const conflicts=['size_differs','duration_differs','isrc_differs'].filter(key=>row.evidence?.[key]);
+      if(conflicts.length)return conflicts.map(key=>I18n.t(recordedEvidenceMessages[key])).join(' · ');
+    }
+    return tier?I18n.t(tier[1]):'';
+  }
+  function confidenceLabel(row){
+    const tier=confidenceTiers[row.confidence_tier];
+    return tier?'<span class="native-confidence-label" title="'+esc(confidenceReason(row))+'">'+text(tier[0])+'</span>':'—';
+  }
+  async function paintBasisCounts(select,scope,sidecars,customRoots){
+    const key=JSON.stringify([scope,sidecars,customRoots]);
+    if(facetRequest?.key!==key || facetRequest.expires<=Date.now()){
+      const pending={key,scope,sidecars,expires:Infinity};
+      facetRequest=pending;
+      pending.counts=api('/api/collection/duplicate-facets?'+new URLSearchParams({
+        source:scope,hide_metadata_sidecars:sidecars
+      }),{feedback:false}).then(result=>{
+        pending.expires=Date.now()+30000;
+        return result.basis_counts;
+      }).catch(()=>{
+        if(facetRequest===pending)facetRequest=null;
+        return null;
+      });
+    }
+    const pending=facetRequest;
+    select.setAttribute('aria-busy','true');
+    const counts=await pending.counts;
+    if(!select.isConnected)return;
+    select.removeAttribute('aria-busy');
+    if(facetRequest!==pending || scope!==source() || !counts)return;
+    for(const [basis,label] of bases){
+      const option=select.querySelector('option[value="'+basis+'"]');
+      if(option && Number.isInteger(counts[basis]))option.textContent=I18n.t(label)+' · '+num(counts[basis]);
+    }
+  }
+  function keeperSummary(result){
+    const keeper=result.keeper;
+    if(!keeper || result.entry_kind==='reference')return '';
+    const id=keeper.suggested_track_id;
+    const reason=keeperReasons[keeper.reason];
+    const selection=id?'<strong>'+text('Suggested keeper')+'</strong> · <bdi>'+esc(keeper.suggested_title || I18n.t('Untitled'))+'</bdi>':
+      text('No keeper suggested');
+    return '<section class="native-keeper-summary"><p>'+selection+'</p><p class="subtle">'+
+      (reason?text(reason)+' ':'')+text('Keeper suggestions are advisory.')+
+      '</p><details><summary>'+text('How the keeper score works')+'</summary><p class="subtle">'+
+      text('Captured manual cues add 100 points plus 1 per cue up to 10 more. Recent accessible file evidence adds 20. Each saved star adds 4 up to 20. Plays add 1 each up to 20, playlists add 2 each up to 20, and automatic cues add 1 each up to 10. Unknown values add 0.')+
+      '</p></details></section>';
+  }
+  function keeperFields(track){
+    const keeper=track.keeper_inputs;
+    if(!keeper)return '';
+    const observed=fileStateLabels[keeper.accessibility];
+    const date=Number.isFinite(keeper.checked_at)?' · '+esc(I18n.date(new Date(keeper.checked_at*1000))):'';
+    return [['Keeper score',numberOrUnknown(keeper.score)],['Playlist membership',numberOrUnknown(keeper.playlist_count)],
+      ['Saved file accessibility',(observed?text(observed):text('Not checked'))+date]].map(([label,value])=>
+      '<div><dt>'+text(label)+'</dt><dd>'+value+'</dd></div>').join('');
+  }
+  function keeperPlaylists(track){
+    const names=track.keeper_inputs?.playlists;
+    if(!names?.length)return '';
+    return '<details class="native-keeper-playlists"><summary>'+text('Playlist names')+'</summary><ul>'+
+      names.map(name=>'<li><bdi>'+esc(name)+'</bdi></li>').join('')+'</ul></details>';
+  }
+  const separateAnalysisLabel='Each record has its own saved analysis folder';
+  function analysisSize(value){
+    if(value==null)return text('Unknown');
+    const exact=I18n.number(value,{style:'unit',unit:'byte',unitDisplay:'long'});
+    return '<span data-analysis-bytes="'+esc(value)+'" title="'+esc(exact)+'">'+esc(bytes(value))+'</span>';
+  }
+  function analysisMark(group){
+    return group.analysis_evidence?.distinct_per_record?
+      '<abbr class="native-analysis-mark" role="img" aria-label="'+text(separateAnalysisLabel)+'" title="'+text(separateAnalysisLabel)+'">ANLZ</abbr>':'';
+  }
+  function groupAnalysis(result){
+    const evidence=result.analysis_evidence;
+    if(!evidence || result.count<2)return '';
+    const state=evidence.distinct_per_record?separateAnalysisLabel:
+      evidence.distinct_per_record===false?'Some records share a saved analysis folder.':'Folder evidence is incomplete for this group.';
+    const heading='<section class="native-group-analysis"><h4>'+text('Saved analysis folders')+'</h4><p>'+text(state)+'</p>';
+    if(!evidence.records_with_folder)return heading+'</section>';
+    const values=[
+      ['Records with a saved folder',num(evidence.records_with_folder)+' / '+num(result.count)],
+      ['Distinct saved folders',num(evidence.folder_count)],
+      ['Folders with saved size evidence',num(evidence.folders_with_size)+' / '+num(evidence.folder_count)],
+      ['Estimated additional analysis size',analysisSize(evidence.estimated_bytes)]
+    ];
+    return heading+'<dl>'+
+      values.map(([label,value])=>'<div><dt>'+text(label)+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+
+      (evidence.estimated_bytes==null?'':'<p class="subtle">'+
+        text('The estimate uses saved logical bytes from folders assigned only to other records and excludes the suggested keeper’s folder.')+'</p>')+
+      '</section>';
+  }
+  function bindUnlinkedAnalysis(panel,scope){
+    const disclosure=panel.querySelector('.native-unlinked-analysis');
+    const host=disclosure.querySelector('.native-unlinked-content');
+    let loaded=false,loading=false;
+    async function loadPage(offset=0,focus=null){
+      if(loading)return;
+      loading=true;
+      host.setAttribute('aria-busy','true');
+      host.innerHTML='<p role="status">'+text('Loading')+'</p>';
+      try{
+        const result=await api('/api/collection/analysis-inventory?'+new URLSearchParams({source:scope,offset}),{feedback:false});
+        if(source()!==scope || !host.isConnected)return;
+        loaded=true;
+        if(result.count==null){
+          host.innerHTML='<p>'+text('Run Source analyzer with recursive inventory to capture analysis folders and sizes.')+'</p>';
+          return;
+        }
+        if(!result.count){
+          host.innerHTML='<p>'+text('No unlinked analysis folders in this inventory.')+'</p>';
+          return;
+        }
+        const rows=result.rows.map(row=>'<tr><th scope="row"><code dir="auto">'+esc(row.folder)+'</code></th><td>'+
+          analysisSize(row.bytes)+'</td></tr>').join('');
+        host.innerHTML='<div class="native-unlinked-table"><table><thead><tr><th scope="col">'+text('Folder')+
+          '</th><th scope="col">'+text('Recorded size')+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+          '<nav class="native-pagination" aria-label="'+text('Results pages')+'">'+
+          '<button type="button" class="button secondary small" data-unlinked-page="prev" '+(result.offset?'':'disabled')+'>'+text('Previous')+'</button>'+
+          '<span class="native-page-range" role="status" tabindex="-1">'+num(result.rows.length?result.offset+1:0)+'–'+
+          num(result.rows.length?result.offset+result.rows.length:0)+' '+text('of')+' '+num(result.count)+'</span>'+
+          '<button type="button" class="button secondary small" data-unlinked-page="next" '+(result.offset+result.limit<result.count?'':'disabled')+'>'+text('Next')+'</button></nav>';
+        for(const button of host.querySelectorAll('[data-unlinked-page]'))button.onclick=()=>{
+          const direction=button.dataset.unlinkedPage;
+          void loadPage(Math.max(0,result.offset+(direction==='next'?result.limit:-result.limit)),direction);
+        };
+        if(focus && disclosure.open && document.activeElement===document.body){
+          (host.querySelector('[data-unlinked-page="'+focus+'"]:enabled') || host.querySelector('.native-page-range')).focus({preventScroll:true});
+        }
+      }catch{
+        loaded=false;
+        if(host.isConnected && scope===source())host.innerHTML='<p role="status">'+text('Analysis folder inventory could not be loaded.')+'</p>';
+      }finally{
+        loading=false;
+        host.removeAttribute('aria-busy');
+      }
+    }
+    disclosure.ontoggle=()=>{if(disclosure.open && !loaded)void loadPage();};
+  }
   function reviewList(result,values,advancedOpen){
     const readOnly=readOnlyBases.has(values.basis) || result.read_only;
-    const basis=[['path','Same recorded path'],['stale_path','Same current path, recorded sizes differ'],
-      ['relative_path','Same relative path under different roots'],['usb_export','rekordbox USB filename matches'],
-      ['metadata','Same artist and title'],['isrc','Same recorded ISRC'],
-      ['catalog_id','Same confirmed catalog track ID'],['filename_id','Same filename ID hint']];
-    const filters=selectFilter('mode','Evidence',basis,values.basis)+
+    const filters=selectFilter('mode','Evidence',bases,values.basis)+
       '<label>'+text('Search')+'<input name="query" value="'+esc(values.q)+
       '" placeholder="'+text('Title, artist or library-id:123')+'"></label>';
     const rootChoices=[['','Any'],['2','At least 2 roots'],['3','At least 3 roots']];
-    const selected=[recordedEvidenceMessages[values.criterion],labels[values.review_status],sizeChoices[values.sizeChoice]?.[0],
+    const selected=[recordedEvidenceMessages[values.criterion],confidenceTiers[values.confidence]?.[0],labels[values.review_status],sizeChoices[values.sizeChoice]?.[0],
       values.min_roots && rootChoices.find(([key])=>key===values.min_roots)?.[1]].filter(Boolean);
     const advancedFilters=CloudAnalysis.control('native-review-provider',values.provider)+
       selectFilter('criterion','Evidence criteria',[['','Any'],...Object.entries(recordedEvidenceMessages)],values.criterion)+
+      selectFilter('confidence','Confidence',[['','Any'],...Object.entries(confidenceTiers).map(([key,[label]])=>[key,label])],values.confidence)+
       (readOnly?'':selectFilter('review_status','Review status',[['','Any review status'],...Object.entries(labels)],values.review_status))+
       '<label>'+text('Minimum records')+'<input name="min_records" type="number" min="2" step="1" value="'+esc(values.min_records)+'"></label>'+
       selectFilter('min_roots','Minimum distinct roots',rootChoices,values.min_roots)+
@@ -122,11 +281,13 @@ window.NativeCollection=(()=>{
       const reference=row.entry_kind==='reference';
       const rules=pathRules(row.path_rules);
       const roots=row.root_count==null?text('Unknown'):num(row.root_count);
+      const confidence=confidenceLabel(row);
       return `
       <tr>
         <td><strong class="native-candidate-title" dir="auto" title="${esc(row.title)}">${esc(row.title)}</strong><span class="native-candidate-artist" dir="auto" title="${esc(row.artist)}">${esc(row.artist)}</span><div class="track-cell-meta">${catalogEvidence(row.catalog_evidence)}</div>${reference?'<small>'+text('Recorded path link')+'</small>':''}${rules?'<small class="native-path-rule-summary">'+rules+'</small>':''}</td>
-        <td class="native-count">${num(row.count)}${row.root_count==null?'':'<small class="native-roots-inline">'+text('Roots')+' · '+roots+'</small>'}</td>
+        <td class="native-count"><span class="native-record-count-value">${num(row.count)}</span>${analysisMark(row)}${row.root_count==null?'':'<small class="native-roots-inline">'+text('Roots')+' · '+roots+'</small>'}${row.confidence_tier?'<small class="native-confidence-inline">'+confidence+'</small>':''}</td>
         <td class="native-roots">${roots}</td>
+        <td class="native-confidence">${confidence}</td>
         <td class="native-spread">${row.duration_spread==null?text('Unknown'):esc(I18n.number(row.duration_spread))}</td>
         <td class="native-size-delta">${sizeDifference(row)}</td>
         ${readOnly?'':'<td class="native-review-state">'+text(labels[row.review] || 'Unreviewed')+'</td>'}
@@ -138,6 +299,10 @@ window.NativeCollection=(()=>{
       <div class="review-workspace native-review-workspace">
         <article class="wide-card review-candidates">
           <h2>${text('Captured duplicate candidates')}</h2>
+          <div class="native-review-links">
+            <button type="button" class="text-button" data-cleanup-from="review">${text('Collection cleanup')}</button>
+            <details class="native-unlinked-analysis"><summary>${text('Unlinked analysis folders')}</summary><div class="native-unlinked-content"></div></details>
+          </div>
           <details class="native-review-note"><summary>${text('Details')}</summary><p>${esc(result.note)}</p><p>${text('Filename ID hints are inferred from the filename. Confirm the store listing before using an ID.')}</p><p>${text('Recorded size conflicts may reflect changed tags or audio. Size difference alone cannot identify the cause.')}</p></details>
           <form class="native-filter">
             ${filters}<button type="submit" class="button">${text('Apply')}</button>
@@ -156,6 +321,7 @@ window.NativeCollection=(()=>{
             <table data-sort-scope="server"><thead><tr>
               ${heading('title','Track',values)+heading('count','Records',values,'native-count')+
                 heading('root_count','Roots',values,'native-roots')+
+                heading('confidence_tier','Confidence',values,'native-confidence')+
                 heading('duration_spread','Duration spread',values,'native-spread')+
                 heading('recorded_size_delta','Recorded size delta (bytes)',values,'native-size-delta')+
                 (readOnly?'':heading('review','Review status',values,'native-review-state'))}
@@ -179,11 +345,11 @@ window.NativeCollection=(()=>{
     // api() displays the shared Loading / Waiting indicator for slow responses.
     if(!panel.querySelector('.native-table') || panel.dataset.loadedScope!==scope)
       panel.innerHTML='<p role="status">'+text('Loading')+'</p>';
-    let r;
+    let r,params;
     try{
       const {sizeChoice:_,...filters}=values;
-      r=await api('/api/collection/duplicates?'+new URLSearchParams({source:scope,...filters,
-        ...DisplayPreferences.args(),...staleArgs(values.basis)}));
+      params={source:scope,...filters,...DisplayPreferences.args(),...staleArgs(values.basis)};
+      r=await api('/api/collection/duplicates?'+new URLSearchParams(params));
     }finally{
       if(revision===revisions.review)panel.removeAttribute('aria-busy');
     }
@@ -192,8 +358,7 @@ window.NativeCollection=(()=>{
     ReviewWorkspace.dispose(panel.querySelector('.review-workspace'));
     panel.dataset.loadedScope=scope;
     panel.innerHTML=reviewList(r,values,advancedOpen);
-    const link=document.createElement('button');link.type='button';link.className='text-button';link.dataset.cleanupFrom='review';link.textContent=I18n.t('Collection cleanup');
-    panel.querySelector('h2').after(link);
+    bindUnlinkedAnalysis(panel,scope);
     const filters=panel.querySelector('.native-metadata-filters');
     panel.querySelector('.native-review-note').insertAdjacentHTML('beforeend','<p>'+text('Filter groups containing flagged records. Keep all siblings visible for comparison.')+'</p>');
     filters.querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async event=>{
@@ -215,6 +380,7 @@ window.NativeCollection=(()=>{
       panel.querySelector('.native-filter').after(note);
     }
     const form=panel.querySelector('form'),fields=form.elements;
+    fields.mode.title=I18n.t('Same recorded path is used first. Workbench remembers your choice in this tab. Counts cover the selected collection before review filters.');
     const saveRoots=form.querySelector('[data-native-save-roots]');
     if(saveRoots){
       const rootInput=fields.custom_roots;
@@ -225,6 +391,7 @@ window.NativeCollection=(()=>{
         saveRoots.disabled=true;rootInput.disabled=true;
         try{
           await api('/api/collection/duplicate-roots',{method:'POST',body:JSON.stringify({source:scope,roots:roots()})});
+          if(facetRequest?.scope===scope)facetRequest=null;
           if(source()!==scope || $('#view-review').hidden || values.basis!=='relative_path')return;
           values.offset=0;
           await load();
@@ -250,8 +417,10 @@ window.NativeCollection=(()=>{
       const basis=fields.mode.value,sizeChoice=fields.size_choice.value,choice=sizeChoices[sizeChoice];
       const minRecords=preset===null?minimum.value:preset==='2'?'':preset;
       if(basis==='stale_path' && values.basis!==basis)staleScope=null;
+      if(basis!==values.basis)BrowseState.set('native-review-basis',basis);
       Object.assign(values,{q:fields.query.value,provider:fields.provider.value,basis,
-        criterion:fields.criterion.value,review_status:readOnlyBases.has(basis)?'':fields.review_status?.value||'',
+        criterion:fields.criterion.value,confidence:fields.confidence.value,
+        review_status:readOnlyBases.has(basis)?'':fields.review_status?.value||'',
         offset:0,min_records:minRecords,exact_records:preset===null?(minRecords?'':values.exact_records):preset==='2'?'2':'',
         min_roots:fields.min_roots.value,
         sizeChoice,size_delta_mode:choice?.[1]||'',size_delta_limit:choice?.[2]??(choice?sizeInput.value:'')});
@@ -276,6 +445,7 @@ window.NativeCollection=(()=>{
     const results=panel.querySelector('.native-table');
     ResultNavigation.commit(results,scope);
     reveal?.(results,{reset:true,label:'Duplicate review'});
+    void paintBasisCounts(fields.mode,scope,params.hide_metadata_sidecars,r.custom_roots||[]);
   }
   async function detail(id,offset=0,trigger=null){
     const scope=source(),revision=++revisions.review,basis=state.review.basis;
@@ -300,21 +470,29 @@ window.NativeCollection=(()=>{
       Object.entries(labels).map(([v,l])=>'<option value="'+v+'" '+(v===r.review?'selected':'')+'>'+text(l)+'</option>').join('')+
       '</select></label><button class="button native-save">'+text('Save review')+'</button></div>';
     const groupRules=pathRules(r.path_rules);
+    const tier=confidenceTiers[r.confidence_tier];
     const stripped=JSON.stringify(r.stripped_roots)===JSON.stringify(r.roots)?null:r.stripped_roots;
     const recordedPath=(label,path)=>'<div class="native-record-path"><span>'+text(label)+'</span><code dir="auto">'+esc(path||'')+'</code></div>';
     host.innerHTML='<article class="wide-card"><p class="native-review-scope">'+text(scopeMessage)+'</p>'+
+      (tier?'<p class="subtle native-detail-confidence"><strong>'+text('Confidence')+'</strong> · '+text(tier[0])+
+        ' · '+esc(confidenceReason(r))+'</p>':'')+
+      keeperSummary(r)+
+      groupAnalysis(r)+
       (groupRules?'<p class="subtle native-group-path-rules">'+groupRules+'</p>':'')+
       rootList(r.roots,'Recorded roots','native-recorded-roots')+
       rootList(stripped,'Prefixes removed for matching','native-stripped-roots')+
       '<p class="native-detail-size-delta">'+text('Recorded size delta (bytes)')+' · '+sizeDifference(r)+'</p>'+
       '<div class="native-compare-records">'+r.rows.map(t=>{
         const rules=pathRules(t.path_rules);
+        const suggested=!reference && r.keeper?.suggested_track_id===String(t.id);
         return '<article class="native-compare-record" data-file-track="'+esc(t.id)+'"><header>'+track(t)+
-          '<span class="native-file-status">'+fileBadge('unverified')+'</span>'+MetadataFlags.badges(t)+'</header><dl>'+
+          '<span class="native-file-status">'+fileBadge('unverified')+'</span>'+MetadataFlags.badges(t)+
+          (suggested?'<span class="native-keeper-badge">'+text('Suggested keeper')+'</span>':'')+'</header><dl>'+
           fields.map(([field,label])=>'<div><dt>'+text(label)+'</dt><dd>'+
-            (field==='rating'&&!readOnly?InlineRating.render(t.id,t.rating,scope):field.startsWith('recorded_size')?byteNumber(t[field]):esc(t[field] ?? I18n.t('Unknown')))+'</dd></div>').join('')+
+            (field==='rating'&&!readOnly?InlineRating.render(t.id,t.rating,scope):field.startsWith('recorded_size')?numberOrUnknown(t[field]):esc(t[field] ?? I18n.t('Unknown')))+'</dd></div>').join('')+
           (t.tonality?'<div><dt>'+text('Tonality')+'</dt><dd>'+DisplayPreferences.keyBadge(t.tonality)+'</dd></div>':'')+
-          '</dl>'+recordedPath('Current path',t.current_path)+
+          keeperFields(t)+'</dl>'+keeperPlaylists(t)+recordedPath('Current path',t.current_path)+
+          (r.analysis_evidence && t.analysis_path?recordedPath('Analysis path',t.analysis_path):'')+
           (t.original_path && t.path_rules?.includes('recorded_original')?recordedPath('Recorded original path',t.original_path):'')+
           (rules?'<p class="subtle native-track-path-rules">'+rules+'</p>':'')+'</article>';
       }).join('')+'</div>'+pager('detail',r)+actions+'</article>';
@@ -397,6 +575,7 @@ window.NativeCollection=(()=>{
   window.addEventListener('workbench-context',()=>{
     state.review.offset=0;revisions.review++;
     if(staleScope?.source!==source())staleScope=null;
+    if(facetRequest?.scope!==source())facetRequest=null;
     const view=$('.view:not([hidden])')?.id?.replace('view-','');
     if(view==='statistics')renderStatistics().catch(e=>notify(e.message,true));
     update(view);
@@ -405,6 +584,7 @@ window.NativeCollection=(()=>{
   window.addEventListener('workbench-display-preferences',()=>{
     const view=$('.view:not([hidden])')?.id?.replace('view-','');
     if(staleScope)delete staleScope.filters.hide_metadata_sidecars;
+    if(facetRequest?.sidecars!==DisplayPreferences.args().hide_metadata_sidecars)facetRequest=null;
     if(active()&&view==='review'){state.review.offset=0;void update(view);}
   });
   return {active,source,update,openStalePaths};

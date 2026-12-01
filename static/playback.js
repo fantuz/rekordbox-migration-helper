@@ -236,6 +236,7 @@ window.TrackPlayback=(()=>{
       if(!matches(sourceKey(scope(b)),b.dataset.playTrack))continue;
       if(force)forceRefresh.add(buttonKey(b));
       if(remembered(b))continue;
+      if(options.invalidate===true)status(b,false);
       observer.unobserve(b);observer.observe(b);
     }
     while(forceRefresh.size>CACHE_LIMIT)forceRefresh.delete(forceRefresh.values().next().value);

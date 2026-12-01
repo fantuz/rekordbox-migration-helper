@@ -8,6 +8,116 @@ from analyzer import analyze_folder
 from test_discovery_history import native_fixture
 
 
+def check_duplicate_advice_ui(browser, base, store):
+    from playwright.sync_api import expect
+
+    tracks = []
+    for key, title, paths, sizes, durations in (
+        ('same', 'Identical paths', ('/Synthetic/same.mp3', '/Synthetic/same.mp3'), (100000, 100000), (180, 180)),
+        ('normalized', 'Normalized paths', ('C:/Synthetic/name.mp3', 'file:///c:/Synthetic/name.mp3'),
+         (100000, 100000), (180, 180)),
+        ('tags', 'Close duration', ('/Synthetic/first.mp3', '/Synthetic/second.mp3'), (100000, 100000), (180, 181)),
+        ('limited', 'Unknown duration', ('/Synthetic/third.mp3', '/Synthetic/fourth.mp3'), (None, None), (None, None)),
+        ('conflict', 'Conflicting sizes', ('/Synthetic/changed.mp3', '/Synthetic/changed.mp3'),
+         (100000, 101024), (180, 180)),
+    ):
+        for index, path in enumerate(paths):
+            tracks.append({
+                'id': f'{key}-{index}', 'title': title, 'artist': 'Synthetic', 'current_path': path,
+                'size': sizes[index], 'duration': durations[index],
+            })
+    tracks[0].update(manual_cues=2, auto_cues=0, rating=0, play_count=0)
+    tracks[1].update(manual_cues=0, auto_cues=10, rating=5, play_count=20)
+    fixture = {
+        'schema': 1, 'scope_key': 'synthetic:duplicate-advice', 'source_kind': 'test',
+        'tracks': tracks, 'capabilities': {'playlist_membership': True},
+        'playlists': [{'id': 'fixture-playlist', 'name': 'Synthetic set', 'tracks': ['same-0']}],
+    }
+    identity = store.save_snapshot(fixture, 'Browser duplicate advice fixture')['id']
+    source = 'snapshot:' + identity
+    context = browser.new_context(locale='en-US', viewport={'width': 1715, 'height': 1000})
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
+    page = context.new_page()
+    facets = []
+
+    def request_args(url):
+        parsed = urlsplit(url)
+        return parsed.path, parse_qs(parsed.query)
+
+    def record_request(request):
+        path, args = request_args(request.url)
+        if path == '/api/collection/duplicate-facets' and args.get('source') == [source]:
+            facets.append(request)
+
+    def duplicate_response(response, **expected):
+        path, args = request_args(response.url)
+        return (response.ok and path == '/api/collection/duplicates' and args.get('source') == [source]
+                and all(args.get(key) == [value] for key, value in expected.items()))
+
+    page.on('request', record_request)
+    try:
+        page.goto(base, wait_until='networkidle')
+        select_collection(page, '#journey-context-source', source)
+        page.wait_for_function('source=>Journeys.context()?.source===source', arg=source)
+        page.locator('.nav[data-view=review]').click()
+        review = page.locator('#view-review .native-collection')
+        form = review.locator('.native-filter')
+        mode = form.locator('select[name=mode]')
+        expect(mode).to_have_value('path')
+        expect(mode).to_have_attribute('title', 'Same recorded path is used first. Workbench remembers your choice in this tab. Counts cover the selected collection before review filters.')
+        expect(mode.locator('option[value=path]')).to_have_text('Same recorded path · 2')
+        expect(mode.locator('option[value=metadata]')).to_have_text('Same artist and title · 5')
+        assert len(facets) == 1
+        mode.select_option('metadata')
+        with page.expect_response(lambda response: duplicate_response(response, basis='metadata')):
+            form.get_by_role('button', name='Apply', exact=True).click()
+        expect(mode.locator('option[value=metadata]')).to_have_text('Same artist and title · 5')
+        assert len(facets) == 1
+
+        rows = review.locator('.native-table tbody tr')
+        with page.expect_response(lambda response: duplicate_response(
+            response, basis='metadata', sort='confidence_tier', direction='asc'
+        )):
+            review.locator('[data-native-sort=confidence_tier]').click()
+        expect(rows.locator('td.native-confidence')).to_have_text([
+            'Same path', 'Path and size', 'Tags and duration', 'Limited evidence', 'Conflicting evidence',
+        ])
+        expect(rows.last.locator('.native-confidence .native-confidence-label')).to_have_attribute(
+            'title', 'Recorded sizes differ'
+        )
+        rows.first.locator('[data-native-group]').click()
+        keeper = review.locator('.native-keeper-summary')
+        expect(keeper).to_contain_text('Manual cues gave this record priority.')
+        expect(keeper).to_contain_text('Keeper suggestions are advisory.')
+        track = review.locator('.native-compare-record[data-file-track="same-0"]')
+        expect(track.locator('.native-keeper-badge')).to_have_text('Suggested keeper')
+        expect(track.locator('dl div').filter(has_text='Keeper score').locator('dd')).to_have_text('104')
+        expect(track.locator('dl div').filter(has_text='Playlist membership').locator('dd')).to_have_text('1')
+        track.locator('.native-keeper-playlists summary').click()
+        expect(track.locator('.native-keeper-playlists li')).to_have_text('Synthetic set')
+        expect(track.locator('dl div').filter(has_text='Saved file accessibility').locator('dd')).to_have_text('Not checked')
+
+        advanced = form.locator('.native-review-more')
+        if not advanced.evaluate('node=>node.open'):
+            advanced.locator('summary').click()
+        form.locator('select[name=confidence]').select_option('conflicting')
+        with page.expect_response(lambda response: duplicate_response(response, basis='metadata', confidence='conflicting')):
+            form.get_by_role('button', name='Apply', exact=True).click()
+        expect(rows.locator('td.native-confidence')).to_have_text(['Conflicting evidence'])
+        page.set_viewport_size({'width': 390, 'height': 844})
+        expect(rows.locator('td.native-confidence')).to_be_hidden()
+        expect(rows.locator('.native-confidence-inline')).to_have_text('Conflicting evidence', use_inner_text=True)
+        expect(rows.locator('.native-confidence-inline')).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+
+        page.set_viewport_size({'width': 1715, 'height': 1000})
+        page.reload(wait_until='networkidle')
+        expect(mode).to_have_value('metadata')
+        expect(rows).to_have_count(5)
+    finally:
+        context.close()
+
+
 def check_duplicate_path_evidence(page, store):
     from playwright.sync_api import expect
 
@@ -39,9 +149,22 @@ def check_duplicate_path_evidence(page, store):
         'current_path': usb + reference_name[:40] + '(2).mp3',
         'original_path': recorded_original, 'duration': 250, 'size': 300000,
     })
+    folder_bytes = {f'usbanlz/p999/unlinked-{index:03}': 1024 + index for index in range(101)}
+    for track in tracks:
+        identity = track['id']
+        if identity == 'c':
+            continue
+        track['analysis_path'] = f'/PIONEER/USBANLZ/P001/{identity}/ANLZ0000.DAT'
+        track['manual_cues'] = 2 if identity in ('a-0', 'b-0') else 0
+        if identity != 'a-4':
+            folder_bytes[f'usbanlz/p001/{identity}'] = {
+                'a-0': 4096, 'a-1': 512, 'a-2': 1024, 'a-3': 2048, 'b-0': 16384,
+            }.get(identity, 2048)
     record = store.save_snapshot(
         {'schema': 1, 'scope_key': 'synthetic:review-path-evidence', 'tracks': tracks,
-         'playlists': [], 'source_kind': 'test', 'capabilities': {}},
+         'playlists': [], 'source_kind': 'test', 'capabilities': {'analysis_references': True},
+         'asset_references': [track['analysis_path'] for track in tracks if 'analysis_path' in track],
+         'analysis_folder_bytes': folder_bytes},
         'Browser duplicate path evidence fixture',
     )
     source = 'snapshot:' + record['id']
@@ -70,8 +193,27 @@ def check_duplicate_path_evidence(page, store):
 
     apply('relative_path')
     expect(rows).to_have_count(1)
-    expect(rows.locator('td.native-count')).to_have_text('5', use_inner_text=True)
+    expect(rows.locator('.native-record-count-value')).to_have_text('5', use_inner_text=True)
     expect(rows.locator('td.native-roots')).to_have_text('4')
+    expect(rows.locator('.native-analysis-mark')).to_have_attribute(
+        'aria-label', 'Each record has its own saved analysis folder'
+    )
+    disclosure = review.locator('.native-unlinked-analysis')
+    expect(disclosure.locator('.native-unlinked-content')).to_be_empty()
+    with page.expect_response(lambda response: response_for(
+        response, '/api/collection/analysis-inventory', source=source, offset='0'
+    )) as inventory:
+        disclosure.locator('summary').click()
+    first_page = inventory.value.json()
+    assert first_page['count'] == 101
+    expect(disclosure.locator('.native-unlinked-table tbody')).to_contain_text('unlinked-000')
+    expect(disclosure.locator('.native-unlinked-table tbody')).not_to_contain_text('p001/a-0')
+    with page.expect_response(lambda response: response_for(
+        response, '/api/collection/analysis-inventory', source=source, offset=str(first_page['limit'])
+    )):
+        disclosure.locator('[data-unlinked-page=next]').click()
+    expect(disclosure.locator('.native-unlinked-table tbody')).to_contain_text(f"unlinked-{first_page['limit']:03}")
+    disclosure.locator('summary').click()
     viewport = page.viewport_size
     page.set_viewport_size({'width': 520, 'height': viewport['height']})
     try:
@@ -86,6 +228,12 @@ def check_duplicate_path_evidence(page, store):
     expect(review.locator('.native-stripped-roots')).to_contain_text('/Music')
     expect(review.locator('.native-compare-record')).to_have_count(5)
     expect(review.locator('.native-save')).to_have_count(0)
+    analysis = review.locator('.native-group-analysis')
+    expect(analysis).to_contain_text('Each record has its own saved analysis folder')
+    expect(analysis.locator('dl div').filter(has_text='Folders with saved size evidence').locator('dd')).to_have_text('4 / 5')
+    expect(analysis.locator('[data-analysis-bytes]')).to_have_attribute('data-analysis-bytes', '3584')
+    expect(analysis).to_contain_text('Estimated additional analysis size')
+    expect(review.locator('[data-file-track="a-0"] .native-record-path code').last).to_contain_text('a-0/ANLZ0000.DAT')
 
     if not advanced.evaluate('node=>node.open'):
         advanced.locator('summary').click()
@@ -102,6 +250,9 @@ def check_duplicate_path_evidence(page, store):
     track_b = rows.filter(has_text='Track B')
     expect(track_b.locator('td.native-roots')).to_have_text('5')
     expect(rows).to_have_count(2)
+    expect(track_b.locator('.native-analysis-mark')).to_be_visible()
+    track_b.locator('[data-native-group]').click()
+    expect(analysis.locator('[data-analysis-bytes]')).to_have_attribute('data-analysis-bytes', '10240')
 
     form.locator('select[name=min_roots]').select_option('')
     apply('usb_export')
@@ -374,7 +525,7 @@ def check_native_collection_ui(browser, base, data, output, root):
         page.locator('#view-review .native-collection [data-native-sort="title"]').click()
         page.wait_for_function('document.querySelector("#view-review .native-collection th[aria-sort=ascending] [data-native-sort=title]")!==null')
         assert page.locator('#view-review .native-collection .native-table tbody tr td:first-child strong').first.inner_text() == 'Sort 000'
-        assert page.locator('#view-review .native-collection [data-native-sort]').count() == 6
+        assert page.locator('#view-review .native-collection [data-native-sort]').count() == 7
         assert page.locator('#view-review .native-collection [data-sort-column]').count() == 0
         assert '1–50' in page.locator('#view-review .native-collection .native-page-range').inner_text()
         page.locator('#view-review .native-collection [data-native-next="review"]').click()
@@ -436,6 +587,7 @@ def check_native_collection_ui(browser, base, data, output, root):
         store = Store(data/'workbench-sidecar.sqlite3')
         check_duplicate_path_evidence(page, store)
         check_duplicate_size_filters(page, store)
+        check_duplicate_advice_ui(browser, base, store)
         assert not errors, errors
         assert not failures, failures
         return {'direct_intelligence':True,'native_statistics':True, 'candidate_review':True, 'recorded_references':True,

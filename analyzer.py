@@ -76,12 +76,13 @@ def analysis_folder(path):
     return marker+value.split(marker,1)[1].rsplit("/",1)[0] if marker in value else None
 
 
-def footprint(root,progress,recursive=False,max_entries=None,max_seconds=None,max_depth=16):
+def footprint(root,progress,recursive=False,max_entries=None,max_seconds=None,max_depth=16, *, analysis_folder_bytes=None):
     """A cancellable metadata walk. Ordinary captures never enter subdirectories."""
     deadline=time.monotonic()+max_seconds if max_seconds is not None else None
     budget=f" (limit {max_entries:,})" if max_entries is not None else ""
     totals=defaultdict(lambda:{"files":0,"bytes":0})
     directories=set();warnings=[];files=total=cloud=entries=skipped=unreadable=0
+    folder_inventory = {} if recursive and analysis_folder_bytes is not None else None
     root_info=Path(root).stat();seen={(root_info.st_dev,root_info.st_ino)};folder_counts=Counter()
     pending=[(Path(root),0)];limit=None
     while pending and not limit:
@@ -119,12 +120,22 @@ def footprint(root,progress,recursive=False,max_entries=None,max_seconds=None,ma
                     relative=path.relative_to(root);folder_counts[relative.parts[0] if len(relative.parts)>1 else "."]+=1
                     if cloud_placeholder(info):cloud+=1
                     key=analysis_folder(relative)
-                    if key:directories.add(key)
+                    if key:
+                        directories.add(key)
+                        if folder_inventory is not None:
+                            physical = relative.parent.as_posix()
+                            # Require the key to match whole directory components.
+                            if ('/' + physical.casefold()).endswith('/' + key):
+                                original, total_bytes = folder_inventory.get(key, (physical, 0))
+                                observed = total_bytes + info.st_size if physical == original and total_bytes is not None else None
+                                folder_inventory[key] = (original, observed)
         except InterruptedError:raise
         except OSError as error:
             unreadable+=1
             if len(warnings)<20:warnings.append(str(error))
     complete=not limit and not skipped and not unreadable
+    if complete and folder_inventory is not None:
+        analysis_folder_bytes.update({key: observed for key, (_, observed) in folder_inventory.items()})
     return {"files":files,"bytes":total,"cloud_placeholders":cloud,
             "scope":"recursive" if recursive else "top_level","complete":complete,"limit_reached":limit,
             "entries_inspected":entries,"entry_limit":max_entries,"skipped_entries":skipped,
@@ -257,7 +268,8 @@ def analyze_folder(source,output,progress,version_hint="",snapshot_root=None,rec
         if stamps.get("master.db-wal") or stamps.get("master.db-journal"):
             result["messages"].append({"level":"info","text":"Database journal files were captured with the private copy. Close rekordbox and pause sync before capture for a stable snapshot."})
         if legacy:result["messages"].append({"level":"info","text":"Legacy .edb files are also present. This report inspects master.db; older files were not converted or merged."})
-    inventory,assets=footprint(root,progress,recursive=recursive_inventory)
+    analysis_folder_bytes = {} if recursive_inventory else None
+    inventory,assets=footprint(root,progress,recursive=recursive_inventory,analysis_folder_bytes=analysis_folder_bytes)
     result["footprint"]=inventory
     if not recursive_inventory:
         result['messages'].append({'level':'info','text':'File footprint covers top-level files only. Subfolders and audio locations were not scanned. Analysis-folder availability is unknown; enable the optional recursive inventory to check the selected folder.'})
@@ -275,7 +287,8 @@ def analyze_folder(source,output,progress,version_hint="",snapshot_root=None,rec
                     json.dumps(dict(metadata,version=version_hint or None),ensure_ascii=False,separators=(",",":")),encoding="utf-8")
                 from research_capture import open_capture,capture_private_database
                 with closing(open_capture(private/'master.db')) as captured:
-                    comparison=capture_private_database(captured,'capture:'+output.name,base_snapshot=metadata)
+                    comparison=capture_private_database(captured,'capture:'+output.name,base_snapshot=metadata,
+                                                        analysis_folder_bytes=analysis_folder_bytes if assets is not None else None)
                 comparison.update(captured=result['created'],source_kind='Saved source-folder capture',source_captured=result['created'])
                 (output/'comparison.json').write_text(json.dumps(comparison,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
             paths=db.pop("track_paths",[])
