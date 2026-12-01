@@ -1,5 +1,6 @@
 """Read-only statistics, candidate groups and references for saved collections."""
 from collections import Counter, defaultdict
+from functools import lru_cache
 from hashlib import sha256
 import math
 import ntpath
@@ -7,10 +8,12 @@ import re
 import unicodedata
 
 from result_cache import cached_collection
-from flask import jsonify, request
+from flask import g, jsonify, request
 
 from collection_sources import resolve, source_report
 from duplicate_evidence import EVIDENCE_KEYS, RECORDED_SIZE_FIELDS, isrc_key, recorded_comparisons
+from duplicate_paths import relative_groups, review_path_reader, validate_review_roots
+from duplicate_usb import usb_candidates, usb_record_links
 from history_browser import added_years
 from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
 from reference_views import recorded_path
@@ -104,57 +107,92 @@ def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, p
 
 
 REFERENCE_PAGE_SIZE = 100
-DUPLICATE_BASES = ('path', 'metadata', 'isrc', 'catalog_id', 'filename_id', 'stale_path')
+PATH_REVIEW_BASES = ('relative_path', 'usb_export')
+DUPLICATE_BASES = ('path', 'metadata', 'isrc', 'catalog_id', 'filename_id', 'stale_path', *PATH_REVIEW_BASES)
+READ_ONLY_BASES = ('stale_path', *PATH_REVIEW_BASES)
 DUPLICATE_REVIEW_STATES = ('unreviewed', 'keep_separate', 'candidate')
 
 
-def duplicate_groups(snapshot, basis='path', catalog=None):
-    if basis not in DUPLICATE_BASES:
-        raise ValueError('Choose a supported duplicate grouping basis')
+def duplicate_buckets(tracks, basis, catalog):
     buckets = defaultdict(list)
-    catalog = catalog or {}
-    stale_paths = collection_storage.current_path_conflicts(snapshot['tracks']) if basis == 'stale_path' else None
-    for t in snapshot['tracks']:
+    stale_paths = collection_storage.current_path_conflicts(tracks) if basis == 'stale_path' else None
+    for track in tracks:
         if stale_paths is not None:
-            path = recorded_path(t.get('current_path'))
+            path = recorded_path(track.get('current_path'))
             if path in stale_paths:
-                buckets[path].append(t)
+                buckets[path].append(track)
             continue
         if basis == 'catalog_id':
-            for provider, record in catalog.get(t['id'], {}).items():
+            for provider, record in catalog.get(track['id'], {}).items():
                 if record['track_id']:
-                    buckets[provider, record['track_id']].append(t)
+                    buckets[provider, record['track_id']].append(track)
             continue
         if basis == 'filename_id':
-            hint = beatport_filename_hint(t)
+            hint = beatport_filename_hint(track)
             if hint:
-                buckets['beatport', hint].append(t)
+                buckets['beatport', hint].append(track)
             continue
         if basis == 'path':
-            key = path_key(t.get('current_path'))
+            key = path_key(track.get('current_path'))
         elif basis == 'isrc':
-            key = isrc_key(t.get('isrc'))
+            key = isrc_key(track.get('isrc'))
         else:
-            fields = (normalized(t.get('artist')), normalized(t.get('title')))
+            fields = (normalized(track.get('artist')), normalized(track.get('title')))
             key = fields if all(fields) else None
         if key:
-            buckets[key].append(t)
+            buckets[key].append(track)
+    return buckets
+
+
+def duplicate_entries(tracks, basis, catalog, roots, read_path):
+    if basis == 'relative_path':
+        for key, members in relative_groups(tracks, roots, read_path=read_path):
+            yield key, members, {}, 'group'
+    elif basis == 'usb_export':
+        for key, members, rules in usb_candidates(tracks):
+            yield key, members, rules, 'group'
+        for track, rules in usb_record_links(tracks):
+            yield track['id'], [track], {track['id']: rules}, 'reference'
+    else:
+        for key, members in duplicate_buckets(tracks, basis, catalog).items():
+            if len(members) >= 2:
+                yield key, members, {}, 'group'
+
+
+def duplicate_groups(snapshot, basis='path', catalog=None, roots=(), *, read_path=None):
+    if basis not in DUPLICATE_BASES:
+        raise ValueError('Choose a supported duplicate grouping basis')
     result = []
-    for key, members in buckets.items():
-        if len(members) < 2:
-            continue
-        members.sort(key=lambda t: t['id'])
+    for key, members, rules, entry_kind in duplicate_entries(snapshot['tracks'], basis, catalog or {}, roots, read_path):
+        members = sorted(members, key=lambda track: track['id'])
         parts = [basis]
         evidence = None
         if basis in ('catalog_id', 'filename_id'):
             provider, track_id = key
             parts.extend((provider, track_id))
             evidence = {'provider': provider, 'track_id': track_id, 'confirmed': basis == 'catalog_id'}
-        parts.extend(t['id'] for t in members)
+        if entry_kind == 'reference':
+            parts.append(entry_kind)
+        parts.extend(track['id'] for track in members)
         identity = sha256('\0'.join(parts).encode()).hexdigest()[:32]
         result.append({'id': identity, 'basis': basis, 'tracks': members, 'count': len(members),
-                       'catalog_evidence': evidence, **recorded_comparisons(members)})
-    return sorted(result, key=lambda g: (-g['count'], g['id']))
+                       'entry_kind': entry_kind, 'catalog_evidence': evidence,
+                       'member_path_rules': rules,
+                       'path_rules': sorted({rule for values in rules.values() for rule in values}),
+                       **recorded_comparisons(members)})
+    return sorted(result, key=lambda group: (-group['count'], group['id']))
+
+
+def review_paths(tracks, read_path):
+    for track in tracks:
+        value = track.get('current_path')
+        if isinstance(value, str) and value and (path := read_path(value)) is not None:
+            yield path
+
+
+def root_labels(paths, *, stripped=False):
+    values = {path.stripped_root if stripped else path.root for path in paths}
+    return sorted((value.as_posix() for value in values), key=lambda label: (label.casefold(), label))
 
 
 def track_search(raw_query, catalog, fields, *, compare_isrc=False):
@@ -245,7 +283,7 @@ def duplicate_record_counts(rows):
 
 def sort_collection_rows(rows, view, field, direction):
     """Sort the complete filtered result before taking a page."""
-    allowed = {'duplicates': {'title', 'count', 'duration_spread', 'recorded_size_delta', 'review'},
+    allowed = {'duplicates': {'title', 'count', 'root_count', 'duration_spread', 'recorded_size_delta', 'review'},
                'references': {'title', 'tonality', 'current_path', 'original_path', 'analysis_path', 'size'}}
     if field not in allowed[view] or direction not in ('asc', 'desc'):
         raise ValueError('Choose a supported collection sort column and direction')
@@ -261,7 +299,7 @@ def sort_collection_rows(rows, view, field, direction):
             value = None
         elif field == 'review' and value:
             value = review_rank.get(value, 99)
-        elif field not in ('count', 'duration_spread', 'recorded_size_delta', 'size'):
+        elif field not in ('count', 'root_count', 'duration_spread', 'recorded_size_delta', 'size'):
             value = normalized(value) or None
         if value is None:
             unknown.append(row)
@@ -296,8 +334,14 @@ def register(owner):
                 row = db.execute('SELECT scope_key FROM snapshots WHERE id=?', (key[9:],)).fetchone()
             key = row['scope_key'] or '' if row else ''
         return ['catalog-identities-v1', cloud_signature(), catalog_id_revision(saved, key)]
+    def duplicate_root_options():
+        if 'duplicate_root_options' not in g:
+            saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
+            g.duplicate_root_options = saved.setting('duplicate_roots:' + request.args.get('source', ''), [])
+        return g.duplicate_root_options
+
     def duplicate_signature():
-        return ['duplicate-metrics-v1', catalog_signature()]
+        return ['duplicate-path-evidence-v1', catalog_signature(), duplicate_root_options()]
     def catalog_lookup(snapshot, track_ids=None):
         return catalog_ids_for_tracks(Store(owner.DATA / 'workbench-sidecar.sqlite3'),
                                       snapshot.get('scope_key') or '', track_ids)
@@ -321,6 +365,33 @@ def register(owner):
             request.args.get('hide_unknown',False), request.args.get('provider','all'),
             cloud_context(), request.args.get('hide_metadata_sidecars',False), owner=owner, source=key))
 
+    def filtered_duplicate_groups(snapshot, basis, catalog, roots, read_path):
+        hidden = request.args.get('hide_metadata_sidecars', False)
+        if basis in PATH_REVIEW_BASES:
+            tracks, sidecars = metadata_sidecars.select(snapshot['tracks'], hidden)
+            groups = duplicate_groups({'tracks': tracks}, basis, catalog, roots, read_path=read_path)
+            return groups, groups, sidecars
+        original = duplicate_groups(snapshot, basis, catalog)
+        groups, sidecars = sidecar_groups(original, hidden)
+        return original, groups, sidecars
+
+    @app.post('/api/collection/duplicate-roots')
+    def save_duplicate_roots():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise ValueError('Supply a JSON object')
+        key = body.get('source')
+        if not isinstance(key, str) or not re.fullmatch(r'(?:capture|snapshot):[a-f0-9]{32}', key):
+            raise ValueError('Choose a saved collection snapshot')
+        roots = validate_review_roots(body.get('roots'))
+        with owner.lock:
+            resolve(owner, key)
+            saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
+            saved.set_setting('duplicate_roots:' + key, roots)
+        response = jsonify(saved=True, roots=roots)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
     @app.get('/api/collection/duplicates')
     @cached_collection(owner,vary=duplicate_signature)
     def collection_duplicates():
@@ -330,6 +401,10 @@ def register(owner):
         review_filter = request.args.get('review_status', '')
         minimum = duplicate_record_limit(request.args.get('min_records', ''))
         exact = duplicate_record_limit(request.args.get('exact_records', ''))
+        root_filter = request.args.get('min_roots', '')
+        if root_filter not in ('', '2', '3'):
+            raise ValueError('Choose a supported minimum of distinct recorded roots')
+        minimum_roots = int(root_filter) if root_filter else None
         if minimum is not None and exact is not None:
             raise ValueError('Choose a minimum or an exact record count')
         size_mode = request.args.get('size_delta_mode', '')
@@ -343,16 +418,24 @@ def register(owner):
         query = request.args.get('q', '')
         catalog = catalog_lookup(snapshot) if query or basis == 'catalog_id' else {}
         provider=cloud_analysis.checked_provider(request.args.get('provider','all'));configuration=cloud_context()
+        custom_roots = duplicate_root_options()
+        read_path = lru_cache(maxsize=50_000)(review_path_reader(custom_roots))
         if basis == 'stale_path':
             groups,sidecars = stale_path_groups(snapshot,provider,configuration)
             original_groups = groups
         else:
-            original_groups = duplicate_groups(snapshot, basis, catalog)
-            groups,sidecars = sidecar_groups(original_groups,request.args.get('hide_metadata_sidecars',False))
+            original_groups, groups, sidecars = filtered_duplicate_groups(snapshot, basis, catalog, custom_roots, read_path)
         def provider_match(track):return cloud_analysis.matches(cloud_analysis.classify(track,configuration),provider)
         matches = track_search(query, catalog, (
             'id', 'title', 'artist', 'album', 'isrc', 'current_path', 'original_path', 'analysis_path'), compare_isrc=True)
-        saved = {} if basis == 'stale_path' else reviews(key,snapshot)
+        saved = {} if basis in READ_ONLY_BASES else reviews(key,snapshot)
+        sorting = request.args.get('sort', 'count')
+        direction = request.args.get('direction', 'desc')
+        need_root_count = minimum_roots is not None or sorting == 'root_count'
+
+        def count_roots(tracks):
+            return len({path.root for path in review_paths(tracks, read_path)})
+
         rows = []
         for group in groups:
             review = saved.get(group['id'], 'unreviewed')
@@ -363,7 +446,11 @@ def register(owner):
                     or not any(matches(t) for t in tracks)
                     or (basis != 'stale_path' and not any(provider_match(t) for t in tracks))):
                 continue
+            root_count = count_roots(tracks) if need_root_count else None
+            if minimum_roots is not None and root_count < minimum_roots:
+                continue
             rows.append({'id': group['id'], 'basis': group['basis'], 'count': group['count'],
+                         'root_count': root_count, 'entry_kind': group['entry_kind'], 'path_rules': group['path_rules'],
                          'duration_spread': group['duration_spread'], 'evidence': group['evidence'],
                          'title': tracks[0].get('title'), 'artist': tracks[0].get('artist'),
                          'catalog_evidence': group['catalog_evidence'], 'review': review,
@@ -376,14 +463,20 @@ def register(owner):
             rows = [r for r in rows if r['count'] == exact]
         flag_counts={key:sum(key in r['flags'] for r in rows) for key in FLAGS}
         if flag:rows=[r for r in rows if flag in r['flags']]
-        sorting = request.args.get('sort', 'count')
-        direction = request.args.get('direction', 'desc')
         rows = sort_collection_rows(rows, 'duplicates', sorting, direction)
-        return jsonify(source=key, **page(rows), sidecars=sidecars,sort=sorting, direction=direction, flag=flag,flag_counts=flag_counts,
-                       criterion=criterion, review_status=review_filter, record_counts=record_counts,
-                       read_only=basis == 'stale_path',
-                       groups=len(rows), tracks=sum(r['count'] for r in rows),source_groups=len(original_groups),
-                       source_tracks=sum(g['count'] for g in original_groups),provider=provider,cloud_note=cloud_analysis.NOTE,
+        result_page = page(rows)
+        if not need_root_count:
+            page_ids = {row['id'] for row in result_page['rows']}
+            members = {group['id']: group['tracks'] for group in groups if group['id'] in page_ids}
+            for row in result_page['rows']:
+                row['root_count'] = count_roots(members[row['id']])
+        group_rows = [row for row in rows if row['entry_kind'] == 'group']
+        source_groups = [group for group in original_groups if group['entry_kind'] == 'group']
+        return jsonify(source=key, **result_page, sidecars=sidecars,sort=sorting, direction=direction, flag=flag,flag_counts=flag_counts,
+                       criterion=criterion, review_status=review_filter, record_counts=record_counts, custom_roots=custom_roots,
+                       read_only=basis in READ_ONLY_BASES, reference_count=len(rows)-len(group_rows),
+                       groups=len(group_rows), tracks=sum(r['count'] for r in group_rows),source_groups=len(source_groups),
+                       source_tracks=sum(g['count'] for g in source_groups),provider=provider,cloud_note=cloud_analysis.NOTE,
                        note='Candidates only. Paths and matching tags do not prove identical audio; versions, durations and cues need review. No merge or source write is performed.')
 
     @app.get('/api/collection/duplicates/<identity>')
@@ -391,10 +484,13 @@ def register(owner):
     def collection_duplicate(identity):
         key, snapshot = source()
         basis = request.args.get('basis', 'path')
+        custom_roots = duplicate_root_options()
+        read_path = lru_cache(maxsize=50_000)(review_path_reader(custom_roots))
         if basis == 'stale_path':
             groups,sidecars = stale_path_groups(snapshot,request.args.get('provider','all'),cloud_context())
         else:
-            groups,sidecars=sidecar_groups(duplicate_groups(snapshot,basis,catalog_lookup(snapshot) if basis=='catalog_id' else None),request.args.get('hide_metadata_sidecars',False))
+            catalog_ids = catalog_lookup(snapshot) if basis == 'catalog_id' else None
+            _, groups, sidecars = filtered_duplicate_groups(snapshot, basis, catalog_ids, custom_roots, read_path)
         group = next((g for g in groups if g['id'] == identity), None)
         if group is None:
             raise ValueError('This candidate group is no longer available')
@@ -406,13 +502,18 @@ def register(owner):
         for track in result['rows']:
             size = collection_storage.captured_size(track)
             detail_rows.append({**track, 'flags': flags(track), 'catalog_ids': catalog.get(track['id'], {}),
+                                'path_rules': group['member_path_rules'].get(track['id'], []),
                                 'recorded_size': size,
                                 'recorded_size_delta_from_min': size - smallest if size is not None else None})
         result['rows'] = detail_rows
+        paths = list(review_paths(group['tracks'], read_path))
+        roots = root_labels(paths)
         return jsonify(source=key, sidecars=sidecars, id=identity, count=group['count'],
                        **{key: group[key] for key in RECORDED_SIZE_FIELDS},
-                       catalog_evidence=group['catalog_evidence'], read_only=basis == 'stale_path',
-                       review='unreviewed' if basis == 'stale_path' else reviews(key,snapshot).get(identity, 'unreviewed'), **result)
+                       catalog_evidence=group['catalog_evidence'], read_only=basis in READ_ONLY_BASES,
+                       entry_kind=group['entry_kind'], path_rules=group['path_rules'], roots=roots, root_count=len(roots),
+                       stripped_roots=root_labels(paths, stripped=True) if basis == 'relative_path' else [],
+                       review='unreviewed' if basis in READ_ONLY_BASES else reviews(key,snapshot).get(identity, 'unreviewed'), **result)
 
     @app.post('/api/collection/duplicates/<identity>/review')
     def review_duplicate(identity):
@@ -426,6 +527,8 @@ def register(owner):
         basis = b.get('basis', 'path')
         if basis == 'stale_path':
             raise ValueError('Recorded path size conflicts are read-only.')
+        if basis in PATH_REVIEW_BASES:
+            raise ValueError('Recorded path evidence is read-only.')
         snapshot = resolve(owner, key)
         catalog = catalog_lookup(snapshot) if basis == 'catalog_id' else None
         if not any(g['id'] == identity for g in duplicate_groups(snapshot, basis, catalog)):

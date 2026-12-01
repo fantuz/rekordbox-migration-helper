@@ -91,7 +91,7 @@ def check_cloud_analysis_ui(browser,base,store,output):
         page.select_option('#native-review-provider','dropbox')
         page.locator('#view-review .native-filter button[type=submit],#view-review .native-filter button:not([type])').click()
         expect(page.locator('#view-review [data-native-group]')).to_have_count(1)
-        expect(page.locator('#view-review .native-count').last).to_have_text('2')
+        expect(page.locator('#view-review .native-count').last).to_have_text('2', use_inner_text=True)
         page.locator('#view-review [data-native-group]').click()
         expect(page.locator('#view-review .native-compare-record')).to_have_count(2)
         navigate('reference')

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare recorded paths across drives, mounts and user profiles in captured Duplicate review. Edit the roots used for matching, inspect distinct roots and filter by root count.
+- Review normalized rekordbox USB filenames alongside recorded size or duration evidence. Show explicit original-path links separately from duplicate groups.
 - Open conflicting current-path sizes from Collection statistics and compare recorded sizes in captured Duplicate review.
 - Filter captured duplicate groups by recorded size tolerance or by the number of records, with live counts for the record-count presets.
 

@@ -177,6 +177,12 @@ For a saved capture or snapshot, **Collection statistics → Storage** links the
 
 In captured **Duplicate review**, use the record-count chips to show exactly two records or at least three, five or ten. Their counts follow the active evidence, metadata and review filters. A custom minimum accepts any group size. **Recorded size difference** includes presets and custom limits in bytes or percentages. The percentage uses the smallest known size as its base. Within-tolerance results require size evidence for every member. A known difference above the threshold can still be shown when some sizes are missing.
 
+**Same relative path under different roots** compares the remaining folders and filename after removing the recorded drive, profile, mount, or library prefix. The group detail shows its recorded roots and the prefixes removed. Under **Metadata and media filters**, enter one absolute recorded folder per line and choose **Save roots** to override detection for that saved collection. The longest matching override takes precedence.
+
+Use **Minimum distinct roots** to focus on groups found under at least two or three recorded roots. The Roots column can sort the filtered list. It counts the root for each record’s current path, including logical rekordbox export folders. The entries describe saved paths from the capture.
+
+**rekordbox USB filename matches** compares the names of recorded USB exports with their original candidates. The detail lists the rules that matched. A shortened name needs matching recorded size or positive durations within two seconds to link separate records. An explicit original path on one record is listed separately as a recorded path link.
+
 Chart match confirmation/export and Library intelligence report saving appear before their result tables and remain visible while scrolling. Saved-investigation cleanup previews appear next to the preview control, before the selection list. Track metadata editing already uses the File view dialog; row-level MusicBrainz and file-reference actions remain next to their records.
 
 ## Result-table sorting and navigation
