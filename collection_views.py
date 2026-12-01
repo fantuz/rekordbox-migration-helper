@@ -21,6 +21,7 @@ from file_status_cache import cached_statuses_for_keys, fingerprint, provider_co
 from history_browser import added_years
 from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
 from reference_views import recorded_path
+from track_flags import missing_tag
 from track_identity import beatport_filename_hint, beatport_id_query, library_id_query
 from workbench_store import Store
 from chart_views import collection_charts,hide_unknown
@@ -49,12 +50,16 @@ def length_bounds(values):
     return minimum, maximum
 
 
-def statistics_cohort(snapshot,minimum,maximum,provider,cloud_context,hide_sidecars):
+def tracks_by_length(tracks, minimum, maximum):
     if not math.isfinite(minimum) or minimum < 0 or maximum < minimum or math.isnan(maximum):
         raise ValueError('Enter a finite, non-negative length range')
-    tracks = [t for t in snapshot['tracks'] if
-              (t.get('duration') is None and minimum == 0 and maximum == math.inf) or
-              (t.get('duration') is not None and minimum <= t['duration'] <= maximum)]
+    return [track for track in tracks if
+            (track.get('duration') is None and minimum == 0 and maximum == math.inf) or
+            (track.get('duration') is not None and minimum <= track['duration'] <= maximum)]
+
+
+def statistics_cohort(snapshot,minimum,maximum,provider,cloud_context,hide_sidecars):
+    tracks = tracks_by_length(snapshot['tracks'], minimum, maximum)
     tracks,sidecars=metadata_sidecars.select(tracks,hide_sidecars)
     selected,cloud=cloud_analysis.select_with_evidence(tracks,provider,cloud_context)
     return selected,sidecars,cloud
@@ -141,6 +146,8 @@ def duplicate_buckets(tracks, basis, catalog):
         elif basis == 'isrc':
             key = isrc_key(track.get('isrc'))
         else:
+            if missing_tag(track, 'artist') or missing_tag(track, 'title'):
+                continue
             fields = (normalized(track.get('artist')), normalized(track.get('title')))
             key = fields if all(fields) else None
         if key:
@@ -163,22 +170,27 @@ def duplicate_entries(tracks, basis, catalog, roots, read_path):
                 yield key, members, {}, 'group'
 
 
+def duplicate_identity(basis, key, member_ids, entry_kind):
+    parts = [basis]
+    if basis in ('catalog_id', 'filename_id'):
+        parts.extend(key)
+    if entry_kind == 'reference':
+        parts.append(entry_kind)
+    parts.extend(member_ids)
+    return sha256('\0'.join(parts).encode()).hexdigest()[:32]
+
+
 def duplicate_groups(snapshot, basis='path', catalog=None, roots=(), *, read_path=None):
     if basis not in DUPLICATE_BASES:
         raise ValueError('Choose a supported duplicate grouping basis')
     result = []
     for key, members, rules, entry_kind in duplicate_entries(snapshot['tracks'], basis, catalog or {}, roots, read_path):
         members = sorted(members, key=lambda track: track['id'])
-        parts = [basis]
         evidence = None
         if basis in ('catalog_id', 'filename_id'):
             provider, track_id = key
-            parts.extend((provider, track_id))
             evidence = {'provider': provider, 'track_id': track_id, 'confirmed': basis == 'catalog_id'}
-        if entry_kind == 'reference':
-            parts.append(entry_kind)
-        parts.extend(track['id'] for track in members)
-        identity = sha256('\0'.join(parts).encode()).hexdigest()[:32]
+        identity = duplicate_identity(basis, key, (track['id'] for track in members), entry_kind)
         result.append({'id': identity, 'basis': basis, 'tracks': members, 'count': len(members),
                        'entry_kind': entry_kind, 'catalog_evidence': evidence,
                        'member_path_rules': rules,
@@ -238,6 +250,28 @@ def sidecar_groups(groups, hide=False):
         if len(tracks)<2:continue
         result.append({**group, 'tracks':tracks, 'count':len(tracks), **recorded_comparisons(tracks)})
     return result,summary
+
+
+def duplicate_path_facets(tracks, hide_sidecars, saved_reviews):
+    """Count visible path groups while looking up reviews by their original membership."""
+    groups = 0
+    missing_artist = Counter()
+    for key, members, _, kind in duplicate_entries(tracks, 'path', {}, (), None):
+        visible = [track for track in members if not metadata_sidecars.is_sidecar(track)] if hide_sidecars else members
+        if len(visible) < 2:
+            continue
+        groups += 1
+        if any(missing_tag(track, 'artist') for track in visible):
+            status = 'unreviewed'
+            if saved_reviews:
+                identity = duplicate_identity('path', key, sorted(track['id'] for track in members), kind)
+                status = saved_reviews.get(identity, status)
+            missing_artist[status] += 1
+    return groups, {'': missing_artist.total(), **{status: missing_artist[status] for status in DUPLICATE_REVIEW_STATES}}
+
+
+def advisory_preset_counts(count):
+    return {'': count, 'unreviewed': count, 'keep_separate': 0, 'candidate': 0}
 
 
 def duplicate_record_limit(raw):
@@ -348,7 +382,12 @@ def register(owner):
         return g.duplicate_root_options
 
     def duplicate_signature():
-        return ['duplicate-advisory-v2', catalog_signature(), duplicate_root_options()]
+        return ['duplicate-advisory-v3', catalog_signature(), duplicate_root_options()]
+
+    def duplicate_facets_signature():
+        key = request.args.get('source', '')
+        saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
+        return [duplicate_signature(), saved.setting('duplicate_reviews:' + key, {})]
 
     def keeper_file_context():
         if 'keeper_file_context' not in g:
@@ -408,19 +447,28 @@ def register(owner):
         return response
 
     @app.get('/api/collection/duplicate-facets')
-    @cached_collection(owner, vary=duplicate_signature)
+    @cached_collection(owner, vary=duplicate_facets_signature)
     def collection_duplicate_facets():
         key, snapshot = source()
-        tracks, _ = metadata_sidecars.select(snapshot['tracks'], request.args.get('hide_metadata_sidecars', False))
+        tracks, sidecars = metadata_sidecars.select(snapshot['tracks'], request.args.get('hide_metadata_sidecars', False))
         roots = duplicate_root_options()
         catalog = catalog_lookup(snapshot)
         counts = {}
+        presets = {}
         for basis in DUPLICATE_BASES:
-            if basis == 'usb_export':
+            if basis == 'path':
+                counts[basis], presets['missing_artist'] = duplicate_path_facets(snapshot['tracks'], sidecars['enabled'], reviews(key, snapshot))
+            elif basis == 'usb_export':
                 counts[basis] = sum(1 for _ in usb_candidates(tracks))
+                presets[basis] = advisory_preset_counts(counts[basis] + sum(1 for _ in usb_record_links(tracks)))
             else:
-                counts[basis] = sum(1 for _ in duplicate_entries(tracks, basis, catalog, roots, None))
-        return jsonify(source=key, basis_counts=counts)
+                cohort = tracks_by_length(tracks, 0, math.inf) if basis == 'stale_path' else tracks
+                counts[basis] = sum(1 for _ in duplicate_entries(cohort, basis, catalog, roots, None))
+                if basis in ('relative_path', 'stale_path'):
+                    # Relative groups already require two distinct roots, and stale groups
+                    # require at least two different saved sizes at one current path.
+                    presets[basis] = advisory_preset_counts(counts[basis])
+        return jsonify(source=key, basis_counts=counts, preset_counts=presets)
 
     @app.get('/api/collection/analysis-inventory')
     @cached_collection(owner)

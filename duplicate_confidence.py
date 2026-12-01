@@ -2,6 +2,7 @@
 import unicodedata
 
 from reference_views import recorded_path
+from track_flags import missing_tag
 
 
 CONFIDENCE_TIERS = (
@@ -24,7 +25,8 @@ def _normalized_label(value):
 
 
 def _artist_title(track):
-    return _normalized_label(track.get('artist')), _normalized_label(track.get('title'))
+    return tuple('' if missing_tag(track, field) else _normalized_label(track.get(field))
+                 for field in ('artist', 'title'))
 
 
 def confidence_tier(tracks, comparison):

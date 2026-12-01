@@ -1,4 +1,5 @@
 """Synthetic API coverage for captured path matching and editable roots."""
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
@@ -128,3 +129,59 @@ class DuplicatePathReviewTests(unittest.TestCase):
         self.assertEqual(len(detail['rows']), 1)
         self.assertEqual(detail['rows'][0]['original_path'], tracks[0]['original_path'])
         self.assertEqual(set(detail['path_rules']), {'recorded_original', 'truncated_name', 'collision_suffix'})
+
+    def test_preset_facets_follow_full_results_and_preserve_review_after_hiding_sidecars(self):
+        tracks = records('Relative', ['C:/Music/Albums/Song.mp3', 'D:/Music/Albums/Song.mp3'])
+        tracks += records('Size conflict', ['/Music/Size conflict.mp3'] * 2)
+        tracks[-1]['size'] += 2000
+        tracks[-1]['duration'] = None  # The full-snapshot length scope includes unknown durations.
+        tracks += records('Outside length cohort', ['/Music/Outside length cohort.mp3'] * 2)
+        tracks[-1].update(duration=-1, size=80000)
+        prefix = 'Synthetic Unique Extended Recording Name'.ljust(40, 'X')
+        tracks += records('USB link', [f'/contents_12345/Artist/Album/{prefix}(2).mp3'])
+        tracks[-1]['original_path'] = 'D:/Music/' + prefix + ' Original Mix.mp3'
+        for index in range(52):
+            tracks += records(f'Missing {index}', [f'/Music/Missing {index}.mp3'] * 2)
+            tracks[-2]['artist'] = 'Unknown Artist'
+        # The third member is hidden but still belongs to the saved review ID.
+        tracks.append(dict(tracks[-1], id='sidecar-extra', filename='._ignored.mp3'))
+        tracks += records('Sidecar artist', ['/Music/Sidecar artist.mp3'] * 3)
+        tracks[-1].update(artist='', filename='._only-missing.mp3')
+        source = self.capture(tracks)
+        params = {'source': source, 'hide_metadata_sidecars': '1'}
+        facets_endpoint = '/api/collection/duplicate-facets'
+        before = self.client.get(facets_endpoint, query_string=params).json['preset_counts']
+        self.assertEqual(before['missing_artist'], {'': 52, 'unreviewed': 52, 'candidate': 0, 'keep_separate': 0})
+        initial = self.get(source, 'path', flag='missing_artist', q='Missing 51', hide_metadata_sidecars='1')
+        self.assertEqual(initial['rows'][0]['count'], 2)
+        identity = initial['rows'][0]['id']
+        self.assertEqual(self.client.post(f'{ENDPOINT}/{identity}/review', json={
+            'source': source, 'basis': 'path', 'status': 'candidate'
+        }).status_code, 200)
+        after = self.client.get(facets_endpoint, query_string=params).json['preset_counts']
+        self.assertEqual(after['missing_artist'], {'': 52, 'unreviewed': 51, 'candidate': 1, 'keep_separate': 0})
+
+        for preset, basis, filters, count in (
+            ('relative_path', 'relative_path', {'min_roots': '2'}, 1),
+            ('stale_path', 'stale_path', {'criterion': 'size_differs'}, 1),
+            ('missing_artist', 'path', {'flag': 'missing_artist'}, 52),
+            ('usb_export', 'usb_export', {}, 1),
+        ):
+            self.assertEqual(after[preset][''], count)
+            for status, expected in after[preset].items():
+                with self.subTest(preset=preset, status=status):
+                    listed = self.get(source, basis, hide_metadata_sidecars='1', review_status=status, **filters)
+                    self.assertEqual(listed['total'], expected)
+                    self.assertEqual(len(listed['rows']), min(50, expected))
+
+    def test_metadata_basis_skips_placeholders_and_preserves_valid_group_ids(self):
+        tracks = records('Meaningful title', ['/Music/a.mp3', '/Music/b.mp3'])
+        unknown_artist = records('Artist missing', ['/Music/c.mp3'] * 2)
+        unknown_title = records('Unknown Title', ['/Music/d.mp3'] * 2)
+        for track in unknown_artist:
+            track['artist'] = 'UnknownArtist'
+        source = self.capture(tracks + unknown_artist + unknown_title)
+        metadata = self.get(source, 'metadata')
+        valid_id = sha256('\0'.join(['metadata', *sorted(track['id'] for track in tracks)]).encode()).hexdigest()[:32]
+        self.assertEqual([row['id'] for row in metadata['rows']], [valid_id])
+        self.assertEqual(self.get(source, 'path')['total'], 2)

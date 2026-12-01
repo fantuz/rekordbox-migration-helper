@@ -20,6 +20,14 @@ window.NativeCollection=(()=>{
     custom_percent:['Custom percentage limit','within_percent']
   };
   const readOnlyBases=new Set(['stale_path','relative_path','usb_export']);
+  const duplicatePresets={
+    relative_path:['Same relative path across roots','Group records with the same relative folder and filename under at least two recorded roots.',{basis:'relative_path',min_roots:'2'}],
+    stale_path:['Recorded size conflict','Show records at the same current path whose captured sizes disagree.',{basis:'stale_path',criterion:'size_differs'}],
+    missing_artist:['Missing artist at the same path','Show same-path groups with at least one blank or placeholder artist.',{basis:'path',flag:'missing_artist'}],
+    usb_export:['rekordbox USB path evidence','Show USB filename candidates and recorded original-path links for comparison.',{basis:'usb_export'}]
+  };
+  const presetFilters={q:'',provider:'all',criterion:'',confidence:'',flag:'',exact_records:'',min_records:'',
+    min_roots:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:''};
   const pathRuleLabels={
     collision_suffix:'Collision suffix',truncated_name:'Truncated filename',same_size:'Same recorded size',
     close_duration:'Close recorded duration',recorded_original:'Recorded original path'
@@ -95,6 +103,15 @@ window.NativeCollection=(()=>{
         '" aria-pressed="'+(pressed===key)+'">'+(key && key!=='2'?esc(num(Number(key)))+'+':text(key?'Exactly 2':'Any group size'))+
         (key?' <b>'+esc(num(counts?.[key]??0))+'</b>':'')+'</button>').join('')+'</div>';
   }
+  function presetChips(values){
+    return '<div class="metadata-quick-filters native-duplicate-presets" role="group" aria-label="'+text('Duplicate review presets')+'">'+
+      Object.entries(duplicatePresets).map(([key,[label,description,filters]])=>{
+        const selected=!Object.keys(staleArgs(values.basis)).length &&
+          Object.entries({...presetFilters,...filters}).every(([field,value])=>values[field]===value);
+        return '<button type="button" class="metadata-flag-filter" data-native-preset="'+key+'" title="'+text(description)+
+          '" aria-pressed="'+selected+'">'+text(label)+' <b data-native-preset-count>…</b></button>';
+      }).join('')+'</div>';
+  }
   function sizeDifference(row){
     const delta=row.recorded_size_delta;
     if(delta==null)return text('Unknown');
@@ -130,7 +147,7 @@ window.NativeCollection=(()=>{
     const tier=confidenceTiers[row.confidence_tier];
     return tier?'<span class="native-confidence-label" title="'+esc(confidenceReason(row))+'">'+text(tier[0])+'</span>':'—';
   }
-  async function paintBasisCounts(select,scope,sidecars,customRoots){
+  async function paintFacetCounts(select,scope,sidecars,customRoots,reviewStatus){
     const key=JSON.stringify([scope,sidecars,customRoots]);
     if(facetRequest?.key!==key || facetRequest.expires<=Date.now()){
       const pending={key,scope,sidecars,expires:Infinity};
@@ -139,21 +156,25 @@ window.NativeCollection=(()=>{
         source:scope,hide_metadata_sidecars:sidecars
       }),{feedback:false}).then(result=>{
         pending.expires=Date.now()+30000;
-        return result.basis_counts;
+        return result;
       }).catch(()=>{
-        if(facetRequest===pending)facetRequest=null;
+        pending.expires=0;
         return null;
       });
     }
     const pending=facetRequest;
     select.setAttribute('aria-busy','true');
-    const counts=await pending.counts;
-    if(!select.isConnected)return;
+    const result=await pending.counts;
+    if(!select.isConnected || scope!==source() || facetRequest!==pending || select.form.elements.review_status.value!==reviewStatus)return;
     select.removeAttribute('aria-busy');
-    if(facetRequest!==pending || scope!==source() || !counts)return;
+    const counts=result?.basis_counts || {};
     for(const [basis,label] of bases){
       const option=select.querySelector('option[value="'+basis+'"]');
       if(option && Number.isInteger(counts[basis]))option.textContent=I18n.t(label)+' · '+num(counts[basis]);
+    }
+    for(const button of select.form.querySelectorAll('[data-native-preset]')){
+      const count=result?.preset_counts?.[button.dataset.nativePreset]?.[reviewStatus];
+      button.querySelector('[data-native-preset-count]').textContent=Number.isInteger(count)?num(count):'—';
     }
   }
   function keeperSummary(result){
@@ -271,7 +292,7 @@ window.NativeCollection=(()=>{
     const advancedFilters=CloudAnalysis.control('native-review-provider',values.provider)+
       selectFilter('criterion','Evidence criteria',[['','Any'],...Object.entries(recordedEvidenceMessages)],values.criterion)+
       selectFilter('confidence','Confidence',[['','Any'],...Object.entries(confidenceTiers).map(([key,[label]])=>[key,label])],values.confidence)+
-      (readOnly?'':selectFilter('review_status','Review status',[['','Any review status'],...Object.entries(labels)],values.review_status))+
+      selectFilter('review_status','Review status',[['','Any review status'],...Object.entries(labels)],values.review_status)+
       '<label>'+text('Minimum records')+'<input name="min_records" type="number" min="2" step="1" value="'+esc(values.min_records)+'"></label>'+
       selectFilter('min_roots','Minimum distinct roots',rootChoices,values.min_roots)+
       selectFilter('size_choice','Recorded size difference',[['','Any'],...Object.entries(sizeChoices).map(([key,choice])=>[key,choice[0]])],values.sizeChoice)+
@@ -309,13 +330,19 @@ window.NativeCollection=(()=>{
             <details class="native-review-more"${advancedOpen?' open':''}>
               <summary>${text('Metadata and media filters')}${selected.length?' <span class="subtle">'+selected.map(text).join(' · ')+'</span>':''}</summary>
               <div class="native-review-more-controls">${advancedFilters}</div>
+              ${readOnly?'<p class="subtle">'+text('This evidence mode is read-only. Its entries are unreviewed.')+'</p>':''}
               ${values.basis==='relative_path'?rootEditor(result.custom_roots||[]):''}
             </details>
             <div class="native-quick-filters">
+              ${presetChips(values)}
+              <p class="subtle native-review-preset-note">${text('Presets replace the other review filters. Counts cover the loaded snapshot and selected review status.')}</p>
               ${countChips(result.record_counts,values)}
               <div class="native-metadata-filters">${MetadataFlags.controls(result.flag_counts,values.flag)}</div>
             </div>
           </form>
+          ${values.basis==='metadata'?'<p class="subtle native-metadata-basis">'+
+            text('Same artist and title needs meaningful saved values in both fields. Blank and placeholder values are skipped.')+
+            ' <button type="button" class="text-button" data-review-missing-artists>'+text('Review missing artists in DJ Insights')+'</button></p>':''}
           <p class="native-result-count">${num(result.groups)} ${text('candidate groups')} · ${num(result.tracks)} ${text('tracks')}${references}</p>
           <div class="native-table">
             <table data-sort-scope="server"><thead><tr>
@@ -381,6 +408,18 @@ window.NativeCollection=(()=>{
     }
     const form=panel.querySelector('form'),fields=form.elements;
     fields.mode.title=I18n.t('Same recorded path is used first. Workbench remembers your choice in this tab. Counts cover the selected collection before review filters.');
+    const refreshCounts=()=>paintFacetCounts(fields.mode,scope,params.hide_metadata_sidecars,r.custom_roots||[],fields.review_status.value);
+    fields.review_status.onchange=()=>{void refreshCounts();};
+    form.querySelectorAll('[data-native-preset]').forEach(button=>button.onclick=wrap(async event=>{
+      const [, , filters]=duplicatePresets[button.dataset.nativePreset];
+      staleScope=null;
+      Object.assign(values,presetFilters,filters,{review_status:fields.review_status.value,offset:0});
+      BrowseState.set('native-review-basis',values.basis);
+      BrowseState.set('native-zero-filter',values.flag);
+      await load(ResultNavigation.after(event));
+    }));
+    const missingArtists=panel.querySelector('[data-review-missing-artists]');
+    if(missingArtists)missingArtists.onclick=wrap(()=>MetadataFlags.openGaps(scope,'missing_artist'));
     const saveRoots=form.querySelector('[data-native-save-roots]');
     if(saveRoots){
       const rootInput=fields.custom_roots;
@@ -420,7 +459,7 @@ window.NativeCollection=(()=>{
       if(basis!==values.basis)BrowseState.set('native-review-basis',basis);
       Object.assign(values,{q:fields.query.value,provider:fields.provider.value,basis,
         criterion:fields.criterion.value,confidence:fields.confidence.value,
-        review_status:readOnlyBases.has(basis)?'':fields.review_status?.value||'',
+        review_status:fields.review_status.value,
         offset:0,min_records:minRecords,exact_records:preset===null?(minRecords?'':values.exact_records):preset==='2'?'2':'',
         min_roots:fields.min_roots.value,
         sizeChoice,size_delta_mode:choice?.[1]||'',size_delta_limit:choice?.[2]??(choice?sizeInput.value:'')});
@@ -445,7 +484,7 @@ window.NativeCollection=(()=>{
     const results=panel.querySelector('.native-table');
     ResultNavigation.commit(results,scope);
     reveal?.(results,{reset:true,label:'Duplicate review'});
-    void paintBasisCounts(fields.mode,scope,params.hide_metadata_sidecars,r.custom_roots||[]);
+    void refreshCounts();
   }
   async function detail(id,offset=0,trigger=null){
     const scope=source(),revision=++revisions.review,basis=state.review.basis;
@@ -501,6 +540,7 @@ window.NativeCollection=(()=>{
     if(!readOnly)host.querySelector('.native-save').onclick=wrap(async()=>{
       const status=host.querySelector('.native-status').value;
       await api('/api/collection/duplicates/'+encodeURIComponent(id)+'/review',{method:'POST',body:JSON.stringify({source:scope,basis,status})});
+      if(facetRequest?.scope===scope)facetRequest=null;
       if(scope!==source() || revision!==revisions.review || !root.isConnected || root.closest('[hidden]'))return;
       if(state.review.review_status && status!==state.review.review_status){
         state.review.offset=0;await load();notify(I18n.t('Review saved locally'));return;
@@ -510,6 +550,8 @@ window.NativeCollection=(()=>{
       const trigger=[...root.querySelectorAll('[data-native-group]')].find(button=>button.dataset.nativeGroup===id);
       const cell=trigger?.closest('tr')?.querySelector('.native-review-state');
       if(cell)cell.textContent=I18n.t(labels[status] || 'Unreviewed');
+      const statusFilter=root.querySelector('select[name="review_status"]');
+      if(statusFilter?.value)statusFilter.dispatchEvent(new Event('change'));
       await detail(id,offset);notify(I18n.t('Review saved locally'));
     });
     ReviewWorkspace.refresh(root,host,['.native-review-actions']);

@@ -23,6 +23,12 @@ criteria without initiating a filesystem scan, provider request or download.
 audio is available locally. See [cloud path analysis](NATIVE-COLLECTION-VIEWS.md#cloud-path-analysis)
 for overlapping provider counts and evidence limits.
 
+Use **Missing artist**, **Missing album** or **Placeholder tag or folder** to
+review metadata gaps across the saved collection. Blank saved values and known
+placeholder tags count as missing. A placeholder folder can flag an entry even
+when its tags contain artist and album names. The MusicBrainz and OneTagger
+buttons open the selected snapshot for review.
+
 Uniform random sampling treats each matching entry equally. Genre-balanced sampling selects entries in shuffled rounds across families, giving small families more opportunity. The seed makes a selection reproducible; “Surprise me” changes it. Duplicate recordings can still appear as different library entries.
 
 The genre-balance panel compares shares of entries with known usage to shares of recorded usage in the filtered collection, before the selected perspective. Unknown counters do not lower a group's score. If total recorded plays are zero, the exploration gap is unavailable rather than a fabricated preference score. Top-ten concentration is another descriptive measure, not a judgement about how a set should be played.

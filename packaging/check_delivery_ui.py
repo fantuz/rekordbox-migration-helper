@@ -21,9 +21,12 @@ def check_delivery_ui(browser,base,store,root,output):
     db.close();original=dbfile.read_bytes();capture='d'*32
     analyze_folder(dbfile,store.path.parent/'analyzers'/capture,lambda *_:None)
     tracks=[song(str(i),title=f'Mapped track {i:03}',current_path='D:/MUSIC/CAFÉ.wav') for i in range(70)]
+    tracks[-1].update(artist='',album='Unknown Album')
     saved=store.save_snapshot({'scope_key':'capture:'+capture,'tracks':tracks,'playlists':[],
                               'source_kind':'Synthetic mounted collection','capabilities':{}},'Mounted Windows fixture')
     sid=saved['id'];snapshot=store.snapshot(sid)
+    other=store.save_snapshot({'scope_key':snapshot['scope_key'],'tracks':[song('other')],
+                               'playlists':[]},'Other capture of this library')['id']
     context=browser.new_context(locale='en-US',viewport={'width':1550,'height':1050})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
     page=context.new_page();errors=[];network=[]
@@ -141,6 +144,23 @@ def check_delivery_ui(browser,base,store,root,output):
         page.wait_for_function("""(id)=>document.querySelector('[data-mb-track="'+id+'"]')?.textContent.includes("Alternative recording") && document.querySelector('[data-lab-approve="'+id+'"]')?.dataset.approved==="true" """,arg=track_id)
         assert 'album' not in store.overrides(snapshot['scope_key']).get(track_id,{})
         page.screenshot(path=str(output/'musicbrainz-candidate-release-review.png'))
+
+        # Each enrichment handoff must keep this exact snapshot even if the
+        # destination remembers another snapshot of the same source.
+        page.locator('.nav[data-view="insights"]').click()
+        page.wait_for_selector('#dj-tracks [data-insight-open="69"]')
+        page.locator('#dj-quality-quick [data-metadata-flag="missing_artist"]').click()
+        page.wait_for_function('()=>{const rows=document.querySelectorAll("#dj-tracks [data-insight-open]");'
+                               'return rows.length===1 && rows[0].dataset.insightOpen==="69";}')
+        assert page.locator('#dj-tracks .metadata-flag-placeholder').count()==1
+        for view in ('musicbrainz','onetagger'):
+            page.evaluate('([view,id])=>BrowseState.set(view+"-snapshot",id)',[view,other])
+            page.locator('#dj-quality-quick [data-metadata-enrichment="'+view+'"]').click()
+            page.wait_for_function('([view,sid])=>!document.querySelector("#view-"+view).hidden && '
+                                   'document.querySelector("#"+view+"-snapshot")?.value===sid',
+                                   arg=[view,sid])
+            page.go_back()
+            page.wait_for_selector('#dj-quality-quick [data-metadata-enrichment="'+view+'"]')
         assert store.snapshot(sid)==snapshot
         assert dbfile.read_bytes()==original
         origin=urlsplit(base)
@@ -148,7 +168,8 @@ def check_delivery_ui(browser,base,store,root,output):
                    for parsed in map(urlsplit,network)),network
         assert not errors,errors
         return {'mapped_playback':True,'full_collection_sort':True,'back_and_reload_filters':True,
-                'explicit_release_provenance':True,'alternative_resets_approval':True,'originals_unchanged':True}
+                'explicit_release_provenance':True,'alternative_resets_approval':True,
+                'metadata_gap_enrichment_handoffs':True,'originals_unchanged':True}
     except Exception:
         page.screenshot(path=str(output/'delivery-failure.png'),full_page=True)
         (output/'delivery-failure.html').write_text(page.content(),encoding='utf-8')
