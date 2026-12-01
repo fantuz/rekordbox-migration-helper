@@ -183,6 +183,12 @@ Use **Minimum distinct roots** to focus on groups found under at least two or th
 
 **rekordbox USB filename matches** compares the names of recorded USB exports with their original candidates. The detail lists the rules that matched. A shortened name needs matching recorded size or positive durations within two seconds to link separate records. An explicit original path on one record is listed separately as a recorded path link.
 
+The **Confidence** column sorts and filters the evidence already saved in the collection. A literal shared current path is strongest. Equivalent normalized paths with complete, equal recorded sizes come next. Matching artist and title with complete durations within two seconds follow. Groups with other hints show limited evidence. Known disagreements in size, duration, or ISRC get the conflicting tier even if the path is shared. Hover over a tier or open the group to see its reason. Confirm the audio and the record’s metadata before consolidating a group.
+
+The Evidence menu loads counts for the saved collection using its sidecar visibility and recorded-root overrides. Workbench starts with **Same recorded path** because it uses a direct captured reference and remembers the last applied evidence mode in the current browser tab.
+
+The advisory keeper score ranks the full group, including records on later pages. A positive captured manual-cue count starts with 100 points and adds up to 10 more, so manual cues always outrank a record with zero or unknown manual cues. Fresh cached **Accessible** evidence adds 20 points. Ratings add four points per star, rounded to a whole point. Plays add one point each up to 20, distinct playlists add two each up to 20, and automatic cues add one each up to 10. Unknown values add zero. Equal positive scores use the saved track ID for a stable recommendation, and a group with no positive evidence leaves the suggestion empty. The comparison shows the saved counts, playlist names, and last available file check.
+
 Chart match confirmation/export and Library intelligence report saving appear before their result tables and remain visible while scrolling. Saved-investigation cleanup previews appear next to the preview control, before the selection list. Track metadata editing already uses the File view dialog; row-level MusicBrainz and file-reference actions remain next to their records.
 
 ## Result-table sorting and navigation

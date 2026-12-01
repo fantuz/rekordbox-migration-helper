@@ -59,6 +59,35 @@ def _current_path(key, checked_at):
         return prior[1]
 
 
+def _fresh(row, now):
+    checked_at = row['checked_at']
+    return (row['status'] in TTL and isinstance(checked_at, (int, float))
+            and 0 <= now - checked_at < TTL[row['status']])
+
+
+def cached_statuses_for_keys(store, keys_by_id):
+    """Read recent status by fingerprint without probing files or updating evidence."""
+    keys = list(dict.fromkeys(keys_by_id.values()))
+    if not keys:
+        return {}
+    now = time.time()
+    observations = {}
+    with store.connection() as db:
+        for start in range(0, len(keys), 500):
+            batch = keys[start:start + 500]
+            placeholders = ','.join('?' for _ in batch)
+            rows = db.execute(
+                f"""SELECT key,status,checked_at FROM file_status_cache
+                    WHERE key IN ({placeholders})
+                      AND CASE WHEN json_valid(evidence) THEN json_type(evidence) END = 'object'""",
+                batch,
+            )
+            for row in rows:
+                if _fresh(row, now):
+                    observations[row['key']] = {'status': row['status'], 'checked_at': row['checked_at']}
+    return {track_id: observations[key] for track_id, key in keys_by_id.items() if key in observations}
+
+
 def inspect(owner, tracks, refresh=False, mappings=None, details=False, roots=None, *, store=None):
     """Return (status, cache-hit) maps for server-resolved track IDs.
 
@@ -92,8 +121,7 @@ def inspect(owner, tracks, refresh=False, mappings=None, details=False, roots=No
     for key, group in groups.items():
         started = time.time()
         cached = old.get(key)
-        valid = (cached is not None and cached['status'] in TTL
-                 and 0 <= started - cached['checked_at'] < TTL[cached['status']])
+        valid = cached is not None and _fresh(cached, started)
         info=None
         if valid:
             try:info=json.loads(cached['evidence'])

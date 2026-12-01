@@ -731,6 +731,20 @@
       "pt-PT": "Todos os grupos de candidatos e referências",
       "pt-BR": "Todos os grupos de candidatos e referências"
     },
+    "All candidates carry the same recorded current path.": {
+      "de": "Alle Kandidaten haben denselben gespeicherten aktuellen Pfad.",
+      "fr": "Tous les candidats ont le même chemin actuel enregistré.",
+      "it": "Tutti i candidati hanno lo stesso percorso attuale registrato.",
+      "es": "Todos los candidatos tienen la misma ruta actual registrada.",
+      "el": "Όλοι οι υποψήφιοι έχουν την ίδια καταγεγραμμένη τρέχουσα διαδρομή.",
+      "pl": "Wszystkie pozycje mają tę samą zapisaną bieżącą ścieżkę.",
+      "cs": "Všichni kandidáti mají stejnou uloženou aktuální cestu.",
+      "ru": "У всех кандидатов один и тот же сохранённый текущий путь.",
+      "ja": "すべての候補で記録された現在のパスが一致します。",
+      "ar": "كل العناصر المرشحة لها المسار الحالي المسجل نفسه.",
+      "pt-PT": "Todos os candidatos têm o mesmo caminho atual registado.",
+      "pt-BR": "Todos os candidatos têm o mesmo caminho atual registrado."
+    },
     "All captured tracks": {
       "de": "Alle erfassten Tracks",
       "fr": "Toutes les pistes capturées",
@@ -1472,6 +1486,20 @@
       "ar": "الفنان / المؤلف",
       "pt-PT": "Artista / autor",
       "pt-BR": "Artista / autor"
+    },
+    "Artist and title agree and all recorded durations are within two seconds.": {
+      "de": "Interpret und Titel stimmen überein, und die gespeicherten Laufzeiten weichen höchstens zwei Sekunden ab.",
+      "fr": "L’artiste et le titre concordent et les durées enregistrées diffèrent de deux secondes au plus.",
+      "it": "Artista e titolo coincidono e le durate registrate differiscono di al massimo due secondi.",
+      "es": "El artista y el título coinciden y las duraciones registradas difieren como máximo dos segundos.",
+      "el": "Καλλιτέχνης και τίτλος συμφωνούν και οι καταγεγραμμένες διάρκειες διαφέρουν έως δύο δευτερόλεπτα.",
+      "pl": "Wykonawca i tytuł są zgodne, a zapisane czasy trwania różnią się o najwyżej dwie sekundy.",
+      "cs": "Interpret i název souhlasí a uložené délky se liší nejvýše o dvě sekundy.",
+      "ru": "Исполнитель и название совпадают, а сохранённые длительности различаются не более чем на две секунды.",
+      "ja": "アーティストと曲名が一致し、記録された再生時間の差はすべて 2 秒以内です。",
+      "ar": "يتطابق الفنان والعنوان ولا تتجاوز فروق المدد المسجلة ثانيتين.",
+      "pt-PT": "O artista e o título coincidem e as durações registadas diferem no máximo dois segundos.",
+      "pt-BR": "O artista e o título coincidem e as durações registradas diferem em até dois segundos."
     },
     "Artist initial": {
       "de": "Künstlerinitiale",
@@ -3505,6 +3533,20 @@
       "pt-PT": "Compositores",
       "pt-BR": "Compositores"
     },
+    "Confidence": {
+      "de": "Konfidenz",
+      "fr": "Confiance",
+      "it": "Confidenza",
+      "es": "Confianza",
+      "el": "Βεβαιότητα",
+      "pl": "Pewność",
+      "cs": "Jistota",
+      "ru": "Уверенность",
+      "ja": "一致の確度",
+      "ar": "الثقة",
+      "pt-PT": "Confiança",
+      "pt-BR": "Confiança"
+    },
     "Configured local rehearsal": {
       "de": "Konfigurierter lokaler Probelauf",
       "fr": "Essai local configuré",
@@ -3547,6 +3589,20 @@
       "ar": "صوت مؤكد بلا مراجع",
       "pt-PT": "Áudio sem referências confirmado",
       "pt-BR": "Áudio sem referências confirmado"
+    },
+    "Conflicting evidence": {
+      "de": "Widersprüchliche Hinweise",
+      "fr": "Indices contradictoires",
+      "it": "Indizi contrastanti",
+      "es": "Evidencia contradictoria",
+      "el": "Αντικρουόμενες ενδείξεις",
+      "pl": "Sprzeczne dane",
+      "cs": "Rozporné podklady",
+      "ru": "Противоречивые данные",
+      "ja": "根拠に不一致",
+      "ar": "أدلة متعارضة",
+      "pt-PT": "Evidência contraditória",
+      "pt-BR": "Evidência conflitante"
     },
     "Conflicting group choices stay in review. Each staged decision can be undone.": {
       "de": "Widersprüchliche Gruppenauswahlen bleiben zur Prüfung offen. Jede Vormerkung kann rückgängig gemacht werden.",
@@ -6777,6 +6833,34 @@
       "pt-PT": "Continuar a trabalhar",
       "pt-BR": "Continuar a trabalhar"
     },
+    "Keeper suggestions are advisory.": {
+      "de": "Empfehlungen dienen als Orientierung.",
+      "fr": "Les suggestions de conservation sont indicatives.",
+      "it": "I suggerimenti di conservazione sono indicativi.",
+      "es": "Las sugerencias de conservación son orientativas.",
+      "el": "Οι προτάσεις διατήρησης είναι ενδεικτικές.",
+      "pl": "Sugestie zachowania mają charakter orientacyjny.",
+      "cs": "Doporučení pro ponechání jsou orientační.",
+      "ru": "Рекомендации по сохранению носят справочный характер.",
+      "ja": "保持の候補は参考情報です。",
+      "ar": "اقتراحات الاحتفاظ إرشادية.",
+      "pt-PT": "As sugestões de conservação são indicativas.",
+      "pt-BR": "As sugestões de retenção são indicativas."
+    },
+    "Keeper score": {
+      "de": "Punktzahl zur Empfehlung",
+      "fr": "Score de conservation",
+      "it": "Punteggio di conservazione",
+      "es": "Puntuación de conservación",
+      "el": "Βαθμολογία διατήρησης",
+      "pl": "Wynik zachowania",
+      "cs": "Skóre pro ponechání",
+      "ru": "Балл сохранения",
+      "ja": "保持スコア",
+      "ar": "نتيجة الاحتفاظ",
+      "pt-PT": "Pontuação de conservação",
+      "pt-BR": "Pontuação de retenção"
+    },
     "Keeper suggestions updated": {
       "de": "Beibehaltungsvorschläge aktualisiert",
       "fr": "Suggestions de conservation actualisées",
@@ -7226,6 +7310,20 @@
       "pt-PT": "Claro",
       "pt-BR": "Claro"
     },
+    "Limited evidence": {
+      "de": "Begrenzte Hinweise",
+      "fr": "Indices limités",
+      "it": "Indizi limitati",
+      "es": "Evidencia limitada",
+      "el": "Περιορισμένες ενδείξεις",
+      "pl": "Ograniczone dane",
+      "cs": "Omezené podklady",
+      "ru": "Мало данных",
+      "ja": "根拠が限定的",
+      "ar": "أدلة محدودة",
+      "pt-PT": "Evidência limitada",
+      "pt-BR": "Evidência limitada"
+    },
     "Link aliases · one physical file": {
       "de": "Link-Aliasse · eine physische Datei",
       "fr": "Alias de liens · un seul fichier physique",
@@ -7661,6 +7759,20 @@
       "ar": "نقاط Cue يدوية",
       "pt-PT": "Cues manuais",
       "pt-BR": "Cues manuais"
+    },
+    "Manual cues gave this record priority.": {
+      "de": "Manuelle Cues geben diesem Eintrag Vorrang.",
+      "fr": "Les points de repère manuels ont donné la priorité à cette fiche.",
+      "it": "I cue manuali hanno dato priorità a questa voce.",
+      "es": "Los puntos cue manuales dieron prioridad a este registro.",
+      "el": "Τα χειροκίνητα cue έδωσαν προτεραιότητα σε αυτή την εγγραφή.",
+      "pl": "Ręczne punkty cue nadały priorytet temu wpisowi.",
+      "cs": "Ruční cue daly tomuto záznamu přednost.",
+      "ru": "Ручные точки Cue дали этой записи приоритет.",
+      "ja": "手動キューにより、このレコードが優先されました。",
+      "ar": "أعطت الإشارات اليدوية الأولوية لهذا السجل.",
+      "pt-PT": "Os pontos cue manuais deram prioridade a este registo.",
+      "pt-BR": "Os pontos cue manuais deram prioridade a este registro."
     },
     "Manual-cue coverage": {
       "de": "Abdeckung manueller Cues",
@@ -8572,6 +8684,20 @@
       "pt-PT": "Nenhum par candidato corresponde a estes filtros.",
       "pt-BR": "Nenhum par candidato corresponde a estes filtros."
     },
+    "No captured evidence contributed to a keeper score.": {
+      "de": "Keine gespeicherten Hinweise ergaben Punkte für einen Eintrag.",
+      "fr": "Aucun indice capturé n’a contribué à un score de conservation.",
+      "it": "Nessun dato acquisito ha contribuito al punteggio.",
+      "es": "Ningún dato capturado aportó puntos para conservar un registro.",
+      "el": "Κανένα καταγεγραμμένο στοιχείο δεν έδωσε βαθμούς διατήρησης.",
+      "pl": "Żadne zapisane dane nie dały punktów za zachowanie wpisu.",
+      "cs": "Žádná uložená data nepřispěla ke skóre pro ponechání.",
+      "ru": "Сохранённые данные не дали ни одной записи баллов.",
+      "ja": "保存された根拠から保持スコアを付けられませんでした。",
+      "ar": "لم تضف أي أدلة ملتقطة نقاطًا لاختيار سجل للاحتفاظ به.",
+      "pt-PT": "Nenhum dado capturado contribuiu para a pontuação de conservação.",
+      "pt-BR": "Nenhum dado capturado contribuiu para a pontuação de retenção."
+    },
     "No changes were written to the source folder. Database queries ran on a temporary private snapshot.": {
       "de": "Quellordner nicht verändert. Datenbankabfragen liefen auf einem temporären privaten Snapshot.",
       "fr": "Aucune modification du dossier source. Les requêtes ont utilisé un instantané privé temporaire.",
@@ -8739,6 +8865,20 @@
       "ar": "لا توجد عناصر جرد في هذا العرض.",
       "pt-PT": "Sem itens de inventário nesta vista.",
       "pt-BR": "Sem itens de inventário nesta vista."
+    },
+    "No keeper suggested": {
+      "de": "Kein Eintrag empfohlen",
+      "fr": "Aucune fiche à conserver suggérée",
+      "it": "Nessuna voce suggerita",
+      "es": "Sin sugerencia de conservación",
+      "el": "Καμία εγγραφή δεν προτείνεται",
+      "pl": "Brak sugestii zachowania",
+      "cs": "Žádný záznam není navržen",
+      "ru": "Нет рекомендации по сохранению",
+      "ja": "保持の候補なし",
+      "ar": "لا يوجد سجل مقترح",
+      "pt-PT": "Sem sugestão de registo",
+      "pt-BR": "Sem sugestão de registro"
     },
     "No library loaded": {
       "de": "Keine Bibliothek geladen",
@@ -13518,6 +13658,20 @@
       "ar": "نطاق مجموعة التخزين",
       "pt-PT": "Âmbito do grupo de armazenamento",
       "pt-BR": "Escopo do grupo de armazenamento"
+    },
+    "Suggested keeper": {
+      "de": "Empfohlener Eintrag",
+      "fr": "Fiche à conserver suggérée",
+      "it": "Voce da conservare suggerita",
+      "es": "Registro sugerido para conservar",
+      "el": "Προτεινόμενη εγγραφή για διατήρηση",
+      "pl": "Sugerowany wpis do zachowania",
+      "cs": "Záznam doporučený k ponechání",
+      "ru": "Предлагаемая запись для сохранения",
+      "ja": "保持の候補",
+      "ar": "السجل المقترح للاحتفاظ به",
+      "pt-PT": "Registo sugerido para manter",
+      "pt-BR": "Registro sugerido para manter"
     },
     "Suggested keeper ·": {
       "de": "Vorgeschlagene Version ·",
@@ -18514,6 +18668,20 @@
       "pt-PT": "Sem alterações preparadas",
       "pt-BR": "Sem alterações preparadas"
     },
+    "Only limited captured evidence supports this group.": {
+      "de": "Für diese Gruppe liegen nur begrenzte gespeicherte Hinweise vor.",
+      "fr": "Les données capturées fournissent peu d’indices pour ce groupe.",
+      "it": "I dati acquisiti forniscono pochi indizi per questo gruppo.",
+      "es": "Los datos capturados ofrecen pocos indicios para este grupo.",
+      "el": "Τα καταγεγραμμένα στοιχεία παρέχουν περιορισμένες ενδείξεις για αυτή την ομάδα.",
+      "pl": "Zapisane dane dają niewiele podstaw do tej grupy.",
+      "cs": "Uložená data poskytují pro tuto skupinu jen málo podkladů.",
+      "ru": "Сохранённых данных для этой группы мало.",
+      "ja": "このグループの一致を裏付ける記録は限られています。",
+      "ar": "الأدلة الملتقطة على تطابق هذه المجموعة محدودة.",
+      "pt-PT": "Os dados capturados dão poucas indicações para este grupo.",
+      "pt-BR": "Os dados capturados oferecem poucos indícios para este grupo."
+    },
     "Only saved edits appear here. Review the final export report before restoring a prepared copy.": {
       "de": "Hier erscheinen nur gespeicherte Änderungen. Vor dem Wiederherstellen einer vorbereiteten Kopie den abschließenden Exportbericht prüfen.",
       "fr": "Seules les modifications enregistrées apparaissent ici. Vérifiez le rapport final d’export avant de restaurer une copie préparée.",
@@ -19338,6 +19506,20 @@
       "ar": "التقاط المكتبة المصدر",
       "pt-PT": "Capturar a biblioteca de origem",
       "pt-BR": "Capturar a biblioteca de origem"
+    },
+    "Captured manual cues add 100 points plus 1 per cue up to 10 more. Recent accessible file evidence adds 20. Each saved star adds 4 up to 20. Plays add 1 each up to 20, playlists add 2 each up to 20, and automatic cues add 1 each up to 10. Unknown values add 0.": {
+      "de": "Gespeicherte manuelle Cues geben 100 Punkte plus einen je Cue bis zu 10 Zusatzpunkten. Ein kürzlich als zugänglich geprüftes Medium gibt 20. Jeder gespeicherte Stern gibt 4 bis höchstens 20. Wiedergaben geben je 1 bis 20, Playlists je 2 bis 20 und automatische Cues je 1 bis 10. Unbekannte Werte geben 0.",
+      "fr": "Les repères manuels capturés ajoutent 100 points et 1 par repère, jusqu’à 10 de plus. Un accès récent au fichier ajoute 20 points. Chaque étoile enregistrée vaut 4 points, jusqu’à 20. Chaque lecture vaut 1 jusqu’à 20, chaque playlist 2 jusqu’à 20 et chaque repère automatique 1 jusqu’à 10. Les valeurs inconnues ajoutent 0.",
+      "it": "I cue manuali acquisiti aggiungono 100 punti più 1 per cue, fino a 10 in più. Una verifica recente di accesso al file aggiunge 20. Ogni stella salvata vale 4 fino a 20. Le riproduzioni valgono 1 fino a 20, le playlist 2 fino a 20 e i cue automatici 1 fino a 10. I valori sconosciuti valgono 0.",
+      "es": "Los cue manuales capturados añaden 100 puntos más 1 por cue hasta 10 adicionales. Una comprobación reciente de acceso al archivo suma 20. Cada estrella guardada suma 4 hasta 20. Cada reproducción suma 1 hasta 20, cada lista 2 hasta 20 y cada cue automático 1 hasta 10. Los valores desconocidos suman 0.",
+      "el": "Τα καταγεγραμμένα χειροκίνητα cue προσθέτουν 100 βαθμούς και 1 ανά cue, έως 10 ακόμη. Πρόσφατα στοιχεία πρόσβασης στο αρχείο προσθέτουν 20. Κάθε αποθηκευμένο αστέρι προσθέτει 4 έως 20. Οι αναπαραγωγές δίνουν 1 έως 20, οι λίστες 2 έως 20 και τα αυτόματα cue 1 έως 10. Οι άγνωστες τιμές δίνουν 0.",
+      "pl": "Zapisane ręczne cue dają 100 punktów oraz 1 za każdy, maksymalnie 10 dodatkowych. Niedawna dostępność pliku daje 20. Każda zapisana gwiazdka daje 4, do 20. Odtworzenia dają po 1 do 20, playlisty po 2 do 20, a automatyczne cue po 1 do 10. Nieznane wartości dają 0.",
+      "cs": "Uložené ruční cue přidají 100 bodů a 1 za každý, nejvýše 10 navíc. Nedávno ověřená dostupnost souboru přidá 20. Každá uložená hvězda přidá 4 až do 20. Přehrání dávají 1 do 20, playlisty 2 do 20 a automatické cue 1 do 10. Neznámé hodnoty dávají 0.",
+      "ru": "Сохранённые ручные Cue дают 100 баллов и по одному за точку, до 10 дополнительных баллов. Недавняя проверка доступности файла даёт 20. Каждая сохранённая звезда даёт 4, до 20. Прослушивания дают по 1 до 20, плейлисты по 2 до 20, автоматические Cue по 1 до 10. Неизвестные значения дают 0.",
+      "ja": "保存済みの手動キューは 100 点に加え、1 個につき 1 点を最大 10 点加算します。最近アクセスできたファイルは 20 点です。保存された星は 1 個につき 4 点で最大 20 点です。再生は 1 回につき 1 点で最大 20 点、プレイリストは 1 件につき 2 点で最大 20 点、自動キューは 1 個につき 1 点で最大 10 点です。不明な値は 0 点です。",
+      "ar": "تضيف الإشارات اليدوية الملتقطة 100 نقطة ونقطة لكل إشارة بحد أقصى 10 نقاط إضافية. يضيف التحقق الحديث من إمكانية الوصول إلى الملف 20 نقطة. تضيف كل نجمة محفوظة 4 نقاط حتى 20. يضيف التشغيل نقطة لكل مرة حتى 20، والقوائم نقطتين لكل قائمة حتى 20، والإشارات التلقائية نقطة لكل إشارة حتى 10. القيم غير المعروفة تضيف 0.",
+      "pt-PT": "Os pontos cue manuais capturados acrescentam 100 pontos e 1 por cue até mais 10. A verificação recente de acesso ao ficheiro acrescenta 20. Cada estrela guardada vale 4 até 20. Cada reprodução vale 1 até 20, cada lista 2 até 20 e cada cue automático 1 até 10. Valores desconhecidos valem 0.",
+      "pt-BR": "Os pontos cue manuais capturados somam 100 pontos e 1 por cue até mais 10. A verificação recente de acesso ao arquivo soma 20. Cada estrela salva vale 4 até 20. Cada reprodução vale 1 até 20, cada playlist 2 até 20 e cada cue automático 1 até 10. Valores desconhecidos valem 0."
     },
     "Captured metadata": {
       "de": "Erfasste Metadaten",
@@ -20612,6 +20794,34 @@
       "ar": "أعداد التشغيل",
       "pt-PT": "Contagens de reproduções",
       "pt-BR": "Contagens de reproduções"
+    },
+    "Playlist membership": {
+      "de": "Playlist-Zugehörigkeit",
+      "fr": "Présence dans les playlists",
+      "it": "Presenza nelle playlist",
+      "es": "Pertenencia a listas",
+      "el": "Συμμετοχή σε λίστες",
+      "pl": "Przynależność do playlist",
+      "cs": "Členství v playlistech",
+      "ru": "Участие в плейлистах",
+      "ja": "所属プレイリスト",
+      "ar": "العضوية في قوائم التشغيل",
+      "pt-PT": "Presença em listas de reprodução",
+      "pt-BR": "Presença em playlists"
+    },
+    "Playlist names": {
+      "de": "Playlist-Namen",
+      "fr": "Noms des playlists",
+      "it": "Nomi delle playlist",
+      "es": "Nombres de las listas",
+      "el": "Ονόματα λιστών",
+      "pl": "Nazwy playlist",
+      "cs": "Názvy playlistů",
+      "ru": "Названия плейлистов",
+      "ja": "プレイリスト名",
+      "ar": "أسماء قوائم التشغيل",
+      "pt-PT": "Nomes das listas de reprodução",
+      "pt-BR": "Nomes das playlists"
     },
     "Playlist overlap": {
       "de": "Playlist-Überschneidung",
@@ -23305,6 +23515,20 @@
       "pt-PT": "Equilibrar faixas entre géneros guardados.",
       "pt-BR": "Equilibrar faixas entre gêneros salvos."
     },
+    "The recorded paths normalize to the same location and all recorded sizes agree.": {
+      "de": "Die normalisierten Pfade zeigen auf denselben Ort und alle gespeicherten Größen stimmen überein.",
+      "fr": "Les chemins normalisés désignent le même emplacement et toutes les tailles enregistrées concordent.",
+      "it": "I percorsi normalizzati indicano la stessa posizione e tutte le dimensioni registrate coincidono.",
+      "es": "Las rutas normalizadas apuntan al mismo lugar y todos los tamaños registrados coinciden.",
+      "el": "Οι κανονικοποιημένες διαδρομές δείχνουν στην ίδια θέση και όλα τα καταγεγραμμένα μεγέθη συμφωνούν.",
+      "pl": "Znormalizowane ścieżki wskazują to samo miejsce i wszystkie zapisane rozmiary są równe.",
+      "cs": "Normalizované cesty míří na stejné místo a všechny uložené velikosti souhlasí.",
+      "ru": "Нормализованные пути указывают на одно место, и все сохранённые размеры совпадают.",
+      "ja": "正規化した記録パスが同じ場所を指し、記録サイズがすべて一致します。",
+      "ar": "تشير المسارات بعد توحيدها إلى الموقع نفسه وتتطابق كل الأحجام المسجلة.",
+      "pt-PT": "Os caminhos normalizados indicam o mesmo local e todos os tamanhos registados coincidem.",
+      "pt-BR": "Os caminhos normalizados indicam o mesmo local e todos os tamanhos registrados coincidem."
+    },
     "The same seed repeats the random selection.": {
       "de": "Derselbe Seed wiederholt die Zufallsauswahl.",
       "fr": "Une même graine reproduit la sélection aléatoire.",
@@ -24900,6 +25124,20 @@
       "ar": "آخر فحص محفوظ لحالة الملفات؛ المقاطع غير المفحوصة في النهاية",
       "pt-PT": "Última análise guardada; faixas não verificadas no fim",
       "pt-BR": "Última análise salva; faixas não verificadas no final"
+    },
+    "How the keeper score works": {
+      "de": "So wird die Empfehlung berechnet",
+      "fr": "Calcul du score de conservation",
+      "it": "Calcolo del punteggio di conservazione",
+      "es": "Cálculo de la puntuación de conservación",
+      "el": "Υπολογισμός βαθμολογίας διατήρησης",
+      "pl": "Jak obliczany jest wynik zachowania",
+      "cs": "Jak se počítá skóre pro ponechání",
+      "ru": "Как рассчитывается балл сохранения",
+      "ja": "保持スコアの計算方法",
+      "ar": "كيفية احتساب نتيجة الاحتفاظ",
+      "pt-PT": "Cálculo da pontuação de conservação",
+      "pt-BR": "Cálculo da pontuação de retenção"
     },
     "I agree to retrieve this recording from MusicBrainz.": {
       "de": "Ich stimme dem Abruf dieser Aufnahme von MusicBrainz zu.",
@@ -27743,6 +27981,20 @@
       "pt-PT": "Mapa de fluxos",
       "pt-BR": "Mapa de fluxos"
     },
+    "Scores tied. The stable track ID broke the tie.": {
+      "de": "Bei Punktgleichheit entschied die feste Track-ID.",
+      "fr": "En cas d’égalité, l’identifiant stable du titre a départagé les fiches.",
+      "it": "A parità di punteggio ha deciso l’ID stabile del brano.",
+      "es": "En caso de empate, decidió el ID estable de la pista.",
+      "el": "Σε ισοβαθμία, η επιλογή έγινε με το σταθερό αναγνωριστικό κομματιού.",
+      "pl": "Przy remisie zdecydował stały identyfikator utworu.",
+      "cs": "Při shodném skóre rozhodlo stálé ID skladby.",
+      "ru": "При равных баллах выбор определил постоянный ID трека.",
+      "ja": "同点のため、固定のトラック ID で順位を決めました。",
+      "ar": "عند تعادل النتائج حسم معرّف المسار الثابت الاختيار.",
+      "pt-PT": "Em caso de empate, o ID estável da faixa desempatou.",
+      "pt-BR": "Em caso de empate, o ID estável da faixa definiu a escolha."
+    },
     "Scroll for more categories": {
       "de": "Für weitere Kategorien scrollen",
       "fr": "Faites défiler pour voir d’autres catégories",
@@ -30221,6 +30473,20 @@
       "ja": "ステージング済みのエクスポート参照",
       "ar": "مرجع مجهّز للتصدير"
     },
+    "This record had the highest score.": {
+      "de": "Dieser Eintrag hatte die höchste Punktzahl.",
+      "fr": "Cette fiche a obtenu le meilleur score.",
+      "it": "Questa voce ha ottenuto il punteggio più alto.",
+      "es": "Este registro obtuvo la mayor puntuación.",
+      "el": "Αυτή η εγγραφή είχε την υψηλότερη βαθμολογία.",
+      "pl": "Ten wpis uzyskał najwyższy wynik.",
+      "cs": "Tento záznam získal nejvyšší skóre.",
+      "ru": "У этой записи самый высокий балл.",
+      "ja": "このレコードのスコアが最も高いです。",
+      "ar": "حصل هذا السجل على أعلى نتيجة.",
+      "pt-PT": "Este registo obteve a pontuação mais alta.",
+      "pt-BR": "Este registro obteve a maior pontuação."
+    },
     "This reference is already playable at its recorded path.": {
       "de": "Diese Referenz ist unter ihrem erfassten Pfad bereits abspielbar.",
       "fr": "Cette référence est déjà lisible à son chemin enregistré.",
@@ -30879,6 +31145,20 @@
       "pt-PT": "A guardar os resultados da verificação dos ficheiros",
       "pt-BR": "Salvando os resultados da verificação dos arquivos"
     },
+    "Saved file accessibility": {
+      "de": "Gespeicherter Dateizugriff",
+      "fr": "Accessibilité du fichier enregistrée",
+      "it": "Accessibilità del file salvata",
+      "es": "Accesibilidad del archivo guardada",
+      "el": "Αποθηκευμένη προσβασιμότητα αρχείου",
+      "pl": "Zapisana dostępność pliku",
+      "cs": "Uložená dostupnost souboru",
+      "ru": "Сохранённая доступность файла",
+      "ja": "保存されたファイルのアクセス状態",
+      "ar": "حالة الوصول المحفوظة للملف",
+      "pt-PT": "Acessibilidade guardada do ficheiro",
+      "pt-BR": "Acessibilidade salva do arquivo"
+    },
     "Saved file evidence": {
       "de": "Gespeicherte Dateiprüfergebnisse",
       "fr": "Résultats de vérification des fichiers enregistrés",
@@ -31116,6 +31396,20 @@
       "ar": "محرك أقراص خارجي أو مشاركة عبر الشبكة",
       "pt-PT": "Unidade externa ou partilha de rede",
       "pt-BR": "Unidade externa ou compartilhamento de rede"
+    },
+    "Path and size": {
+      "de": "Pfad und Größe",
+      "fr": "Chemin et taille",
+      "it": "Percorso e dimensione",
+      "es": "Ruta y tamaño",
+      "el": "Διαδρομή και μέγεθος",
+      "pl": "Ścieżka i rozmiar",
+      "cs": "Cesta a velikost",
+      "ru": "Путь и размер",
+      "ja": "パスとサイズ",
+      "ar": "المسار والحجم",
+      "pt-PT": "Caminho e tamanho",
+      "pt-BR": "Caminho e tamanho"
     },
     "Path evidence is advisory. Review the recorded paths before making changes.": {
       "de": "Pfadangaben sind Hinweise. Prüfen Sie die gespeicherten Pfade vor Änderungen.",
@@ -32489,6 +32783,20 @@
       "pt-PT": "Usar no formulário de referências de exportação",
       "pt-BR": "Usar no formulário de referências de exportação"
     },
+    "Same path": {
+      "de": "Gleicher Pfad",
+      "fr": "Même chemin",
+      "it": "Stesso percorso",
+      "es": "Misma ruta",
+      "el": "Ίδια διαδρομή",
+      "pl": "Ta sama ścieżka",
+      "cs": "Stejná cesta",
+      "ru": "Один путь",
+      "ja": "同じパス",
+      "ar": "المسار نفسه",
+      "pt-PT": "Mesmo caminho",
+      "pt-BR": "Mesmo caminho"
+    },
     "Same recorded ISRC": {
       "de": "Gleicher gespeicherter ISRC",
       "fr": "Même ISRC enregistré",
@@ -32545,6 +32853,20 @@
       "pt-PT": "Durações registadas com mais de 2 segundos de diferença",
       "pt-BR": "Durações registradas com mais de 2 segundos de diferença"
     },
+    "Same recorded path is used first. Workbench remembers your choice in this tab. Counts cover the selected collection before review filters.": {
+      "de": "Die Ansicht startet mit gleichen gespeicherten Pfaden. Workbench merkt sich Ihre Auswahl in diesem Tab. Die Zählungen gelten für die gewählte Sammlung vor den Filtern.",
+      "fr": "L’affichage commence par les chemins enregistrés identiques. Workbench mémorise votre choix dans cet onglet. Les totaux concernent la collection sélectionnée avant les filtres.",
+      "it": "La vista parte dallo stesso percorso registrato. Workbench ricorda la scelta in questa scheda. I conteggi riguardano la raccolta selezionata prima dei filtri.",
+      "es": "La vista empieza con la misma ruta registrada. Workbench recuerda tu elección en esta pestaña. Los recuentos cubren la colección seleccionada antes de aplicar filtros.",
+      "el": "Η προβολή ξεκινά με την ίδια καταγεγραμμένη διαδρομή. Το Workbench θυμάται την επιλογή σας σε αυτήν την καρτέλα. Τα πλήθη αφορούν την επιλεγμένη συλλογή πριν από τα φίλτρα.",
+      "pl": "Widok zaczyna od tej samej zapisanej ścieżki. Workbench pamięta wybór w tej karcie. Liczniki dotyczą wybranej kolekcji przed zastosowaniem filtrów.",
+      "cs": "Zobrazení začíná stejnou uloženou cestou. Workbench si v této kartě pamatuje vaši volbu. Počty platí pro vybranou kolekci před použitím filtrů.",
+      "ru": "Сначала выбирается одинаковый сохранённый путь. Workbench запоминает выбор в этой вкладке. Счётчики относятся к выбранной коллекции до применения фильтров.",
+      "ja": "最初は記録パスの一致を使用します。Workbench はこのタブでの選択を記憶します。件数はレビューフィルターを適用する前の選択コレクションに基づきます。",
+      "ar": "يبدأ العرض بالمسار المسجل نفسه. يتذكر Workbench اختيارك في علامة التبويب هذه. تشمل الأعداد المجموعة المحددة قبل تطبيق عوامل تصفية المراجعة.",
+      "pt-PT": "A vista começa pelo mesmo caminho registado. O Workbench memoriza a seleção neste separador. As contagens abrangem a coleção selecionada antes dos filtros.",
+      "pt-BR": "A visualização começa pelo mesmo caminho registrado. O Workbench lembra da escolha nesta aba. As contagens abrangem a coleção selecionada antes dos filtros."
+    },
     "Same recorded size": {
       "de": "Gleiche gespeicherte Größe",
       "fr": "Même taille enregistrée",
@@ -32600,6 +32922,20 @@
       "ar": "أي حالة مراجعة",
       "pt-PT": "Qualquer estado da revisão",
       "pt-BR": "Qualquer estado da revisão"
+    },
+    "Recorded sizes, durations or ISRCs disagree.": {
+      "de": "Gespeicherte Größen, Laufzeiten oder ISRCs weichen ab.",
+      "fr": "Les tailles, durées ou ISRC enregistrés divergent.",
+      "it": "Dimensioni, durate o ISRC registrati non coincidono.",
+      "es": "Los tamaños, las duraciones o los ISRC registrados difieren.",
+      "el": "Τα καταγεγραμμένα μεγέθη, οι διάρκειες ή οι κωδικοί ISRC διαφέρουν.",
+      "pl": "Zapisane rozmiary, czasy trwania lub kody ISRC są różne.",
+      "cs": "Uložené velikosti, délky nebo kódy ISRC se liší.",
+      "ru": "Сохранённые размеры, длительности или ISRC различаются.",
+      "ja": "記録サイズ、再生時間、または ISRC が一致しません。",
+      "ar": "تختلف الأحجام أو المدد أو رموز ISRC المسجلة.",
+      "pt-PT": "Os tamanhos, durações ou ISRC registados divergem.",
+      "pt-BR": "Os tamanhos, durações ou ISRC registrados divergem."
     },
     "Recorded total": {
       "de": "Erfasste Gesamtgröße",

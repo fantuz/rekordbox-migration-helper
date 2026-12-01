@@ -11,9 +11,12 @@ from result_cache import cached_collection
 from flask import g, jsonify, request
 
 from collection_sources import resolve, source_report
+from duplicate_confidence import CONFIDENCE_TIERS, confidence_tier
 from duplicate_evidence import EVIDENCE_KEYS, RECORDED_SIZE_FIELDS, isrc_key, recorded_comparisons
+from duplicate_keeper import keeper_advice_from_inputs, keeper_inputs
 from duplicate_paths import relative_groups, review_path_reader, validate_review_roots
 from duplicate_usb import usb_candidates, usb_record_links
+from file_status_cache import cached_statuses_for_keys, fingerprint, provider_context as playback_roots
 from history_browser import added_years
 from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
 from reference_views import recorded_path
@@ -283,7 +286,8 @@ def duplicate_record_counts(rows):
 
 def sort_collection_rows(rows, view, field, direction):
     """Sort the complete filtered result before taking a page."""
-    allowed = {'duplicates': {'title', 'count', 'root_count', 'duration_spread', 'recorded_size_delta', 'review'},
+    allowed = {'duplicates': {'title', 'count', 'root_count', 'duration_spread', 'recorded_size_delta',
+                              'confidence_tier', 'review'},
                'references': {'title', 'tonality', 'current_path', 'original_path', 'analysis_path', 'size'}}
     if field not in allowed[view] or direction not in ('asc', 'desc'):
         raise ValueError('Choose a supported collection sort column and direction')
@@ -299,6 +303,8 @@ def sort_collection_rows(rows, view, field, direction):
             value = None
         elif field == 'review' and value:
             value = review_rank.get(value, 99)
+        elif field == 'confidence_tier':
+            value = CONFIDENCE_TIERS.index(value) if value in CONFIDENCE_TIERS else None
         elif field not in ('count', 'root_count', 'duration_spread', 'recorded_size_delta', 'size'):
             value = normalized(value) or None
         if value is None:
@@ -341,7 +347,15 @@ def register(owner):
         return g.duplicate_root_options
 
     def duplicate_signature():
-        return ['duplicate-path-evidence-v1', catalog_signature(), duplicate_root_options()]
+        return ['duplicate-advisory-v1', catalog_signature(), duplicate_root_options()]
+
+    def keeper_file_context():
+        if 'keeper_file_context' not in g:
+            g.keeper_file_context = (cloud_context()['mappings'], playback_roots())
+        return g.keeper_file_context
+
+    def duplicate_detail_signature():
+        return [duplicate_signature(), keeper_file_context()]
     def catalog_lookup(snapshot, track_ids=None):
         return catalog_ids_for_tracks(Store(owner.DATA / 'workbench-sidecar.sqlite3'),
                                       snapshot.get('scope_key') or '', track_ids)
@@ -392,6 +406,21 @@ def register(owner):
         response.headers['Cache-Control'] = 'no-store'
         return response
 
+    @app.get('/api/collection/duplicate-facets')
+    @cached_collection(owner, vary=duplicate_signature)
+    def collection_duplicate_facets():
+        key, snapshot = source()
+        tracks, _ = metadata_sidecars.select(snapshot['tracks'], request.args.get('hide_metadata_sidecars', False))
+        roots = duplicate_root_options()
+        catalog = catalog_lookup(snapshot)
+        counts = {}
+        for basis in DUPLICATE_BASES:
+            if basis == 'usb_export':
+                counts[basis] = sum(1 for _ in usb_candidates(tracks))
+            else:
+                counts[basis] = sum(1 for _ in duplicate_entries(tracks, basis, catalog, roots, None))
+        return jsonify(source=key, basis_counts=counts)
+
     @app.get('/api/collection/duplicates')
     @cached_collection(owner,vary=duplicate_signature)
     def collection_duplicates():
@@ -399,6 +428,9 @@ def register(owner):
         flag = checked_flag(request.args.get('flag', ''))
         criterion = request.args.get('criterion', '')
         review_filter = request.args.get('review_status', '')
+        confidence = request.args.get('confidence', '')
+        if confidence and confidence not in CONFIDENCE_TIERS:
+            raise ValueError('Choose a supported confidence tier')
         minimum = duplicate_record_limit(request.args.get('min_records', ''))
         exact = duplicate_record_limit(request.args.get('exact_records', ''))
         root_filter = request.args.get('min_roots', '')
@@ -432,6 +464,7 @@ def register(owner):
         sorting = request.args.get('sort', 'count')
         direction = request.args.get('direction', 'desc')
         need_root_count = minimum_roots is not None or sorting == 'root_count'
+        need_confidence = bool(confidence) or sorting == 'confidence_tier'
 
         def count_roots(tracks):
             return len({path.root for path in review_paths(tracks, read_path)})
@@ -449,8 +482,12 @@ def register(owner):
             root_count = count_roots(tracks) if need_root_count else None
             if minimum_roots is not None and root_count < minimum_roots:
                 continue
+            tier = confidence_tier(tracks, group) if need_confidence else None
+            if confidence and tier != confidence:
+                continue
             rows.append({'id': group['id'], 'basis': group['basis'], 'count': group['count'],
                          'root_count': root_count, 'entry_kind': group['entry_kind'], 'path_rules': group['path_rules'],
+                         'confidence_tier': tier,
                          'duration_spread': group['duration_spread'], 'evidence': group['evidence'],
                          'title': tracks[0].get('title'), 'artist': tracks[0].get('artist'),
                          'catalog_evidence': group['catalog_evidence'], 'review': review,
@@ -465,23 +502,27 @@ def register(owner):
         if flag:rows=[r for r in rows if flag in r['flags']]
         rows = sort_collection_rows(rows, 'duplicates', sorting, direction)
         result_page = page(rows)
-        if not need_root_count:
+        if not need_root_count or not need_confidence:
             page_ids = {row['id'] for row in result_page['rows']}
-            members = {group['id']: group['tracks'] for group in groups if group['id'] in page_ids}
+            groups_by_id = {group['id']: group for group in groups if group['id'] in page_ids}
             for row in result_page['rows']:
-                row['root_count'] = count_roots(members[row['id']])
+                group = groups_by_id[row['id']]
+                if not need_root_count:
+                    row['root_count'] = count_roots(group['tracks'])
+                if not need_confidence:
+                    row['confidence_tier'] = confidence_tier(group['tracks'], group)
         group_rows = [row for row in rows if row['entry_kind'] == 'group']
         source_groups = [group for group in original_groups if group['entry_kind'] == 'group']
         return jsonify(source=key, **result_page, sidecars=sidecars,sort=sorting, direction=direction, flag=flag,flag_counts=flag_counts,
-                       criterion=criterion, review_status=review_filter, record_counts=record_counts, custom_roots=custom_roots,
+                       criterion=criterion, review_status=review_filter, confidence=confidence,
+                       record_counts=record_counts, custom_roots=custom_roots,
                        read_only=basis in READ_ONLY_BASES, reference_count=len(rows)-len(group_rows),
                        groups=len(group_rows), tracks=sum(r['count'] for r in group_rows),source_groups=len(source_groups),
                        source_tracks=sum(g['count'] for g in source_groups),provider=provider,cloud_note=cloud_analysis.NOTE,
                        note='Candidates only. Paths and matching tags do not prove identical audio; versions, durations and cues need review. No merge or source write is performed.')
 
-    @app.get('/api/collection/duplicates/<identity>')
-    @cached_collection(owner,vary=duplicate_signature)
-    def collection_duplicate(identity):
+    @cached_collection(owner, vary=duplicate_detail_signature)
+    def duplicate_detail_data(identity):
         key, snapshot = source()
         basis = request.args.get('basis', 'path')
         custom_roots = duplicate_root_options()
@@ -508,12 +549,39 @@ def register(owner):
         result['rows'] = detail_rows
         paths = list(review_paths(group['tracks'], read_path))
         roots = root_labels(paths)
+        inputs, lookup_keys = {}, {}
+        if group['entry_kind'] == 'group':
+            inputs = keeper_inputs(snapshot, group['tracks'])
+            mappings, providers = keeper_file_context()
+            lookup_keys = {track['id']: fingerprint(track, mappings, providers) for track in group['tracks']}
         return jsonify(source=key, sidecars=sidecars, id=identity, count=group['count'],
                        **{key: group[key] for key in RECORDED_SIZE_FIELDS},
+                       _keeper_inputs=inputs, _keeper_file_keys=lookup_keys,
+                       confidence_tier=confidence_tier(group['tracks'], group), evidence=group['evidence'],
                        catalog_evidence=group['catalog_evidence'], read_only=basis in READ_ONLY_BASES,
                        entry_kind=group['entry_kind'], path_rules=group['path_rules'], roots=roots, root_count=len(roots),
                        stripped_roots=root_labels(paths, stripped=True) if basis == 'relative_path' else [],
                        review='unreviewed' if basis in READ_ONLY_BASES else reviews(key,snapshot).get(identity, 'unreviewed'), **result)
+
+    @app.get('/api/collection/duplicates/<identity>')
+    def collection_duplicate(identity):
+        # The cached data contains only captured inputs and file evidence digests.
+        # Re-evaluate cached availability on every response so expiry is respected.
+        cached = duplicate_detail_data(identity)
+        result = cached.get_json()
+        inputs = result.pop('_keeper_inputs')
+        keys = result.pop('_keeper_file_keys')
+        if inputs:
+            saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
+            advice = keeper_advice_from_inputs(inputs, cached_statuses_for_keys(saved, keys))
+            records = advice.pop('records')
+            result['keeper'] = advice
+            for row in result['rows']:
+                row['keeper_inputs'] = records[row['id']]
+        response = jsonify(result)
+        if 'X-Workbench-Cache' in cached.headers:
+            response.headers['X-Workbench-Cache'] = cached.headers['X-Workbench-Cache']
+        return response
 
     @app.post('/api/collection/duplicates/<identity>/review')
     def review_duplicate(identity):

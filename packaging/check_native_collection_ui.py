@@ -8,6 +8,116 @@ from analyzer import analyze_folder
 from test_discovery_history import native_fixture
 
 
+def check_duplicate_advice_ui(browser, base, store):
+    from playwright.sync_api import expect
+
+    tracks = []
+    for key, title, paths, sizes, durations in (
+        ('same', 'Identical paths', ('/Synthetic/same.mp3', '/Synthetic/same.mp3'), (100000, 100000), (180, 180)),
+        ('normalized', 'Normalized paths', ('C:/Synthetic/name.mp3', 'file:///c:/Synthetic/name.mp3'),
+         (100000, 100000), (180, 180)),
+        ('tags', 'Close duration', ('/Synthetic/first.mp3', '/Synthetic/second.mp3'), (100000, 100000), (180, 181)),
+        ('limited', 'Unknown duration', ('/Synthetic/third.mp3', '/Synthetic/fourth.mp3'), (None, None), (None, None)),
+        ('conflict', 'Conflicting sizes', ('/Synthetic/changed.mp3', '/Synthetic/changed.mp3'),
+         (100000, 101024), (180, 180)),
+    ):
+        for index, path in enumerate(paths):
+            tracks.append({
+                'id': f'{key}-{index}', 'title': title, 'artist': 'Synthetic', 'current_path': path,
+                'size': sizes[index], 'duration': durations[index],
+            })
+    tracks[0].update(manual_cues=2, auto_cues=0, rating=0, play_count=0)
+    tracks[1].update(manual_cues=0, auto_cues=10, rating=5, play_count=20)
+    fixture = {
+        'schema': 1, 'scope_key': 'synthetic:duplicate-advice', 'source_kind': 'test',
+        'tracks': tracks, 'capabilities': {'playlist_membership': True},
+        'playlists': [{'id': 'fixture-playlist', 'name': 'Synthetic set', 'tracks': ['same-0']}],
+    }
+    identity = store.save_snapshot(fixture, 'Browser duplicate advice fixture')['id']
+    source = 'snapshot:' + identity
+    context = browser.new_context(locale='en-US', viewport={'width': 1715, 'height': 1000})
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
+    page = context.new_page()
+    facets = []
+
+    def request_args(url):
+        parsed = urlsplit(url)
+        return parsed.path, parse_qs(parsed.query)
+
+    def record_request(request):
+        path, args = request_args(request.url)
+        if path == '/api/collection/duplicate-facets' and args.get('source') == [source]:
+            facets.append(request)
+
+    def duplicate_response(response, **expected):
+        path, args = request_args(response.url)
+        return (response.ok and path == '/api/collection/duplicates' and args.get('source') == [source]
+                and all(args.get(key) == [value] for key, value in expected.items()))
+
+    page.on('request', record_request)
+    try:
+        page.goto(base, wait_until='networkidle')
+        select_collection(page, '#journey-context-source', source)
+        page.wait_for_function('source=>Journeys.context()?.source===source', arg=source)
+        page.locator('.nav[data-view=review]').click()
+        review = page.locator('#view-review .native-collection')
+        form = review.locator('.native-filter')
+        mode = form.locator('select[name=mode]')
+        expect(mode).to_have_value('path')
+        expect(mode).to_have_attribute('title', 'Same recorded path is used first. Workbench remembers your choice in this tab. Counts cover the selected collection before review filters.')
+        expect(mode.locator('option[value=path]')).to_have_text('Same recorded path · 2')
+        expect(mode.locator('option[value=metadata]')).to_have_text('Same artist and title · 5')
+        assert len(facets) == 1
+        mode.select_option('metadata')
+        with page.expect_response(lambda response: duplicate_response(response, basis='metadata')):
+            form.get_by_role('button', name='Apply', exact=True).click()
+        expect(mode.locator('option[value=metadata]')).to_have_text('Same artist and title · 5')
+        assert len(facets) == 1
+
+        rows = review.locator('.native-table tbody tr')
+        with page.expect_response(lambda response: duplicate_response(
+            response, basis='metadata', sort='confidence_tier', direction='asc'
+        )):
+            review.locator('[data-native-sort=confidence_tier]').click()
+        expect(rows.locator('td.native-confidence')).to_have_text([
+            'Same path', 'Path and size', 'Tags and duration', 'Limited evidence', 'Conflicting evidence',
+        ])
+        expect(rows.last.locator('.native-confidence .native-confidence-label')).to_have_attribute(
+            'title', 'Recorded sizes differ'
+        )
+        rows.first.locator('[data-native-group]').click()
+        keeper = review.locator('.native-keeper-summary')
+        expect(keeper).to_contain_text('Manual cues gave this record priority.')
+        expect(keeper).to_contain_text('Keeper suggestions are advisory.')
+        track = review.locator('.native-compare-record[data-file-track="same-0"]')
+        expect(track.locator('.native-keeper-badge')).to_have_text('Suggested keeper')
+        expect(track.locator('dl div').filter(has_text='Keeper score').locator('dd')).to_have_text('104')
+        expect(track.locator('dl div').filter(has_text='Playlist membership').locator('dd')).to_have_text('1')
+        track.locator('.native-keeper-playlists summary').click()
+        expect(track.locator('.native-keeper-playlists li')).to_have_text('Synthetic set')
+        expect(track.locator('dl div').filter(has_text='Saved file accessibility').locator('dd')).to_have_text('Not checked')
+
+        advanced = form.locator('.native-review-more')
+        if not advanced.evaluate('node=>node.open'):
+            advanced.locator('summary').click()
+        form.locator('select[name=confidence]').select_option('conflicting')
+        with page.expect_response(lambda response: duplicate_response(response, basis='metadata', confidence='conflicting')):
+            form.get_by_role('button', name='Apply', exact=True).click()
+        expect(rows.locator('td.native-confidence')).to_have_text(['Conflicting evidence'])
+        page.set_viewport_size({'width': 390, 'height': 844})
+        expect(rows.locator('td.native-confidence')).to_be_hidden()
+        expect(rows.locator('.native-confidence-inline')).to_have_text('Conflicting evidence', use_inner_text=True)
+        expect(rows.locator('.native-confidence-inline')).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+
+        page.set_viewport_size({'width': 1715, 'height': 1000})
+        page.reload(wait_until='networkidle')
+        expect(mode).to_have_value('metadata')
+        expect(rows).to_have_count(5)
+    finally:
+        context.close()
+
+
 def check_duplicate_path_evidence(page, store):
     from playwright.sync_api import expect
 
@@ -374,7 +484,7 @@ def check_native_collection_ui(browser, base, data, output, root):
         page.locator('#view-review .native-collection [data-native-sort="title"]').click()
         page.wait_for_function('document.querySelector("#view-review .native-collection th[aria-sort=ascending] [data-native-sort=title]")!==null')
         assert page.locator('#view-review .native-collection .native-table tbody tr td:first-child strong').first.inner_text() == 'Sort 000'
-        assert page.locator('#view-review .native-collection [data-native-sort]').count() == 6
+        assert page.locator('#view-review .native-collection [data-native-sort]').count() == 7
         assert page.locator('#view-review .native-collection [data-sort-column]').count() == 0
         assert '1–50' in page.locator('#view-review .native-collection .native-page-range').inner_text()
         page.locator('#view-review .native-collection [data-native-next="review"]').click()
@@ -436,6 +546,7 @@ def check_native_collection_ui(browser, base, data, output, root):
         store = Store(data/'workbench-sidecar.sqlite3')
         check_duplicate_path_evidence(page, store)
         check_duplicate_size_filters(page, store)
+        check_duplicate_advice_ui(browser, base, store)
         assert not errors, errors
         assert not failures, failures
         return {'direct_intelligence':True,'native_statistics':True, 'candidate_review':True, 'recorded_references':True,
