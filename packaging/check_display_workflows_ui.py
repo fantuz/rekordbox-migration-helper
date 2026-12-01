@@ -55,6 +55,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         page.wait_for_function('(id)=>Journeys.context()?.snapshot===id',arg=sid)
         expect(page.locator('#collection-context-current')).to_contain_text('Invented display workflows')
         # Native details keyboard operation, exclusive expansion and outside closing.
+        expect(page.locator('#journey-context-source')).to_be_hidden()
         summary=page.locator('#collection-context-toggle>summary');summary.focus();summary.press('Enter')
         expect(page.locator('#journey-context-source')).to_be_visible()
         page.locator('#collection-snapshot-toggle>summary').click()
