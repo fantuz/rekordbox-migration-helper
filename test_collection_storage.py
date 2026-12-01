@@ -35,6 +35,7 @@ class RecordedStorageTests(TestCase):
             result = recorded_storage(selected)
         self.assertEqual(result['recorded'], {'bytes': 550, 'known': 9, 'total': 13})
         self.assertEqual(result['unique_paths'], {'bytes': 115, 'known': 4, 'total': 8, 'conflicts': 1})
+        self.assertEqual(result['current_path_conflicts'], 1)
         self.assertEqual(result['cloud'], {'bytes': 50, 'known': 1, 'total': 1})
         self.assertEqual(result['streaming'], {'bytes': 300, 'known': 1, 'total': 2})
         self.assertEqual(result['formats'], [
@@ -120,6 +121,56 @@ class StorageObservationTests(TestCase):
             response = self.client.post('/api/file-health/scan', json={'source': self.source, 'force': force},
                                         headers={'X-Workbench-Token': application.TOKEN})
         self.assertEqual(response.status_code, 200, response.json)
+
+    def test_stale_current_path_counter_matches_the_scoped_group_and_detail(self):
+        def track(identity, path, size, duration=180, original_path=''):
+            return {'id': identity, 'title': 'Synthetic recording', 'current_path': path, 'original_path': original_path,
+                    'size': size, 'duration': duration}
+
+        tracks = [
+            track('track-b-a', 'D:/Dropbox/Music/Track B.wav', 1_000_000),
+            track('track-b-b', 'file:///d:/DROPBOX/MUSIC/Track%20B.wav', '1001024'),
+            track('long-b', 'd:/dropbox/music/track b.wav', 2_000_000, duration=600),
+            track('long-only-a', 'D:/Dropbox/Music/Long.wav', 10, duration=600),
+            track('long-only-b', 'D:/Dropbox/Music/Long.wav', 20, duration=600),
+            track('other-a', 'D:/OtherMusic/Track B.wav', 10),
+            track('other-b', 'D:/OtherMusic/Track B.wav', 20),
+            track('sidecar-a', 'D:/Dropbox/Music/._Ignored.wav', 10),
+            track('sidecar-b', 'D:/Dropbox/Music/._Ignored.wav', 20),
+            track('original-a', '', 10, original_path='D:/Dropbox/Music/Original.wav'),
+            track('original-b', '', 20, original_path='file:///d:/Dropbox/Music/Original.wav'),
+            track('unknown-a', 'D:/Dropbox/Music/Unknown.wav', 10),
+            track('unknown-b', 'D:/Dropbox/Music/Unknown.wav', 0),
+        ]
+        self.source = 'snapshot:' + self.store.save_snapshot(
+            {'scope_key':'synthetic:stale-paths','tracks':tracks}, 'Recorded size conflicts')['id']
+        scope = {'min': '2', 'max': '5', 'provider': 'dropbox', 'hide_metadata_sidecars': 'true'}
+
+        unfiltered = self.statistics().json['storage']
+        self.assertEqual(unfiltered['current_path_conflicts'], 4)
+        self.assertEqual(unfiltered['unique_paths']['conflicts'], 5)
+        filtered = self.statistics(**scope).json['storage']
+        self.assertEqual(filtered['current_path_conflicts'], 1)
+        self.assertEqual(filtered['unique_paths']['conflicts'], 2)
+
+        query = {'source':self.source,'basis':'stale_path',**scope}
+        path = '/api/collection/duplicates'
+        response = self.client.get(path, query_string=query)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json['groups'], filtered['current_path_conflicts'])
+        self.assertTrue(response.json['read_only'])
+        group = response.json['rows'][0]
+        self.assertEqual(group['count'], 2)
+        detail = self.client.get(path+'/'+group['id'], query_string=query)
+        self.assertEqual(detail.status_code, 200, detail.json)
+        self.assertTrue(detail.json['read_only'])
+        self.assertEqual({row['id']: row['size'] for row in detail.json['rows']},
+                         {'track-b-a': 1_000_000, 'track-b-b': '1001024'})
+        review = self.client.post(path+'/'+group['id']+'/review',
+                                  json={**query,'status':'candidate'},
+                                  headers={'X-Workbench-Token':application.TOKEN})
+        self.assertEqual(review.status_code, 400, review.json)
+        self.assertIsNone(self.store.setting('duplicate_reviews:'+self.source))
 
     def test_stats_reuse_scan_only_for_selected_tracks_and_update_after_transfer(self):
         before = self.statistics()

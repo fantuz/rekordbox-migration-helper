@@ -435,7 +435,7 @@ async function saveDecision(action) {
   session=result.session;renderSession();await loadPairs();await selectPair(selected.id);
   notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
-function showView(view,{nearbyTrack,refreshJourneys=true,refreshWorkspace=true}={}) {
+function showView(view,{nearbyTrack,stalePaths,refreshJourneys=true,refreshWorkspace=true}={}) {
   const reads=[];
   const read=promise=>{if(promise)reads.push(promise);};
   if(view!=='bubbles' && !$('#view-bubbles').hidden)suspendBubbleExplorer();
@@ -491,7 +491,8 @@ function showView(view,{nearbyTrack,refreshJourneys=true,refreshWorkspace=true}=
   if (view==='quick') $('#page-title').textContent=I18n.t('Share & offline summary');
   if (view==='docs'){$('#page-title').textContent=I18n.t('Documentation');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
   if(view==='investigations'){$('#page-title').textContent=I18n.t('Saved investigations');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;Investigations.load().catch(notifyError);}
-  read(window.NativeCollection?.update(view));
+  const collection=window.NativeCollection;
+  read(view==='review' && stalePaths ? collection?.openStalePaths(stalePaths) : collection?.update(view));
   Activity.loadView(document.getElementById('view-'+view),reads).catch(notifyError);
   if(!ResultNavigation.restore(view))window.scrollTo(0,0);
   window.HeaderInformation?.refresh(view);
@@ -661,7 +662,10 @@ async function renderStatistics(reveal) {
   const data=await api((native?'/api/collection/statistics?':'/api/statistics?')+params);
   if(revision!==statsRevision || selectedSource!==window.NativeCollection?.source() || !native&&workspaceId!==session?.id)return;
   CloudAnalysis.statisticsPaint(data);
-  window.CollectionStorage.render(data.storage, native ? selectedSource : '');
+  window.CollectionStorage.render(data.storage, native ? selectedSource : '', {
+    min:params.get('min'),max:params.get('max'),provider:params.get('provider'),
+    hide_metadata_sidecars:params.get('hide_metadata_sidecars')
+  });
   $("#review-scope").textContent=I18n.t("Review scope ·")+" "+($("#stats-min").value || "0")+"–"+($("#stats-max").value || I18n.t("Unlimited"))+" "+I18n.t("Minutes")+" · "+($("#stats-cohort").value==="xml"?I18n.t("XML siblings"):I18n.t("All backup tracks"));
   if(native)$('#review-scope').textContent=I18n.t('Captured collection')+' · '+data.note;
   const labels=[

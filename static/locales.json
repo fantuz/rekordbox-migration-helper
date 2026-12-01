@@ -1305,6 +1305,20 @@
       "pt-PT": "Qualquer formato",
       "pt-BR": "Qualquer formato"
     },
+    "Any group size": {
+      "de": "Beliebige Gruppengröße",
+      "fr": "Toutes les tailles de groupe",
+      "it": "Qualsiasi dimensione del gruppo",
+      "es": "Cualquier tamaño de grupo",
+      "el": "Οποιοδήποτε μέγεθος ομάδας",
+      "pl": "Dowolna wielkość grupy",
+      "cs": "Libovolná velikost skupiny",
+      "ru": "Любой размер группы",
+      "ja": "すべてのグループ",
+      "ar": "أي حجم للمجموعة",
+      "pt-PT": "Qualquer tamanho de grupo",
+      "pt-BR": "Qualquer tamanho de grupo"
+    },
     "Any playlist": {
       "de": "Alle Playlists",
       "fr": "Toutes les listes",
@@ -3801,6 +3815,48 @@
       "pt-PT": "O caminho atual registado corresponde",
       "pt-BR": "O caminho atual registrado corresponde"
     },
+    "Custom byte limit": {
+      "de": "Eigene Grenze in Byte",
+      "fr": "Limite en octets personnalisée",
+      "it": "Limite personalizzato in byte",
+      "es": "Límite personalizado en bytes",
+      "el": "Προσαρμοσμένο όριο σε byte",
+      "pl": "Własny limit bajtów",
+      "cs": "Vlastní limit v bajtech",
+      "ru": "Свой предел в байтах",
+      "ja": "バイト数の上限を指定",
+      "ar": "حد مخصص بالبايت",
+      "pt-PT": "Limite personalizado em bytes",
+      "pt-BR": "Limite personalizado em bytes"
+    },
+    "Custom percentage limit": {
+      "de": "Eigene Grenze in Prozent",
+      "fr": "Limite en pourcentage personnalisée",
+      "it": "Limite percentuale personalizzato",
+      "es": "Límite porcentual personalizado",
+      "el": "Προσαρμοσμένο ποσοστιαίο όριο",
+      "pl": "Własny limit procentowy",
+      "cs": "Vlastní procentní limit",
+      "ru": "Свой предел в процентах",
+      "ja": "割合の上限を指定",
+      "ar": "حد مخصص بالنسبة المئوية",
+      "pt-PT": "Limite percentual personalizado",
+      "pt-BR": "Limite percentual personalizado"
+    },
+    "Custom size limit": {
+      "de": "Eigene Größengrenze",
+      "fr": "Limite de taille personnalisée",
+      "it": "Limite dimensionale personalizzato",
+      "es": "Límite de tamaño personalizado",
+      "el": "Προσαρμοσμένο όριο μεγέθους",
+      "pl": "Własny limit rozmiaru",
+      "cs": "Vlastní limit velikosti",
+      "ru": "Свой предел размера",
+      "ja": "サイズの上限を指定",
+      "ar": "حد مخصص للحجم",
+      "pt-PT": "Limite de tamanho personalizado",
+      "pt-BR": "Limite de tamanho personalizado"
+    },
     "DJ insights": {
       "de": "DJ-Einblicke",
       "fr": "Analyses DJ",
@@ -5866,6 +5922,20 @@
       "pt-PT": "Revisão de grupo ·",
       "pt-BR": "Revisão de grupo ·"
     },
+    "Group size": {
+      "de": "Gruppengröße",
+      "fr": "Taille du groupe",
+      "it": "Dimensione del gruppo",
+      "es": "Tamaño del grupo",
+      "el": "Μέγεθος ομάδας",
+      "pl": "Wielkość grupy",
+      "cs": "Velikost skupiny",
+      "ru": "Размер группы",
+      "ja": "グループの件数",
+      "ar": "حجم المجموعة",
+      "pt-PT": "Tamanho do grupo",
+      "pt-BR": "Tamanho do grupo"
+    },
     "Groups needing review": {
       "de": "Gruppen mit Prüfbedarf",
       "fr": "Groupes à vérifier",
@@ -7928,6 +7998,20 @@
       "pt-PT": "Mínimo de estrelas pessoais",
       "pt-BR": "Mínimo de estrelas pessoais"
     },
+    "Minimum records": {
+      "de": "Mindestens so viele Einträge",
+      "fr": "Nombre minimal de fiches",
+      "it": "Numero minimo di voci",
+      "es": "Mínimo de registros",
+      "el": "Ελάχιστες εγγραφές",
+      "pl": "Minimalna liczba wpisów",
+      "cs": "Minimální počet záznamů",
+      "ru": "Минимум записей",
+      "ja": "レコード数の下限",
+      "ar": "الحد الأدنى للسجلات",
+      "pt-PT": "Número mínimo de registos",
+      "pt-BR": "Número mínimo de registros"
+    },
     "Minisite ZIP": {
       "de": "Minisite-ZIP",
       "fr": "ZIP du minisite",
@@ -9468,6 +9552,20 @@
       "ar": "قد تشترك الأزواج في المقطع نفسه",
       "pt-PT": "Os pares podem partilhar a mesma faixa",
       "pt-BR": "Os pares podem partilhar a mesma faixa"
+    },
+    "Partial size evidence": {
+      "de": "Unvollständige Größenangaben",
+      "fr": "Tailles partiellement renseignées",
+      "it": "Dimensioni parzialmente note",
+      "es": "Tamaños parcialmente conocidos",
+      "el": "Ελλιπή στοιχεία μεγέθους",
+      "pl": "Częściowe dane o rozmiarze",
+      "cs": "Neúplné údaje o velikosti",
+      "ru": "Данные о размерах неполные",
+      "ja": "一部のサイズのみ判明",
+      "ar": "بيانات الحجم جزئية",
+      "pt-PT": "Dados parciais de tamanho",
+      "pt-BR": "Dados parciais de tamanho"
     },
     "Passed": {
       "de": "Bestanden",
@@ -11457,6 +11555,20 @@
       "ar": "مجموعة Cue نفسها",
       "pt-PT": "Mesmo conjunto de cues",
       "pt-BR": "Mesmo conjunto de cues"
+    },
+    "Same-path size conflicts show recorded evidence only. Review the file before deciding which record is stale.": {
+      "de": "Größenkonflikte bei gleichem Pfad beruhen auf gespeicherten Angaben. Prüfen Sie die Datei, um den veralteten Eintrag zu bestimmen.",
+      "fr": "Les écarts pour un même chemin proviennent des données enregistrées. Examinez le fichier pour déterminer quelle fiche est obsolète.",
+      "it": "I conflitti di dimensione sullo stesso percorso si basano sui dati registrati. Controlla il file per stabilire quale voce è obsoleta.",
+      "es": "Las diferencias para una misma ruta proceden de los datos registrados. Revisa el archivo para determinar qué registro está desactualizado.",
+      "el": "Οι αποκλίσεις μεγέθους για την ίδια διαδρομή προκύπτουν από καταγεγραμμένα στοιχεία. Ελέγξτε το αρχείο για να εντοπίσετε την παρωχημένη εγγραφή.",
+      "pl": "Rozbieżności rozmiarów dla tej samej ścieżki wynikają z zapisanych danych. Sprawdź plik, aby ustalić, który wpis jest nieaktualny.",
+      "cs": "Rozdíly velikostí u stejné cesty vycházejí z uložených údajů. Prohlédněte soubor a určete, který záznam je zastaralý.",
+      "ru": "Расхождения для одного пути основаны на сохранённых данных. Проверьте файл, чтобы определить устаревшую запись.",
+      "ja": "同じパスでのサイズの不一致は、保存済みの情報に基づきます。どのレコードが古いか判断する前に、ファイルを確認してください。",
+      "ar": "تستند اختلافات الحجم للمسار نفسه إلى البيانات المسجلة. افحص الملف لتحديد السجل القديم.",
+      "pt-PT": "Os conflitos de tamanho no mesmo caminho baseiam-se nos dados registados. Verifique o ficheiro para determinar qual o registo desatualizado.",
+      "pt-BR": "Os conflitos de tamanho no mesmo caminho se baseiam nos dados registrados. Verifique o arquivo para determinar qual registro está desatualizado."
     },
     "Sample 20 identities per top genre and up to 50 with unknown genre. Five genres yield at most 150 entries. {slot0}": {
       "de": "20 Identitäten je häufigstem Genre und bis zu 50 mit unbekanntem Genre. Fünf Genres ergeben höchstens 150 Einträge. {slot0}",
@@ -14654,6 +14766,34 @@
       "ar": "حتى دقيقة واحدة",
       "pt-PT": "Até 1 minuto",
       "pt-BR": "Até 1 minuto"
+    },
+    "Up to 4 KiB": {
+      "de": "Bis zu 4 KiB",
+      "fr": "Jusqu’à 4 Kio",
+      "it": "Fino a 4 KiB",
+      "es": "Hasta 4 KiB",
+      "el": "Έως 4 KiB",
+      "pl": "Do 4 KiB",
+      "cs": "Do 4 KiB",
+      "ru": "До 4 КиБ",
+      "ja": "4 KiB 以下",
+      "ar": "حتى 4 KiB",
+      "pt-PT": "Até 4 KiB",
+      "pt-BR": "Até 4 KiB"
+    },
+    "Up to 1%": {
+      "de": "Bis zu 1 %",
+      "fr": "Jusqu’à 1 %",
+      "it": "Fino all’1%",
+      "es": "Hasta el 1 %",
+      "el": "Έως 1%",
+      "pl": "Do 1%",
+      "cs": "Do 1 %",
+      "ru": "До 1 %",
+      "ja": "1% 以下",
+      "ar": "حتى 1٪",
+      "pt-PT": "Até 1%",
+      "pt-BR": "Até 1%"
     },
     "Update counters": {
       "de": "Zähler aktualisieren",
@@ -18518,6 +18658,20 @@
       "pt-PT": "Retido para revisão",
       "pt-BR": "Retido para revisão"
     },
+    "Exactly 2": {
+      "de": "Genau 2",
+      "fr": "Exactement 2",
+      "it": "Esattamente 2",
+      "es": "Exactamente 2",
+      "el": "Ακριβώς 2",
+      "pl": "Dokładnie 2",
+      "cs": "Přesně 2",
+      "ru": "Ровно 2",
+      "ja": "2 件のみ",
+      "ar": "2 بالضبط",
+      "pt-PT": "Exatamente 2",
+      "pt-BR": "Exatamente 2"
+    },
     "Excluded": {
       "en": "Excluded",
       "de": "Ausgeschlossen",
@@ -20234,6 +20388,20 @@
       "ar": "تم تجاوز الخطوة الاختيارية",
       "pt-PT": "Passo opcional ignorado",
       "pt-BR": "Passo opcional ignorado"
+    },
+    "Over 1%": {
+      "de": "Über 1 %",
+      "fr": "Plus de 1 %",
+      "it": "Oltre l’1%",
+      "es": "Más del 1 %",
+      "el": "Πάνω από 1%",
+      "pl": "Powyżej 1%",
+      "cs": "Nad 1 %",
+      "ru": "Более 1 %",
+      "ja": "1% 超",
+      "ar": "أكثر من 1٪",
+      "pt-PT": "Mais de 1%",
+      "pt-BR": "Mais de 1%"
     },
     "Overlap": {
       "de": "Überschneidung",
@@ -30095,6 +30263,20 @@
       "ja": "メタデータのサイドカーファイルを非表示",
       "ar": "إخفاء ملفات البيانات الوصفية المصاحبة"
     },
+    "{count} current paths with conflicting recorded sizes": {
+      "de": "{count} aktuelle Pfade mit widersprüchlichen gespeicherten Dateigrößen",
+      "fr": "{count} chemins actuels avec des tailles enregistrées contradictoires",
+      "it": "{count} percorsi attuali con dimensioni registrate discordanti",
+      "es": "{count} rutas actuales con tamaños registrados distintos",
+      "el": "{count} τρέχουσες διαδρομές με αντικρουόμενα καταγεγραμμένα μεγέθη",
+      "pl": "{count} bieżących ścieżek z rozbieżnymi zapisanymi rozmiarami",
+      "cs": "{count} aktuálních cest s rozdílnými uloženými velikostmi",
+      "ru": "Текущие пути с различающимися сохранёнными размерами: {count}",
+      "ja": "記録サイズが一致しない現在のパス {count} 件",
+      "ar": "{count} من المسارات الحالية ذات أحجام مسجلة متعارضة",
+      "pt-PT": "{count} caminhos atuais com tamanhos registados divergentes",
+      "pt-BR": "{count} caminhos atuais com tamanhos registrados diferentes"
+    },
     "{count} metadata sidecars hidden": {
       "de": "{count} Metadaten-Begleitdateien ausgeblendet",
       "fr": "{count} fichiers auxiliaires de métadonnées masqués",
@@ -30836,6 +31018,48 @@
       "ar": "بنك نقاط Hot Cue",
       "pt-PT": "Banco de Hot Cues",
       "pt-BR": "Banco de Hot Cues"
+    },
+    "Recorded size difference": {
+      "de": "Unterschied der gespeicherten Größen",
+      "fr": "Écart entre les tailles enregistrées",
+      "it": "Differenza tra le dimensioni registrate",
+      "es": "Diferencia entre tamaños registrados",
+      "el": "Διαφορά καταγεγραμμένου μεγέθους",
+      "pl": "Różnica zapisanych rozmiarów",
+      "cs": "Rozdíl uložených velikostí",
+      "ru": "Разница сохранённых размеров",
+      "ja": "記録サイズの差",
+      "ar": "الفرق في الأحجام المسجلة",
+      "pt-PT": "Diferença entre tamanhos registados",
+      "pt-BR": "Diferença entre tamanhos registrados"
+    },
+    "Recorded size conflicts may reflect changed tags or audio. Size difference alone cannot identify the cause.": {
+      "de": "Abweichende gespeicherte Größen können durch Änderungen an Tags oder Audio entstehen. Die Größendifferenz allein gibt keinen Aufschluss über die Ursache.",
+      "fr": "Les écarts de taille enregistrés peuvent résulter de modifications des tags ou de l’audio. L’écart seul ne permet pas d’en déterminer la cause.",
+      "it": "Le differenze registrate possono derivare da modifiche ai tag o all’audio. La differenza di dimensione da sola non indica la causa.",
+      "es": "Las diferencias registradas pueden deberse a cambios en las etiquetas o en el audio. La diferencia de tamaño por sí sola no identifica la causa.",
+      "el": "Οι διαφορές μεγέθους μπορεί να οφείλονται σε αλλαγές στις ετικέτες ή στον ήχο. Η διαφορά μεγέθους από μόνη της δεν αποκαλύπτει την αιτία.",
+      "pl": "Różne zapisane rozmiary mogą wynikać ze zmian tagów lub dźwięku. Sama różnica rozmiaru nie pozwala określić przyczyny.",
+      "cs": "Rozdíly uložených velikostí mohou vycházet ze změn tagů nebo zvuku. Samotný rozdíl velikosti příčinu neurčuje.",
+      "ru": "Различия сохранённых размеров могут быть связаны с изменением тегов или звука. По одной разнице размеров причину установить нельзя.",
+      "ja": "記録サイズの不一致は、タグや音声の変更による場合があります。サイズの差だけでは原因を特定できません。",
+      "ar": "قد تنتج اختلافات الأحجام المسجلة عن تغييرات في الوسوم أو الصوت. لا يكفي فرق الحجم وحده لتحديد السبب.",
+      "pt-PT": "Os conflitos de tamanho registado podem resultar de alterações nas etiquetas ou no áudio. A diferença de tamanho, por si só, não indica a causa.",
+      "pt-BR": "Os conflitos de tamanho registrado podem resultar de alterações nas tags ou no áudio. A diferença de tamanho, por si só, não identifica a causa."
+    },
+    "Recorded size delta (bytes)": {
+      "de": "Differenz der gespeicherten Größen (Byte)",
+      "fr": "Écart de taille enregistré (octets)",
+      "it": "Scarto tra dimensioni registrate (byte)",
+      "es": "Diferencia de tamaño registrado (bytes)",
+      "el": "Απόκλιση καταγεγραμμένου μεγέθους (byte)",
+      "pl": "Różnica zapisanego rozmiaru (bajty)",
+      "cs": "Odchylka uložené velikosti (bajty)",
+      "ru": "Разброс сохранённых размеров (байты)",
+      "ja": "記録サイズの差分（バイト）",
+      "ar": "فارق الحجم المسجل (بايت)",
+      "pt-PT": "Variação do tamanho registado (bytes)",
+      "pt-BR": "Variação do tamanho registrado (bytes)"
     },
     "Recorded size differs": {
       "de": "Gespeicherte Größe weicht ab",
@@ -31914,6 +32138,20 @@
       "ar": "لا يوجد مسار تحليل مسجّل",
       "pt-PT": "Sem caminho de análise registado",
       "pt-BR": "Sem caminho de análise registrado"
+    },
+    "Difference from smallest recorded size (bytes)": {
+      "de": "Abstand zur kleinsten gespeicherten Größe (Byte)",
+      "fr": "Écart par rapport à la plus petite taille enregistrée (octets)",
+      "it": "Differenza dalla dimensione registrata più piccola (byte)",
+      "es": "Diferencia respecto al menor tamaño registrado (bytes)",
+      "el": "Διαφορά από το μικρότερο καταγεγραμμένο μέγεθος (byte)",
+      "pl": "Różnica względem najmniejszego zapisanego rozmiaru (bajty)",
+      "cs": "Rozdíl oproti nejmenší uložené velikosti (bajty)",
+      "ru": "Разница с наименьшим сохранённым размером (байты)",
+      "ja": "最小の記録サイズとの差（バイト）",
+      "ar": "الفرق عن أصغر حجم مسجل (بايت)",
+      "pt-PT": "Diferença face ao menor tamanho registado (bytes)",
+      "pt-BR": "Diferença em relação ao menor tamanho registrado (bytes)"
     },
     "Different path platforms": {
       "de": "Pfade für verschiedene Plattformen",
@@ -33637,6 +33875,20 @@
       "ar": "نفس معرّف المقطع المؤكد",
       "pt-PT": "Mesmo ID de faixa confirmado",
       "pt-BR": "Mesmo ID de faixa confirmado"
+    },
+    "Same current path, recorded sizes differ": {
+      "de": "Gleicher aktueller Pfad, abweichende gespeicherte Größen",
+      "fr": "Même chemin actuel, tailles enregistrées différentes",
+      "it": "Stesso percorso attuale, dimensioni registrate diverse",
+      "es": "Misma ruta actual, tamaños registrados distintos",
+      "el": "Ίδια τρέχουσα διαδρομή, διαφορετικά καταγεγραμμένα μεγέθη",
+      "pl": "Ta sama bieżąca ścieżka, różne zapisane rozmiary",
+      "cs": "Stejná aktuální cesta, rozdílné uložené velikosti",
+      "ru": "Один текущий путь, разные сохранённые размеры",
+      "ja": "現在のパスは同じで記録サイズが異なる",
+      "ar": "المسار الحالي نفسه بأحجام مسجلة مختلفة",
+      "pt-PT": "Mesmo caminho atual, tamanhos registados diferentes",
+      "pt-BR": "Mesmo caminho atual, tamanhos registrados diferentes"
     },
     "Same filename ID hint": {
       "de": "Gleiche ID aus dem Dateinamen",

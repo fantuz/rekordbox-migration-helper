@@ -4,8 +4,14 @@ window.CollectionStorage = (() => {
   const size = value => value === null ? label('Unknown') : esc(bytes(value));
   const coverage = (known, total) => esc(I18n.t('{known} of {total} entries with size evidence', {known, total}));
 
-  function card(key, title, row) {
-    const conflicts = row.conflicts ? ' · ' + esc(I18n.t('{count} recorded paths with conflicting sizes', {count: row.conflicts})) : '';
+  function card(key, title, row, currentPathConflicts = null) {
+    let conflicts = row.conflicts ? ' · ' + esc(I18n.t('{count} recorded paths with conflicting sizes', {count: row.conflicts})) : '';
+    if (currentPathConflicts !== null) {
+      const summary = esc(I18n.t('{count} current paths with conflicting recorded sizes', {count: currentPathConflicts}));
+      conflicts = ' · ' + (currentPathConflicts
+        ? '<button type="button" class="text-button" id="stats-stale-paths">' + summary + '</button>'
+        : summary);
+    }
     return '<article class="stat-card" data-storage-card="' + key + '"><span>' + label(title) +
       '</span><strong>' + size(row.bytes) + '</strong><small>' + coverage(row.known, row.total) + conflicts + '</small></article>';
   }
@@ -69,7 +75,7 @@ window.CollectionStorage = (() => {
       '</th><th scope="col" data-sort-type="number">' + label('Recorded size differs') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
-  function render(storage, source) {
+  function render(storage, source, filters) {
     const host = document.getElementById('stats-storage');
     host.hidden = !storage;
     if (!storage) {
@@ -78,6 +84,7 @@ window.CollectionStorage = (() => {
     }
     const openFormats = host.querySelector('#stats-storage-formats')?.open;
     const observed = storage.observed;
+    const currentPathConflicts = source ? storage.current_path_conflicts ?? null : null;
     const messages = {
       workspace: 'Local observations come from the last File health scan. Capture a snapshot to check the loaded workspace.',
       mapping_changed: 'Audio folder mappings changed. Run File health again.',
@@ -87,12 +94,16 @@ window.CollectionStorage = (() => {
     host.innerHTML = '<h3>' + label('Storage') + '</h3><p class="subtle">' +
       label('Sizes are logical bytes. Cloud locations are path hints. Entries may share a file.') +
       '</p><div class="stats-cards">' + card('recorded', 'Recorded total', storage.recorded) +
-      card('unique-paths', 'Distinct recorded paths', storage.unique_paths) +
+      card('unique-paths', 'Distinct recorded paths', storage.unique_paths, currentPathConflicts) +
       card('cloud', 'Recorded cloud-location size', storage.cloud) +
       card('streaming', 'Streaming references', storage.streaming) + '</div>' +
       formats(storage.formats, openFormats) +
       (observed.locations ? measurements(observed) : '<p class="subtle">' + label(messages[observed.state]) + '</p>') +
       '<button type="button" class="button secondary small" id="stats-file-health">' + label('File health') + '</button>';
+    const stalePaths = host.querySelector('#stats-stale-paths');
+    if (stalePaths) stalePaths.onclick = () => {
+      if (window.NativeCollection?.source() === source) showView('review', {stalePaths: filters});
+    };
     for (const button of host.querySelectorAll('#stats-file-health, [data-storage-status]')) {
       button.onclick = () => {
         if (source) window.FileHealth?.forSource(source, {status: button.dataset.storageStatus});

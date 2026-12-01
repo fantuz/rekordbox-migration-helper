@@ -2,7 +2,16 @@
 window.NativeCollection=(()=>{
   const revisions={review:0};
   const state={review:{offset:0,basis:'path',q:'',sort:'count',direction:'desc',provider:'all',
-    criterion:'',review_status:'',flag:window.BrowseState?.value('native-zero-filter')||''}};
+    criterion:'',review_status:'',flag:window.BrowseState?.value('native-zero-filter')||'',
+    exact_records:'',min_records:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:''}};
+  let staleScope=null;
+  const sizeChoices={
+    small_bytes:['Up to 4 KiB','within_bytes','4096'],
+    small_percent:['Up to 1%','within_percent','1'],
+    large_percent:['Over 1%','above_percent','1'],
+    custom_bytes:['Custom byte limit','within_bytes'],
+    custom_percent:['Custom percentage limit','within_percent']
+  };
   const labels={unreviewed:'Unreviewed',keep_separate:'Keep separate',candidate:'Candidate for later cleanup'};
   const fileStates=['playable','missing','inaccessible','unverified'];
   const fileStateLabels={playable:'Accessible',missing:'Missing',inaccessible:'Inaccessible',unverified:'Unverified'};
@@ -10,6 +19,19 @@ window.NativeCollection=(()=>{
   const source=()=>window.Journeys?.context()?.source || '';
   const active=()=>source().startsWith('capture:') || source().startsWith('snapshot:');
   const text=s=>esc(I18n.t(s));
+  const byteNumber=value=>value==null?text('Unknown'):esc(I18n.number(value));
+  function staleArgs(basis){
+    return basis==='stale_path' && staleScope?.source===source()?staleScope.filters:{};
+  }
+  function openStalePaths({min='0',max='',provider='all',hide_metadata_sidecars}={}){
+    const filters={min,max};
+    if(hide_metadata_sidecars!=null)filters.hide_metadata_sidecars=hide_metadata_sidecars;
+    staleScope={source:source(),filters};
+    Object.assign(state.review,{basis:'stale_path',q:'',criterion:'',review_status:'',provider,
+      flag:'',exact_records:'',min_records:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:'',
+      sort:'count',direction:'desc',offset:0});
+    return update('review');
+  }
   function setup(){
     const host=$('#view-review');
     if(!host || host.querySelector('.native-collection'))return;
@@ -40,42 +62,69 @@ window.NativeCollection=(()=>{
     if(evidence.confirmed)return catalogTrackIdentifier({[evidence.provider]:{track_id:evidence.track_id}});
     return '<small>'+text('Filename ID hint')+' · <bdi dir="ltr">'+esc(evidence.track_id)+'</bdi></small>';
   }
+  function countChips(counts,values){
+    const sizes=['','2','3','5','10'];
+    const pressed=values.exact_records?'2':values.min_records==='2'?'custom':values.min_records;
+    return '<div class="metadata-quick-filters native-record-counts" role="group" aria-label="'+text('Group size')+'">'+
+      sizes.map(key=>'<button type="button" class="metadata-flag-filter" data-native-count="'+key+
+        '" aria-pressed="'+(pressed===key)+'">'+(key && key!=='2'?esc(num(Number(key)))+'+':text(key?'Exactly 2':'Any group size'))+
+        (key?' <b>'+esc(num(counts?.[key]??0))+'</b>':'')+'</button>').join('')+'</div>';
+  }
+  function sizeDifference(row){
+    const delta=row.recorded_size_delta;
+    if(delta==null)return text('Unknown');
+    const percent=row.recorded_size_delta_percent;
+    return byteNumber(delta)+(percent==null?'':' · '+esc(I18n.number(percent/100,{style:'percent',maximumFractionDigits:2})))+
+      (row.recorded_size_known<row.count?' <small>'+text('Partial size evidence')+'</small>':'');
+  }
   function reviewList(result,values,advancedOpen){
-    const basis=[['path','Same recorded path'],['metadata','Same artist and title'],['isrc','Same recorded ISRC'],
+    const stale=values.basis==='stale_path';
+    const basis=[['path','Same recorded path'],['stale_path','Same current path, recorded sizes differ'],
+      ['metadata','Same artist and title'],['isrc','Same recorded ISRC'],
       ['catalog_id','Same confirmed catalog track ID'],['filename_id','Same filename ID hint']];
     const filters=selectFilter('mode','Evidence',basis,values.basis)+
       '<label>'+text('Search')+'<input name="query" value="'+esc(values.q)+
       '" placeholder="'+text('Title, artist or library-id:123')+'"></label>';
-    const selected=[recordedEvidenceMessages[values.criterion],labels[values.review_status]].filter(Boolean);
+    const selected=[recordedEvidenceMessages[values.criterion],labels[values.review_status],sizeChoices[values.sizeChoice]?.[0]].filter(Boolean);
     const advancedFilters=CloudAnalysis.control('native-review-provider',values.provider)+
       selectFilter('criterion','Evidence criteria',[['','Any'],...Object.entries(recordedEvidenceMessages)],values.criterion)+
-      selectFilter('review_status','Review status',[['','Any review status'],...Object.entries(labels)],values.review_status);
+      (stale?'':selectFilter('review_status','Review status',[['','Any review status'],...Object.entries(labels)],values.review_status))+
+      '<label>'+text('Minimum records')+'<input name="min_records" type="number" min="2" step="1" value="'+esc(values.min_records)+'"></label>'+
+      selectFilter('size_choice','Recorded size difference',[['','Any'],...Object.entries(sizeChoices).map(([key,choice])=>[key,choice[0]])],values.sizeChoice)+
+      '<label data-native-custom-size hidden>'+text('Custom size limit')+'<input name="custom_size" type="number" min="0"'+
+        ' value="'+esc(values.sizeChoice.startsWith('custom_')?values.size_delta_limit:'')+'"></label>';
     const rows=result.rows.map(row=>`
       <tr>
         <td><strong>${esc(row.title)}</strong><br><span class="native-candidate-artist">${esc(row.artist)}</span><div class="track-cell-meta">${catalogEvidence(row.catalog_evidence)}</div></td>
         <td class="native-count">${num(row.count)}</td>
         <td class="native-spread">${row.duration_spread==null?text('Unknown'):esc(I18n.number(row.duration_spread))}</td>
-        <td class="native-review-state">${text(labels[row.review] || 'Unreviewed')}</td>
+        <td class="native-size-delta">${sizeDifference(row)}</td>
+        ${stale?'':'<td class="native-review-state">'+text(labels[row.review] || 'Unreviewed')+'</td>'}
         <td><button class="button secondary" data-native-group="${esc(row.id)}">${text('Review')}</button></td>
       </tr>`).join('');
     return `
       <div class="review-workspace native-review-workspace">
         <article class="wide-card review-candidates">
           <h2>${text('Captured duplicate candidates')}</h2>
-          <details class="native-review-note"><summary>${text('Details')}</summary><p>${esc(result.note)}</p><p>${text('Filename ID hints are inferred from the filename. Confirm the store listing before using an ID.')}</p></details>
+          <details class="native-review-note"><summary>${text('Details')}</summary><p>${esc(result.note)}</p><p>${text('Filename ID hints are inferred from the filename. Confirm the store listing before using an ID.')}</p><p>${text('Recorded size conflicts may reflect changed tags or audio. Size difference alone cannot identify the cause.')}</p></details>
           <form class="native-filter">
             ${filters}<button type="submit" class="button">${text('Apply')}</button>
             <details class="native-review-more"${advancedOpen?' open':''}>
               <summary>${text('Metadata and media filters')}${selected.length?' <span class="subtle">'+selected.map(text).join(' · ')+'</span>':''}</summary>
               <div class="native-review-more-controls">${advancedFilters}</div>
             </details>
+            <div class="native-quick-filters">
+              ${countChips(result.record_counts,values)}
+              <div class="native-metadata-filters">${MetadataFlags.controls(result.flag_counts,values.flag)}</div>
+            </div>
           </form>
           <p class="native-result-count">${num(result.groups)} ${text('candidate groups')} · ${num(result.tracks)} ${text('tracks')}</p>
           <div class="native-table">
             <table data-sort-scope="server"><thead><tr>
               ${heading('title','Track',values)+heading('count','Records',values,'native-count')+
                 heading('duration_spread','Duration spread',values,'native-spread')+
-                heading('review','Review status',values,'native-review-state')}
+                heading('recorded_size_delta','Recorded size delta (bytes)',values,'native-size-delta')+
+                (stale?'':heading('review','Review status',values,'native-review-state'))}
               <th scope="col" class="native-action">${text('Review')}</th>
             </tr></thead><tbody>${rows}</tbody></table>
           </div>
@@ -98,7 +147,9 @@ window.NativeCollection=(()=>{
       panel.innerHTML='<p role="status">'+text('Loading')+'</p>';
     let r;
     try{
-      r=await api('/api/collection/duplicates?'+new URLSearchParams({source:scope,...values,...DisplayPreferences.args()}));
+      const {sizeChoice:_,...filters}=values;
+      r=await api('/api/collection/duplicates?'+new URLSearchParams({source:scope,...filters,
+        ...DisplayPreferences.args(),...staleArgs(values.basis)}));
     }finally{
       if(revision===revisions.review)panel.removeAttribute('aria-busy');
     }
@@ -109,9 +160,8 @@ window.NativeCollection=(()=>{
     panel.innerHTML=reviewList(r,values,advancedOpen);
     const link=document.createElement('button');link.type='button';link.className='text-button';link.dataset.cleanupFrom='review';link.textContent=I18n.t('Collection cleanup');
     panel.querySelector('h2').after(link);
-    const filters=document.createElement('div');filters.className='native-metadata-filters';filters.innerHTML=MetadataFlags.controls(r.flag_counts,values.flag);
+    const filters=panel.querySelector('.native-metadata-filters');
     panel.querySelector('.native-review-note').insertAdjacentHTML('beforeend','<p>'+text('Filter groups containing flagged records. Keep all siblings visible for comparison.')+'</p>');
-    panel.querySelector('.native-filter').after(filters);
     filters.querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async event=>{
       values.flag=button.dataset.metadataFlag;values.offset=0;BrowseState.set('native-zero-filter',values.flag);
       await load(ResultNavigation.after(event));
@@ -130,13 +180,33 @@ window.NativeCollection=(()=>{
       note.textContent=noteText;
       panel.querySelector('.native-filter').after(note);
     }
-    panel.querySelector('form').onsubmit=wrap(async e=>{
-      e.preventDefault();
-      const fields=e.target.elements;
-      Object.assign(values,{q:fields.query.value,provider:fields.provider.value,basis:fields.mode.value,
-        criterion:fields.criterion.value,review_status:fields.review_status.value,offset:0});
-      await load(ResultNavigation.after(e));
-    });
+    const form=panel.querySelector('form'),fields=form.elements;
+    const minimum=fields.min_records,sizeInput=fields.custom_size;
+    function customSize(){
+      const choice=sizeChoices[fields.size_choice.value];
+      const custom=Boolean(choice && choice[2]==null);
+      sizeInput.closest('[data-native-custom-size]').hidden=!custom;
+      sizeInput.required=custom;sizeInput.disabled=!custom;
+      sizeInput.step=choice?.[1]==='within_bytes'?'1':'any';
+      sizeInput.max=choice?.[1]==='within_bytes'?String(Number.MAX_SAFE_INTEGER):'';
+    }
+    customSize();
+    fields.size_choice.onchange=customSize;
+    async function applyFilters(event,preset=null){
+      const basis=fields.mode.value,sizeChoice=fields.size_choice.value,choice=sizeChoices[sizeChoice];
+      const minRecords=preset===null?minimum.value:preset==='2'?'':preset;
+      if(basis==='stale_path' && values.basis!==basis)staleScope=null;
+      Object.assign(values,{q:fields.query.value,provider:fields.provider.value,basis,
+        criterion:fields.criterion.value,review_status:basis==='stale_path'?'':fields.review_status?.value||'',
+        offset:0,min_records:minRecords,exact_records:preset===null?(minRecords?'':values.exact_records):preset==='2'?'2':'',
+        sizeChoice,size_delta_mode:choice?.[1]||'',size_delta_limit:choice?.[2]??(choice?sizeInput.value:'')});
+      await load(ResultNavigation.after(event));
+    }
+    form.onsubmit=wrap(async event=>{event.preventDefault();await applyFilters(event);});
+    form.querySelectorAll('[data-native-count]').forEach(button=>button.onclick=wrap(async event=>{
+      minimum.value=Number(button.dataset.nativeCount)>2?button.dataset.nativeCount:'';
+      if(form.reportValidity())await applyFilters(event,button.dataset.nativeCount);
+    }));
     panel.querySelectorAll('[data-native-sort]').forEach(button=>button.onclick=wrap(async()=>{
       const field=button.dataset.nativeSort;
       values.direction=values.sort===field&&values.direction==='asc'?'desc':'asc';
@@ -158,15 +228,25 @@ window.NativeCollection=(()=>{
     host.innerHTML='<p>'+text('Loading')+'</p>';
     ReviewWorkspace.refresh(root,host);ReviewWorkspace.present(root,trigger);
     root.querySelectorAll('[data-native-group]').forEach(button=>button.setAttribute('aria-current',String(button.dataset.nativeGroup===id)));
-    const r=await api('/api/collection/duplicates/'+encodeURIComponent(id)+'?'+new URLSearchParams({source:scope,basis,offset,...DisplayPreferences.args()}));
+    const r=await api('/api/collection/duplicates/'+encodeURIComponent(id)+'?'+new URLSearchParams({source:scope,basis,offset,
+      ...DisplayPreferences.args(),...staleArgs(basis),provider:state.review.provider}));
     if(scope!==source() || revision!==revisions.review)return;
     const hadFocus=host.contains(document.activeElement);
-    const fields=[['duration','Duration (seconds)'],['size','Recorded size (bytes)'],['rating','Rating'],
-      ['play_count','Play count'],['manual_cues','Manual cues'],['auto_cues','Automatic cues'],['isrc','ISRC']];
-    host.innerHTML='<article class="wide-card"><p class="native-review-scope">'+text('Review notes are saved locally. Merging and path edits require the XML + ZIP export workspace.')+'</p><div class="native-compare-records">'+r.rows.map(t=>'<article class="native-compare-record" data-file-track="'+esc(t.id)+'"><header>'+track(t)+'<span class="native-file-status">'+fileBadge('unverified')+'</span>'+MetadataFlags.badges(t)+'</header><dl>'+fields.map(([field,label])=>'<div><dt>'+text(label)+'</dt><dd>'+(field==='rating'?InlineRating.render(t.id,t.rating,scope):esc(t[field] ?? I18n.t('Unknown')))+'</dd></div>').join('')+(t.tonality?'<div><dt>'+text('Tonality')+'</dt><dd>'+DisplayPreferences.keyBadge(t.tonality)+'</dd></div>':'')+'</dl><div class="native-record-path"><span>'+text('Current path')+'</span><code>'+esc(t.current_path || '')+'</code></div></article>').join('')+'</div>'+pager('detail',r)+'<div class="native-review-actions"><label>'+text('Review status')+'<select class="native-status">'+Object.entries(labels).map(([v,l])=>'<option value="'+v+'" '+(v===r.review?'selected':'')+'>'+text(l)+'</option>').join('')+'</select></label><button class="button native-save">'+text('Save review')+'</button></div></article>';
+    const stale=basis==='stale_path';
+    const fields=[['duration','Duration (seconds)'],['recorded_size','Recorded size (bytes)'],['rating','Rating'],
+      ['play_count','Play count'],['manual_cues','Manual cues'],['auto_cues','Automatic cues'],['isrc','ISRC'],
+      ['recorded_size_delta_from_min','Difference from smallest recorded size (bytes)']];
+    const scopeMessage=stale?'Same-path size conflicts show recorded evidence only. Review the file before deciding which record is stale.':
+      'Review notes are saved locally. Merging and path edits require the XML + ZIP export workspace.';
+    const actions=stale?'':'<div class="native-review-actions"><label>'+text('Review status')+'<select class="native-status">'+
+      Object.entries(labels).map(([v,l])=>'<option value="'+v+'" '+(v===r.review?'selected':'')+'>'+text(l)+'</option>').join('')+
+      '</select></label><button class="button native-save">'+text('Save review')+'</button></div>';
+    host.innerHTML='<article class="wide-card"><p class="native-review-scope">'+text(scopeMessage)+'</p>'+
+      '<p class="native-detail-size-delta">'+text('Recorded size delta (bytes)')+' · '+sizeDifference(r)+'</p>'+
+      '<div class="native-compare-records">'+r.rows.map(t=>'<article class="native-compare-record" data-file-track="'+esc(t.id)+'"><header>'+track(t)+'<span class="native-file-status">'+fileBadge('unverified')+'</span>'+MetadataFlags.badges(t)+'</header><dl>'+fields.map(([field,label])=>'<div><dt>'+text(label)+'</dt><dd>'+(field==='rating'&&!stale?InlineRating.render(t.id,t.rating,scope):field.startsWith('recorded_size')?byteNumber(t[field]):esc(t[field] ?? I18n.t('Unknown')))+'</dd></div>').join('')+(t.tonality?'<div><dt>'+text('Tonality')+'</dt><dd>'+DisplayPreferences.keyBadge(t.tonality)+'</dd></div>':'')+'</dl><div class="native-record-path"><span>'+text('Current path')+'</span><code>'+esc(t.current_path || '')+'</code></div></article>').join('')+'</div>'+pager('detail',r)+actions+'</article>';
     host.querySelector('[data-native-prev]').onclick=wrap(()=>detail(id,Math.max(0,offset-50)));
     host.querySelector('[data-native-next]').onclick=wrap(()=>detail(id,offset+50));
-    host.querySelector('.native-save').onclick=wrap(async()=>{
+    if(!stale)host.querySelector('.native-save').onclick=wrap(async()=>{
       const status=host.querySelector('.native-status').value;
       await api('/api/collection/duplicates/'+encodeURIComponent(id)+'/review',{method:'POST',body:JSON.stringify({source:scope,basis,status})});
       if(scope!==source() || revision!==revisions.review || !root.isConnected || root.closest('[hidden]'))return;
@@ -242,6 +322,7 @@ window.NativeCollection=(()=>{
   }
   window.addEventListener('workbench-context',()=>{
     state.review.offset=0;revisions.review++;
+    if(staleScope?.source!==source())staleScope=null;
     const view=$('.view:not([hidden])')?.id?.replace('view-','');
     if(view==='statistics')renderStatistics().catch(e=>notify(e.message,true));
     update(view);
@@ -249,9 +330,10 @@ window.NativeCollection=(()=>{
   });
   window.addEventListener('workbench-display-preferences',()=>{
     const view=$('.view:not([hidden])')?.id?.replace('view-','');
+    if(staleScope)delete staleScope.filters.hide_metadata_sidecars;
     if(active()&&view==='review'){state.review.offset=0;void update(view);}
   });
-  return {active,source,update};
+  return {active,source,update,openStalePaths};
 })();
 
 window.Investigations=(()=>{

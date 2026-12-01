@@ -70,6 +70,12 @@
 
 .native-metadata-filters{margin:0 12px 6px}
 .native-metadata-filters .metadata-quick-filters{margin:4px 0;gap:8px}
+.native-quick-filters{display:flex;flex:0 0 100%;flex-wrap:wrap;align-items:center;gap:6px 12px;min-inline-size:0}
+.native-quick-filters .native-metadata-filters,.native-quick-filters .metadata-quick-filters{margin:0}
+.native-quick-filters .metadata-quick-filters{gap:6px}
+.native-quick-filters .metadata-flag-filter{padding:3px 8px;line-height:1.4}
+.native-size-delta{font-variant-numeric:tabular-nums}
+.native-size-delta small,.native-detail-size-delta small{display:block;color:var(--muted)}
 
 /* A dense reference browser keeps paths readable and evidence close to each row. */
 #view-reference .reference-browser .wide-card {

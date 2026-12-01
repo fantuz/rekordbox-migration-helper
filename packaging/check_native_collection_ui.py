@@ -2,9 +2,98 @@
 from ui_navigation import select_collection, open_collection_picker
 from pathlib import Path
 import json
+from urllib.parse import parse_qs, urlsplit
 
 from analyzer import analyze_folder
 from test_discovery_history import native_fixture
+
+
+def check_duplicate_size_filters(page, store):
+    from playwright.sync_api import expect
+
+    tracks = []
+    for group, sizes, duration in (
+        ('Stale path', [100000, 101024], 180),
+        ('Five records', [100000, 100512, 100000, 100000, 100000], 190),
+        ('Six records', [100000, 700000, 100000, 100000, 100000, 100000], 200),
+        ('Outside duration', [100000, 101024], 60),
+    ):
+        for index, size in enumerate(sizes):
+            recorded_path = f'/Synthetic/{group}/{0 if group in ("Stale path", "Outside duration") else index}.mp3'
+            tracks.append({
+                'id': f'{group}-{index}', 'title': group, 'artist': 'Synthetic',
+                'current_path': recorded_path, 'duration': duration, 'size': size,
+            })
+    record = store.save_snapshot(
+        {'schema': 1, 'scope_key': 'synthetic:review-size-filters', 'tracks': tracks,
+         'playlists': [], 'source_kind': 'test', 'capabilities': {}},
+        'Browser duplicate size fixture',
+    )
+    source = 'snapshot:' + record['id']
+    page.evaluate('() => Journeys.load()')
+    page.wait_for_selector(f'#journey-context-source option[value="{source}"]', state='attached')
+    select_collection(page, '#journey-context-source', source)
+    page.wait_for_function('source=>Journeys.context()?.source===source', arg=source)
+
+    def duplicate_response(response, **query):
+        url = urlsplit(response.url)
+        args = parse_qs(url.query)
+        return (response.ok and url.path == '/api/collection/duplicates'
+                and args.get('source') == [source]
+                and all(args.get(key) == [value] for key, value in query.items()))
+
+    page.locator('.nav[data-view=statistics]').click()
+    stale_button = page.locator('#stats-stale-paths')
+    expect(stale_button).to_contain_text('2')
+    page.locator('#stats-min').fill('2')
+    page.locator('#stats-apply').click()
+    expect(stale_button).to_contain_text('1')
+    with page.expect_response(lambda response: duplicate_response(response, basis='stale_path', min='2')) as listing:
+        stale_button.click()
+    assert listing.value.json()['groups'] == 1
+    review = page.locator('#view-review .native-collection')
+    rows = review.locator('.native-table tbody tr')
+    form = review.locator('.native-filter')
+    expect(form.locator('select[name=mode]')).to_have_value('stale_path')
+    expect(rows).to_have_count(1)
+    expect(rows.locator('td.native-size-delta')).to_contain_text('1,024')
+    rows.locator('[data-native-group]').click()
+    expect(review.locator('.native-detail-size-delta')).to_contain_text('1,024')
+    cards = review.locator('.native-compare-record')
+    expect(cards).to_have_count(2)
+    expect(cards.first).to_contain_text('100,000')
+    expect(cards.last).to_contain_text('101,024')
+    expect(review.locator('.native-save')).to_have_count(0)
+
+    form.locator('select[name=mode]').select_option('metadata')
+    with page.expect_response(lambda response: duplicate_response(response, basis='metadata')):
+        form.get_by_role('button', name='Apply', exact=True).click()
+    expect(rows).to_have_count(4)
+    minimum_five = form.locator('[data-native-count="5"]')
+    expect(minimum_five.locator('b')).to_have_text('2')
+    with page.expect_response(lambda response: duplicate_response(response, basis='metadata', min_records='5')):
+        minimum_five.click()
+    expect(minimum_five).to_have_attribute('aria-pressed', 'true')
+    expect(rows).to_have_count(2)
+    expect(rows.locator('td strong')).to_have_text(['Six records', 'Five records'])
+
+    advanced = form.locator('.native-review-more')
+    if not advanced.evaluate('node=>node.open'):
+        advanced.locator('summary').click()
+    form.locator('select[name=size_choice]').select_option('small_bytes')
+    with page.expect_response(lambda response: duplicate_response(
+        response, basis='metadata', min_records='5', size_delta_mode='within_bytes', size_delta_limit='4096'
+    )):
+        form.get_by_role('button', name='Apply', exact=True).click()
+    expect(rows.locator('td strong')).to_have_text(['Five records'])
+    expect(minimum_five.locator('b')).to_have_text('1')
+    form.locator('select[name=size_choice]').select_option('custom_bytes')
+    form.locator('input[name=custom_size]').fill('256')
+    with page.expect_response(lambda response: duplicate_response(
+        response, basis='metadata', min_records='5', size_delta_mode='within_bytes', size_delta_limit='256'
+    )):
+        form.get_by_role('button', name='Apply', exact=True).click()
+    expect(review.locator('.native-result-count')).to_contain_text('0 candidate groups')
 
 
 def check_native_collection_ui(browser, base, data, output, root):
@@ -177,7 +266,7 @@ def check_native_collection_ui(browser, base, data, output, root):
         page.locator('#view-review .native-collection [data-native-sort="title"]').click()
         page.wait_for_function('document.querySelector("#view-review .native-collection th[aria-sort=ascending] [data-native-sort=title]")!==null')
         assert page.locator('#view-review .native-collection .native-table tbody tr td:first-child strong').first.inner_text() == 'Sort 000'
-        assert page.locator('#view-review .native-collection [data-native-sort]').count() == 4
+        assert page.locator('#view-review .native-collection [data-native-sort]').count() == 5
         assert page.locator('#view-review .native-collection [data-sort-column]').count() == 0
         assert '1–50' in page.locator('#view-review .native-collection .native-page-range').inner_text()
         page.locator('#view-review .native-collection [data-native-next="review"]').click()
@@ -236,10 +325,12 @@ def check_native_collection_ui(browser, base, data, output, root):
         }''')
         references.get_by_role('button', name='File health', exact=True).click()
         page.wait_for_function('(id)=>document.querySelector("#file-health-source")?.value==="snapshot:"+id',arg=sorted_snapshot['id'])
+        check_duplicate_size_filters(page, Store(data/'workbench-sidecar.sqlite3'))
         assert not errors, errors
         assert not failures, failures
         return {'direct_intelligence':True,'native_statistics':True, 'candidate_review':True, 'recorded_references':True,
                 'direct_history':True, 'snapshot_action':True, 'archive_restore':True,
-                'context_spacing':True, 'source_unchanged':True, 'synthetic':True,'review_workspace':review_workspace}
+                'context_spacing':True, 'source_unchanged':True, 'synthetic':True,'review_workspace':review_workspace,
+                'duplicate_size_filters':True}
     finally:
         context.close()
