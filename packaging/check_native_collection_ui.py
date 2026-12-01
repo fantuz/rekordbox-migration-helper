@@ -180,7 +180,7 @@ def check_duplicate_path_evidence(page, store):
 
     apply('relative_path')
     expect(rows).to_have_count(1)
-    expect(rows.locator('td.native-count')).to_have_text('5', use_inner_text=True)
+    expect(rows.locator('.native-record-count-value')).to_have_text('5', use_inner_text=True)
     expect(rows.locator('td.native-roots')).to_have_text('4')
     viewport = page.viewport_size
     page.set_viewport_size({'width': 520, 'height': viewport['height']})

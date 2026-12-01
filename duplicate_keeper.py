@@ -48,6 +48,7 @@ def keeper_inputs(snapshot, tracks):
             count = len(names)
         known = count > 0 or membership_captured
         inputs[track_id] = {
+            'title': track.get('title'),
             'manual_cues': byte_count(track.get('manual_cues')),
             'auto_cues': byte_count(track.get('auto_cues')),
             'rating': _rating(track.get('rating')),
@@ -77,6 +78,7 @@ def keeper_advice_from_inputs(inputs, accessibility=None):
         status = observation.get('status')
         records[track_id] = dict(track_inputs, score=_score(track_inputs, status),
                                  accessibility=status, checked_at=observation.get('checked_at'))
+        records[track_id].pop('title', None)
     highest = max((row['score'] for row in records.values()), default=0)
     if not highest:
         return {'suggested_track_id': None, 'reason': 'no_evidence', 'records': records}
@@ -88,7 +90,8 @@ def keeper_advice_from_inputs(inputs, accessibility=None):
         reason = 'manual_cues'
     else:
         reason = 'highest_score'
-    return {'suggested_track_id': suggested_id, 'reason': reason, 'records': records}
+    return {'suggested_track_id': suggested_id, 'suggested_title': inputs[suggested_id].get('title'),
+            'reason': reason, 'records': records}
 
 
 def keeper_advice(snapshot, tracks, accessibility=None):

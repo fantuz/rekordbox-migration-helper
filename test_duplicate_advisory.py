@@ -90,6 +90,7 @@ class DuplicateAdvisoryTests(unittest.TestCase):
         endpoint = ENDPOINT + '/' + identity
         first = self.get(endpoint, source, basis='metadata').json
         self.assertEqual(first['keeper']['suggested_track_id'], 'a')
+        self.assertEqual(first['keeper']['suggested_title'], 'Mix')
         self.assertEqual(first['rows'][0]['keeper_inputs']['playlists'], ['Warm-up'])
         self.assertNotIn('_keeper_inputs', first)
         self.assertNotIn('_keeper_file_keys', first)
