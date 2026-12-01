@@ -2791,6 +2791,20 @@
       "pt-PT": "Fechar",
       "pt-BR": "Fechar"
     },
+    "Close recorded duration": {
+      "de": "Ähnliche gespeicherte Dauer",
+      "fr": "Durées enregistrées proches",
+      "it": "Durate registrate simili",
+      "es": "Duraciones registradas similares",
+      "el": "Παρόμοια καταγεγραμμένη διάρκεια",
+      "pl": "Zbliżony zapisany czas trwania",
+      "cs": "Podobná uložená délka",
+      "ru": "Близкая сохранённая длительность",
+      "ja": "記録された再生時間が近い",
+      "ar": "مدة مسجلة متقاربة",
+      "pt-PT": "Duração registada semelhante",
+      "pt-BR": "Duração registrada semelhante"
+    },
     "Close rekordbox and pause cloud sync. Native analysis uses a temporary database/journal copy; reports and decisions are retained. {slot0}": {
       "de": "rekordbox schließen und Cloud-Sync pausieren. Native Analyse nutzt temporäre DB-/Journal-Kopie; Berichte und Entscheidungen bleiben erhalten. {slot0}",
       "fr": "Fermez rekordbox et suspendez la synchronisation. L’analyse utilise une copie temporaire base/journal ; rapports et décisions sont conservés. {slot0}",
@@ -3070,6 +3084,20 @@
       "ar": "إحصائيات المجموعة",
       "pt-PT": "Estatísticas da coleção",
       "pt-BR": "Estatísticas da coleção"
+    },
+    "Collision suffix": {
+      "de": "Kollisionssuffix",
+      "fr": "Suffixe de collision",
+      "it": "Suffisso di collisione",
+      "es": "Sufijo de colisión",
+      "el": "Επίθημα σύγκρουσης",
+      "pl": "Sufiks kolizji",
+      "cs": "Přípona kolize",
+      "ru": "Суффикс коллизии",
+      "ja": "重複回避の接尾辞",
+      "ar": "لاحقة التعارض",
+      "pt-PT": "Sufixo de colisão",
+      "pt-BR": "Sufixo de colisão"
     },
     "Color identifies categories. Exact counts remain in the list.": {
       "de": "Farben kennzeichnen Kategorien. Genaue Zahlen stehen in der Liste.",
@@ -7956,6 +7984,20 @@
       "pt-PT": "Mínimo de cues",
       "pt-BR": "Mínimo de cues"
     },
+    "Minimum distinct roots": {
+      "de": "Mindestanzahl verschiedener Stammordner",
+      "fr": "Nombre minimal de racines distinctes",
+      "it": "Numero minimo di radici distinte",
+      "es": "Mínimo de raíces distintas",
+      "el": "Ελάχιστες διακριτές ρίζες",
+      "pl": "Minimalna liczba różnych katalogów głównych",
+      "cs": "Minimální počet různých kořenů",
+      "ru": "Минимум различных корней",
+      "ja": "異なるルートの最小数",
+      "ar": "الحد الأدنى للجذور المختلفة",
+      "pt-PT": "Mínimo de raízes distintas",
+      "pt-BR": "Mínimo de raízes distintas"
+    },
     "Minimum manual cues": {
       "de": "Mindestanzahl manueller Cues",
       "fr": "Nombre minimum de cues manuels",
@@ -9861,6 +9903,20 @@
       "pt-PT": "Possíveis linhas redundantes",
       "pt-BR": "Possíveis linhas redundantes"
     },
+    "Prefixes removed for matching": {
+      "de": "Beim Abgleich entfernte Präfixe",
+      "fr": "Préfixes retirés pour la comparaison",
+      "it": "Prefissi rimossi per il confronto",
+      "es": "Prefijos eliminados para la comparación",
+      "el": "Προθέματα που αφαιρέθηκαν για την αντιστοίχιση",
+      "pl": "Prefiksy pominięte przy dopasowaniu",
+      "cs": "Předpony odebrané při porovnání",
+      "ru": "Префиксы, исключённые из сопоставления",
+      "ja": "照合時に除外したプレフィックス",
+      "ar": "البادئات المستبعدة عند المطابقة",
+      "pt-PT": "Prefixos retirados para a correspondência",
+      "pt-BR": "Prefixos removidos para a correspondência"
+    },
     "Preparation": {
       "de": "Vorbereitung",
       "fr": "Préparation",
@@ -11374,6 +11430,20 @@
       "pt-PT": "Candidatos à descoberta",
       "pt-BR": "Candidatos à descoberta"
     },
+    "Roots": {
+      "de": "Wurzeln",
+      "fr": "Racines",
+      "it": "Radici",
+      "es": "Raíces",
+      "el": "Ρίζες",
+      "pl": "Katalogi główne",
+      "cs": "Kořeny",
+      "ru": "Корни",
+      "ja": "ルート",
+      "ar": "الجذور",
+      "pt-PT": "Raízes",
+      "pt-BR": "Raízes"
+    },
     "Rows": {
       "de": "Zeilen",
       "fr": "Lignes",
@@ -11737,6 +11807,20 @@
       "ar": "احفظ لقطة للمجموعة أو اخترها لرسم الخريطة.",
       "pt-PT": "Guarde ou escolha um instantâneo da coleção para desenhar o mapa.",
       "pt-BR": "Salve ou escolha um instantâneo da coleção para desenhar o mapa."
+    },
+    "Save roots": {
+      "de": "Stammordner speichern",
+      "fr": "Enregistrer les racines",
+      "it": "Salva radici",
+      "es": "Guardar raíces",
+      "el": "Αποθήκευση ριζών",
+      "pl": "Zapisz katalogi główne",
+      "cs": "Uložit kořeny",
+      "ru": "Сохранить корни",
+      "ja": "ルートを保存",
+      "ar": "حفظ الجذور",
+      "pt-PT": "Guardar raízes",
+      "pt-BR": "Salvar raízes"
     },
     "Save snapshot": {
       "de": "Snapshot speichern",
@@ -13827,6 +13911,20 @@
       "ar": "تُطبّق هذه المرشحات على النسخة المقترحة وتقيّد الإجراءات الجماعية.",
       "pt-PT": "Estes filtros aplicam-se ao exemplar sugerido e limitam as ações em lote.",
       "pt-BR": "Estes filtros aplicam-se ao exemplar sugerido e limitam as ações em lote."
+    },
+    "These paths were captured on the same library record.": {
+      "de": "Diese Pfade stammen aus demselben Bibliothekseintrag.",
+      "fr": "Ces chemins ont été capturés sur la même fiche de bibliothèque.",
+      "it": "Questi percorsi sono stati acquisiti nella stessa voce della libreria.",
+      "es": "Estas rutas se capturaron en el mismo registro de la biblioteca.",
+      "el": "Αυτές οι διαδρομές καταγράφηκαν στην ίδια εγγραφή βιβλιοθήκης.",
+      "pl": "Te ścieżki zapisano w tym samym wpisie biblioteki.",
+      "cs": "Tyto cesty byly zachyceny ve stejném záznamu knihovny.",
+      "ru": "Эти пути сохранены в одной записи библиотеки.",
+      "ja": "これらのパスは同じライブラリレコードに記録されています。",
+      "ar": "التُقطت هذه المسارات من سجل المكتبة نفسه.",
+      "pt-PT": "Estes caminhos foram capturados no mesmo registo da biblioteca.",
+      "pt-BR": "Esses caminhos foram capturados no mesmo registro da biblioteca."
     },
     "These rows describe supported formats. They are not diagnoses of the selected library. Its actual findings appear in the report.": {
       "de": "Diese Zeilen beschreiben unterstützte Formate, keine Diagnose der gewählten Bibliothek. Deren Befunde stehen im Bericht.",
@@ -18052,6 +18150,34 @@
       "pt-PT": "A mostrar",
       "pt-BR": "Mostrando"
     },
+    "Recorded path link": {
+      "de": "Gespeicherte Pfadverknüpfung",
+      "fr": "Lien entre chemins enregistrés",
+      "it": "Collegamento tra percorsi registrati",
+      "es": "Vínculo entre rutas registradas",
+      "el": "Σύνδεση καταγεγραμμένων διαδρομών",
+      "pl": "Powiązanie zapisanych ścieżek",
+      "cs": "Vazba uložených cest",
+      "ru": "Связь сохранённых путей",
+      "ja": "記録されたパスの関連付け",
+      "ar": "رابط مسارات مسجلة",
+      "pt-PT": "Ligação entre caminhos registados",
+      "pt-BR": "Vínculo entre caminhos registrados"
+    },
+    "Recorded path links": {
+      "de": "Gespeicherte Pfadverknüpfungen",
+      "fr": "Liens entre chemins enregistrés",
+      "it": "Collegamenti tra percorsi registrati",
+      "es": "Vínculos entre rutas registradas",
+      "el": "Συνδέσεις καταγεγραμμένων διαδρομών",
+      "pl": "Powiązania zapisanych ścieżek",
+      "cs": "Vazby uložených cest",
+      "ru": "Связи сохранённых путей",
+      "ja": "記録されたパスの関連付け",
+      "ar": "روابط مسارات مسجلة",
+      "pt-PT": "Ligações entre caminhos registados",
+      "pt-BR": "Vínculos entre caminhos registrados"
+    },
     "Recorded plays / selected evidence": {
       "de": "Erfasste Wiedergaben / gewählte Befunde",
       "fr": "Lectures enregistrées / éléments sélectionnés",
@@ -18528,6 +18654,20 @@
       "pt-PT": "Cor da faixa guardada localmente. Será revista com a exportação.",
       "pt-BR": "Cor da faixa salva localmente. Será revista com a exportação."
     },
+    "Truncated filename": {
+      "de": "Gekürzter Dateiname",
+      "fr": "Nom de fichier tronqué",
+      "it": "Nome file troncato",
+      "es": "Nombre de archivo truncado",
+      "el": "Περικομμένο όνομα αρχείου",
+      "pl": "Skrócona nazwa pliku",
+      "cs": "Zkrácený název souboru",
+      "ru": "Сокращённое имя файла",
+      "ja": "切り詰められたファイル名",
+      "ar": "اسم ملف مقتطع",
+      "pt-PT": "Nome de ficheiro truncado",
+      "pt-BR": "Nome de arquivo truncado"
+    },
     "Turquoise": {
       "de": "Türkis",
       "fr": "Turquoise",
@@ -18896,6 +19036,20 @@
       "ar": "اختر «استيراد XML + ZIP» هنا وحدد الملفين. تبقى الملفات الأصلية دون تغيير.",
       "pt-PT": "Escolha Importar XML + ZIP aqui e selecione os dois ficheiros. Os originais permanecem inalterados.",
       "pt-BR": "Escolha Importar XML + ZIP aqui e selecione os dois arquivos. Os originais permanecem inalterados."
+    },
+    "rekordbox USB filename matches": {
+      "de": "rekordbox-USB-Dateinamen vergleichen",
+      "fr": "Correspondances de noms de fichiers USB rekordbox",
+      "it": "Corrispondenze nomi file USB rekordbox",
+      "es": "Coincidencias de nombres de archivos USB de rekordbox",
+      "el": "Αντιστοιχίσεις ονομάτων αρχείων USB του rekordbox",
+      "pl": "Dopasowania nazw plików USB rekordbox",
+      "cs": "Shody názvů souborů USB rekordbox",
+      "ru": "Совпадения имён файлов USB rekordbox",
+      "ja": "rekordbox USB のファイル名の一致",
+      "ar": "مطابقات أسماء ملفات USB في rekordbox",
+      "pt-PT": "Correspondências de nomes USB do rekordbox",
+      "pt-BR": "Correspondências de nomes USB do rekordbox"
     },
     "rekordbox menu names are shown in English; translated labels may differ.": {
       "en": "rekordbox menu names are shown in English; translated labels may differ.",
@@ -25139,6 +25293,34 @@
       "ja": "選択した記録で利用回数が正で、保存された手動キューがゼロ",
       "ar": "استخدام موجب في الأدلة المحددة وصفر من نقاط cue اليدوية المسجلة"
     },
+    "At least 2 roots": {
+      "de": "Mindestens 2 Stammordner",
+      "fr": "Au moins 2 racines",
+      "it": "Almeno 2 radici",
+      "es": "Al menos 2 raíces",
+      "el": "Τουλάχιστον 2 ρίζες",
+      "pl": "Co najmniej 2 katalogi główne",
+      "cs": "Alespoň 2 kořeny",
+      "ru": "Не менее 2 корней",
+      "ja": "2 ルート以上",
+      "ar": "جذران على الأقل",
+      "pt-PT": "Pelo menos 2 raízes",
+      "pt-BR": "Pelo menos 2 raízes"
+    },
+    "At least 3 roots": {
+      "de": "Mindestens 3 Stammordner",
+      "fr": "Au moins 3 racines",
+      "it": "Almeno 3 radici",
+      "es": "Al menos 3 raíces",
+      "el": "Τουλάχιστον 3 ρίζες",
+      "pl": "Co najmniej 3 katalogi główne",
+      "cs": "Alespoň 3 kořeny",
+      "ru": "Не менее 3 корней",
+      "ja": "3 ルート以上",
+      "ar": "3 جذور على الأقل",
+      "pt-PT": "Pelo menos 3 raízes",
+      "pt-BR": "Pelo menos 3 raízes"
+    },
     "At least four personal stars and zero recorded manual cues": {
       "de": "Mindestens vier persönliche Sterne und null gespeicherte manuelle Cues",
       "fr": "Au moins quatre étoiles personnelles et aucun repère manuel enregistré",
@@ -28513,6 +28695,20 @@
       "pt-PT": "A remoção das credenciais está pendente. Selecione «Desligar do Dropbox» para tentar novamente.",
       "pt-BR": "A remoção das credenciais está pendente. Selecione «Desconectar Dropbox» para tentar novamente."
     },
+    "Add one absolute recorded folder per line. Matching paths use the longest override before the detected root.": {
+      "de": "Geben Sie pro Zeile einen absoluten gespeicherten Ordner an. Bei einer Übereinstimmung hat der längste eigene Eintrag Vorrang.",
+      "fr": "Ajoutez un dossier enregistré absolu par ligne. Le préfixe personnalisé le plus long prévaut sur la racine détectée.",
+      "it": "Aggiungi una cartella registrata assoluta per riga. Il prefisso personalizzato più lungo prevale sulla radice rilevata.",
+      "es": "Añade una carpeta registrada absoluta por línea. El prefijo personalizado más largo prevalece sobre la raíz detectada.",
+      "el": "Προσθέστε έναν απόλυτο καταγεγραμμένο φάκελο ανά γραμμή. Το μακρύτερο προσαρμοσμένο πρόθεμα υπερισχύει της ρίζας που εντοπίστηκε.",
+      "pl": "Wpisz po jednym bezwzględnym zapisanym folderze w wierszu. Najdłuższy pasujący własny prefiks ma pierwszeństwo przed wykrytym katalogiem.",
+      "cs": "Přidejte jednu absolutní uloženou složku na řádek. Nejdelší vlastní předpona má přednost před rozpoznaným kořenem.",
+      "ru": "Введите по одной абсолютной папке в строке. Самый длинный подходящий префикс имеет приоритет над определённым корнем.",
+      "ja": "記録されたフォルダーの絶対パスを 1 行に 1 つ入力します。検出したルートより、一致する最長の指定ルートが優先されます。",
+      "ar": "أضف مجلدًا مسجلًا بمسار مطلق في كل سطر. يُستخدم أطول بادئة مخصصة مطابقة قبل الجذر المكتشف.",
+      "pt-PT": "Adicione uma pasta registada absoluta por linha. O prefixo personalizado mais longo prevalece sobre a raiz detetada.",
+      "pt-BR": "Adicione uma pasta registrada absoluta por linha. O prefixo personalizado mais longo tem prioridade sobre a raiz detectada."
+    },
     "Add this exact URL to your Dropbox app's OAuth 2 redirect URIs before connecting.": {
       "de": "Fügen Sie vor dem Verbinden diese exakte URL zu den OAuth-2-Weiterleitungs-URIs Ihrer Dropbox-App hinzu.",
       "fr": "Avant de vous connecter, ajoutez cette URL exacte aux URI de redirection OAuth 2 de votre application Dropbox.",
@@ -29254,6 +29450,20 @@
       "ar": "إعداد تطبيق مزوّد الخدمة لسطح المكتب (اختياري)",
       "pt-PT": "Definição da aplicação de computador do fornecedor (opcional)",
       "pt-BR": "Configuração do aplicativo de desktop do provedor (opcional)"
+    },
+    "Recorded original path": {
+      "de": "Gespeicherter ursprünglicher Pfad",
+      "fr": "Chemin d’origine enregistré",
+      "it": "Percorso originale registrato",
+      "es": "Ruta original registrada",
+      "el": "Καταγεγραμμένη αρχική διαδρομή",
+      "pl": "Zapisana ścieżka oryginalna",
+      "cs": "Uložená původní cesta",
+      "ru": "Сохранённый исходный путь",
+      "ja": "記録された元のパス",
+      "ar": "المسار الأصلي المسجل",
+      "pt-PT": "Caminho original registado",
+      "pt-BR": "Caminho original registrado"
     },
     "Recorded path": {
       "de": "Gespeicherter Pfad",
@@ -30907,6 +31117,20 @@
       "pt-PT": "Unidade externa ou partilha de rede",
       "pt-BR": "Unidade externa ou compartilhamento de rede"
     },
+    "Path evidence is advisory. Review the recorded paths before making changes.": {
+      "de": "Pfadangaben sind Hinweise. Prüfen Sie die gespeicherten Pfade vor Änderungen.",
+      "fr": "Les chemins servent d’indice. Examinez les chemins enregistrés avant toute modification.",
+      "it": "I percorsi sono indizi. Controlla i percorsi registrati prima di apportare modifiche.",
+      "es": "Las rutas sirven como indicio. Revisa las rutas registradas antes de hacer cambios.",
+      "el": "Τα στοιχεία διαδρομών είναι ενδεικτικά. Ελέγξτε τις καταγεγραμμένες διαδρομές πριν κάνετε αλλαγές.",
+      "pl": "Ścieżki są wskazówką. Sprawdź zapisane ścieżki przed wprowadzeniem zmian.",
+      "cs": "Cesty jsou vodítkem. Před změnami zkontrolujte uložené cesty.",
+      "ru": "Пути служат подсказкой. Проверьте сохранённые пути перед изменениями.",
+      "ja": "パスの情報は参考情報です。変更する前に記録されたパスを確認してください。",
+      "ar": "بيانات المسارات إرشادية. راجع المسارات المسجلة قبل إجراء تغييرات.",
+      "pt-PT": "Os caminhos servem de indício. Reveja os caminhos registados antes de fazer alterações.",
+      "pt-BR": "Os caminhos servem como indício. Revise os caminhos registrados antes de fazer alterações."
+    },
     "Path from another operating system": {
       "de": "Pfad eines anderen Betriebssystems",
       "fr": "Chemin issu d’un autre système d’exploitation",
@@ -31088,6 +31312,20 @@
       "ar": "الملف غائب عن مجلد محلي تم التحقق منه",
       "pt-PT": "Ficheiro ausente numa pasta local verificada",
       "pt-BR": "Arquivo ausente em uma pasta local verificada"
+    },
+    "Same relative path under different roots": {
+      "de": "Gleicher relativer Pfad unter verschiedenen Stammordnern",
+      "fr": "Même chemin relatif sous différentes racines",
+      "it": "Stesso percorso relativo sotto radici diverse",
+      "es": "Misma ruta relativa en distintas raíces",
+      "el": "Ίδια σχετική διαδρομή σε διαφορετικές ρίζες",
+      "pl": "Ta sama ścieżka względna w różnych katalogach głównych",
+      "cs": "Stejná relativní cesta v různých kořenových složkách",
+      "ru": "Одинаковый относительный путь в разных корнях",
+      "ja": "異なるルートで同じ相対パス",
+      "ar": "المسار النسبي نفسه ضمن جذور مختلفة",
+      "pt-PT": "Mesmo caminho relativo em raízes diferentes",
+      "pt-BR": "Mesmo caminho relativo em raízes diferentes"
     },
     "Same resolved file": {
       "de": "Verweise führen zur selben Datei",
@@ -32586,6 +32824,34 @@
       "ar": "الحد الأقصى للحجم المسجّل (MiB)",
       "pt-PT": "Tamanho registado máximo (MiB)",
       "pt-BR": "Tamanho registrado máximo (MiB)"
+    },
+    "Recorded root overrides": {
+      "de": "Eigene gespeicherte Stammordner",
+      "fr": "Racines enregistrées personnalisées",
+      "it": "Radici registrate personalizzate",
+      "es": "Raíces registradas personalizadas",
+      "el": "Προσαρμοσμένες καταγεγραμμένες ρίζες",
+      "pl": "Własne zapisane katalogi główne",
+      "cs": "Vlastní uložené kořenové složky",
+      "ru": "Пользовательские сохранённые корни",
+      "ja": "記録されたルートの上書き",
+      "ar": "تخصيص الجذور المسجلة",
+      "pt-PT": "Raízes registadas personalizadas",
+      "pt-BR": "Raízes registradas personalizadas"
+    },
+    "Recorded roots": {
+      "de": "Gespeicherte Stammordner",
+      "fr": "Racines enregistrées",
+      "it": "Radici registrate",
+      "es": "Raíces registradas",
+      "el": "Καταγεγραμμένες ρίζες",
+      "pl": "Zapisane katalogi główne",
+      "cs": "Uložené kořenové složky",
+      "ru": "Сохранённые корни",
+      "ja": "記録されたルート",
+      "ar": "الجذور المسجلة",
+      "pt-PT": "Raízes registadas",
+      "pt-BR": "Raízes registradas"
     },
     "Recorded size": {
       "de": "Gespeicherte Größe",

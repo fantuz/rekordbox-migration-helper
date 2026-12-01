@@ -1,0 +1,85 @@
+"""Synthetic recorded roots and cross-root path evidence."""
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+from duplicate_paths import relative_groups, review_path_reader, review_root, root_summary, validate_review_roots
+
+
+def records(*paths):
+    return [{'id': str(index), 'current_path': path} for index, path in enumerate(paths)]
+
+
+class DuplicatePathTests(unittest.TestCase):
+    def test_two_windows_profiles_and_two_other_drives_form_one_five_record_group(self):
+        tracks = records('C:/Users/Alex/Music/Label/Track A.wav',
+                         'file:///c:/users/alex/Music/Label/Track%20A.wav',
+                         'C:/Users/Bo/Music/Label/Track A.wav',
+                         'D:/Label/Track A.wav',
+                         'E:/Music/LABEL/TRACK A.WAV')
+        with patch.object(Path, 'stat', side_effect=AssertionError('Must not inspect recorded paths')), \
+             patch.object(Path, 'resolve', side_effect=AssertionError('Must not resolve recorded paths')):
+            self.assertEqual(list(relative_groups(tracks)), [(('label', 'track a.wav'), tracks)])
+            self.assertEqual(root_summary(tracks), ['C:/Users/Alex', 'C:/Users/Bo', 'D:/', 'E:/'])
+
+        recording = review_root(tracks[0]['current_path'])
+        self.assertEqual(recording.root.as_posix(), 'C:/Users/Alex')
+        self.assertEqual(recording.stripped_root.as_posix(), 'C:/Users/Alex/Music')
+        self.assertEqual(recording.relative, ('Label', 'Track A.wav'))
+
+    def test_profiles_volumes_mounts_and_usb_have_distinct_roots(self):
+        tracks = records('/Users/Alex/Music/Label/Track B.wav',
+                         '/Volumes/USB/Music/Label/Track B.wav',
+                         '/mnt/Archive/Label/Track B.wav',
+                         '/media/bo/Disk/Label/Track B.wav',
+                         '/run/media/bo/Second/Label/Track B.wav',
+                         '/Contents/Label/Track B.wav')
+        self.assertEqual(list(relative_groups(tracks)), [(('label', 'track b.wav'), tracks)])
+        self.assertEqual(root_summary(tracks), [
+            '/Contents', '/media/bo/Disk', '/mnt/Archive', '/run/media/bo/Second',
+            '/Users/Alex', '/Volumes/USB',
+        ])
+        same_local_root = records('/home/alex/Music/Label/Track.wav', '/home/alex/Downloads/Label/Track.wav')
+        self.assertEqual(root_summary(same_local_root), ['/home/alex'])
+        self.assertEqual(root_summary(records('/contents_314159/Label/Track.wav')),
+                         ['/contents_314159'])
+
+    def test_explicit_prefixes_win_by_components_and_are_really_editable(self):
+        roots = validate_review_roots(['D:/Legacy', 'file:///d:/LEGACY/Collection',
+                                       '/mnt/Archive/Other', 'file://server/share/Music'])
+        self.assertEqual(roots, ['D:/Legacy', 'd:/LEGACY/Collection', '/mnt/Archive/Other',
+                                 '//server/share/Music'])
+        longer = review_root('D:/Legacy/Collection/Label/Track.wav', roots)
+        self.assertEqual(longer.stripped_root.as_posix(), 'd:/LEGACY/Collection')
+        self.assertEqual(longer.relative, ('Label', 'Track.wav'))
+        self.assertEqual(review_root('D:/Legacy-old/Label/Track.wav', roots).root.as_posix(), 'D:/')
+        self.assertEqual(review_root('/mnt/Archive/OtherSong/Label/Track.wav', roots).root.as_posix(),
+                         '/mnt/Archive')
+        self.assertEqual(review_root('file://server/share/Music/Label/Track.wav', roots).relative,
+                         ('Label', 'Track.wav'))
+        edited = review_root('/home/alex/Music/Label/Track.wav', ['/home/alex'])
+        self.assertEqual(edited.stripped_root.as_posix(), '/home/alex')
+        self.assertEqual(edited.relative, ('Music', 'Label', 'Track.wav'))
+
+    def test_groups_use_the_full_tail_and_require_more_than_one_root(self):
+        cases = records('C:/Album/Café.mp3', '/Volumes/USB/Album/Cafe\u0301.MP3',
+                        'D:/Another album/Café.mp3', 'G:/Café.mp3', '/mnt/Disk/Café.mp3')
+        self.assertEqual(list(relative_groups(cases)), [(('album', 'café.mp3'), cases[:2])])
+        reader = review_path_reader()
+        with patch('duplicate_paths._explicit_roots', side_effect=AssertionError('Reader already prepared')):
+            self.assertEqual(list(relative_groups(cases, read_path=reader)), [(('album', 'café.mp3'), cases[:2])])
+        self.assertEqual(list(relative_groups(records('C:/Music/Album/Track.wav',
+                                                      'c:/MUSIC/ALBUM/TRACK.WAV'))), [])
+        self.assertEqual(root_summary([{'current_path': 'https://example.org/track.wav',
+                                        'original_path': 'D:/Music/track.wav'}]), [])
+
+    def test_prefix_validation_rejects_invalid_or_unbounded_inputs(self):
+        self.assertEqual(validate_review_roots([]), [])
+        self.assertEqual(validate_review_roots(['C:/Music', 'c:/MUSIC/', '/mnt/Keep', '/mnt/keep']),
+                         ['C:/Music', '/mnt/Keep', '/mnt/keep'])
+        for values in (None, {'root': '/Music'}, [False], ['relative'], ['D:relative'],
+                       ['/mnt/../Elsewhere'], ['file:///D:/Music/../Elsewhere'],
+                       ['https://example.org/music'], ['//?/C:/Music'], ['/' + 'x' * 4096],
+                       ['/Music'] * 65):
+            with self.subTest(value=repr(values)[:100]), self.assertRaises(ValueError):
+                validate_review_roots(values)

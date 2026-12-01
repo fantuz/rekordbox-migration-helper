@@ -3,7 +3,7 @@ window.NativeCollection=(()=>{
   const revisions={review:0};
   const state={review:{offset:0,basis:'path',q:'',sort:'count',direction:'desc',provider:'all',
     criterion:'',review_status:'',flag:window.BrowseState?.value('native-zero-filter')||'',
-    exact_records:'',min_records:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:''}};
+    exact_records:'',min_records:'',min_roots:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:''}};
   let staleScope=null;
   const sizeChoices={
     small_bytes:['Up to 4 KiB','within_bytes','4096'],
@@ -11,6 +11,11 @@ window.NativeCollection=(()=>{
     large_percent:['Over 1%','above_percent','1'],
     custom_bytes:['Custom byte limit','within_bytes'],
     custom_percent:['Custom percentage limit','within_percent']
+  };
+  const readOnlyBases=new Set(['stale_path','relative_path','usb_export']);
+  const pathRuleLabels={
+    collision_suffix:'Collision suffix',truncated_name:'Truncated filename',same_size:'Same recorded size',
+    close_duration:'Close recorded duration',recorded_original:'Recorded original path'
   };
   const labels={unreviewed:'Unreviewed',keep_separate:'Keep separate',candidate:'Candidate for later cleanup'};
   const fileStates=['playable','missing','inaccessible','unverified'];
@@ -28,7 +33,7 @@ window.NativeCollection=(()=>{
     if(hide_metadata_sidecars!=null)filters.hide_metadata_sidecars=hide_metadata_sidecars;
     staleScope={source:source(),filters};
     Object.assign(state.review,{basis:'stale_path',q:'',criterion:'',review_status:'',provider,
-      flag:'',exact_records:'',min_records:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:'',
+      flag:'',exact_records:'',min_records:'',min_roots:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:'',
       sort:'count',direction:'desc',offset:0});
     return update('review');
   }
@@ -77,31 +82,60 @@ window.NativeCollection=(()=>{
     return byteNumber(delta)+(percent==null?'':' · '+esc(I18n.number(percent/100,{style:'percent',maximumFractionDigits:2})))+
       (row.recorded_size_known<row.count?' <small>'+text('Partial size evidence')+'</small>':'');
   }
+  function pathRules(rules){
+    return (rules||[]).filter(key=>Object.hasOwn(pathRuleLabels,key)).map(key=>text(pathRuleLabels[key])).join(' · ');
+  }
+  function rootEditor(roots){
+    return '<div class="native-root-editor"><label>'+text('Recorded root overrides')+
+      '<textarea name="custom_roots" rows="3" spellcheck="false" dir="ltr" aria-describedby="native-root-help">'+
+      esc(roots.join('\n'))+'</textarea></label><p id="native-root-help" class="subtle">'+
+      text('Add one absolute recorded folder per line. Matching paths use the longest override before the detected root.')+
+      '</p><button type="button" class="button secondary" data-native-save-roots disabled>'+text('Save roots')+'</button></div>';
+  }
+  function rootList(roots,label,className){
+    if(!roots?.length)return '';
+    return '<details class="native-group-roots '+className+'"'+(roots.length<=6?' open':'')+'><summary>'+
+      text(label)+' · '+num(roots.length)+'</summary><ul>'+
+      roots.map(root=>'<li><code dir="auto">'+esc(root)+'</code></li>').join('')+'</ul></details>';
+  }
   function reviewList(result,values,advancedOpen){
-    const stale=values.basis==='stale_path';
+    const readOnly=readOnlyBases.has(values.basis) || result.read_only;
     const basis=[['path','Same recorded path'],['stale_path','Same current path, recorded sizes differ'],
+      ['relative_path','Same relative path under different roots'],['usb_export','rekordbox USB filename matches'],
       ['metadata','Same artist and title'],['isrc','Same recorded ISRC'],
       ['catalog_id','Same confirmed catalog track ID'],['filename_id','Same filename ID hint']];
     const filters=selectFilter('mode','Evidence',basis,values.basis)+
       '<label>'+text('Search')+'<input name="query" value="'+esc(values.q)+
       '" placeholder="'+text('Title, artist or library-id:123')+'"></label>';
-    const selected=[recordedEvidenceMessages[values.criterion],labels[values.review_status],sizeChoices[values.sizeChoice]?.[0]].filter(Boolean);
+    const rootChoices=[['','Any'],['2','At least 2 roots'],['3','At least 3 roots']];
+    const selected=[recordedEvidenceMessages[values.criterion],labels[values.review_status],sizeChoices[values.sizeChoice]?.[0],
+      values.min_roots && rootChoices.find(([key])=>key===values.min_roots)?.[1]].filter(Boolean);
     const advancedFilters=CloudAnalysis.control('native-review-provider',values.provider)+
       selectFilter('criterion','Evidence criteria',[['','Any'],...Object.entries(recordedEvidenceMessages)],values.criterion)+
-      (stale?'':selectFilter('review_status','Review status',[['','Any review status'],...Object.entries(labels)],values.review_status))+
+      (readOnly?'':selectFilter('review_status','Review status',[['','Any review status'],...Object.entries(labels)],values.review_status))+
       '<label>'+text('Minimum records')+'<input name="min_records" type="number" min="2" step="1" value="'+esc(values.min_records)+'"></label>'+
+      selectFilter('min_roots','Minimum distinct roots',rootChoices,values.min_roots)+
       selectFilter('size_choice','Recorded size difference',[['','Any'],...Object.entries(sizeChoices).map(([key,choice])=>[key,choice[0]])],values.sizeChoice)+
       '<label data-native-custom-size hidden>'+text('Custom size limit')+'<input name="custom_size" type="number" min="0"'+
         ' value="'+esc(values.sizeChoice.startsWith('custom_')?values.size_delta_limit:'')+'"></label>';
-    const rows=result.rows.map(row=>`
+    const rows=result.rows.map(row=>{
+      const reference=row.entry_kind==='reference';
+      const rules=pathRules(row.path_rules);
+      const roots=row.root_count==null?text('Unknown'):num(row.root_count);
+      return `
       <tr>
-        <td><strong>${esc(row.title)}</strong><br><span class="native-candidate-artist">${esc(row.artist)}</span><div class="track-cell-meta">${catalogEvidence(row.catalog_evidence)}</div></td>
-        <td class="native-count">${num(row.count)}</td>
+        <td><strong>${esc(row.title)}</strong><br><span class="native-candidate-artist">${esc(row.artist)}</span><div class="track-cell-meta">${catalogEvidence(row.catalog_evidence)}</div>
+          ${reference?'<small>'+text('Recorded path link')+'</small>':''}
+          ${rules?'<small class="native-path-rule-summary">'+rules+'</small>':''}</td>
+        <td class="native-count">${num(row.count)}${row.root_count==null?'':'<small class="native-roots-inline">'+text('Roots')+' · '+roots+'</small>'}</td>
+        <td class="native-roots">${roots}</td>
         <td class="native-spread">${row.duration_spread==null?text('Unknown'):esc(I18n.number(row.duration_spread))}</td>
         <td class="native-size-delta">${sizeDifference(row)}</td>
-        ${stale?'':'<td class="native-review-state">'+text(labels[row.review] || 'Unreviewed')+'</td>'}
+        ${readOnly?'':'<td class="native-review-state">'+text(labels[row.review] || 'Unreviewed')+'</td>'}
         <td><button class="button secondary" data-native-group="${esc(row.id)}">${text('Review')}</button></td>
-      </tr>`).join('');
+      </tr>`;
+    }).join('');
+    const references=result.reference_count?' · '+num(result.reference_count)+' '+text(result.reference_count===1?'Recorded path link':'Recorded path links'):'';
     return `
       <div class="review-workspace native-review-workspace">
         <article class="wide-card review-candidates">
@@ -112,19 +146,21 @@ window.NativeCollection=(()=>{
             <details class="native-review-more"${advancedOpen?' open':''}>
               <summary>${text('Metadata and media filters')}${selected.length?' <span class="subtle">'+selected.map(text).join(' · ')+'</span>':''}</summary>
               <div class="native-review-more-controls">${advancedFilters}</div>
+              ${values.basis==='relative_path'?rootEditor(result.custom_roots||[]):''}
             </details>
             <div class="native-quick-filters">
               ${countChips(result.record_counts,values)}
               <div class="native-metadata-filters">${MetadataFlags.controls(result.flag_counts,values.flag)}</div>
             </div>
           </form>
-          <p class="native-result-count">${num(result.groups)} ${text('candidate groups')} · ${num(result.tracks)} ${text('tracks')}</p>
+          <p class="native-result-count">${num(result.groups)} ${text('candidate groups')} · ${num(result.tracks)} ${text('tracks')}${references}</p>
           <div class="native-table">
             <table data-sort-scope="server"><thead><tr>
               ${heading('title','Track',values)+heading('count','Records',values,'native-count')+
+                heading('root_count','Roots',values,'native-roots')+
                 heading('duration_spread','Duration spread',values,'native-spread')+
                 heading('recorded_size_delta','Recorded size delta (bytes)',values,'native-size-delta')+
-                (stale?'':heading('review','Review status',values,'native-review-state'))}
+                (readOnly?'':heading('review','Review status',values,'native-review-state'))}
               <th scope="col" class="native-action">${text('Review')}</th>
             </tr></thead><tbody>${rows}</tbody></table>
           </div>
@@ -181,6 +217,26 @@ window.NativeCollection=(()=>{
       panel.querySelector('.native-filter').after(note);
     }
     const form=panel.querySelector('form'),fields=form.elements;
+    const saveRoots=form.querySelector('[data-native-save-roots]');
+    if(saveRoots){
+      const rootInput=fields.custom_roots;
+      const roots=()=>rootInput.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+      rootInput.oninput=()=>{saveRoots.disabled=JSON.stringify(roots())===JSON.stringify(r.custom_roots||[]);};
+      saveRoots.onclick=wrap(async()=>{
+        const focused=document.activeElement===saveRoots;
+        saveRoots.disabled=true;rootInput.disabled=true;
+        try{
+          await api('/api/collection/duplicate-roots',{method:'POST',body:JSON.stringify({source:scope,roots:roots()})});
+          if(source()!==scope || $('#view-review').hidden || values.basis!=='relative_path')return;
+          values.offset=0;
+          await load();
+          if(focused && source()===scope && !$('#view-review').hidden && document.activeElement===document.body)
+            panel.querySelector('[name="custom_roots"]')?.focus({preventScroll:true});
+        }finally{
+          if(form.isConnected){rootInput.disabled=false;rootInput.oninput();}
+        }
+      });
+    }
     const minimum=fields.min_records,sizeInput=fields.custom_size;
     function customSize(){
       const choice=sizeChoices[fields.size_choice.value];
@@ -197,8 +253,9 @@ window.NativeCollection=(()=>{
       const minRecords=preset===null?minimum.value:preset==='2'?'':preset;
       if(basis==='stale_path' && values.basis!==basis)staleScope=null;
       Object.assign(values,{q:fields.query.value,provider:fields.provider.value,basis,
-        criterion:fields.criterion.value,review_status:basis==='stale_path'?'':fields.review_status?.value||'',
+        criterion:fields.criterion.value,review_status:readOnlyBases.has(basis)?'':fields.review_status?.value||'',
         offset:0,min_records:minRecords,exact_records:preset===null?(minRecords?'':values.exact_records):preset==='2'?'2':'',
+        min_roots:fields.min_roots.value,
         sizeChoice,size_delta_mode:choice?.[1]||'',size_delta_limit:choice?.[2]??(choice?sizeInput.value:'')});
       await load(ResultNavigation.after(event));
     }
@@ -232,21 +289,40 @@ window.NativeCollection=(()=>{
       ...DisplayPreferences.args(),...staleArgs(basis),provider:state.review.provider}));
     if(scope!==source() || revision!==revisions.review)return;
     const hadFocus=host.contains(document.activeElement);
-    const stale=basis==='stale_path';
+    const stale=basis==='stale_path',reference=r.entry_kind==='reference';
+    const readOnly=readOnlyBases.has(basis) || r.read_only;
     const fields=[['duration','Duration (seconds)'],['recorded_size','Recorded size (bytes)'],['rating','Rating'],
       ['play_count','Play count'],['manual_cues','Manual cues'],['auto_cues','Automatic cues'],['isrc','ISRC'],
       ['recorded_size_delta_from_min','Difference from smallest recorded size (bytes)']];
-    const scopeMessage=stale?'Same-path size conflicts show recorded evidence only. Review the file before deciding which record is stale.':
+    const scopeMessage=reference?'These paths were captured on the same library record.':
+      stale?'Same-path size conflicts show recorded evidence only. Review the file before deciding which record is stale.':
+      readOnly?'Path evidence is advisory. Review the recorded paths before making changes.':
       'Review notes are saved locally. Merging and path edits require the XML + ZIP export workspace.';
-    const actions=stale?'':'<div class="native-review-actions"><label>'+text('Review status')+'<select class="native-status">'+
+    const actions=readOnly?'':'<div class="native-review-actions"><label>'+text('Review status')+'<select class="native-status">'+
       Object.entries(labels).map(([v,l])=>'<option value="'+v+'" '+(v===r.review?'selected':'')+'>'+text(l)+'</option>').join('')+
       '</select></label><button class="button native-save">'+text('Save review')+'</button></div>';
+    const groupRules=pathRules(r.path_rules);
+    const stripped=JSON.stringify(r.stripped_roots)===JSON.stringify(r.roots)?null:r.stripped_roots;
+    const recordedPath=(label,path)=>'<div class="native-record-path"><span>'+text(label)+'</span><code dir="auto">'+esc(path||'')+'</code></div>';
     host.innerHTML='<article class="wide-card"><p class="native-review-scope">'+text(scopeMessage)+'</p>'+
+      (groupRules?'<p class="subtle native-group-path-rules">'+groupRules+'</p>':'')+
+      rootList(r.roots,'Recorded roots','native-recorded-roots')+
+      rootList(stripped,'Prefixes removed for matching','native-stripped-roots')+
       '<p class="native-detail-size-delta">'+text('Recorded size delta (bytes)')+' · '+sizeDifference(r)+'</p>'+
-      '<div class="native-compare-records">'+r.rows.map(t=>'<article class="native-compare-record" data-file-track="'+esc(t.id)+'"><header>'+track(t)+'<span class="native-file-status">'+fileBadge('unverified')+'</span>'+MetadataFlags.badges(t)+'</header><dl>'+fields.map(([field,label])=>'<div><dt>'+text(label)+'</dt><dd>'+(field==='rating'&&!stale?InlineRating.render(t.id,t.rating,scope):field.startsWith('recorded_size')?byteNumber(t[field]):esc(t[field] ?? I18n.t('Unknown')))+'</dd></div>').join('')+(t.tonality?'<div><dt>'+text('Tonality')+'</dt><dd>'+DisplayPreferences.keyBadge(t.tonality)+'</dd></div>':'')+'</dl><div class="native-record-path"><span>'+text('Current path')+'</span><code>'+esc(t.current_path || '')+'</code></div></article>').join('')+'</div>'+pager('detail',r)+actions+'</article>';
+      '<div class="native-compare-records">'+r.rows.map(t=>{
+        const rules=pathRules(t.path_rules);
+        return '<article class="native-compare-record" data-file-track="'+esc(t.id)+'"><header>'+track(t)+
+          '<span class="native-file-status">'+fileBadge('unverified')+'</span>'+MetadataFlags.badges(t)+'</header><dl>'+
+          fields.map(([field,label])=>'<div><dt>'+text(label)+'</dt><dd>'+
+            (field==='rating'&&!readOnly?InlineRating.render(t.id,t.rating,scope):field.startsWith('recorded_size')?byteNumber(t[field]):esc(t[field] ?? I18n.t('Unknown')))+'</dd></div>').join('')+
+          (t.tonality?'<div><dt>'+text('Tonality')+'</dt><dd>'+DisplayPreferences.keyBadge(t.tonality)+'</dd></div>':'')+
+          '</dl>'+recordedPath('Current path',t.current_path)+
+          (t.original_path && t.path_rules?.includes('recorded_original')?recordedPath('Recorded original path',t.original_path):'')+
+          (rules?'<p class="subtle native-track-path-rules">'+rules+'</p>':'')+'</article>';
+      }).join('')+'</div>'+pager('detail',r)+actions+'</article>';
     host.querySelector('[data-native-prev]').onclick=wrap(()=>detail(id,Math.max(0,offset-50)));
     host.querySelector('[data-native-next]').onclick=wrap(()=>detail(id,offset+50));
-    if(!stale)host.querySelector('.native-save').onclick=wrap(async()=>{
+    if(!readOnly)host.querySelector('.native-save').onclick=wrap(async()=>{
       const status=host.querySelector('.native-status').value;
       await api('/api/collection/duplicates/'+encodeURIComponent(id)+'/review',{method:'POST',body:JSON.stringify({source:scope,basis,status})});
       if(scope!==source() || revision!==revisions.review || !root.isConnected || root.closest('[hidden]'))return;

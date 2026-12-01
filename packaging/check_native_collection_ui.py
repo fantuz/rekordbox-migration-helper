@@ -8,6 +8,106 @@ from analyzer import analyze_folder
 from test_discovery_history import native_fixture
 
 
+def check_duplicate_path_evidence(page, store):
+    from playwright.sync_api import expect
+
+    roots = ('C:/Users/Alpha/Music', 'C:/Users/Beta/Music',
+             '/Volumes/Archive/Music', '/mnt/backup/Music')
+    tracks = [
+        {'id': f'a-{index}', 'title': 'Track A', 'artist': 'Synthetic',
+         'current_path': prefix + '/Compilations/Foo.mp3', 'duration': 180, 'size': 100000}
+        for index, prefix in enumerate((*roots, roots[0]))
+    ]
+    long_name = 'Long synthetic original recording prefix for a USB copy'
+    usb = '/contents_12345/Artist/Album/'
+    for index, path in enumerate((
+        roots[0] + '/' + long_name + '.mp3',
+        roots[1] + '/Unrelated filename one.mp3',
+        roots[2] + '/Unrelated filename two.mp3',
+        roots[3] + '/Unrelated filename three.mp3',
+        roots[1] + '/Unrelated filename one.mp3',
+        usb + long_name[:40] + '(3).mp3',
+    )):
+        tracks.append({
+            'id': f'b-{index}', 'title': 'Track B', 'artist': 'Synthetic',
+            'current_path': path, 'duration': 200, 'size': 200000,
+        })
+    reference_name = 'Direct synthetic source filename used for a single reference'
+    recorded_original = roots[0] + '/' + reference_name + '.mp3'
+    tracks.append({
+        'id': 'c', 'title': 'Track C', 'artist': 'Synthetic',
+        'current_path': usb + reference_name[:40] + '(2).mp3',
+        'original_path': recorded_original, 'duration': 250, 'size': 300000,
+    })
+    record = store.save_snapshot(
+        {'schema': 1, 'scope_key': 'synthetic:review-path-evidence', 'tracks': tracks,
+         'playlists': [], 'source_kind': 'test', 'capabilities': {}},
+        'Browser duplicate path evidence fixture',
+    )
+    source = 'snapshot:' + record['id']
+    page.evaluate('() => Journeys.load()')
+    page.wait_for_selector(f'#journey-context-source option[value="{source}"]', state='attached')
+    select_collection(page, '#journey-context-source', source)
+    page.wait_for_function('source=>Journeys.context()?.source===source', arg=source)
+    page.locator('.nav[data-view=review]').click()
+
+    def response_for(response, path, **expected):
+        url = urlsplit(response.url)
+        args = parse_qs(url.query)
+        return response.ok and url.path == path and all(args.get(key) == [value] for key, value in expected.items())
+
+    review = page.locator('#view-review .native-collection')
+    rows = review.locator('.native-table tbody tr')
+    form = review.locator('.native-filter')
+    advanced = form.locator('.native-review-more')
+
+    def apply(basis, **filters):
+        form.locator('select[name=mode]').select_option(basis)
+        with page.expect_response(lambda response: response_for(
+            response, '/api/collection/duplicates', source=source, basis=basis, **filters
+        )):
+            form.get_by_role('button', name='Apply', exact=True).click()
+
+    apply('relative_path')
+    expect(rows).to_have_count(1)
+    expect(rows.locator('td.native-count')).to_have_text('5', use_inner_text=True)
+    expect(rows.locator('td.native-roots')).to_have_text('4')
+    rows.locator('[data-native-group]').click()
+    for root in ('Alpha', 'Beta', 'Archive', 'backup'):
+        expect(review.locator('.native-recorded-roots')).to_contain_text(root)
+    expect(review.locator('.native-stripped-roots')).to_contain_text('/Music')
+    expect(review.locator('.native-compare-record')).to_have_count(5)
+    expect(review.locator('.native-save')).to_have_count(0)
+
+    if not advanced.evaluate('node=>node.open'):
+        advanced.locator('summary').click()
+    root_override = roots[0] + '/Compilations'
+    form.locator('textarea[name=custom_roots]').fill(root_override)
+    with page.expect_response(lambda response: response_for(response, '/api/collection/duplicate-roots')) as saved:
+        form.locator('[data-native-save-roots]').click()
+    assert saved.value.request.post_data_json == {'source': source, 'roots': [root_override]}
+    expect(rows.locator('td.native-roots')).to_have_text('3')
+    expect(form.locator('[data-native-save-roots]')).to_be_disabled()
+
+    form.locator('select[name=min_roots]').select_option('3')
+    apply('metadata', min_roots='3')
+    track_b = rows.filter(has_text='Track B')
+    expect(track_b.locator('td.native-roots')).to_have_text('5')
+    expect(rows).to_have_count(2)
+
+    form.locator('select[name=min_roots]').select_option('')
+    apply('usb_export')
+    expect(rows.filter(has_text='Track B')).to_contain_text('Same recorded size')
+    linked = rows.filter(has_text='Track C')
+    expect(linked).to_contain_text('Recorded path link')
+    expect(linked).to_contain_text('Collision suffix')
+    expect(linked).to_contain_text('Truncated filename')
+    linked.locator('[data-native-group]').click()
+    expect(review.locator('.native-compare-record')).to_have_count(1)
+    expect(review.locator('.native-record-path code').last).to_have_text(recorded_original)
+    expect(review.locator('.native-save')).to_have_count(0)
+
+
 def check_duplicate_size_filters(page, store):
     from playwright.sync_api import expect
 
@@ -266,7 +366,7 @@ def check_native_collection_ui(browser, base, data, output, root):
         page.locator('#view-review .native-collection [data-native-sort="title"]').click()
         page.wait_for_function('document.querySelector("#view-review .native-collection th[aria-sort=ascending] [data-native-sort=title]")!==null')
         assert page.locator('#view-review .native-collection .native-table tbody tr td:first-child strong').first.inner_text() == 'Sort 000'
-        assert page.locator('#view-review .native-collection [data-native-sort]').count() == 5
+        assert page.locator('#view-review .native-collection [data-native-sort]').count() == 6
         assert page.locator('#view-review .native-collection [data-sort-column]').count() == 0
         assert '1–50' in page.locator('#view-review .native-collection .native-page-range').inner_text()
         page.locator('#view-review .native-collection [data-native-next="review"]').click()
@@ -325,12 +425,14 @@ def check_native_collection_ui(browser, base, data, output, root):
         }''')
         references.get_by_role('button', name='File health', exact=True).click()
         page.wait_for_function('(id)=>document.querySelector("#file-health-source")?.value==="snapshot:"+id',arg=sorted_snapshot['id'])
-        check_duplicate_size_filters(page, Store(data/'workbench-sidecar.sqlite3'))
+        store = Store(data/'workbench-sidecar.sqlite3')
+        check_duplicate_path_evidence(page, store)
+        check_duplicate_size_filters(page, store)
         assert not errors, errors
         assert not failures, failures
         return {'direct_intelligence':True,'native_statistics':True, 'candidate_review':True, 'recorded_references':True,
                 'direct_history':True, 'snapshot_action':True, 'archive_restore':True,
                 'context_spacing':True, 'source_unchanged':True, 'synthetic':True,'review_workspace':review_workspace,
-                'duplicate_size_filters':True}
+                'duplicate_size_filters':True,'duplicate_path_evidence':True}
     finally:
         context.close()
