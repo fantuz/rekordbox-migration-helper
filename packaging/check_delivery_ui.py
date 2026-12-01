@@ -63,6 +63,14 @@ def check_delivery_ui(browser,base,store,root,output):
         page.wait_for_function('document.querySelector("#dj-tracks [data-insight-open]")?.dataset.insightOpen==="19"')
         assert page.locator('#dj-search').input_value()=='Mapped track'
         assert page.locator('#dj-snapshot').input_value()==sid
+        # Finish the scheduled MusicBrainz poll before reloading. WebKit can
+        # report a fetch canceled by document teardown as an access-control error.
+        background=page.wait_for_event('response',predicate=lambda response:
+            response.url==base+'/api/lab/musicbrainz/batches' and response.request.method=='GET')
+        assert background.ok,background.text()
+        assert background.finished() is None
+        page.evaluate('()=>BackgroundPilot.refresh()')
+        page.wait_for_load_state('networkidle')
         page.reload(wait_until='networkidle')
         page.wait_for_selector('#view-insights:not([hidden])')
         page.wait_for_function('document.querySelector("#dj-tracks [data-insight-open]")?.dataset.insightOpen==="69"')
