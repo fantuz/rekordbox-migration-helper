@@ -124,9 +124,7 @@ window.NativeCollection=(()=>{
       const roots=row.root_count==null?text('Unknown'):num(row.root_count);
       return `
       <tr>
-        <td><strong>${esc(row.title)}</strong><br><span class="native-candidate-artist">${esc(row.artist)}</span><div class="track-cell-meta">${catalogEvidence(row.catalog_evidence)}</div>
-          ${reference?'<small>'+text('Recorded path link')+'</small>':''}
-          ${rules?'<small class="native-path-rule-summary">'+rules+'</small>':''}</td>
+        <td><strong class="native-candidate-title" dir="auto" title="${esc(row.title)}">${esc(row.title)}</strong><span class="native-candidate-artist" dir="auto" title="${esc(row.artist)}">${esc(row.artist)}</span><div class="track-cell-meta">${catalogEvidence(row.catalog_evidence)}</div>${reference?'<small>'+text('Recorded path link')+'</small>':''}${rules?'<small class="native-path-rule-summary">'+rules+'</small>':''}</td>
         <td class="native-count">${num(row.count)}${row.root_count==null?'':'<small class="native-roots-inline">'+text('Roots')+' · '+roots+'</small>'}</td>
         <td class="native-roots">${roots}</td>
         <td class="native-spread">${row.duration_spread==null?text('Unknown'):esc(I18n.number(row.duration_spread))}</td>
