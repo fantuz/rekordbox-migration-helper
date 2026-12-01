@@ -113,7 +113,10 @@ window.NativeCollection=(()=>{
               <summary>${text('Metadata and media filters')}${selected.length?' <span class="subtle">'+selected.map(text).join(' · ')+'</span>':''}</summary>
               <div class="native-review-more-controls">${advancedFilters}</div>
             </details>
-            ${countChips(result.record_counts,values)}
+            <div class="native-quick-filters">
+              ${countChips(result.record_counts,values)}
+              <div class="native-metadata-filters">${MetadataFlags.controls(result.flag_counts,values.flag)}</div>
+            </div>
           </form>
           <p class="native-result-count">${num(result.groups)} ${text('candidate groups')} · ${num(result.tracks)} ${text('tracks')}</p>
           <div class="native-table">
@@ -157,9 +160,8 @@ window.NativeCollection=(()=>{
     panel.innerHTML=reviewList(r,values,advancedOpen);
     const link=document.createElement('button');link.type='button';link.className='text-button';link.dataset.cleanupFrom='review';link.textContent=I18n.t('Collection cleanup');
     panel.querySelector('h2').after(link);
-    const filters=document.createElement('div');filters.className='native-metadata-filters';filters.innerHTML=MetadataFlags.controls(r.flag_counts,values.flag);
+    const filters=panel.querySelector('.native-metadata-filters');
     panel.querySelector('.native-review-note').insertAdjacentHTML('beforeend','<p>'+text('Filter groups containing flagged records. Keep all siblings visible for comparison.')+'</p>');
-    panel.querySelector('.native-filter').after(filters);
     filters.querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async event=>{
       values.flag=button.dataset.metadataFlag;values.offset=0;BrowseState.set('native-zero-filter',values.flag);
       await load(ResultNavigation.after(event));
@@ -231,9 +233,9 @@ window.NativeCollection=(()=>{
     if(scope!==source() || revision!==revisions.review)return;
     const hadFocus=host.contains(document.activeElement);
     const stale=basis==='stale_path';
-    const fields=[['duration','Duration (seconds)'],['recorded_size','Recorded size (bytes)'],
-      ['recorded_size_delta_from_min','Difference from smallest recorded size (bytes)'],['rating','Rating'],
-      ['play_count','Play count'],['manual_cues','Manual cues'],['auto_cues','Automatic cues'],['isrc','ISRC']];
+    const fields=[['duration','Duration (seconds)'],['recorded_size','Recorded size (bytes)'],['rating','Rating'],
+      ['play_count','Play count'],['manual_cues','Manual cues'],['auto_cues','Automatic cues'],['isrc','ISRC'],
+      ['recorded_size_delta_from_min','Difference from smallest recorded size (bytes)']];
     const scopeMessage=stale?'Same-path size conflicts show recorded evidence only. Review the file before deciding which record is stale.':
       'Review notes are saved locally. Merging and path edits require the XML + ZIP export workspace.';
     const actions=stale?'':'<div class="native-review-actions"><label>'+text('Review status')+'<select class="native-status">'+
