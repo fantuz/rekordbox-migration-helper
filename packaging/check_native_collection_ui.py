@@ -72,6 +72,14 @@ def check_duplicate_path_evidence(page, store):
     expect(rows).to_have_count(1)
     expect(rows.locator('td.native-count')).to_have_text('5', use_inner_text=True)
     expect(rows.locator('td.native-roots')).to_have_text('4')
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 520, 'height': viewport['height']})
+    try:
+        expect(rows.locator('td.native-roots')).to_be_hidden()
+        expect(rows.locator('.native-roots-inline')).to_have_text('Roots · 4')
+        expect(rows.locator('.native-roots-inline')).to_be_visible()
+    finally:
+        page.set_viewport_size(viewport)
     rows.locator('[data-native-group]').click()
     for root in ('Alpha', 'Beta', 'Archive', 'backup'):
         expect(review.locator('.native-recorded-roots')).to_contain_text(root)
