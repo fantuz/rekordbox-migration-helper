@@ -22,6 +22,25 @@ def captured_size(track):
     return byte_count(track.get('size', track.get('size_bytes')), minimum=1)
 
 
+class CurrentPathSizeConflicts:
+    """Collect canonical current paths with at least two distinct saved sizes."""
+
+    def __init__(self):
+        self.first_size = {}
+        self.paths = set()
+
+    def observe(self, path, size):
+        if path is not None and size is not None and self.first_size.setdefault(path, size) != size:
+            self.paths.add(path)
+
+
+def current_path_conflicts(tracks):
+    result = CurrentPathSizeConflicts()
+    for track in tracks:
+        result.observe(recorded_path(track.get('current_path')), captured_size(track))
+    return result.paths
+
+
 def measure(values):
     known = [size for size in values if size is not None]
     return {'bytes': sum(known) if known or not values else None,
@@ -31,6 +50,7 @@ def measure(values):
 def recorded_storage(selected):
     recorded, cloud, streaming = [], [], []
     paths = defaultdict(set)
+    current_conflicts = CurrentPathSizeConflicts()
     formats = defaultdict(list)
     for track, evidence in selected:
         size = captured_size(track)
@@ -47,6 +67,8 @@ def recorded_storage(selected):
             sizes = paths[path]
             if size is not None:
                 sizes.add(size)
+                if track.get('current_path'):
+                    current_conflicts.observe(path, size)
         if evidence['providers']:
             cloud.append(size)
         source_details = track.get('source_evidence')
@@ -60,6 +82,7 @@ def recorded_storage(selected):
     by_format.sort(key=lambda row: (row['format'] not in FORMATS, -(row['bytes'] or 0),
                                     -row['total'], row['format']))
     return {'recorded': measure(recorded), 'unique_paths': unique,
+            'current_path_conflicts': len(current_conflicts.paths),
             'cloud': measure(cloud), 'streaming': measure(streaming), 'formats': by_format}
 
 

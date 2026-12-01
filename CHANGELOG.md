@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Open conflicting current-path sizes from Collection statistics and compare recorded sizes in captured Duplicate review.
+- Filter captured duplicate groups by recorded size tolerance or by the number of records, with live counts for the record-count presets.
+
 ## 1.3.14 — 2026-11-30
 
 - Start in-browser audio before waveform loading. Keep the player height stable while it loads, show saved cue points on the timeline, and use icons for play, pause, and retry. Preview errors explain when to retry or use the default media player.

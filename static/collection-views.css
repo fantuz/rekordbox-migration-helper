@@ -70,6 +70,9 @@
 
 .native-metadata-filters{margin:0 12px 6px}
 .native-metadata-filters .metadata-quick-filters{margin:4px 0;gap:8px}
+.native-filter .native-record-counts{flex-basis:100%;margin:0}
+.native-size-delta{font-variant-numeric:tabular-nums}
+.native-size-delta small,.native-detail-size-delta small{display:block;color:var(--muted)}
 
 /* A dense reference browser keeps paths readable and evidence close to each row. */
 #view-reference .reference-browser .wide-card {

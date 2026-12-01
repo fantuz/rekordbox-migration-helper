@@ -1,5 +1,5 @@
 """Read-only statistics, candidate groups and references for saved collections."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from hashlib import sha256
 import math
 import ntpath
@@ -10,9 +10,10 @@ from result_cache import cached_collection
 from flask import jsonify, request
 
 from collection_sources import resolve, source_report
-from duplicate_evidence import EVIDENCE_KEYS, isrc_key, recorded_comparisons
+from duplicate_evidence import EVIDENCE_KEYS, RECORDED_SIZE_FIELDS, isrc_key, recorded_comparisons
 from history_browser import added_years
 from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
+from reference_views import recorded_path
 from track_identity import beatport_filename_hint, beatport_id_query, library_id_query
 from workbench_store import Store
 from chart_views import collection_charts,hide_unknown
@@ -20,6 +21,7 @@ import cloud_analysis
 import collection_storage
 import key_notation
 import metadata_sidecars
+from storage_sizes import byte_count
 
 
 def normalized(value):
@@ -32,9 +34,15 @@ def path_key(value):
     return ntpath.normpath(value).casefold() if re.match(r'^[A-Za-z]:/', value) or value.startswith('//') else value
 
 
-def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, provider="all",
-               cloud_context=None, hide_sidecars=False, *, owner=None, source=''):
-    hide=hide_unknown(hide)
+def length_bounds(values):
+    minimum = float(values.get('min') or 0) * 60
+    maximum = float(values['max']) * 60 if values.get('max') else math.inf
+    if values.get('max') and not math.isfinite(maximum):
+        raise ValueError('Enter a finite maximum length')
+    return minimum, maximum
+
+
+def statistics_cohort(snapshot,minimum,maximum,provider,cloud_context,hide_sidecars):
     if not math.isfinite(minimum) or minimum < 0 or maximum < minimum or math.isnan(maximum):
         raise ValueError('Enter a finite, non-negative length range')
     tracks = [t for t in snapshot['tracks'] if
@@ -42,6 +50,13 @@ def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, p
               (t.get('duration') is not None and minimum <= t['duration'] <= maximum)]
     tracks,sidecars=metadata_sidecars.select(tracks,hide_sidecars)
     selected,cloud=cloud_analysis.select_with_evidence(tracks,provider,cloud_context)
+    return selected,sidecars,cloud
+
+
+def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, provider="all",
+               cloud_context=None, hide_sidecars=False, *, owner=None, source=''):
+    hide=hide_unknown(hide)
+    selected,sidecars,cloud=statistics_cohort(snapshot,minimum,maximum,provider,cloud_context,hide_sidecars)
     tracks = [track for track, _ in selected]
     storage = collection_storage.recorded_storage(selected)
     storage['observed'] = collection_storage.observed_storage(
@@ -89,7 +104,7 @@ def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, p
 
 
 REFERENCE_PAGE_SIZE = 100
-DUPLICATE_BASES = ('path', 'metadata', 'isrc', 'catalog_id', 'filename_id')
+DUPLICATE_BASES = ('path', 'metadata', 'isrc', 'catalog_id', 'filename_id', 'stale_path')
 DUPLICATE_REVIEW_STATES = ('unreviewed', 'keep_separate', 'candidate')
 
 
@@ -98,7 +113,13 @@ def duplicate_groups(snapshot, basis='path', catalog=None):
         raise ValueError('Choose a supported duplicate grouping basis')
     buckets = defaultdict(list)
     catalog = catalog or {}
+    stale_paths = collection_storage.current_path_conflicts(snapshot['tracks']) if basis == 'stale_path' else None
     for t in snapshot['tracks']:
+        if stale_paths is not None:
+            path = recorded_path(t.get('current_path'))
+            if path in stale_paths:
+                buckets[path].append(t)
+            continue
         if basis == 'catalog_id':
             for provider, record in catalog.get(t['id'], {}).items():
                 if record['track_id']:
@@ -177,9 +198,54 @@ def sidecar_groups(groups, hide=False):
     return result,summary
 
 
+def duplicate_record_limit(raw):
+    if raw == '':
+        return None
+    value = byte_count(raw, minimum=2)
+    if value is None:
+        raise ValueError('Enter a whole number of at least two records')
+    return value
+
+
+def duplicate_size_limit(mode, raw):
+    if not mode and raw == '':
+        return None
+    if mode not in ('within_bytes', 'within_percent', 'above_percent'):
+        raise ValueError('Choose a supported recorded size tolerance')
+    if mode == 'within_bytes':
+        limit = byte_count(raw)
+    else:
+        try:
+            limit = float(raw)
+        except ValueError:
+            limit = None
+    if limit is None or not math.isfinite(limit) or limit < 0:
+        raise ValueError('Enter a non-negative recorded size tolerance')
+    return limit
+
+
+def matches_duplicate_size(group, mode, limit):
+    if limit is None:
+        return True
+    delta = group['recorded_size_delta']
+    if delta is None:
+        return False
+    if mode == 'above_percent':
+        return group['recorded_size_delta_percent'] > limit
+    if group['recorded_size_known'] != group['count']:
+        return False
+    return (delta if mode == 'within_bytes' else group['recorded_size_delta_percent']) <= limit
+
+
+def duplicate_record_counts(rows):
+    sizes = Counter(row['count'] for row in rows)
+    return {'2': sizes[2], **{str(limit): sum(groups for count, groups in sizes.items() if count >= limit)
+                             for limit in (3, 5, 10)}}
+
+
 def sort_collection_rows(rows, view, field, direction):
     """Sort the complete filtered result before taking a page."""
-    allowed = {'duplicates': {'title', 'count', 'duration_spread', 'review'},
+    allowed = {'duplicates': {'title', 'count', 'duration_spread', 'recorded_size_delta', 'review'},
                'references': {'title', 'tonality', 'current_path', 'original_path', 'analysis_path', 'size'}}
     if field not in allowed[view] or direction not in ('asc', 'desc'):
         raise ValueError('Choose a supported collection sort column and direction')
@@ -195,7 +261,7 @@ def sort_collection_rows(rows, view, field, direction):
             value = None
         elif field == 'review' and value:
             value = review_rank.get(value, 99)
-        elif field not in ('count', 'duration_spread', 'size'):
+        elif field not in ('count', 'duration_spread', 'recorded_size_delta', 'size'):
             value = normalized(value) or None
         if value is None:
             unknown.append(row)
@@ -230,33 +296,44 @@ def register(owner):
                 row = db.execute('SELECT scope_key FROM snapshots WHERE id=?', (key[9:],)).fetchone()
             key = row['scope_key'] or '' if row else ''
         return ['catalog-identities-v1', cloud_signature(), catalog_id_revision(saved, key)]
+    def duplicate_signature():
+        return ['duplicate-metrics-v1', catalog_signature()]
     def catalog_lookup(snapshot, track_ids=None):
         return catalog_ids_for_tracks(Store(owner.DATA / 'workbench-sidecar.sqlite3'),
                                       snapshot.get('scope_key') or '', track_ids)
     def statistics_signature():
-        return ['storage-formats-and-coverage-v1', cloud_signature(),
+        return ['storage-formats-and-coverage-v2', cloud_signature(),
                 collection_storage.observation_signature(owner, request.args.get('source',''))]
+
+    def stale_path_groups(snapshot, provider, configuration):
+        minimum, maximum = length_bounds(request.args)
+        selected, sidecars, _ = statistics_cohort(snapshot, minimum, maximum, provider, configuration,
+                                                  request.args.get('hide_metadata_sidecars',False))
+        return duplicate_groups({'tracks': [track for track, _ in selected]}, 'stale_path'), sidecars
 
     @app.get('/api/collection/statistics')
     @cached_collection(owner,vary=statistics_signature)
     def collection_statistics():
         key, snapshot = source()
-        minimum = float(request.args.get('min') or 0) * 60
-        maximum = float(request.args['max']) * 60 if request.args.get('max') else math.inf
-        if request.args.get('max') and not math.isfinite(maximum):
-            raise ValueError('Enter a finite maximum length')
+        minimum, maximum = length_bounds(request.args)
         return jsonify(source=key, **statistics(
             snapshot, minimum, maximum, source_report(owner, snapshot),
             request.args.get('hide_unknown',False), request.args.get('provider','all'),
             cloud_context(), request.args.get('hide_metadata_sidecars',False), owner=owner, source=key))
 
     @app.get('/api/collection/duplicates')
-    @cached_collection(owner,vary=catalog_signature)
+    @cached_collection(owner,vary=duplicate_signature)
     def collection_duplicates():
         from track_flags import flags,checked_flag,FLAGS
         flag = checked_flag(request.args.get('flag', ''))
         criterion = request.args.get('criterion', '')
         review_filter = request.args.get('review_status', '')
+        minimum = duplicate_record_limit(request.args.get('min_records', ''))
+        exact = duplicate_record_limit(request.args.get('exact_records', ''))
+        if minimum is not None and exact is not None:
+            raise ValueError('Choose a minimum or an exact record count')
+        size_mode = request.args.get('size_delta_mode', '')
+        size_limit = duplicate_size_limit(size_mode, request.args.get('size_delta_limit', ''))
         if criterion and criterion not in EVIDENCE_KEYS:
             raise ValueError('Choose a supported duplicate evidence criterion')
         if review_filter and review_filter not in DUPLICATE_REVIEW_STATES:
@@ -265,52 +342,77 @@ def register(owner):
         basis = request.args.get('basis', 'path')
         query = request.args.get('q', '')
         catalog = catalog_lookup(snapshot) if query or basis == 'catalog_id' else {}
-        original_groups = duplicate_groups(snapshot, basis, catalog)
-        groups,sidecars = sidecar_groups(original_groups,request.args.get('hide_metadata_sidecars',False))
         provider=cloud_analysis.checked_provider(request.args.get('provider','all'));configuration=cloud_context()
+        if basis == 'stale_path':
+            groups,sidecars = stale_path_groups(snapshot,provider,configuration)
+            original_groups = groups
+        else:
+            original_groups = duplicate_groups(snapshot, basis, catalog)
+            groups,sidecars = sidecar_groups(original_groups,request.args.get('hide_metadata_sidecars',False))
         def provider_match(track):return cloud_analysis.matches(cloud_analysis.classify(track,configuration),provider)
         matches = track_search(query, catalog, (
             'id', 'title', 'artist', 'album', 'isrc', 'current_path', 'original_path', 'analysis_path'), compare_isrc=True)
-        saved = reviews(key,snapshot)
+        saved = {} if basis == 'stale_path' else reviews(key,snapshot)
         rows = []
         for group in groups:
             review = saved.get(group['id'], 'unreviewed')
             tracks = group['tracks']
             if review_filter and review != review_filter or criterion and not group['evidence'][criterion]:
                 continue
-            if not any(matches(t) for t in tracks) or not any(provider_match(t) for t in tracks):
+            if (not matches_duplicate_size(group, size_mode, size_limit)
+                    or not any(matches(t) for t in tracks)
+                    or (basis != 'stale_path' and not any(provider_match(t) for t in tracks))):
                 continue
             rows.append({'id': group['id'], 'basis': group['basis'], 'count': group['count'],
                          'duration_spread': group['duration_spread'], 'evidence': group['evidence'],
                          'title': tracks[0].get('title'), 'artist': tracks[0].get('artist'),
-                         'catalog_evidence': group['catalog_evidence'], 'review': review, 'flags': sorted({f for t in tracks for f in flags(t)})})
+                         'catalog_evidence': group['catalog_evidence'], 'review': review,
+                         'flags': sorted({f for t in tracks for f in flags(t)}),
+                         **{key: group[key] for key in RECORDED_SIZE_FIELDS}})
+        record_counts = duplicate_record_counts(r for r in rows if not flag or flag in r['flags'])
+        if minimum is not None:
+            rows = [r for r in rows if r['count'] >= minimum]
+        elif exact is not None:
+            rows = [r for r in rows if r['count'] == exact]
         flag_counts={key:sum(key in r['flags'] for r in rows) for key in FLAGS}
         if flag:rows=[r for r in rows if flag in r['flags']]
         sorting = request.args.get('sort', 'count')
         direction = request.args.get('direction', 'desc')
         rows = sort_collection_rows(rows, 'duplicates', sorting, direction)
         return jsonify(source=key, **page(rows), sidecars=sidecars,sort=sorting, direction=direction, flag=flag,flag_counts=flag_counts,
-                       criterion=criterion, review_status=review_filter,
+                       criterion=criterion, review_status=review_filter, record_counts=record_counts,
+                       read_only=basis == 'stale_path',
                        groups=len(rows), tracks=sum(r['count'] for r in rows),source_groups=len(original_groups),
                        source_tracks=sum(g['count'] for g in original_groups),provider=provider,cloud_note=cloud_analysis.NOTE,
                        note='Candidates only. Paths and matching tags do not prove identical audio; versions, durations and cues need review. No merge or source write is performed.')
 
     @app.get('/api/collection/duplicates/<identity>')
-    @cached_collection(owner,vary=catalog_signature)
+    @cached_collection(owner,vary=duplicate_signature)
     def collection_duplicate(identity):
         key, snapshot = source()
         basis = request.args.get('basis', 'path')
-        groups,sidecars=sidecar_groups(duplicate_groups(snapshot,basis,catalog_lookup(snapshot) if basis=='catalog_id' else None),request.args.get('hide_metadata_sidecars',False))
+        if basis == 'stale_path':
+            groups,sidecars = stale_path_groups(snapshot,request.args.get('provider','all'),cloud_context())
+        else:
+            groups,sidecars=sidecar_groups(duplicate_groups(snapshot,basis,catalog_lookup(snapshot) if basis=='catalog_id' else None),request.args.get('hide_metadata_sidecars',False))
         group = next((g for g in groups if g['id'] == identity), None)
         if group is None:
             raise ValueError('This candidate group is no longer available')
         from track_flags import flags
         result = page(group['tracks'])
         catalog = catalog_lookup(snapshot, [t['id'] for t in result['rows']])
-        result['rows'] = [{**t, 'flags': flags(t), 'catalog_ids': catalog.get(t['id'], {})} for t in result['rows']]
+        smallest = group['recorded_size_min']
+        detail_rows = []
+        for track in result['rows']:
+            size = collection_storage.captured_size(track)
+            detail_rows.append({**track, 'flags': flags(track), 'catalog_ids': catalog.get(track['id'], {}),
+                                'recorded_size': size,
+                                'recorded_size_delta_from_min': size - smallest if size is not None else None})
+        result['rows'] = detail_rows
         return jsonify(source=key, sidecars=sidecars, id=identity, count=group['count'],
-                       catalog_evidence=group['catalog_evidence'],
-                       review=reviews(key,snapshot).get(identity, 'unreviewed'), **result)
+                       **{key: group[key] for key in RECORDED_SIZE_FIELDS},
+                       catalog_evidence=group['catalog_evidence'], read_only=basis == 'stale_path',
+                       review='unreviewed' if basis == 'stale_path' else reviews(key,snapshot).get(identity, 'unreviewed'), **result)
 
     @app.post('/api/collection/duplicates/<identity>/review')
     def review_duplicate(identity):
@@ -321,8 +423,10 @@ def register(owner):
         status = b.get('status')
         if status not in DUPLICATE_REVIEW_STATES:
             raise ValueError('Choose a supported review status')
-        snapshot = resolve(owner, key)
         basis = b.get('basis', 'path')
+        if basis == 'stale_path':
+            raise ValueError('Recorded path size conflicts are read-only.')
+        snapshot = resolve(owner, key)
         catalog = catalog_lookup(snapshot) if basis == 'catalog_id' else None
         if not any(g['id'] == identity for g in duplicate_groups(snapshot, basis, catalog)):
             raise ValueError('This candidate group is no longer available')
