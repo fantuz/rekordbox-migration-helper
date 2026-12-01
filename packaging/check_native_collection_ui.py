@@ -149,9 +149,22 @@ def check_duplicate_path_evidence(page, store):
         'current_path': usb + reference_name[:40] + '(2).mp3',
         'original_path': recorded_original, 'duration': 250, 'size': 300000,
     })
+    folder_bytes = {f'usbanlz/p999/unlinked-{index:03}': 1024 + index for index in range(101)}
+    for track in tracks:
+        identity = track['id']
+        if identity == 'c':
+            continue
+        track['analysis_path'] = f'/PIONEER/USBANLZ/P001/{identity}/ANLZ0000.DAT'
+        track['manual_cues'] = 2 if identity in ('a-0', 'b-0') else 0
+        if identity != 'a-4':
+            folder_bytes[f'usbanlz/p001/{identity}'] = {
+                'a-0': 4096, 'a-1': 512, 'a-2': 1024, 'a-3': 2048, 'b-0': 16384,
+            }.get(identity, 2048)
     record = store.save_snapshot(
         {'schema': 1, 'scope_key': 'synthetic:review-path-evidence', 'tracks': tracks,
-         'playlists': [], 'source_kind': 'test', 'capabilities': {}},
+         'playlists': [], 'source_kind': 'test', 'capabilities': {'analysis_references': True},
+         'asset_references': [track['analysis_path'] for track in tracks if 'analysis_path' in track],
+         'analysis_folder_bytes': folder_bytes},
         'Browser duplicate path evidence fixture',
     )
     source = 'snapshot:' + record['id']
@@ -182,6 +195,25 @@ def check_duplicate_path_evidence(page, store):
     expect(rows).to_have_count(1)
     expect(rows.locator('.native-record-count-value')).to_have_text('5', use_inner_text=True)
     expect(rows.locator('td.native-roots')).to_have_text('4')
+    expect(rows.locator('.native-analysis-mark')).to_have_attribute(
+        'aria-label', 'Each record has its own saved analysis folder'
+    )
+    disclosure = review.locator('.native-unlinked-analysis')
+    expect(disclosure.locator('.native-unlinked-content')).to_be_empty()
+    with page.expect_response(lambda response: response_for(
+        response, '/api/collection/analysis-inventory', source=source, offset='0'
+    )) as inventory:
+        disclosure.locator('summary').click()
+    first_page = inventory.value.json()
+    assert first_page['count'] == 101
+    expect(disclosure.locator('.native-unlinked-table tbody')).to_contain_text('unlinked-000')
+    expect(disclosure.locator('.native-unlinked-table tbody')).not_to_contain_text('p001/a-0')
+    with page.expect_response(lambda response: response_for(
+        response, '/api/collection/analysis-inventory', source=source, offset=str(first_page['limit'])
+    )):
+        disclosure.locator('[data-unlinked-page=next]').click()
+    expect(disclosure.locator('.native-unlinked-table tbody')).to_contain_text(f"unlinked-{first_page['limit']:03}")
+    disclosure.locator('summary').click()
     viewport = page.viewport_size
     page.set_viewport_size({'width': 520, 'height': viewport['height']})
     try:
@@ -196,6 +228,12 @@ def check_duplicate_path_evidence(page, store):
     expect(review.locator('.native-stripped-roots')).to_contain_text('/Music')
     expect(review.locator('.native-compare-record')).to_have_count(5)
     expect(review.locator('.native-save')).to_have_count(0)
+    analysis = review.locator('.native-group-analysis')
+    expect(analysis).to_contain_text('Each record has its own saved analysis folder')
+    expect(analysis.locator('dl div').filter(has_text='Folders with saved size evidence').locator('dd')).to_have_text('4 / 5')
+    expect(analysis.locator('[data-analysis-bytes]')).to_have_attribute('data-analysis-bytes', '3584')
+    expect(analysis).to_contain_text('Estimated additional analysis size')
+    expect(review.locator('[data-file-track="a-0"] .native-record-path code').last).to_contain_text('a-0/ANLZ0000.DAT')
 
     if not advanced.evaluate('node=>node.open'):
         advanced.locator('summary').click()
@@ -212,6 +250,9 @@ def check_duplicate_path_evidence(page, store):
     track_b = rows.filter(has_text='Track B')
     expect(track_b.locator('td.native-roots')).to_have_text('5')
     expect(rows).to_have_count(2)
+    expect(track_b.locator('.native-analysis-mark')).to_be_visible()
+    track_b.locator('[data-native-group]').click()
+    expect(analysis.locator('[data-analysis-bytes]')).to_have_attribute('data-analysis-bytes', '10240')
 
     form.locator('select[name=min_roots]').select_option('')
     apply('usb_export')

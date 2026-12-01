@@ -184,6 +184,82 @@ window.NativeCollection=(()=>{
     return '<details class="native-keeper-playlists"><summary>'+text('Playlist names')+'</summary><ul>'+
       names.map(name=>'<li><bdi>'+esc(name)+'</bdi></li>').join('')+'</ul></details>';
   }
+  const separateAnalysisLabel='Each record has its own saved analysis folder';
+  function analysisSize(value){
+    if(value==null)return text('Unknown');
+    const exact=I18n.number(value,{style:'unit',unit:'byte',unitDisplay:'long'});
+    return '<span data-analysis-bytes="'+esc(value)+'" title="'+esc(exact)+'">'+esc(bytes(value))+'</span>';
+  }
+  function analysisMark(group){
+    return group.analysis_evidence?.distinct_per_record?
+      '<abbr class="native-analysis-mark" role="img" aria-label="'+text(separateAnalysisLabel)+'" title="'+text(separateAnalysisLabel)+'">ANLZ</abbr>':'';
+  }
+  function groupAnalysis(result){
+    const evidence=result.analysis_evidence;
+    if(!evidence || result.count<2)return '';
+    const state=evidence.distinct_per_record?separateAnalysisLabel:
+      evidence.distinct_per_record===false?'Some records share a saved analysis folder.':'Folder evidence is incomplete for this group.';
+    const heading='<section class="native-group-analysis"><h4>'+text('Saved analysis folders')+'</h4><p>'+text(state)+'</p>';
+    if(!evidence.records_with_folder)return heading+'</section>';
+    const values=[
+      ['Records with a saved folder',num(evidence.records_with_folder)+' / '+num(result.count)],
+      ['Distinct saved folders',num(evidence.folder_count)],
+      ['Folders with saved size evidence',num(evidence.folders_with_size)+' / '+num(evidence.folder_count)],
+      ['Estimated additional analysis size',analysisSize(evidence.estimated_bytes)]
+    ];
+    return heading+'<dl>'+
+      values.map(([label,value])=>'<div><dt>'+text(label)+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+
+      (evidence.estimated_bytes==null?'':'<p class="subtle">'+
+        text('The estimate uses saved logical bytes from folders assigned only to other records and excludes the suggested keeper’s folder.')+'</p>')+
+      '</section>';
+  }
+  function bindUnlinkedAnalysis(panel,scope){
+    const disclosure=panel.querySelector('.native-unlinked-analysis');
+    const host=disclosure.querySelector('.native-unlinked-content');
+    let loaded=false,loading=false;
+    async function loadPage(offset=0,focus=null){
+      if(loading)return;
+      loading=true;
+      host.setAttribute('aria-busy','true');
+      host.innerHTML='<p role="status">'+text('Loading')+'</p>';
+      try{
+        const result=await api('/api/collection/analysis-inventory?'+new URLSearchParams({source:scope,offset}),{feedback:false});
+        if(source()!==scope || !host.isConnected)return;
+        loaded=true;
+        if(result.count==null){
+          host.innerHTML='<p>'+text('Run Source analyzer with recursive inventory to capture analysis folders and sizes.')+'</p>';
+          return;
+        }
+        if(!result.count){
+          host.innerHTML='<p>'+text('No unlinked analysis folders in this inventory.')+'</p>';
+          return;
+        }
+        const rows=result.rows.map(row=>'<tr><th scope="row"><code dir="auto">'+esc(row.folder)+'</code></th><td>'+
+          analysisSize(row.bytes)+'</td></tr>').join('');
+        host.innerHTML='<div class="native-unlinked-table"><table><thead><tr><th scope="col">'+text('Folder')+
+          '</th><th scope="col">'+text('Recorded size')+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+          '<nav class="native-pagination" aria-label="'+text('Results pages')+'">'+
+          '<button type="button" class="button secondary small" data-unlinked-page="prev" '+(result.offset?'':'disabled')+'>'+text('Previous')+'</button>'+
+          '<span class="native-page-range" role="status" tabindex="-1">'+num(result.rows.length?result.offset+1:0)+'–'+
+          num(result.rows.length?result.offset+result.rows.length:0)+' '+text('of')+' '+num(result.count)+'</span>'+
+          '<button type="button" class="button secondary small" data-unlinked-page="next" '+(result.offset+result.limit<result.count?'':'disabled')+'>'+text('Next')+'</button></nav>';
+        for(const button of host.querySelectorAll('[data-unlinked-page]'))button.onclick=()=>{
+          const direction=button.dataset.unlinkedPage;
+          void loadPage(Math.max(0,result.offset+(direction==='next'?result.limit:-result.limit)),direction);
+        };
+        if(focus && disclosure.open && document.activeElement===document.body){
+          (host.querySelector('[data-unlinked-page="'+focus+'"]:enabled') || host.querySelector('.native-page-range')).focus({preventScroll:true});
+        }
+      }catch{
+        loaded=false;
+        if(host.isConnected && scope===source())host.innerHTML='<p role="status">'+text('Analysis folder inventory could not be loaded.')+'</p>';
+      }finally{
+        loading=false;
+        host.removeAttribute('aria-busy');
+      }
+    }
+    disclosure.ontoggle=()=>{if(disclosure.open && !loaded)void loadPage();};
+  }
   function reviewList(result,values,advancedOpen){
     const readOnly=readOnlyBases.has(values.basis) || result.read_only;
     const filters=selectFilter('mode','Evidence',bases,values.basis)+
@@ -209,7 +285,7 @@ window.NativeCollection=(()=>{
       return `
       <tr>
         <td><strong class="native-candidate-title" dir="auto" title="${esc(row.title)}">${esc(row.title)}</strong><span class="native-candidate-artist" dir="auto" title="${esc(row.artist)}">${esc(row.artist)}</span><div class="track-cell-meta">${catalogEvidence(row.catalog_evidence)}</div>${reference?'<small>'+text('Recorded path link')+'</small>':''}${rules?'<small class="native-path-rule-summary">'+rules+'</small>':''}</td>
-        <td class="native-count"><span class="native-record-count-value">${num(row.count)}</span>${row.root_count==null?'':'<small class="native-roots-inline">'+text('Roots')+' · '+roots+'</small>'}${row.confidence_tier?'<small class="native-confidence-inline">'+confidence+'</small>':''}</td>
+        <td class="native-count"><span class="native-record-count-value">${num(row.count)}</span>${analysisMark(row)}${row.root_count==null?'':'<small class="native-roots-inline">'+text('Roots')+' · '+roots+'</small>'}${row.confidence_tier?'<small class="native-confidence-inline">'+confidence+'</small>':''}</td>
         <td class="native-roots">${roots}</td>
         <td class="native-confidence">${confidence}</td>
         <td class="native-spread">${row.duration_spread==null?text('Unknown'):esc(I18n.number(row.duration_spread))}</td>
@@ -223,6 +299,10 @@ window.NativeCollection=(()=>{
       <div class="review-workspace native-review-workspace">
         <article class="wide-card review-candidates">
           <h2>${text('Captured duplicate candidates')}</h2>
+          <div class="native-review-links">
+            <button type="button" class="text-button" data-cleanup-from="review">${text('Collection cleanup')}</button>
+            <details class="native-unlinked-analysis"><summary>${text('Unlinked analysis folders')}</summary><div class="native-unlinked-content"></div></details>
+          </div>
           <details class="native-review-note"><summary>${text('Details')}</summary><p>${esc(result.note)}</p><p>${text('Filename ID hints are inferred from the filename. Confirm the store listing before using an ID.')}</p><p>${text('Recorded size conflicts may reflect changed tags or audio. Size difference alone cannot identify the cause.')}</p></details>
           <form class="native-filter">
             ${filters}<button type="submit" class="button">${text('Apply')}</button>
@@ -278,8 +358,7 @@ window.NativeCollection=(()=>{
     ReviewWorkspace.dispose(panel.querySelector('.review-workspace'));
     panel.dataset.loadedScope=scope;
     panel.innerHTML=reviewList(r,values,advancedOpen);
-    const link=document.createElement('button');link.type='button';link.className='text-button';link.dataset.cleanupFrom='review';link.textContent=I18n.t('Collection cleanup');
-    panel.querySelector('h2').after(link);
+    bindUnlinkedAnalysis(panel,scope);
     const filters=panel.querySelector('.native-metadata-filters');
     panel.querySelector('.native-review-note').insertAdjacentHTML('beforeend','<p>'+text('Filter groups containing flagged records. Keep all siblings visible for comparison.')+'</p>');
     filters.querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async event=>{
@@ -398,6 +477,7 @@ window.NativeCollection=(()=>{
       (tier?'<p class="subtle native-detail-confidence"><strong>'+text('Confidence')+'</strong> · '+text(tier[0])+
         ' · '+esc(confidenceReason(r))+'</p>':'')+
       keeperSummary(r)+
+      groupAnalysis(r)+
       (groupRules?'<p class="subtle native-group-path-rules">'+groupRules+'</p>':'')+
       rootList(r.roots,'Recorded roots','native-recorded-roots')+
       rootList(stripped,'Prefixes removed for matching','native-stripped-roots')+
@@ -412,6 +492,7 @@ window.NativeCollection=(()=>{
             (field==='rating'&&!readOnly?InlineRating.render(t.id,t.rating,scope):field.startsWith('recorded_size')?numberOrUnknown(t[field]):esc(t[field] ?? I18n.t('Unknown')))+'</dd></div>').join('')+
           (t.tonality?'<div><dt>'+text('Tonality')+'</dt><dd>'+DisplayPreferences.keyBadge(t.tonality)+'</dd></div>':'')+
           keeperFields(t)+'</dl>'+keeperPlaylists(t)+recordedPath('Current path',t.current_path)+
+          (r.analysis_evidence && t.analysis_path?recordedPath('Analysis path',t.analysis_path):'')+
           (t.original_path && t.path_rules?.includes('recorded_original')?recordedPath('Recorded original path',t.original_path):'')+
           (rules?'<p class="subtle native-track-path-rules">'+rules+'</p>':'')+'</article>';
       }).join('')+'</div>'+pager('detail',r)+actions+'</article>';

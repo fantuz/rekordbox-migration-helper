@@ -76,7 +76,7 @@ html[dir=rtl] .review-drawer{border-radius:0 14px 14px 0}
 .native-root-editor p{margin-block:4px 8px}
 .native-review-workspace .native-result-count{margin:2px 12px 8px;font-size:12px}
 .native-review-workspace .review-candidates .native-table td,.native-review-workspace .review-candidates .native-table th{padding:6px 9px;line-height:1.45;vertical-align:middle}
-.native-review-workspace .review-candidates .native-table th.native-count{width:6.75em}
+.native-review-workspace .review-candidates .native-table th.native-count{width:7.75em}
 .native-review-workspace th.native-count .native-global-sort{gap:3px;padding-inline:0}
 .native-review-workspace .review-candidates .native-table th{padding-block:4px}
 .native-review-workspace .review-candidates .native-global-sort{min-block-size:24px}
@@ -119,7 +119,28 @@ html[dir=rtl] .review-drawer{border-radius:0 14px 14px 0}
 .native-keeper-playlists ul{padding-inline-start:20px}
 .native-compare-record header>.native-keeper-badge{display:inline-block;margin-inline-start:6px;padding:2px 7px;
   border:1px solid var(--line);border-radius:6px;color:var(--text);background:var(--soft-blue);font-weight:600}
-@container(max-width:580px){.native-review-workspace .native-spread{display:none}.native-review-workspace .review-candidates .native-table th.native-count{width:7em}.native-review-workspace .review-candidates .native-table th.native-review-state{width:82px}.native-review-workspace .review-candidates .native-table th:last-child{width:65px}.native-review-workspace .review-candidates .native-table td,.native-review-workspace .review-candidates .native-table th{padding:6px}}
+.native-analysis-mark{display:inline-block;margin-inline-start:4px;padding:0 3px;border:1px solid var(--line);
+  border-radius:4px;background:var(--panel2);color:var(--text);font-size:10px;text-decoration:none;white-space:nowrap}
+.native-group-analysis{margin-block:8px 12px;padding-block:6px;border-block-start:1px solid var(--line)}
+.native-group-analysis :is(h4,p,dl){margin:0}
+.native-group-analysis h4{font-size:14px}
+.native-group-analysis dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:6px;margin-block:6px}
+.native-group-analysis dt{font-size:11px;color:var(--muted)}
+.native-group-analysis dd{margin:0;font-variant-numeric:tabular-nums}
+.native-review-links{display:flex;flex-wrap:wrap;align-items:center;gap:3px 14px;padding-inline:12px}
+.native-review-links>.text-button{padding:0}
+.native-unlinked-analysis{min-inline-size:0;max-inline-size:100%;font-size:11px}
+.native-unlinked-analysis[open]{flex:1 0 100%}
+.native-unlinked-analysis summary{color:var(--accent);cursor:pointer}
+.native-unlinked-content{padding:6px 8px;border:1px solid var(--line);border-radius:6px}
+.native-unlinked-content p{margin:0}
+.native-unlinked-table{max-block-size:12rem;overflow:auto}
+.native-unlinked-table table{width:100%;text-align:start}
+.native-unlinked-table th{font-weight:500}
+.native-unlinked-table code{overflow-wrap:anywhere}
+.native-unlinked-table td{white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}
+.native-unlinked-content .native-pagination{margin-block-start:4px}
+@container(max-width:580px){.native-review-workspace .native-spread{display:none}.native-review-workspace .review-candidates .native-table th.native-review-state{width:82px}.native-review-workspace .review-candidates .native-table th:last-child{width:65px}.native-review-workspace .review-candidates .native-table td,.native-review-workspace .review-candidates .native-table th{padding:6px}}
 @container(max-width:580px){
   .native-review-workspace .native-roots{display:none}
   .native-review-workspace .review-candidates .native-table .native-roots-inline{display:block;margin-block-start:2px}

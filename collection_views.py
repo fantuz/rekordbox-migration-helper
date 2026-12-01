@@ -11,6 +11,7 @@ from result_cache import cached_collection
 from flask import g, jsonify, request
 
 from collection_sources import resolve, source_report
+from duplicate_analysis import analysis_evidence, analysis_folder_key, analysis_inputs
 from duplicate_confidence import CONFIDENCE_TIERS, confidence_tier
 from duplicate_evidence import EVIDENCE_KEYS, RECORDED_SIZE_FIELDS, isrc_key, recorded_comparisons
 from duplicate_keeper import keeper_advice_from_inputs, keeper_inputs
@@ -347,7 +348,7 @@ def register(owner):
         return g.duplicate_root_options
 
     def duplicate_signature():
-        return ['duplicate-advisory-v1', catalog_signature(), duplicate_root_options()]
+        return ['duplicate-advisory-v2', catalog_signature(), duplicate_root_options()]
 
     def keeper_file_context():
         if 'keeper_file_context' not in g:
@@ -420,6 +421,23 @@ def register(owner):
             else:
                 counts[basis] = sum(1 for _ in duplicate_entries(tracks, basis, catalog, roots, None))
         return jsonify(source=key, basis_counts=counts)
+
+    @app.get('/api/collection/analysis-inventory')
+    @cached_collection(owner)
+    def collection_analysis_inventory():
+        key, snapshot = source()
+        inventory = snapshot.get('analysis_folder_bytes')
+        references = snapshot.get('asset_references')
+        if (snapshot.get('capabilities', {}).get('analysis_references') is not True
+                or not isinstance(inventory, dict) or not isinstance(references, list)):
+            return jsonify(source=key, count=None, rows=[], offset=0, limit=REFERENCE_PAGE_SIZE)
+        linked = {analysis_folder_key(path) for path in references}
+        linked.update(analysis_folder_key(track.get('analysis_path')) for track in snapshot['tracks'])
+        unlinked = [{'folder': folder, 'bytes': byte_count(inventory[folder])}
+                    for folder in sorted(inventory.keys() - linked)]
+        result = page(unlinked, REFERENCE_PAGE_SIZE)
+        return jsonify(source=key, count=result['total'], rows=result['rows'],
+                       offset=result['offset'], limit=REFERENCE_PAGE_SIZE)
 
     @app.get('/api/collection/duplicates')
     @cached_collection(owner,vary=duplicate_signature)
@@ -502,15 +520,16 @@ def register(owner):
         if flag:rows=[r for r in rows if flag in r['flags']]
         rows = sort_collection_rows(rows, 'duplicates', sorting, direction)
         result_page = page(rows)
-        if not need_root_count or not need_confidence:
-            page_ids = {row['id'] for row in result_page['rows']}
-            groups_by_id = {group['id']: group for group in groups if group['id'] in page_ids}
-            for row in result_page['rows']:
-                group = groups_by_id[row['id']]
-                if not need_root_count:
-                    row['root_count'] = count_roots(group['tracks'])
-                if not need_confidence:
-                    row['confidence_tier'] = confidence_tier(group['tracks'], group)
+        page_ids = {row['id'] for row in result_page['rows']}
+        groups_by_id = {group['id']: group for group in groups if group['id'] in page_ids}
+        for row in result_page['rows']:
+            group = groups_by_id[row['id']]
+            if not need_root_count:
+                row['root_count'] = count_roots(group['tracks'])
+            if not need_confidence:
+                row['confidence_tier'] = confidence_tier(group['tracks'], group)
+            if row['entry_kind'] == 'group':
+                row['analysis_evidence'] = analysis_evidence(analysis_inputs(group['tracks']))
         group_rows = [row for row in rows if row['entry_kind'] == 'group']
         source_groups = [group for group in original_groups if group['entry_kind'] == 'group']
         return jsonify(source=key, **result_page, sidecars=sidecars,sort=sorting, direction=direction, flag=flag,flag_counts=flag_counts,
@@ -549,14 +568,15 @@ def register(owner):
         result['rows'] = detail_rows
         paths = list(review_paths(group['tracks'], read_path))
         roots = root_labels(paths)
-        inputs, lookup_keys = {}, {}
+        inputs, lookup_keys, analysis = {}, {}, None
         if group['entry_kind'] == 'group':
             inputs = keeper_inputs(snapshot, group['tracks'])
+            analysis = analysis_inputs(group['tracks'], snapshot)
             mappings, providers = keeper_file_context()
             lookup_keys = {track['id']: fingerprint(track, mappings, providers) for track in group['tracks']}
         return jsonify(source=key, sidecars=sidecars, id=identity, count=group['count'],
                        **{key: group[key] for key in RECORDED_SIZE_FIELDS},
-                       _keeper_inputs=inputs, _keeper_file_keys=lookup_keys,
+                       _keeper_inputs=inputs, _keeper_file_keys=lookup_keys, _analysis_inputs=analysis,
                        confidence_tier=confidence_tier(group['tracks'], group), evidence=group['evidence'],
                        catalog_evidence=group['catalog_evidence'], read_only=basis in READ_ONLY_BASES,
                        entry_kind=group['entry_kind'], path_rules=group['path_rules'], roots=roots, root_count=len(roots),
@@ -571,11 +591,13 @@ def register(owner):
         result = cached.get_json()
         inputs = result.pop('_keeper_inputs')
         keys = result.pop('_keeper_file_keys')
+        analysis = result.pop('_analysis_inputs')
         if inputs:
             saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
             advice = keeper_advice_from_inputs(inputs, cached_statuses_for_keys(saved, keys))
             records = advice.pop('records')
             result['keeper'] = advice
+            result['analysis_evidence'] = analysis_evidence(analysis, advice['suggested_track_id'])
             for row in result['rows']:
                 row['keeper_inputs'] = records[row['id']]
         response = jsonify(result)

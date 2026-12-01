@@ -38,10 +38,10 @@ class DuplicateAdvisoryTests(unittest.TestCase):
             mocked.start()
             self.addCleanup(mocked.stop)
 
-    def save(self, tracks, playlists=()):
+    def save(self, tracks, playlists=(), **evidence):
         snapshot = self.store.save_snapshot({'schema': 1, 'scope_key': 'synthetic:advice',
             'source_kind': 'Synthetic', 'tracks': tracks, 'playlists': list(playlists),
-            'capabilities': {'playlist_membership': True}}, 'Advisory fixture')
+            'capabilities': {'playlist_membership': True}, **evidence}, 'Advisory fixture')
         return 'snapshot:' + snapshot['id']
 
     def get(self, endpoint, source, **filters):
@@ -108,3 +108,28 @@ class DuplicateAdvisoryTests(unittest.TestCase):
         expired = self.get(endpoint, source, basis='metadata').json
         self.assertEqual(expired['keeper']['suggested_track_id'], 'a')
         self.assertIsNone(expired['rows'][1]['keeper_inputs']['accessibility'])
+
+    def test_analysis_inventory_keeps_unlinked_folders_out_of_duplicate_estimate(self):
+        keys = {name: 'usbanlz/p001/' + name for name in ('a', 'b', 'orphan', 'ambiguous')}
+        paths = {name: '/PIONEER/' + key + '/ANLZ0000.DAT' for name, key in keys.items()}
+        source = self.save([
+            captured('a', 'Mix', '/Music/a.mp3', analysis_path=paths['a'], manual_cues=1),
+            captured('b', 'Mix', '/Music/b.mp3', analysis_path=paths['b'], manual_cues=0),
+        ], analysis_folder_bytes={keys['a']: 1000, keys['b']: 2000, keys['orphan']: 9000, keys['ambiguous']: None},
+           asset_references=[paths['a'], paths['b']], capabilities={'analysis_references': True})
+
+        group = self.get(ENDPOINT, source, basis='metadata').json['rows'][0]
+        self.assertTrue(group['analysis_evidence']['distinct_per_record'])
+        self.assertIsNone(group['analysis_evidence']['estimated_bytes'])
+        detail = self.get(ENDPOINT + '/' + group['id'], source, basis='metadata').json
+        self.assertEqual(detail['analysis_evidence']['estimated_bytes'], 2000)
+        self.assertEqual(detail['analysis_evidence']['folders_with_size'], 2)
+        self.assertNotIn('_analysis_inputs', detail)
+
+        endpoint = '/api/collection/analysis-inventory'
+        inventory = self.get(endpoint, source).json
+        self.assertEqual(inventory['count'], 2)
+        self.assertEqual(inventory['rows'], [{'folder': keys['ambiguous'], 'bytes': None},
+                                             {'folder': keys['orphan'], 'bytes': 9000}])
+        self.assertEqual(self.get(endpoint, source, offset=1).json['rows'], inventory['rows'][1:])
+        self.assertIsNone(self.get(endpoint, self.save([])).json['count'])

@@ -6,6 +6,7 @@
 
 - Compare advisory keeper scores in captured Duplicate review. Saved manual cues take priority, and each card shows the score inputs, playlist memberships and recent file evidence.
 - Sort and filter duplicate groups by confidence and inspect why a group received its tier.
+- Flag duplicate records with separate saved analysis folders, estimate additional analysis size from completed recursive inventories, and browse unlinked folders separately.
 - See group counts for each evidence mode and return to the last mode used in the browser tab.
 - Compare recorded paths across drives, mounts and user profiles in captured Duplicate review. Edit the roots used for matching, inspect distinct roots and filter by root count.
 - Review normalized rekordbox USB filenames alongside recorded size or duration evidence. Show explicit original-path links separately from duplicate groups.
