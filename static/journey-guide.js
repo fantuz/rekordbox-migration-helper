@@ -60,7 +60,8 @@ window.GuidedJourneys=(()=>{
       checkRow('references','File references',filesReview?'review':'done',files.checked_at || checked_at,
         checkAction('reference:cross_platform','Different path platforms',references.cross_platform)+
         checkAction('reference:missing_path','No recorded current path',references.missing_path)+
-        checkAction('file:unverified','Unverified',files.unverified)+checkAction('file:all','Audio unchecked',files.unchecked)+
+        checkAction('file:unverified','Unverified',files.unverified)+
+        '<span>'+text('Audio unchecked')+' <b>'+num(files.unchecked)+'</b></span>'+
         (files.missing?checkAction('file:missing','Missing',files.missing):'')+
         (files.inaccessible?checkAction('file:inaccessible','Inaccessible',files.inaccessible):''))+
       checkRow('duplicates','Duplicate review',Object.entries(duplicateModes).some(([basis])=>duplicates[basis])?'review':'done',

@@ -171,8 +171,15 @@ def check_duplicate_advice_ui(browser, base, store):
         page.set_viewport_size({'width': 1715, 'height': 1000})
         page.reload(wait_until='networkidle')
         expect(mode).to_have_value('metadata')
-        expect(rows).to_have_count(5)
+        expect(form.locator('select[name=confidence]')).to_have_value('conflicting')
+        expect(rows).to_have_count(1)
         expect(review.locator('[data-review-missing-artists]')).to_be_visible()
+        if not advanced.evaluate('node=>node.open'):
+            advanced.locator('summary').click()
+        form.locator('select[name=confidence]').select_option('')
+        with page.expect_response(lambda response: duplicate_response(response, basis='metadata')):
+            form.get_by_role('button', name='Apply', exact=True).click()
+        expect(rows).to_have_count(5)
         if not advanced.evaluate('node=>node.open'):
             advanced.locator('summary').click()
         status = form.locator('select[name=review_status]')

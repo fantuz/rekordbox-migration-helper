@@ -52,15 +52,16 @@ class MetadataFlagTests(unittest.TestCase):
             rows=[song(str(i),title=f'A track {i:02}') for i in range(60)]
             rows.extend([
                 song('b',title='Track B',artist='',album='UnknownAlbum',
-                     current_path='/Contents/UnknownArtist/UnknownAlbum/b.wav'),
-                song('c',title='Track C',current_path='D:/Contents/Artist/UnknownAlbum/c.wav'),
-                song('d',title='Track D',album=' '),
+                     current_path='/Contents/UnknownArtist/UnknownAlbum/b.wav',genre='UnknownGenre',year=None),
+                song('c',title='Track C',current_path='D:/Contents/Artist/UnknownAlbum/c.wav',genre=''),
+                song('d',title='Track D',album=' ',year=0),
             ])
             sid=store.save_snapshot({'scope_key':'test:metadata-gaps','tracks':rows,'playlists':[]},'Metadata gaps')['id']
             before=store.snapshot(sid)
             client=app.app.test_client()
             args={'snapshot':sid,'perspective':'all'}
-            expected={'missing_artist':['b'],'missing_album':['b','d'],'placeholder':['b','c']}
+            expected={'missing_artist':['b'],'missing_album':['b','d'],'placeholder':['b','c'],
+                      'missing_genre':['b','c'],'missing_year':['b','d']}
             counts={**dict.fromkeys(('zero_duration','zero_size'),0),**{key:len(ids) for key,ids in expected.items()}}
             for quality, ids in expected.items():
                 with self.subTest(quality=quality):
@@ -108,13 +109,15 @@ class MetadataFlagTests(unittest.TestCase):
             detail=client.get('/api/collection/duplicates/'+group,query_string={'source':source}).json
             self.assertEqual(detail['total'],2)  # Healthy sibling stays available for comparison.
             self.assertEqual(sum('zero_duration' in r['flags'] for r in detail['rows']),1)
-            self.assertEqual(client.get('/api/collection/duplicates',query_string={'source':source,'flag':'invalid'}).status_code,400)
+            for flag in ('invalid','missing_genre','missing_year'):
+                self.assertEqual(client.get('/api/collection/duplicates',
+                                            query_string={'source':source,'flag':flag}).status_code,400)
             args={'snapshot':sid,'perspective':'all','quality':'zero_size','sort':'title','direction':'desc'}
             result=client.get('/api/insights/tracks',query_string=args)
             self.assertEqual(result.status_code,200,result.json)
             self.assertEqual([r['id'] for r in result.json['rows']],['059-1'])
             self.assertEqual(result.json['quality_counts'],{'zero_duration':2,'zero_size':1,
-                'missing_artist':0,'missing_album':0,'placeholder':0})
+                'missing_artist':0,'missing_album':0,'placeholder':0,'missing_genre':0,'missing_year':0})
             with patch('track_playback.available_audio',side_effect=AssertionError('Metadata filters must not probe files')):
                 downloaded=client.get('/api/insights/tracks.csv',query_string=args)
             data=list(csv.DictReader(StringIO(downloaded.data.decode('utf-8-sig'))))

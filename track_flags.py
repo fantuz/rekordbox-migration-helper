@@ -10,8 +10,8 @@ PLACEHOLDER_TAGS = {field: frozenset(('unknown', 'unknown ' + field, 'unknown' +
                     for field in (*GAP_FIELDS, 'title', 'genre')}
 FLAGS = {'zero_duration': 'Zero duration', 'zero_size': 'Zero recorded size',
          'missing_artist': 'Missing artist', 'missing_album': 'Missing album',
-         'missing_genre': 'Missing genre', 'missing_year': 'Missing year',
          'placeholder': 'Placeholder tag or folder'}
+INTEGRITY_GAP_FLAGS = ('missing_genre', 'missing_year')
 
 
 def _label(value):
@@ -50,12 +50,18 @@ def metadata_gaps(track):
         placeholder |= is_placeholder
         if not label or is_placeholder:
             result.append(key)
+    if placeholder or _placeholder_folders(track):
+        result.append('placeholder')
+    return result
+
+
+def integrity_metadata_gaps(track):
+    """Additional saved tag checks used by the integrity checklist and DJ Insights."""
+    result = []
     if missing_tag(track, 'genre'):
         result.append('missing_genre')
     if number(track.get('year'), 1000, 2999) is None:
         result.append('missing_year')
-    if placeholder or _placeholder_folders(track):
-        result.append('placeholder')
     return result
 
 

@@ -9,10 +9,10 @@ from collection_views import DUPLICATE_BASES, duplicate_entries, tracks_by_lengt
 from duplicate_analysis import analysis_folder_key
 from duplicate_usb import usb_candidates
 from reference_views import recorded_path, reference_flags
-from track_flags import metadata_gaps
+from track_flags import INTEGRITY_GAP_FLAGS, integrity_metadata_gaps, missing_tag
 
 
-METADATA = ('missing_genre', 'missing_year', 'missing_artist')
+METADATA = (*INTEGRITY_GAP_FLAGS, 'missing_artist')
 
 
 def captured_counts(snapshot, catalog, roots, report):
@@ -22,7 +22,8 @@ def captured_counts(snapshot, catalog, roots, report):
     no_shared_paths = Counter()
     for track in tracks:
         references.update(reference_flags(track, recorded_path(track.get('current_path')), no_shared_paths, False))
-        gaps.update(metadata_gaps(track))
+        gaps.update(integrity_metadata_gaps(track))
+        gaps['missing_artist'] += missing_tag(track, 'artist')
     duplicates = {}
     for basis in DUPLICATE_BASES:
         if basis == 'usb_export':
