@@ -13,6 +13,21 @@ Open **Library journeys** in the sidebar. Choose a goal, start a checklist, add 
 | Share & offline summary | Capture, choose sharing scope and privacy, export and review | HTML/CSV/JSON exports contain metadata, not music files |
 | Backup and recovery | Create a backup in rekordbox, capture evidence, restore in rekordbox, compare destination | Workbench does not create a full native backup or perform a live restore |
 
+## Library integrity check
+
+The first card in **Library journeys** follows the collection selected in the
+header. It shows backup evidence, capture details, file references, duplicate
+groups by evidence type, size conflicts and unlinked analysis folders, missing
+genre/year/artist tags, and saved export-readiness evidence. Each step gives
+its check time and opens the matching tool with its filter or settings selected.
+
+The checklist reads saved evidence. Opening it does not scan audio, create a
+backup, or change rekordbox. File availability remains unchecked until **File
+health** has observed that same source. A backup confirmation is your
+statement. A saved backup report covers the ZIP it inspected. For export
+readiness, choose the intended player and filesystem in **Library lab** and
+run the check. Those results belong to the selected saved snapshot.
+
 ## Migration direction matters
 
 For **Rekordbox → Serato**, follow [Serato draft limits and testing](SERATO-BRIDGE.md). Keep the generated database and crates separate from a working Serato library until they have been tested.

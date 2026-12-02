@@ -7,9 +7,10 @@ from reference_views import recorded_path
 
 GAP_FIELDS = {'artist': 'missing_artist', 'album': 'missing_album'}
 PLACEHOLDER_TAGS = {field: frozenset(('unknown', 'unknown ' + field, 'unknown' + field))
-                    for field in (*GAP_FIELDS, 'title')}
+                    for field in (*GAP_FIELDS, 'title', 'genre')}
 FLAGS = {'zero_duration': 'Zero duration', 'zero_size': 'Zero recorded size',
          'missing_artist': 'Missing artist', 'missing_album': 'Missing album',
+         'missing_genre': 'Missing genre', 'missing_year': 'Missing year',
          'placeholder': 'Placeholder tag or folder'}
 
 
@@ -49,6 +50,10 @@ def metadata_gaps(track):
         placeholder |= is_placeholder
         if not label or is_placeholder:
             result.append(key)
+    if missing_tag(track, 'genre'):
+        result.append('missing_genre')
+    if number(track.get('year'), 1000, 2999) is None:
+        result.append('missing_year')
     if placeholder or _placeholder_folders(track):
         result.append('placeholder')
     return result

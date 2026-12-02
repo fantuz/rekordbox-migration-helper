@@ -97,13 +97,18 @@ class ReleaseTests(unittest.TestCase):
             raise urllib.error.HTTPError('https://api.github.test/'+path,404,'Not found',{},None)
         return read
 
-    def test_manual_release_requires_a_new_tag_and_a_new_release(self):
-        plan=release.release_plan(self.version,'refs/heads/main')
-        validate_release_target(plan,'refs/heads/main',self.commit,self.github_state())
-        with self.assertRaisesRegex(ValueError,'tag already exists'):
-            validate_release_target(plan,'refs/heads/main',self.commit,self.github_state({'type':'commit','sha':self.commit}))
-        with self.assertRaisesRegex(ValueError,'release already exists'):
-            validate_release_target(plan,'refs/heads/main',self.commit,self.github_state(existing_release=True))
+    def test_manual_release_can_resume_with_the_same_tag_and_no_release(self):
+        ref = 'refs/heads/main'
+        plan = release.release_plan(self.version, ref)
+        target = {'type': 'commit', 'sha': self.commit}
+        self.assertFalse(validate_release_target(plan, ref, self.commit, self.github_state()))
+        self.assertTrue(validate_release_target(plan, ref, self.commit, self.github_state(target)))
+        with self.assertRaisesRegex(ValueError, 'checked commit'):
+            validate_release_target(plan, ref, self.commit, self.github_state({'type': 'commit', 'sha': 'b'*40}))
+        with self.assertRaisesRegex(ValueError, 'merged into the default branch'):
+            validate_release_target(plan, ref, self.commit, self.github_state(target, merged=False))
+        with self.assertRaisesRegex(ValueError, 'release already exists'):
+            validate_release_target(plan, ref, self.commit, self.github_state(target, existing_release=True))
 
     def test_lightweight_and_annotated_tags_must_match_the_checked_main_commit(self):
         ref='refs/tags/v'+self.version;plan=release.release_plan('',ref)

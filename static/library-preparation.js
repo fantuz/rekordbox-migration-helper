@@ -20,10 +20,10 @@ window.LibraryPreparation=(()=>{
     try{const data=await status(selected);if(request===revision)render(data);}
     catch(error){if(request===revision){render(null);node('source').textContent=error.message;}}
   }
-  async function open(source,view){
+  async function open(source,view,afterPreparation){
     const selected=input(source),data=await status(selected);
     if(!data){notify(I18n.t('Load a workspace or save a source snapshot.'));return;}
-    dialogSelection={...selected,scope:data.scope,view};
+    dialogSelection={...selected,scope:data.scope,view,afterPreparation};
     node('dialog-source').textContent=data.label;
     node('scan').checked=false;
     node('dialog-state').textContent=I18n.t(data.snapshot?'Ready':'Not checked');
@@ -51,7 +51,8 @@ window.LibraryPreparation=(()=>{
         await poll(job.job);
       }
       await load();
-      showView(scan?'file-health':selected.view || 'bubbles');
+      if(!scan && selected.afterPreparation)await selected.afterPreparation(prepared.id);
+      else showView(scan?'file-health':selected.view || 'bubbles');
     }finally{await load();}
   });
   document.addEventListener('click',event=>{

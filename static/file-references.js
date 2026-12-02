@@ -16,12 +16,29 @@ window.FileReferences=(()=>{
     dropbox:'Dropbox',google_drive:'Google Drive',multiple:'Multiple cloud hints'
   };
   const localLabels={unchecked:'Unchecked',unverified:'Unverified',playable:'Accessible',missing:'Missing',inaccessible:'Inaccessible'};
-  const state={offset:0,provider:'all',mode:'all',group_by:'none',key:'',q:'',sort:'title',direction:'asc'};
-  let previousScope='',reading=null,checking=null;
+  const defaults={offset:0,provider:'all',mode:'all',group_by:'none',key:'',q:'',sort:'title',direction:'asc'};
+  const state={...defaults};
+  let previousScope='',reading=null,checking=null,restoredKey=false;
 
   const scope=()=>window.Journeys?.context()?.source || (session?'workspace':'');
   const identity=source=>source==='workspace'?'session:'+(session?.id||''):source;
   const readingStatus='<span class="subtle" data-reference-reading role="status" hidden></span>';
+  const {choices}=BrowseState;
+  BrowseState.registerBookmark('reference',{
+    mode:choices(Object.keys(filterLabels)),
+    group_by:choices(Object.keys(groupLabels)),
+    provider:BrowseState.provider,
+    key:value=>typeof value==='string' && /^key:(?:missing|unrecognized|(?:[0-9]|1[01]):(?:major|minor))$/.test(value)?value:'',
+    sort:choices(['title','tonality','current_path','original_path','analysis_path','size']),
+    direction:choices(['asc','desc'])
+  },()=>{
+    const {mode,group_by,provider,key,sort,direction}=state;
+    return {mode,group_by:group_by===defaults.group_by?'':group_by,provider:provider===defaults.provider?'':provider,
+      key,sort:sort===defaults.sort?'':sort,direction:direction===defaults.direction?'':direction};
+  },filters=>{
+    Object.assign(state,defaults,filters);
+    restoredKey=Boolean(filters.key);
+  });
 
   function setReading(panel,active){
     if(active)panel.setAttribute('aria-busy','true');
@@ -287,10 +304,11 @@ window.FileReferences=(()=>{
     }
     if(current!==previousScope){
       state.offset=0;
-      state.key='';
+      if(!restoredKey)state.key='';
       panel.innerHTML=readingStatus;
       previousScope=current;
     }
+    restoredKey=false;
     const params=new URLSearchParams({source,...state,...DisplayPreferences.args()});
     const key=current+'?'+params.toString();
     if(reading?.key===key)return false;
@@ -305,6 +323,7 @@ window.FileReferences=(()=>{
         state.key=data.key;
         if(data.key_query)state.q='';
         render(panel,data,source);
+        BrowseState.commit('reference');
         const results=panel.querySelector('.native-table');
         ResultNavigation.commit(results,current);
         reveal?.(results,{reset:true,label:'File references'});

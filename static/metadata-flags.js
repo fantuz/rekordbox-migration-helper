@@ -1,6 +1,6 @@
 /* Captured metadata warnings; independent of live file availability. */
 window.MetadataFlags=(()=>{
-  const gaps={missing_artist:'Missing artist',missing_album:'Missing album',placeholder:'Placeholder tag or folder'};
+  const gaps={missing_artist:'Missing artist',missing_album:'Missing album',missing_genre:'Missing genre',missing_year:'Missing year',placeholder:'Placeholder tag or folder'};
   const labels={zero_duration:'Zero duration',zero_size:'Zero recorded size',...gaps};
   const tools={musicbrainz:'Review with MusicBrainz',onetagger:'Review with OneTagger'};
   const badge=key=>'<span class="metadata-flag metadata-flag-'+key+'">'+esc(I18n.t(labels[key]))+'</span>';

@@ -2,7 +2,9 @@
 from ui_navigation import select_collection, open_collection_picker
 from pathlib import Path
 import json
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
+import wave
 
 from analyzer import analyze_folder
 from test_discovery_history import native_fixture
@@ -11,12 +13,18 @@ from test_discovery_history import native_fixture
 def check_duplicate_advice_ui(browser, base, store):
     from playwright.sync_api import expect
 
+    media = TemporaryDirectory()
+    audio_paths = tuple(Path(media.name) / name for name in ('one.wav', 'two.wav'))
+    with wave.open(str(audio_paths[0]), 'wb') as audio:
+        audio.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+        audio.writeframes(b'\x00\x01' * 100)
+    audio_paths[1].write_bytes(audio_paths[0].read_bytes())
     tracks = []
     for key, title, paths, sizes, durations in (
         ('same', 'Identical paths', ('/Synthetic/same.mp3', '/Synthetic/same.mp3'), (100000, 100000), (180, 180)),
         ('normalized', 'Normalized paths', ('C:/Synthetic/name.mp3', 'file:///c:/Synthetic/name.mp3'),
          (100000, 100000), (180, 180)),
-        ('tags', 'Close duration', ('/Synthetic/first.mp3', '/Synthetic/second.mp3'), (100000, 100000), (180, 181)),
+        ('tags', 'Close duration', tuple(str(path) for path in audio_paths), (100000, 100000), (180, 181)),
         ('limited', 'Unknown duration', ('/Synthetic/third.mp3', '/Synthetic/fourth.mp3'), (None, None), (None, None)),
         ('conflict', 'Conflicting sizes', ('/Synthetic/changed.mp3', '/Synthetic/changed.mp3'),
          (100000, 101024), (180, 180)),
@@ -39,6 +47,9 @@ def check_duplicate_advice_ui(browser, base, store):
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
     page = context.new_page()
     facets = []
+    comparisons = []
+    pending = set()
+    released = False
 
     def request_args(url):
         parsed = urlsplit(url)
@@ -54,6 +65,23 @@ def check_duplicate_advice_ui(browser, base, store):
         return (response.ok and path == '/api/collection/duplicates' and args.get('source') == [source]
                 and all(args.get(key) == [value] for key, value in expected.items()))
 
+    def verify_bytes(route):
+        comparisons.append(route.request.post_data_json)
+        response = route.fetch()
+        assert response.ok, response.text()
+        pending.add(response.json()['job'])
+        route.fulfill(response=response)
+
+    def show_running_status(route):
+        identity = urlsplit(route.request.url).path.rsplit('/', 1)[-1]
+        if identity in pending and not released:
+            route.fulfill(json={'status': 'running', 'progress': 51,
+                                'message': 'Reading local audio for SHA-256 comparison'})
+            return
+        route.continue_()
+
+    page.route('**/api/collection/duplicates/*/verify-bytes?*', verify_bytes)
+    page.route('**/api/tasks/*', show_running_status)
     page.on('request', record_request)
     try:
         page.goto(base, wait_until='networkidle')
@@ -103,6 +131,28 @@ def check_duplicate_advice_ui(browser, base, store):
         expect(track.locator('.native-keeper-playlists li')).to_have_text('Synthetic set')
         expect(track.locator('dl div').filter(has_text='Saved file accessibility').locator('dd')).to_have_text('Not checked')
 
+        # Read only the invented files, preserve the group's original tier,
+        # and reopen detail to exercise persisted evidence rather than DOM state.
+        assert not comparisons
+        matching = rows.filter(has_text='Close duration')
+        matching.locator('[data-native-group]').click()
+        compare = review.locator('.native-audio-hash')
+        expect(compare).to_contain_text('Equal audio files can have different cues, ratings and playlists.')
+        expect(compare.locator('[data-native-byte-budget]')).to_have_value('256')
+        compare.locator('[data-native-byte-budget]').select_option('64')
+        compare.get_by_role('button',name='Compare audio bytes').click()
+        expect(compare.locator('progress')).to_have_attribute('value', '51')
+        expect(compare.locator('progress')).to_be_visible()
+        released = True
+        expect(compare.locator('[data-native-byte-status]')).to_contain_text('Byte-identical when checked')
+        expect(matching.locator('td.native-confidence [data-native-byte-badge]')).to_have_text('Byte-identical when checked')
+        expect(matching.locator('td.native-confidence')).to_contain_text('Tags and duration')
+        assert comparisons == [{'budget_mib': 64}]
+        rows.first.locator('[data-native-group]').click()
+        matching.locator('[data-native-group]').click()
+        expect(compare.locator('[data-native-byte-status]')).to_contain_text('Byte-identical when checked')
+        assert len(comparisons) == 1
+
         advanced = form.locator('.native-review-more')
         if not advanced.evaluate('node=>node.open'):
             advanced.locator('summary').click()
@@ -142,6 +192,7 @@ def check_duplicate_advice_ui(browser, base, store):
             expect(rows).to_have_count(0)
     finally:
         context.close()
+        media.cleanup()
 
 
 def check_duplicate_path_evidence(page, store):

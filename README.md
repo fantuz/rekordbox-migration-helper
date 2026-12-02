@@ -140,6 +140,9 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Review saved BPM versus captured XML/grid tempo, half/double-tempo candidates and saved keys in musical wheel order without changing audio or beatgrids. See [Migration readiness](docs/LIBRARY-LAB.md#migration-readiness).
 - Keep immutable metadata snapshots in a separate local SQLite store. Saved editions record a timezone-aware creation time, displayed with local date, time of day and zone in snapshot selectors; older date-only evidence stays date-only.
 - Compare snapshots using recorded identity evidence and inspect changes in tags and collection distributions.
+- Open **Library integrity check** in Library journeys to review backup, file reference, duplicate, metadata and export readiness evidence for the selected collection.
+- Bookmark supported Duplicate review and File references filters. Workbench keeps searches and local library details out of the link.
+- Run a bounded SHA-256 comparison of locally accessible audio in a saved duplicate group. Review cue and playlist evidence alongside the saved result.
 - Browse playlists, captured order, repeated entries and missing track metadata.
 - Compare playlist overlap and saved order, including tracks shared across several lists.
 - Explore tracks outside playlists, recurring across saved sessions, or absent from the captured history.

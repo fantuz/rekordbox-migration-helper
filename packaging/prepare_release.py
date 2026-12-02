@@ -24,7 +24,7 @@ def github_reader(repo):
 
 
 def validate_release_target(plan, ref, commit, read, default_branch="main"):
-    """Allow a fresh manual tag or an existing tag at a reviewed main commit."""
+    """Return whether the reviewed commit already has the requested release tag."""
     tag=quote(plan["tag"],safe="")
     try:
         read("releases/tags/"+tag)
@@ -36,9 +36,7 @@ def validate_release_target(plan, ref, commit, read, default_branch="main"):
     except urllib.error.HTTPError as error:
         if error.code!=404:raise
         if ref.startswith("refs/tags/"):raise ValueError("The triggering release tag no longer exists") from error
-        return
-    if not ref.startswith("refs/tags/"):
-        raise ValueError("This version tag already exists. Use its automatic tag build; manual releases never overwrite tags.")
+        return False
     seen=set()
     while target.get("type")=="tag":
         sha=target["sha"]
@@ -50,6 +48,7 @@ def validate_release_target(plan, ref, commit, read, default_branch="main"):
     comparison=read("compare/"+quote(commit,safe="")+"..."+quote(default_branch,safe=""))
     if comparison.get("merge_base_commit",{}).get("sha")!=commit or comparison.get("status") not in ("ahead","identical"):
         raise ValueError("Release tags must point to a commit already merged into the default branch")
+    return True
 
 
 def validate_expected_source(expected, commit):
@@ -78,7 +77,7 @@ def main():
     default_branch=os.environ.get("RELEASE_DEFAULT_BRANCH") or "main"
     plan=release_plan(os.environ.get("REQUESTED_RELEASE_VERSION",""),ref,default_branch)
     changelog_notes(plan["version"],changelog)
-    validate_release_target(plan,ref,os.environ["GITHUB_SHA"],github_reader(os.environ["GITHUB_REPOSITORY"]),default_branch)
+    tag_present = validate_release_target(plan,ref,os.environ["GITHUB_SHA"],github_reader(os.environ["GITHUB_REPOSITORY"]),default_branch)
     if args.assets:
         names=verify_assets(args.assets,plan["version"],os.environ["GITHUB_SHA"])
         installers = ()
@@ -94,6 +93,9 @@ def main():
                             installer_downloads=installers)
         (args.assets/"COMMIT-LOG.txt").write_text(full_commit_log(plan["version"],os.environ["GITHUB_SHA"],history),encoding="utf-8")
         (args.assets/"RELEASE-NOTES.md").write_text(notes,encoding="utf-8")
+        if output_path := os.environ.get("GITHUB_OUTPUT"):
+            with Path(output_path).open("a", encoding="utf-8") as output:
+                output.write("tag_present=" + str(tag_present).lower() + "\n")
         print("Verified", len(names), "archives and", len(installers), "installers from the release commit")
     else:
         plan['prerelease']='true' if release_is_preview(plan['version'],os.environ.get('REQUESTED_PRERELEASE')=='true') else 'false'

@@ -166,7 +166,7 @@ function renderPoll(entry) {
     progress(state?.progress,state?.message || I18n.t("Working"),entry.cancel,detail,state?.cancel_requested);
   }
 }
-async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=null}={}) {
+async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=null,onProgress=null}={}) {
   const url='/api/tasks/'+encodeURIComponent(job);
   const entry={owner,cloud,presented:false,state:null,cancel:()=>api(url+'/cancel',{method:'POST',body:'{}'})};
   if(!scoped){
@@ -189,6 +189,7 @@ async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=nul
       if (state.status==="error") throw Activity.failure(url,'GET','task',null,state.message);
       if (state.status==="cancelled") {const error=new Error(I18n.t('Operation cancelled. Completed reports and decisions are kept.'));error.name='OperationCancelled';throw error;}
       if (state.status==="complete") return state.result;
+      onProgress?.(state);
       if(!scoped)renderPoll(entry);
       else if(cancelButton && state.cancel_requested)cancelButton.disabled=true;
       await new Promise(resolve=>setTimeout(resolve,900));

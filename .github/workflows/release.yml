@@ -133,13 +133,18 @@ jobs:
       - name: Collect the five archives from native artifact layouts
         run: python3 packaging/collect_release_assets.py release-staging release-assets "$REQUESTED_RELEASE_VERSION"
       - name: Verify versions, commit, native runtime evidence and all checksums
+        id: verify
         run: python3 packaging/prepare_release.py --assets release-assets --installer-artifacts release-staging
       - name: Create the release with verified downloads
+        env:
+          TAG_PRESENT: ${{ steps.verify.outputs.tag_present }}
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" --method POST -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" --silent
-          fi
+          case "$TAG_PRESENT" in
+            false) gh api "repos/$GITHUB_REPOSITORY/git/refs" --method POST -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" --silent ;;
+            true) ;;
+            *) echo "Release tag validation did not finish" >&2; exit 1 ;;
+          esac
           args=(--draft --verify-tag --target "$GITHUB_SHA" --title "Library Workbench $REQUESTED_RELEASE_VERSION" --notes-file release-assets/RELEASE-NOTES.md)
           if [[ "$PRERELEASE_REQUESTED" == true ]]; then args+=(--prerelease); fi
           gh release create "$RELEASE_TAG" release-assets/Library-Workbench-*.zip release-assets/Library-Workbench-*.tar.gz release-assets/Library-Workbench-*-setup.exe release-assets/SHA256SUMS release-assets/COMMIT-LOG.txt "${args[@]}"

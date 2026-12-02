@@ -8,10 +8,12 @@ window.NativeCollection=(()=>{
     ['catalog_id','Same confirmed catalog track ID'],['filename_id','Same filename ID hint']
   ];
   const storedBasis=window.BrowseState?.value('native-review-basis');
-  const state={review:{offset:0,basis:bases.some(([key])=>key===storedBasis)?storedBasis:'path',q:'',sort:'count',direction:'desc',provider:'all',
-    criterion:'',confidence:'',review_status:'',flag:window.BrowseState?.value('native-zero-filter')||'',
-    exact_records:'',min_records:'',min_roots:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:''}};
-  let staleScope=null,facetRequest=null;
+  const reviewDefaults={offset:0,basis:'path',q:'',sort:'count',direction:'desc',provider:'all',
+    criterion:'',confidence:'',review_status:'',flag:'',exact_records:'',min_records:'',min_roots:'',
+    sizeChoice:'',size_delta_mode:'',size_delta_limit:''};
+  const state={review:{...reviewDefaults,basis:bases.some(([key])=>key===storedBasis)?storedBasis:'path',
+    flag:window.BrowseState?.value('native-zero-filter')||''}};
+  let staleScope=null,facetRequest=null,restoredBookmark=false,unlinkedSource='',byteTask=null;
   const sizeChoices={
     small_bytes:['Up to 4 KiB','within_bytes','4096'],
     small_percent:['Up to 1%','within_percent','1'],
@@ -56,6 +58,52 @@ window.NativeCollection=(()=>{
   function staleArgs(basis){
     return basis==='stale_path' && staleScope?.source===source()?staleScope.filters:{};
   }
+  const {choices,numeric}=BrowseState;
+  const byteLimit=numeric(0,true);
+  BrowseState.registerBookmark('review',{
+    basis:choices(bases.map(([key])=>key)),
+    provider:BrowseState.provider,
+    criterion:choices(Object.keys(recordedEvidenceMessages)),
+    confidence:choices(Object.keys(confidenceTiers)),
+    review_status:choices(Object.keys(labels)),
+    flag:value=>MetadataFlags.options().some(([key])=>key===value)?value:'',
+    min_records:numeric(2,true),
+    exact_records:choices(['2']),
+    min_roots:choices(['2','3']),
+    size_choice:choices(Object.keys(sizeChoices)),
+    size_limit:numeric(),
+    sort:choices(['title','count','root_count','confidence_tier','duration_spread','recorded_size_delta','review']),
+    direction:choices(['asc','desc']),
+    min:numeric(),
+    max:numeric()
+  },()=>{
+    if(!active() && !restoredBookmark)return null;
+    const {basis,provider,criterion,confidence,review_status,flag,min_records,exact_records,min_roots,
+      sizeChoice,size_delta_limit,sort,direction}=state.review;
+    const {min,max}=staleArgs(basis);
+    return {basis,provider:provider==='all'?'':provider,criterion,confidence,review_status,flag,
+      min_records,exact_records,min_roots,size_choice:sizeChoice,
+      size_limit:sizeChoice.startsWith('custom_')?size_delta_limit:'',
+      sort:sort==='count'?'':sort,direction:direction==='desc'?'':direction,
+      min:min==='0'?'':min,max};
+  },filters=>{
+    const {size_choice,size_limit,min,max,...values}=filters;
+    if(values.min_records && values.exact_records){
+      delete values.min_records;
+      delete values.exact_records;
+    }
+    const choice=sizeChoices[size_choice];
+    const limit=choice?.[2]??(choice?.[1]==='within_bytes'?byteLimit(size_limit):size_limit);
+    Object.assign(state.review,reviewDefaults,values);
+    if(choice && limit){
+      Object.assign(state.review,{sizeChoice:size_choice,size_delta_mode:choice[1],size_delta_limit:limit});
+    }
+    staleScope=null;
+    if(state.review.basis==='stale_path' && (min || max) && Number(min||0)<=Number(max||Infinity)){
+      staleScope={source:source(),filters:{min:min||'0',max:max||''}};
+    }
+    restoredBookmark=true;
+  });
   function openStalePaths({min='0',max='',provider='all',hide_metadata_sidecars}={}){
     const filters={min,max};
     if(hide_metadata_sidecars!=null)filters.hide_metadata_sidecars=hide_metadata_sidecars;
@@ -64,6 +112,10 @@ window.NativeCollection=(()=>{
       flag:'',exact_records:'',min_records:'',min_roots:'',sizeChoice:'',size_delta_mode:'',size_delta_limit:'',
       sort:'count',direction:'desc',offset:0});
     return update('review');
+  }
+  function openUnlinkedAnalysis(){
+    unlinkedSource=source();
+    BrowseState.open('review',{basis:'path'});
   }
   function setup(){
     const host=$('#view-review');
@@ -145,7 +197,33 @@ window.NativeCollection=(()=>{
   }
   function confidenceLabel(row){
     const tier=confidenceTiers[row.confidence_tier];
-    return tier?'<span class="native-confidence-label" title="'+esc(confidenceReason(row))+'">'+text(tier[0])+'</span>':'—';
+    const label=tier?'<span class="native-confidence-label" title="'+esc(confidenceReason(row))+'">'+text(tier[0])+'</span>':'—';
+    return label+byteBadge(row.content_hash);
+  }
+  function byteBadge(proof){
+    const identical=proof?.status==='identical';
+    const label=identical?I18n.t('Byte-identical when checked'):'';
+    return '<span data-native-byte-badge'+(identical?' class="native-confidence-label" title="'+
+      esc(label+' · '+snapshotMoment(proof.checked_at))+'"':' hidden')+'>'+esc(label)+'</span>';
+  }
+  function byteStatus(proof){
+    if(!proof)return '';
+    const label=proof.status==='identical'?'Byte-identical when checked':'The audio files differ in bytes.';
+    return I18n.t(label)+' · '+I18n.t('Read {bytes} on {date}.',{
+      bytes:bytes(proof.bytes_read),date:snapshotMoment(proof.checked_at)
+    });
+  }
+  function byteControls(result){
+    const options=result.content_hash_options;
+    if(!options)return result.content_hash?'<p class="subtle">'+esc(byteStatus(result.content_hash))+'</p>':'';
+    return '<section class="native-audio-hash"><p><strong>'+text('Audio byte comparison')+'</strong></p>'+
+      '<p class="subtle">'+text('Equal audio files can have different cues, ratings and playlists. Compare library records before removing any.')+'</p>'+
+      '<label>'+text('Read budget (MiB)')+' <select data-native-byte-budget>'+
+      options.budget_mib.map(value=>'<option value="'+esc(value)+'"'+(value===options.default_budget_mib?' selected':'')+'>'+num(value)+'</option>').join('')+
+      '</select></label> <button type="button" class="button secondary" data-native-byte-start>'+text('Compare audio bytes')+
+      '</button> <button type="button" class="button secondary" data-native-byte-cancel hidden>'+text('Cancel')+
+      '</button><progress data-native-byte-progress max="100" value="0" aria-label="'+text('Audio byte comparison progress')+
+      '" hidden></progress><p class="subtle" role="status" data-native-byte-status>'+esc(byteStatus(result.content_hash))+'</p></section>';
   }
   async function paintFacetCounts(select,presets,scope,sidecars,customRoots,reviewStatus){
     const key=JSON.stringify([scope,sidecars,customRoots]);
@@ -388,6 +466,12 @@ window.NativeCollection=(()=>{
     panel.dataset.loadedScope=scope;
     panel.innerHTML=reviewList(r,values,advancedOpen);
     bindUnlinkedAnalysis(panel,scope);
+    if(scope===unlinkedSource){
+      unlinkedSource='';
+      if(!panel.closest('.view').hidden)panel.querySelector('.native-unlinked-analysis').open=true;
+    }
+    restoredBookmark=false;
+    BrowseState.commit('review');
     const filters=panel.querySelector('.native-metadata-filters');
     panel.querySelector('.native-review-note').insertAdjacentHTML('beforeend','<p>'+text('Filter groups containing flagged records. Keep all siblings visible for comparison.')+'</p>');
     filters.querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async event=>{
@@ -489,14 +573,63 @@ window.NativeCollection=(()=>{
     reveal?.(results,{reset:true,label:'Duplicate review'});
     void refreshCounts();
   }
+  function bindByteComparison(host,root,id,groupQuery,initialProof){
+    const panel=host.querySelector('.native-audio-hash');
+    if(!panel)return;
+    const url='/api/collection/duplicates/'+encodeURIComponent(id)+'/verify-bytes?'+new URLSearchParams(groupQuery);
+    const start=panel.querySelector('[data-native-byte-start]'),budget=panel.querySelector('[data-native-byte-budget]');
+    const cancel=panel.querySelector('[data-native-byte-cancel]'),progress=panel.querySelector('[data-native-byte-progress]');
+    const status=panel.querySelector('[data-native-byte-status]');
+    let proof=initialProof;
+    function paint(task,result){
+      if(!panel.isConnected)return;
+      if(result){
+        proof=result;
+        const trigger=[...root.querySelectorAll('[data-native-group]')].find(button=>button.dataset.nativeGroup===id);
+        [host,trigger?.closest('tr')].filter(Boolean).forEach(container=>{
+          container.querySelectorAll('[data-native-byte-badge]').forEach(node=>node.outerHTML=byteBadge(result));
+        });
+      }
+      start.disabled=budget.disabled=!!task;
+      progress.hidden=!task;
+      progress.value=task?.state?.progress||0;
+      cancel.hidden=!task?.id;
+      cancel.disabled=Boolean(task?.state?.cancel_requested || task?.cancelling);
+      const message=task?.state?.message || 'Checking local audio files for comparison';
+      status.textContent=task?I18n.t(message):byteStatus(proof);
+    }
+    if(byteTask?.url===url){byteTask.paint=paint;paint(byteTask);}
+    cancel.onclick=wrap(async()=>{
+      const task=byteTask;
+      if(!task?.id || task.url!==url || cancel.disabled)return;
+      task.cancelling=true;task.paint(task);
+      try{await api('/api/tasks/'+encodeURIComponent(task.id)+'/cancel',{method:'POST',body:'{}'});}
+      catch(error){task.cancelling=false;task.paint(task);throw error;}
+    });
+    start.onclick=wrap(async()=>{
+      if(byteTask)throw new Error(I18n.t('An audio byte comparison is already running.'));
+      const task=byteTask={url,paint,id:null,state:null,cancelling:false};
+      task.paint(task);
+      let result;
+      try{
+        const request=await api(url,{method:'POST',feedback:false,body:JSON.stringify({budget_mib:Number(budget.value)})});
+        task.id=request.job;
+        task.paint(task);
+        result=await poll(task.id,null,Symbol(),{scoped:true,onProgress:state=>{task.state=state;task.paint(task);}});
+      }finally{
+        if(byteTask===task)byteTask=null;
+        task.paint(null,result);
+      }
+    });
+  }
   async function detail(id,offset=0,trigger=null){
     const scope=source(),revision=++revisions.review,basis=state.review.basis;
     const root=$('#view-review .native-review-workspace'),host=root.querySelector('.native-detail');
     host.innerHTML='<p>'+text('Loading')+'</p>';
     ReviewWorkspace.refresh(root,host);ReviewWorkspace.present(root,trigger);
     root.querySelectorAll('[data-native-group]').forEach(button=>button.setAttribute('aria-current',String(button.dataset.nativeGroup===id)));
-    const r=await api('/api/collection/duplicates/'+encodeURIComponent(id)+'?'+new URLSearchParams({source:scope,basis,offset,
-      ...DisplayPreferences.args(),...staleArgs(basis),provider:state.review.provider}));
+    const groupQuery={source:scope,basis,...DisplayPreferences.args(),...staleArgs(basis),provider:state.review.provider};
+    const r=await api('/api/collection/duplicates/'+encodeURIComponent(id)+'?'+new URLSearchParams({...groupQuery,offset}));
     if(scope!==source() || revision!==revisions.review)return;
     const hadFocus=host.contains(document.activeElement);
     const stale=basis==='stale_path',reference=r.entry_kind==='reference';
@@ -517,9 +650,10 @@ window.NativeCollection=(()=>{
     const recordedPath=(label,path)=>'<div class="native-record-path"><span>'+text(label)+'</span><code dir="auto">'+esc(path||'')+'</code></div>';
     host.innerHTML='<article class="wide-card"><p class="native-review-scope">'+text(scopeMessage)+'</p>'+
       (tier?'<p class="subtle native-detail-confidence"><strong>'+text('Confidence')+'</strong> · '+text(tier[0])+
-        ' · '+esc(confidenceReason(r))+'</p>':'')+
+        ' · '+esc(confidenceReason(r))+byteBadge(r.content_hash)+'</p>':'')+
       keeperSummary(r)+
       groupAnalysis(r)+
+      byteControls(r)+
       (groupRules?'<p class="subtle native-group-path-rules">'+groupRules+'</p>':'')+
       rootList(r.roots,'Recorded roots','native-recorded-roots')+
       rootList(stripped,'Prefixes removed for matching','native-stripped-roots')+
@@ -538,6 +672,7 @@ window.NativeCollection=(()=>{
           (t.original_path && t.path_rules?.includes('recorded_original')?recordedPath('Recorded original path',t.original_path):'')+
           (rules?'<p class="subtle native-track-path-rules">'+rules+'</p>':'')+'</article>';
       }).join('')+'</div>'+pager('detail',r)+actions+'</article>';
+    bindByteComparison(host,root,id,groupQuery,r.content_hash);
     host.querySelector('[data-native-prev]').onclick=wrap(()=>detail(id,Math.max(0,offset-50)));
     host.querySelector('[data-native-next]').onclick=wrap(()=>detail(id,offset+50));
     if(!readOnly)host.querySelector('.native-save').onclick=wrap(async()=>{
@@ -632,7 +767,7 @@ window.NativeCollection=(()=>{
     if(facetRequest?.sidecars!==DisplayPreferences.args().hide_metadata_sidecars)facetRequest=null;
     if(active()&&view==='review'){state.review.offset=0;void update(view);}
   });
-  return {active,source,update,openStalePaths};
+  return {active,source,update,openStalePaths,openUnlinkedAnalysis};
 })();
 
 window.Investigations=(()=>{
