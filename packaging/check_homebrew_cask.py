@@ -78,7 +78,9 @@ def check(cask_path=None, archive=None):
             if embedded_version != version:
                 raise ValueError("The installed Workbench version does not match the cask")
             executable = app / "Contents" / "MacOS" / "Library Workbench"
-            run("lipo", "-verify_arch", architecture, str(executable))
+            architectures = run("lipo", str(executable), "-archs", capture_output=True, text=True).stdout.split()
+            if architectures != [architecture]:
+                raise ValueError("The installed Workbench executable has the wrong architecture")
             run("codesign", "--verify", "--deep", "--strict", str(app))
             run(str(executable), "--smoke-test", cwd=appdir)
             print(f"Verified Homebrew installation of Workbench {version} on {architecture}")
