@@ -1,26 +1,21 @@
 """Build and smoke-test an architecture-specific, self-contained macOS app."""
-from hashlib import file_digest, sha256
+from hashlib import sha256
 import importlib.metadata
 import json
 import os
 from pathlib import Path
 import platform
-import re
 import subprocess
 import sys
 import tempfile
 from release_tools import build_version,archive_name
+from check_macos_launch import (
+    APP_NAME, BUNDLE_IDENTIFIER, BUNDLE_NAME, EXECUTABLE, IDENTITY_NAME, check_launch, digest, verify_bundle,
+)
 
 
 ROOT=Path(__file__).resolve().parents[1]
 VERSION=build_version()
-
-
-APP_NAME = "Library Workbench"
-BUNDLE_IDENTIFIER = "org.fantuz.rekordbox-migration-helper"
-BUNDLE_NAME = APP_NAME + ".app"
-EXECUTABLE = "Contents/MacOS/" + APP_NAME
-IDENTITY_NAME = "MACOS-BUNDLE-IDENTITY.json"
 
 
 def prepare_plist(app, version):
@@ -40,31 +35,6 @@ def prepare_plist(app, version):
         input=json.dumps(values).encode("utf-8"), check=True,
     )
     subprocess.run(["/usr/bin/plutil", "-lint", plist], check=True)
-
-
-def verify_bundle(app):
-    if not (app / "Contents/_CodeSignature/CodeResources").is_file():
-        raise RuntimeError("macOS bundle has no resource seal")
-    subprocess.run(
-        ["/usr/bin/codesign", "--verify", "--all-architectures", "--deep", "--strict", "--verbose=2", str(app)],
-        check=True,
-    )
-    display = subprocess.run(
-        ["/usr/bin/codesign", "--display", "--verbose=3", str(app)],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True,
-    )
-    lines = display.stdout.splitlines()
-    if "Signature=adhoc" not in lines or f"Identifier={BUNDLE_IDENTIFIER}" not in lines:
-        raise RuntimeError("Expected the Library Workbench ad-hoc bundle signature")
-    hashes = [line.removeprefix("CDHash=").lower() for line in lines if line.startswith("CDHash=")]
-    if len(hashes) != 1 or not re.fullmatch(r"[0-9a-f]{40}", hashes[0]):
-        raise RuntimeError("Unable to read the signed macOS executable CDHash")
-    return hashes[0]
-
-
-def digest(path):
-    with path.open("rb") as stream:
-        return file_digest(stream, "sha256").hexdigest()
 
 
 def seal_bundle(app, architecture, manifest):
@@ -106,15 +76,9 @@ def package_bundle(app, destination, identity):
         subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), str(extracted)], check=True)
         unpacked_app = extracted / BUNDLE_NAME
         packaged_identity = json.loads((extracted / IDENTITY_NAME).read_text(encoding="utf-8"))
-        if (packaged_identity != identity or verify_bundle(unpacked_app) != identity["cdhash"]
-                or digest(unpacked_app / EXECUTABLE) != identity["executable_sha256"]):
+        if packaged_identity != identity:
             raise RuntimeError("Extracted macOS bundle does not match its signed identity")
-
-        env = os.environ.copy()
-        for key in ("PYTHONPATH", "PYTHONHOME", "DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH"):
-            env.pop(key, None)
-        env.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", LIBRARY_WORKBENCH_NO_BROWSER="1")
-        subprocess.run([str(unpacked_app / EXECUTABLE), "--smoke-test"], cwd=extracted, env=env, check=True)
+        check_launch(unpacked_app, staging / "launch", identity["version"], identity=identity)
         checksum = digest(archive)
         archive.replace(destination)
     destination.with_suffix(".sha256").write_text(checksum + "  " + destination.name + "\n", encoding="utf-8")
@@ -132,6 +96,7 @@ def main():
              "--name",APP_NAME,"--distpath",str(dist),"--workpath",str(build/"work"),
              "--specpath",str(build),"--target-architecture",architecture,
              "--osx-bundle-identifier",BUNDLE_IDENTIFIER,
+             "--runtime-hook",str(ROOT/"packaging/macos_runtime_hook.py"),
              "--add-data",str(ROOT/"static")+":static","--add-data",str(ROOT/'docs')+':docs',"--collect-all","markdown_it","--collect-all","pyrekordbox",
              "--collect-all","sqlcipher3","--copy-metadata","sqlcipher3-wheels",
              "--hidden-import","sqlcipher3.dbapi2","--collect-all","tinytag","--collect-all","keyring",str(ROOT/"desktop_launcher.py")]
@@ -142,6 +107,8 @@ def main():
     app=dist/BUNDLE_NAME
     validation=build/"MACOS-VALIDATION.json"
     subprocess.run([sys.executable,str(ROOT/"packaging/smoke_desktop.py"),"--macos-app",str(app),"--report",str(validation)],cwd=ROOT,check=True)
+    # Reject runtime changes to the initial seal before writing final release metadata.
+    verify_bundle(app)
     manifest={"application":"Library Workbench","version":VERSION,"platform":"macos-"+architecture,
               "python":platform.python_version(),"macos_build":platform.mac_ver()[0],"macos_runtime_test":"passed",
               "signing":"ad-hoc; not Apple Developer ID signed or notarized","rekordbox_restore":"not exercised",

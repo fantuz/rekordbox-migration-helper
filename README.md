@@ -288,7 +288,7 @@ On Windows x64, choose **Windows x64 installer** from the release downloads when
 
 **Windows first launch:** Setup and the portable launcher are currently unsigned. If Microsoft Defender SmartScreen shows **Windows protected your PC**, and you downloaded this copy from this project’s [GitHub Releases](https://github.com/fantuz/rekordbox-migration-helper/releases), click **More info**, check that the file is the versioned Workbench setup or **Library Workbench.exe**, then choose whether to continue. **Unknown publisher** is expected for the unsigned build. If your organization prevents this option, follow its software approval process. You do not need to disable SmartScreen.
 
-Mac users choose the Apple Silicon (`arm64`) or Intel (`x86_64`) archive, extract it and open **Library Workbench.app**. Mac applications are ad-hoc signed, not Developer ID signed or notarized; macOS may restrict opening them. Source checkout remains available for developers.
+Mac users choose the Apple Silicon (`arm64`) or Intel (`x86_64`) archive. The [macOS first-launch guide](docs/MACOS-FIRST-LAUNCH.md) explains how to verify your download, open **Library Workbench.app** and diagnose macOS alerts. Source checkout remains available for developers.
 
 ## Prepare your ZIP and XML
 

@@ -94,6 +94,31 @@ def smoke_test():
     print(json.dumps({"status":"passed","python":sys.version.split()[0],"sqlcipher":"encrypted read/write passed","lxml":lxml.etree.LXML_VERSION,'tls_roots':tls_roots}))
 
 
+def workspace_directory(value):
+    directory = Path(value).expanduser().resolve()
+    if sys.platform != "darwin" or not getattr(sys, "frozen", False):
+        return directory
+
+    executable_dir = Path(sys.executable).resolve().parent
+    contents = executable_dir.parent
+    bundle = contents.parent
+    if (executable_dir.name.casefold(), contents.name.casefold(), bundle.suffix.casefold()) != ("macos", "contents", ".app"):
+        return directory
+    if len(directory.parts) < len(bundle.parts):
+        return directory
+    ancestor = Path(*directory.parts[:len(bundle.parts)])
+    inside = ancestor == bundle
+    if not inside:
+        try:
+            # resolve() can retain a case alias on case-insensitive APFS.
+            inside = ancestor.samefile(bundle)
+        except OSError:
+            pass
+    if inside:
+        raise SystemExit("Choose a Library Workbench workspace outside the signed macOS application bundle.")
+    return directory
+
+
 def main():
     configure_packaged_certificates()
     parser=argparse.ArgumentParser(description="Library Workbench desktop application")
@@ -105,7 +130,7 @@ def main():
         smoke_test()
         return
     default=default_data_directory(Path(__file__).parent)
-    data=Path(os.environ.get("LIBRARY_WORKBENCH_DATA_DIR",default)).expanduser().resolve()
+    data=workspace_directory(os.environ.get("LIBRARY_WORKBENCH_DATA_DIR",default))
     data.mkdir(parents=True,exist_ok=True)
     os.environ["LIBRARY_WORKBENCH_DATA_DIR"]=str(data)
     file_lock=acquire_lock(data/"desktop.lock")
