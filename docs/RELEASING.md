@@ -23,7 +23,7 @@ The README download buttons always open the latest stable release's **Downloads*
 
 ## macOS bundle and Homebrew
 
-The native build checks the app, writes the final bundle resources, then seals the app with an ad-hoc signature. GitHub verifies the extracted bundle and opens the app through macOS Launch Services. It checks that Workbench serves its local page, stops it, then verifies the seal again. Each native job also installs and smoke-tests its exact built ZIP through Homebrew in a temporary app directory. Each ZIP includes `MACOS-BUNDLE-IDENTITY.json` alongside the app. The release combines the CDHash and SHA-256 of each signed executable, the archive hash, and the macOS build version in `MACOS-CODE-SIGNATURES.json`.
+The native build checks the app, writes the final bundle resources, then seals the app with an ad-hoc signature. GitHub verifies the extracted bundle and opens the app through macOS Launch Services. It checks that Workbench serves its local page, stops it, then verifies the seal again. Each native job also installs its exact built ZIP through Homebrew in a temporary app directory. It starts the installed executable, checks its external workspace and local page, stops it cleanly, and checks the seal again. macOS applies its own first-launch policy when Finder opens a downloaded app. Each ZIP includes `MACOS-BUNDLE-IDENTITY.json` alongside the app. The release combines the CDHash and SHA-256 of each signed executable, the archive hash, and the macOS build version in `MACOS-CODE-SIGNATURES.json`.
 
 macOS may still ask users to approve the app after a browser download. For Finder installation, checksum verification and macOS alerts, see the [macOS first-launch guide](MACOS-FIRST-LAUNCH.md).
 

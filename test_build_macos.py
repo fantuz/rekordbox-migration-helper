@@ -122,7 +122,8 @@ class MacBundleTests(unittest.TestCase):
             self.assertTrue(path.parent.name == "extracted")
             return self.cdhash
 
-        def launch(app, scratch, version):
+        def launch(app, scratch, version, *, launch_services):
+            self.assertTrue(launch_services)
             operations.append("launch")
             self.assertEqual(version, identity["version"])
             self.assertFalse(scratch.is_relative_to(app))
@@ -164,8 +165,13 @@ class MacBundleTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
         self.assertFalse(self.destination.with_suffix(".sha256").exists())
 
-    def test_launchservices_uses_an_external_workspace_and_authenticated_stop(self):
-        scratch = self.root / "launch"
+    def test_launch_modes_use_an_external_workspace_and_authenticated_stop(self):
+        for launch_services in (True, False):
+            with self.subTest(launch_services=launch_services):
+                self.check_full_startup(launch_services)
+
+    def check_full_startup(self, launch_services):
+        scratch = self.root / ("open" if launch_services else "direct")
         data = scratch / "workspace"
         marker = data / "instance.json"
         requests = []
@@ -179,10 +185,13 @@ class MacBundleTests(unittest.TestCase):
                 return 0
 
         def open_app(args, **options):
-            self.assertEqual(args[:4], ("/usr/bin/open", "-n", "-g", "-W"))
-            self.assertEqual(args[-5:], (str(self.app), "--args", "--no-browser", "--port", "0"))
-            self.assertIn("LIBRARY_WORKBENCH_DATA_DIR=" + str(data), args)
-            self.assertEqual(args[-4:], ("--args", "--no-browser", "--port", "0"))
+            if launch_services:
+                self.assertEqual(args[:4], ("/usr/bin/open", "-n", "-g", "-W"))
+                self.assertEqual(args[-5:], (str(self.app), "--args", "--no-browser", "--port", "0"))
+                self.assertIn("LIBRARY_WORKBENCH_DATA_DIR=" + str(data), args)
+            else:
+                self.assertEqual(args, (str(self.app / build_macos.EXECUTABLE), "--no-browser", "--port", "0"))
+            self.assertEqual(options["env"]["LIBRARY_WORKBENCH_DATA_DIR"], str(data))
             self.assertEqual(options["cwd"], scratch)
             data.mkdir()
             marker.write_text(json.dumps({"url": base, "pid": 1234}), encoding="utf-8")
@@ -209,7 +218,7 @@ class MacBundleTests(unittest.TestCase):
         with patch.object(check_macos_launch.subprocess, "Popen", side_effect=open_app), patch.object(
             check_macos_launch, "_loopback_request", side_effect=request
         ):
-            check_macos_launch._run_launch(self.app, scratch, self.manifest["version"])
+            check_macos_launch._run_launch(self.app, scratch, self.manifest["version"], launch_services=launch_services)
         self.assertEqual(requests, ["/api/status", "/", "/api/workspace", "/api/journeys", "/api/desktop/stop"])
 
 

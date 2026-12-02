@@ -1,4 +1,4 @@
-"""Verify the signed macOS bundle through a real LaunchServices startup."""
+"""Exercise macOS startup and reverify the signed bundle after shutdown."""
 from hashlib import file_digest
 import json
 import os
@@ -65,7 +65,7 @@ def _startup(process, marker, opener):
         except (OSError, ValueError, KeyError, TypeError):
             pass
         time.sleep(0.2)
-    raise RuntimeError("Installed Workbench did not start through LaunchServices")
+    raise RuntimeError("Workbench did not become ready before the launcher deadline")
 
 
 def _stop_failed_launch(process, marker):
@@ -85,32 +85,35 @@ def _stop_failed_launch(process, marker):
     process.wait(timeout=5)
 
 
-def _run_launch(app, scratch, version):
+def _run_launch(app, scratch, version, *, launch_services=True):
     scratch.mkdir(parents=True)
     data = scratch / "workspace"
     marker = data / "instance.json"
     output = scratch / "launch.stdout.log"
     errors = scratch / "launch.stderr.log"
     launcher = scratch / "open.log"
-    output.touch()
-    errors.touch()
     env = os.environ.copy()
     for key in ("PYTHONPATH", "PYTHONHOME", "DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH"):
         env.pop(key, None)
-    env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
-    args = (
-        "/usr/bin/open", "-n", "-g", "-W",
-        "--env", "LIBRARY_WORKBENCH_DATA_DIR=" + str(data),
-        "--stdout", str(output), "--stderr", str(errors),
-        str(app), "--args", "--no-browser", "--port", "0",
-    )
+    env.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", LIBRARY_WORKBENCH_DATA_DIR=str(data))
+    startup_args = ("--no-browser", "--port", "0")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with launcher.open("wb") as log:
-        process = subprocess.Popen(args, env=env, cwd=scratch, stdout=log, stderr=subprocess.STDOUT)
+    with launcher.open("wb") as log, output.open("wb") as stdout, errors.open("wb") as stderr:
+        if launch_services:
+            args = (
+                "/usr/bin/open", "-n", "-g", "-W",
+                "--env", "LIBRARY_WORKBENCH_DATA_DIR=" + str(data),
+                "--stdout", str(output), "--stderr", str(errors),
+                str(app), "--args", *startup_args,
+            )
+            process = subprocess.Popen(args, env=env, cwd=scratch, stdout=log, stderr=subprocess.STDOUT)
+        else:
+            args = (str(app / EXECUTABLE), *startup_args)
+            process = subprocess.Popen(args, env=env, cwd=scratch, stdout=stdout, stderr=stderr)
     try:
         base, status = _startup(process, marker, opener)
         if status.get("version") != version or status.get("desktop") is not True or not status.get("token"):
-            raise RuntimeError("LaunchServices started an unexpected Workbench runtime")
+            raise RuntimeError("The launcher started an unexpected Workbench runtime")
         if b"Library Workbench" not in _loopback_request(opener, base, "/"):
             raise RuntimeError("The installed application did not serve its interface")
         workspace = json.loads(_loopback_request(opener, base, "/api/workspace"))
@@ -128,11 +131,12 @@ def _run_launch(app, scratch, version):
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
         _stop_failed_launch(process, marker)
         details = "\n".join(path.name + ":\n" + path.read_text(encoding="utf-8", errors="replace")[-2000:]
-                            for path in (launcher, output, errors))
-        raise RuntimeError("macOS installed startup validation failed: " + str(error) + "\n" + details) from error
+                            for path in (launcher, output, errors, data / "application.log") if path.is_file())
+        mode = "Launch Services" if launch_services else "direct executable"
+        raise RuntimeError(f"macOS startup via {mode} failed: {error}\n{details}") from error
 
 
-def check_launch(app, scratch, version, *, identity=None):
+def check_launch(app, scratch, version, *, identity=None, launch_services=True):
     """Verify the installed/extracted app's identity before and after a normal launch."""
     app = app.resolve(strict=True)
     scratch = scratch.resolve()
@@ -144,9 +148,10 @@ def check_launch(app, scratch, version, *, identity=None):
             or (identity.get("cdhash"), identity.get("executable_sha256")) != before):
         raise RuntimeError("macOS bundle does not match its published signed identity")
     try:
-        _run_launch(app, scratch, version)
+        _run_launch(app, scratch, version, launch_services=launch_services)
     finally:
         after = verify_bundle(app), digest(app / EXECUTABLE)
         if after != before:
             raise RuntimeError("The signed macOS executable changed during normal startup")
-    print(f"LaunchServices startup and post-exit seal verified for {app.name} {version} (CDHash {after[0]})")
+    mode = "Launch Services" if launch_services else "direct executable"
+    print(f"Startup via {mode} and post-exit seal verified for {app.name} {version} (CDHash {after[0]})")

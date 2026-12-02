@@ -87,7 +87,14 @@ def check(cask_path=None, archive=None):
                     identity = json.loads(package_zip.read(IDENTITY_NAME))
                 if identity.get("architecture") != architecture:
                     raise ValueError("The archived Workbench identity has the wrong architecture")
-            check_launch(app, scratch / "launch", version, identity=identity)
+            quarantine = subprocess.run(
+                ["/usr/bin/xattr", "-p", "com.apple.quarantine", str(app)],
+                capture_output=True, check=False, timeout=10,
+            )
+            print("Homebrew app quarantine attribute: " + ("present" if quarantine.returncode == 0 else "not reported"))
+            # Finder approval is an OS policy decision for this ad-hoc cask.
+            # Exercise normal startup and shutdown without changing that policy.
+            check_launch(app, scratch / "launch", version, identity=identity, launch_services=False)
             print(f"Verified Homebrew installation of Workbench {version} on {architecture}")
         finally:
             if installed.exists():
