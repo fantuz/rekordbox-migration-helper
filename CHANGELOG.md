@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify the seal of the extracted macOS app and the Homebrew-installed app after a normal launch and shutdown. Keep Python bytecode and workspace writes outside the signed bundle.
+- Add macOS first-launch guidance for checking downloaded archives and reporting signature failures.
+
 ## 1.3.17 — 2026-12-02
 
 - Start from the Library integrity check in Library journeys. Review saved evidence and open each check in its matching view.

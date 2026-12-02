@@ -1,6 +1,5 @@
 """Exercise the Homebrew cask against a release on a native macOS CI runner."""
 import argparse
-from hashlib import file_digest
 import json
 import os
 from pathlib import Path
@@ -10,7 +9,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
+from zipfile import ZipFile
 
+from check_macos_launch import BUNDLE_NAME, EXECUTABLE, IDENTITY_NAME, check_launch, digest
 from homebrew_cask import CASK_NAME, RELEASE_URL, cask_text
 from release_tools import ROOT, archive_name, build_version, normalized_version
 
@@ -30,11 +31,10 @@ def check(cask_path=None, archive=None):
         archive = archive or ROOT / "releases" / name
         if archive.name != name or not archive.is_file():
             raise ValueError("Choose the Workbench ZIP for this build and runner architecture")
-        with archive.open("rb") as stream:
-            digest = file_digest(stream, "sha256").hexdigest()
-        if archive.with_suffix(".sha256").read_text(encoding="utf-8").strip() != digest + "  " + name:
+        checksum = digest(archive)
+        if archive.with_suffix(".sha256").read_text(encoding="utf-8").strip() != checksum + "  " + name:
             raise ValueError("The built Workbench ZIP checksum does not match")
-        cask = cask_text(version, f'sha256 "{digest}"', archive.resolve().as_uri())
+        cask = cask_text(version, f'sha256 "{checksum}"', archive.resolve().as_uri())
     else:
         cask = cask_path.read_text(encoding="utf-8")
         match = VERSION_LINE.search(cask)
@@ -73,16 +73,21 @@ def check(cask_path=None, archive=None):
         run("brew", "tap", tap, tap_repo.as_uri())
         try:
             run("brew", "install", "--cask", "--appdir=" + str(appdir), package)
-            app = appdir / "Library Workbench.app"
+            app = appdir / BUNDLE_NAME
             embedded_version = (app / "Contents" / "Resources" / "VERSION").read_text(encoding="utf-8").strip()
             if embedded_version != version:
                 raise ValueError("The installed Workbench version does not match the cask")
-            executable = app / "Contents" / "MacOS" / "Library Workbench"
+            executable = app / EXECUTABLE
             architectures = run("lipo", str(executable), "-archs", capture_output=True, text=True).stdout.split()
             if architectures != [architecture]:
                 raise ValueError("The installed Workbench executable has the wrong architecture")
-            run("codesign", "--verify", "--deep", "--strict", str(app))
-            run(str(executable), "--smoke-test", cwd=appdir)
+            identity = None
+            if archive is not None:
+                with ZipFile(archive) as package_zip:
+                    identity = json.loads(package_zip.read(IDENTITY_NAME))
+                if identity.get("architecture") != architecture:
+                    raise ValueError("The archived Workbench identity has the wrong architecture")
+            check_launch(app, scratch / "launch", version, identity=identity)
             print(f"Verified Homebrew installation of Workbench {version} on {architecture}")
         finally:
             if installed.exists():

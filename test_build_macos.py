@@ -2,7 +2,6 @@
 
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +12,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "packaging"))
 import build_macos
+import check_macos_launch
 
 
 class MacBundleTests(unittest.TestCase):
@@ -93,9 +93,10 @@ class MacBundleTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, message):
                     build_macos.verify_bundle(self.app)
 
-    def run_archive_fixture(self, *, corrupt=False):
+    def run_archive_fixture(self, *, corrupt=False, changes_on_launch=False):
         operations = []
-        identity = {"cdhash": self.cdhash, "executable_sha256": build_macos.digest(self.executable)}
+        identity = {"cdhash": self.cdhash, "executable_sha256": build_macos.digest(self.executable),
+                    "bundle_identifier": build_macos.BUNDLE_IDENTIFIER, "version": self.manifest["version"]}
 
         def run(args, **kwargs):
             self.assertTrue(kwargs["check"])
@@ -113,12 +114,6 @@ class MacBundleTests(unittest.TestCase):
                         archive.extractall(output)  # Contains only the synthetic siblings created above.
                     if corrupt:
                         (output / build_macos.BUNDLE_NAME / build_macos.EXECUTABLE).write_bytes(b"changed")
-            else:
-                operations.append(args[1])
-                self.assertEqual(args[1], "--smoke-test")
-                self.assertEqual(Path(args[0]).read_bytes(), self.executable.read_bytes())
-                self.assertNotIn("PYTHONPATH", kwargs["env"])
-                self.assertFalse(self.destination.exists())
             return subprocess.CompletedProcess(args, 0)
 
         def verify(path):
@@ -127,12 +122,24 @@ class MacBundleTests(unittest.TestCase):
             self.assertTrue(path.parent.name == "extracted")
             return self.cdhash
 
+        def launch(app, scratch, version):
+            operations.append("launch")
+            self.assertEqual(version, identity["version"])
+            self.assertFalse(scratch.is_relative_to(app))
+            self.assertEqual((app / build_macos.EXECUTABLE).read_bytes(), self.executable.read_bytes())
+            self.assertFalse(self.destination.exists())
+            if changes_on_launch:
+                (app / build_macos.EXECUTABLE).write_bytes(b"changed after startup")
+
         (self.app / "Contents/Info.plist").touch()
         with patch.object(build_macos.subprocess, "run", side_effect=run), patch.object(
-            build_macos, "verify_bundle", side_effect=verify
-        ), patch.dict(os.environ, {"PYTHONPATH": "outside"}):
+            check_macos_launch, "verify_bundle", side_effect=verify
+        ), patch.object(check_macos_launch, "_run_launch", side_effect=launch):
             if corrupt:
                 with self.assertRaisesRegex(RuntimeError, "signed identity"):
+                    build_macos.package_bundle(self.app, self.destination, identity)
+            elif changes_on_launch:
+                with self.assertRaisesRegex(RuntimeError, "changed during normal startup"):
                     build_macos.package_bundle(self.app, self.destination, identity)
             else:
                 build_macos.package_bundle(self.app, self.destination, identity)
@@ -140,7 +147,7 @@ class MacBundleTests(unittest.TestCase):
         return operations
 
     def test_archive_is_verified_and_runs_extracted_launcher_before_publication(self):
-        self.assertEqual(self.run_archive_fixture(), ["-c", "-x", "verify", "--smoke-test"])
+        self.assertEqual(self.run_archive_fixture(), ["-c", "-x", "verify", "launch", "verify"])
         with ZipFile(self.destination) as archive:
             self.assertIn(build_macos.IDENTITY_NAME, archive.namelist())
             self.assertIn(build_macos.BUNDLE_NAME + "/" + build_macos.EXECUTABLE, archive.namelist())
@@ -151,6 +158,59 @@ class MacBundleTests(unittest.TestCase):
         self.assertEqual(self.run_archive_fixture(corrupt=True), ["-c", "-x", "verify"])
         self.assertFalse(self.destination.exists())
         self.assertFalse(self.destination.with_suffix(".sha256").exists())
+
+    def test_runtime_mutation_blocks_publication_even_if_cdhash_matches(self):
+        self.assertEqual(self.run_archive_fixture(changes_on_launch=True), ["-c", "-x", "verify", "launch", "verify"])
+        self.assertFalse(self.destination.exists())
+        self.assertFalse(self.destination.with_suffix(".sha256").exists())
+
+    def test_launchservices_uses_an_external_workspace_and_authenticated_stop(self):
+        scratch = self.root / "launch"
+        data = scratch / "workspace"
+        marker = data / "instance.json"
+        requests = []
+        base = "http://127.0.0.1:49321"
+
+        class Process:
+            def poll(self):
+                return None
+
+            def wait(self, timeout):
+                return 0
+
+        def open_app(args, **options):
+            self.assertEqual(args[:4], ("/usr/bin/open", "-n", "-g", "-W"))
+            self.assertEqual(args[-5:], (str(self.app), "--args", "--no-browser", "--port", "0"))
+            self.assertIn("LIBRARY_WORKBENCH_DATA_DIR=" + str(data), args)
+            self.assertEqual(args[-4:], ("--args", "--no-browser", "--port", "0"))
+            self.assertEqual(options["cwd"], scratch)
+            data.mkdir()
+            marker.write_text(json.dumps({"url": base, "pid": 1234}), encoding="utf-8")
+            return Process()
+
+        def request(_opener, url, path, token=None):
+            self.assertEqual(url, base)
+            requests.append(path)
+            if path == "/api/status":
+                return json.dumps({"app_id": "library-workbench", "version": self.manifest["version"],
+                                   "desktop": True, "token": "synthetic-token"}).encode()
+            if path == "/":
+                return b"<title>Library Workbench</title>"
+            if path == "/api/workspace":
+                return json.dumps({"root": str(data.resolve())}).encode()
+            if path == "/api/journeys":
+                (data / "workbench-sidecar.sqlite3").touch()
+            if path == "/api/desktop/stop":
+                self.assertEqual(token, "synthetic-token")
+                marker.unlink()
+                (data / "cleanup-last.json").write_text('{"phase":"complete"}', encoding="utf-8")
+            return b"{}"
+
+        with patch.object(check_macos_launch.subprocess, "Popen", side_effect=open_app), patch.object(
+            check_macos_launch, "_loopback_request", side_effect=request
+        ):
+            check_macos_launch._run_launch(self.app, scratch, self.manifest["version"])
+        self.assertEqual(requests, ["/api/status", "/", "/api/workspace", "/api/journeys", "/api/desktop/stop"])
 
 
 if __name__ == "__main__":
