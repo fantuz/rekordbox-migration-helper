@@ -1,5 +1,6 @@
 """Validate a manual/tag release and its tested artifacts before publication."""
 import argparse
+from hashlib import file_digest
 import json
 import os
 import re
@@ -9,7 +10,7 @@ import urllib.request
 from urllib.parse import quote
 
 from release_tools import (
-    ROOT, changelog_notes, commit_history, full_commit_log,
+    MACOS_SIGNATURES_FILE, ROOT, changelog_notes, commit_history, full_commit_log,
     release_is_preview, release_notes, release_plan, verify_assets,
 )
 
@@ -84,13 +85,22 @@ def main():
         if args.installer_artifacts is not None:
             from installer_artifacts import verify_and_collect
             installers = verify_and_collect(args.installer_artifacts, args.assets, plan["version"], os.environ["GITHUB_SHA"])
+        from homebrew_cask import write_cask
+        checksums = args.assets / "SHA256SUMS"
+        cask = args.assets / "library-workbench.rb"
+        write_cask(plan["version"], checksums, cask)
+        with checksums.open("a", encoding="utf-8") as output:
+            for metadata in (args.assets / MACOS_SIGNATURES_FILE, cask):
+                with metadata.open("rb") as source:
+                    digest = file_digest(source, "sha256").hexdigest()
+                output.write(digest + "  " + metadata.name + "\n")
         history=commit_history(os.environ["GITHUB_SHA"])
         try:previous_tag=github_reader(os.environ["GITHUB_REPOSITORY"])("releases/latest")["tag_name"]
         except urllib.error.HTTPError as error:
             if error.code!=404:raise
             previous_tag=None
         notes=release_notes(plan["version"],os.environ["GITHUB_SHA"],changelog,history,previous_tag,
-                            installer_downloads=installers)
+                            installer_downloads=installers, macos_release_metadata=True)
         (args.assets/"COMMIT-LOG.txt").write_text(full_commit_log(plan["version"],os.environ["GITHUB_SHA"],history),encoding="utf-8")
         (args.assets/"RELEASE-NOTES.md").write_text(notes,encoding="utf-8")
         if output_path := os.environ.get("GITHUB_OUTPUT"):

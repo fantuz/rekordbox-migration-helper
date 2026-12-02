@@ -147,7 +147,7 @@ jobs:
           esac
           args=(--draft --verify-tag --target "$GITHUB_SHA" --title "Library Workbench $REQUESTED_RELEASE_VERSION" --notes-file release-assets/RELEASE-NOTES.md)
           if [[ "$PRERELEASE_REQUESTED" == true ]]; then args+=(--prerelease); fi
-          gh release create "$RELEASE_TAG" release-assets/Library-Workbench-*.zip release-assets/Library-Workbench-*.tar.gz release-assets/Library-Workbench-*-setup.exe release-assets/SHA256SUMS release-assets/COMMIT-LOG.txt "${args[@]}"
+          gh release create "$RELEASE_TAG" release-assets/Library-Workbench-*.zip release-assets/Library-Workbench-*.tar.gz release-assets/Library-Workbench-*-setup.exe release-assets/SHA256SUMS release-assets/COMMIT-LOG.txt release-assets/MACOS-CODE-SIGNATURES.json release-assets/library-workbench.rb "${args[@]}"
           if [[ "$PUBLISH_REQUESTED" == true ]]; then
             publish_args=(--draft=false)
             if [[ "$PRERELEASE_REQUESTED" != true ]]; then publish_args+=(--latest); fi

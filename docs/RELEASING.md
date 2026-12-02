@@ -4,7 +4,7 @@
 
 Every pull request and push to `main` runs source tests and exercises the portable applications on Linux, Windows, Mac Intel and Mac Apple Silicon. Open the run under **Actions → Check and package** and scroll to **Artifacts**, or follow the download link in the final check summary.
 
-Platforms run independently. On macOS, each architecture uses one runner for the native build, packaged startup, source suite and source startup check. The source diagnostics and validated portable app remain separate downloads. Each browser worker installs Playwright once and runs the language suite alongside its connector and workflow checks, with separate logs in the language validation artifact. The final required check verifies the five archives and Windows installer after every source, browser and native package check passes. Current Mac runners are macOS 15 for Intel and macOS 26 for Apple Silicon. Build manifests record the tested runner versions.
+Platforms run independently. On macOS, each architecture uses one runner for the native build, packaged startup, source suite and source startup check. The source diagnostics and validated portable app remain separate downloads. Each browser worker installs Playwright once and runs the language suite alongside its connector and workflow checks, with separate logs in the language validation artifact. The final required check verifies the five archives and Windows installer after every source, browser and native package check passes. The primary native Mac runners use macOS 15 for Apple Silicon and Intel. The second attempt uses macOS 26 for Apple Silicon. Each job logs the actual OS and architecture, and the package records the tested OS.
 
 | Download | Artifact |
 | --- | --- |
@@ -21,6 +21,19 @@ Archive filenames contain the version and architecture without a `-preview` suff
 
 The README download buttons always open the latest stable release's **Downloads** table. That table is generated for each release with links to its versioned downloads, so no README version edit is needed. Existing published releases keep their original names.
 
+## macOS bundle and Homebrew
+
+The native build checks the app, writes the final bundle resources, then seals the app with an ad-hoc signature. GitHub extracts the resulting ZIP, checks that the app still passes strict signature verification, and launches the extracted executable in a temporary workspace. Each native job also installs and smoke-tests its exact built ZIP through Homebrew in a temporary app directory. Each ZIP includes `MACOS-BUNDLE-IDENTITY.json` alongside the app. The release combines the CDHash and SHA-256 of each signed executable, the archive hash, and the macOS build version in `MACOS-CODE-SIGNATURES.json`.
+
+The repository also serves as a Homebrew tap. Use the fully qualified cask name.
+
+```bash
+brew tap fantuz/library-workbench https://github.com/fantuz/rekordbox-migration-helper.git
+brew install --cask fantuz/library-workbench/library-workbench
+```
+
+Homebrew selects the Apple Silicon or Intel archive and verifies its pinned SHA-256. The cask starts at the published 1.3.16 release. Each subsequent release carries a generated `library-workbench.rb` with the version and both validated ZIP digests. After reviewing that release, update `Casks/library-workbench.rb` from the generated asset. Users can then run `brew update` and `brew upgrade --cask fantuz/library-workbench/library-workbench`. Uninstalling the cask leaves the saved Workbench workspace in Application Support.
+
 ## Release from a reviewed version bump
 
 Treat each release as a reviewed source milestone, not merely a version override.
@@ -30,7 +43,7 @@ Treat each release as a reviewed source milestone, not merely a version override
 3. **Check and package** validates the dated notes alongside the source, browser and native-package tests. For an optional local notes check, run `python packaging/prepare_release.py --check-notes`. Merge after these checks and the security checks pass.
 4. After merging, **Release merged version** automatically follows the successful main-push **Check and package** run. It requires an increasing `VERSION` change against the merge's first parent, a dated non-empty changelog section, all validated artifacts, and successful **Security checks** and CodeQL analysis for the same source commit.
 5. Keep `main` at that commit until the release run starts from it. The trigger starts the existing **Create release** workflow with the version and expected source SHA, publishes stable versions as latest, and keeps alpha/beta/rc versions as prereleases. The workflow reuses the exact validated main build and repeats the dependency audit and archive verification before creating the tag and release.
-6. Verify that `v<version>` points to the validated commit, that the release is the latest stable, and that all five archives, the Windows installer, `SHA256SUMS`, `COMMIT-LOG.txt` and release notes are present. Do not consider a release published merely because a development run passed.
+6. Verify that `v<version>` points to the validated commit, that the release is the latest stable, and that all five archives, the Windows installer, `SHA256SUMS`, `COMMIT-LOG.txt`, the macOS identities, the Homebrew cask and release notes are present. Do not consider a release published merely because a development run passed.
 
 An explicit release version override is for exceptional releases and requires its own reviewed changelog section on `main`. The usual release starts with a change to `VERSION` on `main`. The release workflow generates the GitHub release body from the changelog and protects existing tags.
 

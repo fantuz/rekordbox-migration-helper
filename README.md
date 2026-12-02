@@ -270,6 +270,8 @@ Prominent tool cards open **Snapshot comparison**, **Metadata editor** and **Mus
 
 The buttons open the latest stable release’s **Downloads** section. New releases include an automatically generated platform table; existing downloads are also available under Assets. Choose your platform; older and prerelease builds remain under [Releases](https://github.com/fantuz/rekordbox-migration-helper/releases). See [what changed in 1.0.2](CHANGELOG.md).
 
+On macOS, the [Homebrew tap](docs/RELEASING.md#macos-bundle-and-homebrew) installs the architecture-specific app from a checksum-pinned release. The tap version and the latest direct download can differ between tap updates.
+
 Linux x86-64 users can extract the complete portable TAR.GZ, open the extracted **Library Workbench** folder and double-click **Library Workbench**. Python and dependencies are bundled. Keep the `_internal` folder beside the executable. The package targets desktop Linux with glibc 2.28+ and a browser; CI checks it on Ubuntu 22.04. ARM and Alpine/musl users can use the source version. Older releases may offer Linux source only; current development binaries are under **Actions → Check and package → Artifacts**.
 
 For the Linux source version, use Python 3.13 or newer and run `./start.sh`. The first launch installs requirements into a local virtual environment. The application opens your browser and binds only to loopback. Use **Stop and clean up** in its footer when finished.
