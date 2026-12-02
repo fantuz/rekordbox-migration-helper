@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.3.18 — 2026-12-02
+
+- Automatic releases reuse the specific successful packaging run and verify its source commit and artifacts before publishing.
+- Includes the Library integrity journey, bookmarkable duplicate and file-reference filters, and on-demand SHA-256 verification for duplicate groups from 1.3.17.
+- Includes the ad-hoc signed macOS archives, Homebrew cask, and release recovery improvements from 1.3.17.
 - Verify the seal of the extracted macOS app and the Homebrew-installed app after a normal launch and shutdown. Keep Python bytecode and workspace writes outside the signed bundle.
 - Add macOS first-launch guidance for checking downloaded archives and reporting signature failures.
 

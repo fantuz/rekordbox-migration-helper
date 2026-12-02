@@ -29,7 +29,7 @@ class AutomaticReleaseTests(unittest.TestCase):
         self.version = '1.1.3'
         self.previous = '1.1.2'
         self.notes = '# Changelog\n\n## Unreleased\n\n## 1.1.3 — 2026-11-16\n\nRepair import retries.\n'
-        self.artifacts = [{'name': name, 'expired': False} for name in auto_release.REQUIRED_ARTIFACTS]
+        self.artifacts = [{'name': name, 'expired': False} for name in select_release_build.REQUIRED_ARTIFACTS]
         self.runs = [dict(self.run, id=11, path='.github/workflows/security.yml'),
                      dict(self.run, id=12, path='dynamic/github-code-scanning/codeql', event='dynamic')]
         self.existing = set()
@@ -69,7 +69,7 @@ class AutomaticReleaseTests(unittest.TestCase):
         payload, _ = self.candidate()
         self.assertEqual(payload, {'ref': 'main', 'inputs': {'release_version': '1.1.3',
                          'publish': True, 'prerelease': False, 'expected_source_commit': self.sha,
-                         'require_validated_build': True}})
+                         'require_validated_build': True, 'validated_run_id': '10'}})
 
     def test_preview_versions_remain_prereleases(self):
         self.version = '1.1.3-rc.1'
@@ -201,13 +201,76 @@ class AutomaticReleaseTests(unittest.TestCase):
         self.assertEqual(request.get_method(), 'POST')
         self.assertEqual(json.loads(request.data), payload)
 
+    def test_automatic_release_reuses_packaging_run_when_listing_cannot_find_it(self):
+        payload, _ = self.candidate()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'VERSION').write_text(self.version, encoding='utf-8')
+            environment = {'GITHUB_REPOSITORY': self.repository, 'GITHUB_SHA': self.sha,
+                           'REQUESTED_RELEASE_VERSION': self.version, 'GITHUB_OUTPUT': str(root / 'output'),
+                           'REQUIRE_VALIDATED_BUILD': 'true',
+                           'PINNED_PACKAGE_RUN_ID': payload['inputs']['validated_run_id']}
+            read = Mock(wraps=self.read)
+            with patch.dict(os.environ, environment), patch.object(select_release_build, 'ROOT', root), \
+                    patch.object(select_release_build, 'github_reader', return_value=read):
+                select_release_build.main()
+                self.assertEqual((root / 'output').read_text().strip(), 'reuse_run_id=10')
+                self.artifacts[0]['expired'] = True
+                (root / 'output').unlink()
+                with patch.dict(os.environ, {'REQUIRE_VALIDATED_BUILD': 'false'}):
+                    with self.assertRaisesRegex(ValueError, 'missing .* artifacts'):
+                        select_release_build.main()
+                self.assertFalse((root / 'output').exists())
+            paths = ['actions/runs/10', 'actions/runs/10/artifacts?per_page=100']
+            self.assertEqual([call.args[0] for call in read.call_args_list], paths * 2)
+
+    def test_pinned_build_must_match_exact_source_and_have_passed_packaging(self):
+        original = self.run
+        for update in ({'id': 11}, {'head_sha': self.parent}, {'head_branch': 'feature'},
+                       {'head_repository': None}, {'head_repository': {'full_name': 'fork/workbench'}},
+                       {'event': 'pull_request'}, {'path': '.github/workflows/unrelated.yml'},
+                       {'status': 'in_progress'}, {'conclusion': 'failure'}):
+            with self.subTest(update=update):
+                self.run = dict(original, **update)
+                read = Mock(wraps=self.read)
+                with self.assertRaisesRegex(ValueError, 'exact source commit'):
+                    select_release_build.select_build(read, self.sha, self.version, self.version,
+                                                       self.repository, pinned_run_id='10')
+                read.assert_called_once_with('actions/runs/10')
+
+    def test_pinned_lookup_never_falls_back_to_discovery(self):
+        read = Mock(side_effect=urllib.error.HTTPError('actions/runs/10', 404, 'Missing', {}, None))
+        with self.assertRaises(urllib.error.HTTPError):
+            select_release_build.select_build(read, self.sha, self.version, self.version,
+                                               self.repository, pinned_run_id='10')
+        read.assert_called_once_with('actions/runs/10')
+        read.reset_mock()
+        with self.assertRaisesRegex(ValueError, 'positive integer'):
+            select_release_build.select_build(read, self.sha, self.version, self.version,
+                                               self.repository, pinned_run_id='10?other=1')
+        with self.assertRaisesRegex(ValueError, 'must match VERSION'):
+            select_release_build.select_build(read, self.sha, self.version, self.previous,
+                                               self.repository, pinned_run_id='10')
+        read.assert_not_called()
+
+    def test_manual_release_can_discover_packages_without_a_pinned_run(self):
+        def read(path):
+            if path.startswith('actions/workflows/check-and-package.yml/runs?'):
+                return {'workflow_runs': [dict(self.run, id=12, head_sha=self.parent), self.run]}
+            return self.read(path)
+
+        self.assertEqual(select_release_build.select_build(read, self.sha, self.version, self.version,
+                                                            self.repository), 10)
+        self.assertIsNone(select_release_build.select_build(read, self.sha, self.version, self.previous,
+                                                            self.repository))
+
     def test_automatic_reuse_never_falls_back_to_an_unvalidated_build(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'VERSION').write_text(self.version, encoding='utf-8')
             environment = {'GITHUB_REPOSITORY': self.repository, 'GITHUB_SHA': self.sha,
                            'REQUESTED_RELEASE_VERSION': self.version, 'GITHUB_OUTPUT': str(root / 'output'),
-                           'REQUIRE_VALIDATED_BUILD': 'true'}
+                           'REQUIRE_VALIDATED_BUILD': 'true', 'PINNED_PACKAGE_RUN_ID': ''}
             with patch.dict(os.environ, environment), patch.object(select_release_build, 'ROOT', root), \
                     patch.object(select_release_build, 'github_reader'), \
                     patch.object(select_release_build, 'select_build', return_value=None):

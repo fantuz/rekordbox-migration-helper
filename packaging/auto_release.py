@@ -11,7 +11,7 @@ import urllib.request
 
 from prepare_release import github_reader
 from release_tools import changelog_notes, normalized_version
-from select_release_build import REQUIRED_ARTIFACTS
+from select_release_build import has_release_artifacts, is_validated_package_run
 
 
 class PendingChecks(Exception):
@@ -44,11 +44,9 @@ def exists(read, path):
 
 def automatic_release(read, run_id, repository, branch='main'):
     """Return a dispatch payload, or a reason for safely doing nothing."""
-    run = read('actions/runs/' + str(int(run_id)))
-    if (run.get('event') != 'push' or run.get('head_branch') != branch or
-            run.get('head_repository', {}).get('full_name') != repository or
-            run.get('path') != '.github/workflows/check-and-package.yml' or
-            run.get('status') != 'completed' or run.get('conclusion') != 'success'):
+    run_id = int(run_id)
+    run = read(f'actions/runs/{run_id}')
+    if not is_validated_package_run(run, repository, branch):
         return None, 'Only successful package builds from this repository on the default branch can release.'
     commit = run.get('head_sha', '')
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
@@ -68,9 +66,7 @@ def automatic_release(read, run_id, repository, branch='main'):
     tag = quote('v' + version, safe='')
     if exists(read, 'releases/tags/' + tag) or exists(read, 'git/ref/tags/' + tag):
         return None, 'This release or tag already exists; it will never be overwritten.'
-    artifacts = read('actions/runs/' + str(int(run_id)) + '/artifacts?per_page=100')['artifacts']
-    available = {row['name'] for row in artifacts if not row.get('expired', True)}
-    if not REQUIRED_ARTIFACTS <= available:
+    if not has_release_artifacts(read, run_id):
         raise ValueError('The successful build no longer has all validated release artifacts')
     runs = read('actions/runs?' + urlencode({'head_sha': commit, 'per_page': 100}))['workflow_runs']
     trusted = [row for row in runs if row.get('head_sha') == commit and
@@ -92,7 +88,7 @@ def automatic_release(read, run_id, repository, branch='main'):
     # this SHA again, closing the race if the branch moves between the read and POST.
     return {'ref': branch, 'inputs': {'release_version': version, 'publish': True,
             'prerelease': '-' in version, 'expected_source_commit': commit,
-            'require_validated_build': True}}, 'Dispatching validated release v' + version
+            'require_validated_build': True, 'validated_run_id': str(run_id)}}, 'Dispatching validated release v' + version
 
 
 def wait_for_release(read, run_id, repository, branch, attempts=40, sleep=time.sleep):
