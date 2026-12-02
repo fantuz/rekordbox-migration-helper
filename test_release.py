@@ -42,17 +42,30 @@ class ReleaseTests(unittest.TestCase):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);self.root=Path(temporary.name)
         self.commit='a'*40;self.version='0.4.0';self.source=b'# synthetic source\n'
 
-    def packages(self,wrong_commit=False,private_source=False):
+    def packages(self,wrong_commit=False,private_source=False,invalid_mac_identity=False):
         for platform in ('windows-x64','macos-arm64','macos-x86_64'):
             manifest={'version':self.version,'application_sources':{'app.py':sha256(self.source).hexdigest()}}
             if platform.startswith('windows'):
                 manifest.update(windows_runtime_test='passed',windows_validation={'commit':'b'*40 if wrong_commit else self.commit})
                 path='Library Workbench/BUILD-MANIFEST.json'
             else:
-                manifest.update(macos_runtime_test='passed',commit=self.commit)
+                manifest.update(macos_runtime_test='passed',commit=self.commit,platform=platform,macos_build='15.7')
                 path='Library Workbench.app/Contents/Resources/BUILD-MANIFEST.json'
             file=self.root/('Library-Workbench-'+self.version+'-'+platform+'.zip')
-            with zipfile.ZipFile(file,'w') as archive:archive.writestr(path,json.dumps(manifest))
+            with zipfile.ZipFile(file,'w') as archive:
+                archive.writestr(path,json.dumps(manifest))
+                if platform.startswith('macos'):
+                    executable = (platform + ' synthetic signed executable').encode()
+                    identity = {
+                        'schema': 1, 'bundle_identifier': release.MACOS_BUNDLE_IDENTIFIER,
+                        'executable': release.MACOS_EXECUTABLE_MEMBER,
+                        'executable_sha256': 'a'*64 if invalid_mac_identity else sha256(executable).hexdigest(),
+                        'cdhash': 'b'*40, 'architecture': platform.removeprefix('macos-'),
+                        'version': self.version, 'commit': self.commit,
+                        'signature': 'ad-hoc', 'macos_version': '15.7',
+                    }
+                    archive.writestr(release.MACOS_EXECUTABLE_MEMBER, executable)
+                    archive.writestr(release.MACOS_IDENTITY_MEMBER, json.dumps(identity))
         file=self.root/('Library-Workbench-'+self.version+'-linux-x86_64.tar.gz')
         manifest={'version':self.version,'platform':'linux-x86_64','linux_runtime_test':'passed',
                   'commit':self.commit,'application_sources':{'app.py':sha256(self.source).hexdigest()}}
@@ -70,6 +83,22 @@ class ReleaseTests(unittest.TestCase):
             if file.name.endswith(('.zip','.tar.gz')):
                 checksum=file.with_suffix('.sha256') if file.suffix=='.zip' else file.with_suffix('.gz.sha256')
                 checksum.write_text(sha256(file.read_bytes()).hexdigest()+'  '+file.name+'\n',encoding='utf-8')
+
+    def test_verified_release_publishes_both_macos_executable_identities(self):
+        self.packages()
+        release.verify_assets(self.root, self.version, self.commit)
+        result = json.loads((self.root / release.MACOS_SIGNATURES_FILE).read_text(encoding='utf-8'))
+        self.assertEqual(result['schema'], 1)
+        self.assertEqual({row['architecture'] for row in result['bundles']}, {'arm64', 'x86_64'})
+        for row in result['bundles']:
+            self.assertEqual(row['cdhash'], 'b'*40)
+            self.assertEqual(row['commit'], self.commit)
+            self.assertEqual(sha256((self.root/row['archive']).read_bytes()).hexdigest(), row['archive_sha256'])
+
+    def test_release_rejects_a_mismatched_signed_executable_digest(self):
+        self.packages(invalid_mac_identity=True)
+        with self.assertRaisesRegex(ValueError, 'signed executable checksum mismatch'):
+            release.verify_assets(self.root, self.version, self.commit)
 
     def test_release_versions_are_validated_without_shell_interpretation(self):
         self.assertEqual(release.release_plan('v0.4.1-rc.1','refs/heads/main'),{'version':'0.4.1-rc.1','tag':'v0.4.1-rc.1'})
@@ -97,13 +126,18 @@ class ReleaseTests(unittest.TestCase):
             raise urllib.error.HTTPError('https://api.github.test/'+path,404,'Not found',{},None)
         return read
 
-    def test_manual_release_requires_a_new_tag_and_a_new_release(self):
-        plan=release.release_plan(self.version,'refs/heads/main')
-        validate_release_target(plan,'refs/heads/main',self.commit,self.github_state())
-        with self.assertRaisesRegex(ValueError,'tag already exists'):
-            validate_release_target(plan,'refs/heads/main',self.commit,self.github_state({'type':'commit','sha':self.commit}))
-        with self.assertRaisesRegex(ValueError,'release already exists'):
-            validate_release_target(plan,'refs/heads/main',self.commit,self.github_state(existing_release=True))
+    def test_manual_release_can_resume_with_the_same_tag_and_no_release(self):
+        ref = 'refs/heads/main'
+        plan = release.release_plan(self.version, ref)
+        target = {'type': 'commit', 'sha': self.commit}
+        self.assertFalse(validate_release_target(plan, ref, self.commit, self.github_state()))
+        self.assertTrue(validate_release_target(plan, ref, self.commit, self.github_state(target)))
+        with self.assertRaisesRegex(ValueError, 'checked commit'):
+            validate_release_target(plan, ref, self.commit, self.github_state({'type': 'commit', 'sha': 'b'*40}))
+        with self.assertRaisesRegex(ValueError, 'merged into the default branch'):
+            validate_release_target(plan, ref, self.commit, self.github_state(target, merged=False))
+        with self.assertRaisesRegex(ValueError, 'release already exists'):
+            validate_release_target(plan, ref, self.commit, self.github_state(target, existing_release=True))
 
     def test_lightweight_and_annotated_tags_must_match_the_checked_main_commit(self):
         ref='refs/tags/v'+self.version;plan=release.release_plan('',ref)

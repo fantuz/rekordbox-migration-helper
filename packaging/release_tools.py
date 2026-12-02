@@ -1,6 +1,6 @@
 """Release planning and artifact verification, also used by the web-run workflow."""
 from datetime import date
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from html import escape
 import json
 import os
@@ -96,7 +96,8 @@ def changelog_notes(version, changelog):
     return notes
 
 
-def release_notes(version, commit, changelog, history=None, previous_tag=None, installer_downloads=()):
+def release_notes(version, commit, changelog, history=None, previous_tag=None, installer_downloads=(),
+                  macos_release_metadata=False):
     version=normalized_version(version)
     intro=changelog_notes(version, changelog)
     repository=os.environ.get('GITHUB_REPOSITORY','fantuz/rekordbox-migration-helper')
@@ -113,6 +114,9 @@ def release_notes(version, commit, changelog, history=None, previous_tag=None, i
     for label, name, instruction in installer_downloads:
         downloads += f'| {label} | [Download now]({asset}{name}) | {instruction} |\n'
     downloads += '| Checksums | [SHA256SUMS](' + asset + 'SHA256SUMS) | Verify the release packages |\n'
+    if macos_release_metadata:
+        downloads += '| macOS bundle identities | [MACOS-CODE-SIGNATURES.json](' + asset + 'MACOS-CODE-SIGNATURES.json) | Compare signed executable identities by architecture |\n'
+        downloads += '| Homebrew cask definition | [library-workbench.rb](' + asset + 'library-workbench.rb) | Update the tap pin for this release |\n'
     if history is not None:
         downloads+='| Complete commit history | [COMMIT-LOG.txt]('+asset+'COMMIT-LOG.txt) | All '+str(len(history))+' commits and full messages |\n'
     notes = ("Library Workbench "+version+"\n\n"+intro+"\n\n"
@@ -171,6 +175,39 @@ def reject_library_payloads(names):
             raise ValueError('Music or library data is not a release input: '+name)
 
 
+MACOS_IDENTITY_MEMBER = 'MACOS-BUNDLE-IDENTITY.json'
+MACOS_EXECUTABLE_MEMBER = 'Library Workbench.app/Contents/MacOS/Library Workbench'
+MACOS_BUNDLE_IDENTIFIER = 'org.fantuz.rekordbox-migration-helper'
+MACOS_SIGNATURES_FILE = 'MACOS-CODE-SIGNATURES.json'
+
+
+def macos_identity(archive, manifest, name, version, commit):
+    architecture = 'arm64' if name.endswith('-macos-arm64.zip') else 'x86_64'
+    executable = MACOS_EXECUTABLE_MEMBER
+    if (archive.namelist().count(MACOS_IDENTITY_MEMBER) != 1
+            or archive.namelist().count(executable) != 1):
+        raise ValueError('Missing or ambiguous macOS bundle identity: ' + name)
+    if archive.getinfo(MACOS_IDENTITY_MEMBER).file_size > 8192:
+        raise ValueError('Oversized macOS bundle identity: ' + name)
+    identity = json.loads(archive.read(MACOS_IDENTITY_MEMBER))
+    expected = {
+        'schema': 1, 'bundle_identifier': MACOS_BUNDLE_IDENTIFIER,
+        'executable': executable, 'architecture': architecture,
+        'version': version, 'commit': commit, 'signature': 'ad-hoc',
+        'macos_version': manifest.get('macos_build'),
+    }
+    if (not isinstance(identity, dict) or manifest.get('platform') != 'macos-' + architecture
+            or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,2}', str(expected['macos_version']))
+            or any(identity.get(key) != value for key, value in expected.items())
+            or not re.fullmatch(r'[a-f0-9]{40}', str(identity.get('cdhash')))):
+        raise ValueError('macOS bundle identity does not match the release: ' + name)
+    with archive.open(executable) as stream:
+        digest = file_digest(stream, 'sha256').hexdigest()
+    if identity.get('executable_sha256') != digest:
+        raise ValueError('macOS signed executable checksum mismatch: ' + name)
+    return dict(expected, cdhash=identity['cdhash'], executable_sha256=digest)
+
+
 def verify_assets(directory, version, commit):
     directory=Path(directory)
     version=normalized_version(version)
@@ -178,6 +215,7 @@ def verify_assets(directory, version, commit):
     names=archive_names(version)
     sources={}
     checksums=[]
+    macos_signatures = []
     present={p.name for p in directory.glob("Library-Workbench-*") if p.name.endswith((".zip",".tar.gz"))}
     if present!=set(names):raise ValueError("The release must contain exactly the five expected archives")
     def validate_manifest(manifest, runtime_key):
@@ -203,7 +241,12 @@ def verify_assets(directory, version, commit):
                 manifest_names=[n for n in archive.namelist() if n.endswith("/BUILD-MANIFEST.json")]
                 if len(manifest_names)!=1:raise ValueError("Missing or ambiguous build manifest")
                 manifest=json.loads(archive.read(manifest_names[0]))
-                validate_manifest(manifest,'windows_runtime_test' if name.endswith('-windows-x64.zip') else 'macos_runtime_test')
+                if name.endswith('-windows-x64.zip'):
+                    validate_manifest(manifest, 'windows_runtime_test')
+                else:
+                    validate_manifest(manifest, 'macos_runtime_test')
+                    identity = macos_identity(archive, manifest, name, version, commit)
+                    macos_signatures.append(dict(identity, archive=name, archive_sha256=digest))
         elif name.endswith('-linux-x86_64.tar.gz'):
             with tarfile.open(path) as archive:
                 reject_library_payloads(archive.getnames())
@@ -229,5 +272,7 @@ def verify_assets(directory, version, commit):
                 for source,digest_value in sources.items():
                     if source not in available or sha256(available[source]).hexdigest()!=digest_value:
                         raise ValueError("Source archive differs from packaged application: "+source)
+    signatures = directory / MACOS_SIGNATURES_FILE
+    signatures.write_text(json.dumps({'schema': 1, 'bundles': macos_signatures}, indent=2) + '\n', encoding='utf-8')
     (directory/"SHA256SUMS").write_text("\n".join(checksums)+"\n",encoding="utf-8")
     return names

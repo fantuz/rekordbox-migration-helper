@@ -189,6 +189,8 @@ def main():
                 report['bubble_labels_ui']=check_bubble_labels_ui(page,base,sid,args.output,store)
                 from check_native_collection_ui import check_native_collection_ui
                 report['native_collection_ui']=check_native_collection_ui(browser,base,data,args.output,root)
+                from check_bookmark_ui import check_bookmark_ui
+                report['bookmark_ui']=check_bookmark_ui(browser,base,store)
                 from check_delivery_ui import check_delivery_ui
                 report['delivery_ui']=check_delivery_ui(browser,base,store,root,args.output)
                 from check_reference_flags_ui import check_reference_flags_ui

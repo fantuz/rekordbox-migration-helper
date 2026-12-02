@@ -24,7 +24,7 @@ function insightFilterMarkup(prefix){
   const tone=field('tone','Saved tonality',select([['','All keys / unknown']]));
   const tempo=field('bpm-min','Minimum BPM',number(' step="any"'))+field('bpm-max','Maximum BPM',number(' step="any"'));
   const actions='<div class="insight-filter-actions"><button type="submit" class="button">'+I18n.html('Apply filters')+'</button><button type="button" class="text-button" id="'+prefix+'-filter-reset">'+I18n.html('Reset')+'</button></div>';
-  const common=(prefix==='dj'?field('perspective','Perspective',select(modes))+field('quality','Metadata flags',select(MetadataFlags.options())):'')+
+  const common=(prefix==='dj'?field('perspective','Perspective',select(modes))+field('quality','Metadata flags',select(MetadataFlags.options(true))):'')+
     field('basis','Usage evidence',select([['saved','Saved play count'],['history','Captured history entries'],['sessions','Distinct captured sessions']]))+
     field('family','Genre family',select([['','All families']]))+
     field('genre','Saved genre tag',select([['','All saved tags']]))+
@@ -347,7 +347,7 @@ async function loadDJData(reveal){
   const args={...insightArgs('dj'),offset:state.offset};$('#dj-tracks').classList.add('insight-loading');
   try{
     const r=await api('/api/insights/tracks?'+new URLSearchParams(args));if(revision!==state.revision)return;state.result=r;
-    $('#dj-quality-quick').innerHTML=MetadataFlags.controls(r.quality_counts,r.quality);
+    $('#dj-quality-quick').innerHTML=MetadataFlags.controls(r.quality_counts,r.quality,true);
     $('#dj-quality-quick').querySelectorAll('[data-metadata-flag]').forEach(button=>button.onclick=wrap(async()=>{
       $('#dj-quality').value=button.dataset.metadataFlag;BrowseState.set('dj-quality',button.dataset.metadataFlag);await applyInsightFilters('dj');
     }));

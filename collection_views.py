@@ -2,22 +2,26 @@
 from collections import Counter, defaultdict
 from functools import lru_cache
 from hashlib import sha256
+from threading import Semaphore
 import math
 import ntpath
 import re
 import unicodedata
 
-from result_cache import cached_collection
+from result_cache import cached_collection, signature as collection_signature
 from flask import g, jsonify, request
+from werkzeug.exceptions import Conflict
 
 from collection_sources import resolve, source_report
 from duplicate_analysis import analysis_evidence, analysis_folder_key, analysis_inputs
 from duplicate_confidence import CONFIDENCE_TIERS, confidence_tier
 from duplicate_evidence import EVIDENCE_KEYS, RECORDED_SIZE_FIELDS, isrc_key, recorded_comparisons
+import duplicate_hash
 from duplicate_keeper import keeper_advice_from_inputs, keeper_inputs
 from duplicate_paths import relative_groups, review_path_reader, validate_review_roots
 from duplicate_usb import usb_candidates, usb_record_links
 from file_status_cache import cached_statuses_for_keys, fingerprint, provider_context as playback_roots
+from file_health import local_request
 from history_browser import added_years
 from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
 from reference_views import recorded_path
@@ -352,6 +356,7 @@ def sort_collection_rows(rows, view, field, direction):
 
 def register(owner):
     app = owner.app
+    hash_slot = Semaphore(1)
     def source():
         value = request.args.get('source', '')
         return value, resolve(owner, value)
@@ -382,7 +387,7 @@ def register(owner):
         return g.duplicate_root_options
 
     def duplicate_signature():
-        return ['duplicate-advisory-v3', catalog_signature(), duplicate_root_options()]
+        return ['duplicate-advisory-v4', catalog_signature(), duplicate_root_options()]
 
     def duplicate_facets_signature():
         key = request.args.get('source', '')
@@ -487,9 +492,8 @@ def register(owner):
         return jsonify(source=key, count=result['total'], rows=result['rows'],
                        offset=result['offset'], limit=REFERENCE_PAGE_SIZE)
 
-    @app.get('/api/collection/duplicates')
     @cached_collection(owner,vary=duplicate_signature)
-    def collection_duplicates():
+    def duplicate_list_data():
         from track_flags import flags,checked_flag,FLAGS
         flag = checked_flag(request.args.get('flag', ''))
         criterion = request.args.get('criterion', '')
@@ -578,6 +582,8 @@ def register(owner):
                 row['confidence_tier'] = confidence_tier(group['tracks'], group)
             if row['entry_kind'] == 'group':
                 row['analysis_evidence'] = analysis_evidence(analysis_inputs(group['tracks']))
+                if duplicate_hash.SOURCE.fullmatch(key):
+                    row['_hash_key'] = duplicate_hash.proof_key(group['id'], group['tracks'], configuration['mappings'])
         group_rows = [row for row in rows if row['entry_kind'] == 'group']
         source_groups = [group for group in original_groups if group['entry_kind'] == 'group']
         return jsonify(source=key, **result_page, sidecars=sidecars,sort=sorting, direction=direction, flag=flag,flag_counts=flag_counts,
@@ -588,8 +594,29 @@ def register(owner):
                        source_tracks=sum(g['count'] for g in source_groups),provider=provider,cloud_note=cloud_analysis.NOTE,
                        note='Candidates only. Paths and matching tags do not prove identical audio; versions, durations and cues need review. No merge or source write is performed.')
 
-    @cached_collection(owner, vary=duplicate_detail_signature)
-    def duplicate_detail_data(identity):
+    def add_byte_evidence(key, rows):
+        keys = [row.pop('_hash_key', None) for row in rows]
+        if any(keys):
+            saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
+            results = duplicate_hash.saved_hash_results(saved, key, (value for value in keys if value))
+            for row, value in zip(rows, keys):
+                if value is not None:
+                    row['content_hash'] = results.get(value)
+
+    def with_cache_header(result, cached):
+        response = jsonify(result)
+        if 'X-Workbench-Cache' in cached.headers:
+            response.headers['X-Workbench-Cache'] = cached.headers['X-Workbench-Cache']
+        return response
+
+    @app.get('/api/collection/duplicates')
+    def collection_duplicates():
+        cached = duplicate_list_data()
+        result = cached.get_json()
+        add_byte_evidence(result['source'], result['rows'])
+        return with_cache_header(result, cached)
+
+    def duplicate_group_context(identity):
         key, snapshot = source()
         basis = request.args.get('basis', 'path')
         custom_roots = duplicate_root_options()
@@ -602,6 +629,11 @@ def register(owner):
         group = next((g for g in groups if g['id'] == identity), None)
         if group is None:
             raise ValueError('This candidate group is no longer available')
+        return key, snapshot, basis, sidecars, read_path, group
+
+    @cached_collection(owner, vary=duplicate_detail_signature)
+    def duplicate_detail_data(identity):
+        key, snapshot, basis, sidecars, read_path, group = duplicate_group_context(identity)
         from track_flags import flags
         result = page(group['tracks'])
         catalog = catalog_lookup(snapshot, [t['id'] for t in result['rows']])
@@ -616,15 +648,17 @@ def register(owner):
         result['rows'] = detail_rows
         paths = list(review_paths(group['tracks'], read_path))
         roots = root_labels(paths)
-        inputs, lookup_keys, analysis = {}, {}, None
+        inputs, lookup_keys, analysis, hash_key = {}, {}, None, None
         if group['entry_kind'] == 'group':
             inputs = keeper_inputs(snapshot, group['tracks'])
             analysis = analysis_inputs(group['tracks'], snapshot)
             mappings, providers = keeper_file_context()
             lookup_keys = {track['id']: fingerprint(track, mappings, providers) for track in group['tracks']}
+            if duplicate_hash.SOURCE.fullmatch(key):
+                hash_key = duplicate_hash.proof_key(group['id'], group['tracks'], mappings)
         return jsonify(source=key, sidecars=sidecars, id=identity, count=group['count'],
                        **{key: group[key] for key in RECORDED_SIZE_FIELDS},
-                       _keeper_inputs=inputs, _keeper_file_keys=lookup_keys, _analysis_inputs=analysis,
+                       _keeper_inputs=inputs, _keeper_file_keys=lookup_keys, _analysis_inputs=analysis, _hash_key=hash_key,
                        confidence_tier=confidence_tier(group['tracks'], group), evidence=group['evidence'],
                        catalog_evidence=group['catalog_evidence'], read_only=basis in READ_ONLY_BASES,
                        entry_kind=group['entry_kind'], path_rules=group['path_rules'], roots=roots, root_count=len(roots),
@@ -648,10 +682,53 @@ def register(owner):
             result['analysis_evidence'] = analysis_evidence(analysis, advice['suggested_track_id'])
             for row in result['rows']:
                 row['keeper_inputs'] = records[row['id']]
-        response = jsonify(result)
-        if 'X-Workbench-Cache' in cached.headers:
-            response.headers['X-Workbench-Cache'] = cached.headers['X-Workbench-Cache']
-        return response
+        add_byte_evidence(result['source'], [result])
+        if 'content_hash' in result and local_request():
+            result['content_hash_options'] = {'budget_mib': duplicate_hash.HASH_BUDGET_MIB,
+                                              'default_budget_mib': duplicate_hash.DEFAULT_HASH_BUDGET_MIB}
+        return with_cache_header(result, cached)
+
+    @app.post('/api/collection/duplicates/<identity>/verify-bytes')
+    def verify_duplicate_bytes(identity):
+        if not local_request():
+            return jsonify(error='Audio byte comparison is available only on the computer running Library Workbench.'), 403
+        source_key = request.args.get('source', '')
+        if not duplicate_hash.SOURCE.fullmatch(source_key):
+            raise ValueError('Choose a saved collection snapshot.')
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'budget_mib'}:
+            raise ValueError('Choose a supported audio read budget.')
+        budget = duplicate_hash.hash_budget(body['budget_mib'])
+        initial_stamp = collection_signature(owner, source_key)
+        if initial_stamp is None:
+            raise ValueError('Choose a saved collection snapshot.')
+        key, snapshot, _, _, _, group = duplicate_group_context(identity)
+        if group['entry_kind'] != 'group':
+            raise ValueError('Choose a duplicate group with at least two records.')
+        tracks = group['tracks']
+        mappings, roots = keeper_file_context()
+        proof = duplicate_hash.proof_key(group['id'], tracks, mappings)
+
+        def work(progress):
+            result = duplicate_hash.verify_audio_bytes(tracks, mappings, roots, budget, progress)
+            progress(99, 'Saving the comparison with this snapshot')
+            with owner.lock:
+                saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
+                current = cloud_analysis.context(owner, key, snapshot=snapshot, saved=saved)
+                if collection_signature(owner, key) != initial_stamp or current['mappings'] != mappings:
+                    raise ValueError('The collection or audio mapping changed. Start the comparison again.')
+                duplicate_hash.save_hash_result(saved, key, proof, result)
+            return result
+
+        if not hash_slot.acquire(blocking=False):
+            raise Conflict('An audio byte comparison is already running.')
+        try:
+            job = owner.launch(work, 'Checking local audio files for comparison', local_only=True,
+                               on_finished=lambda _: hash_slot.release())
+        except Exception:
+            hash_slot.release()
+            raise
+        return jsonify(job=job)
 
     @app.post('/api/collection/duplicates/<identity>/review')
     def review_duplicate(identity):

@@ -16,7 +16,7 @@ from workbench_store import Store, encoded, now
 ID = re.compile(r'^[a-f0-9]{32}$')
 TABLES = {'snapshots': ('snapshots', 'id'), 'reports': ('reports', 'id'), 'batches': ('mb_batches', 'id')}
 RELATED = {'reports': [('report_rows', 'report_id')], 'batches': [('mb_results', 'batch_id')]}
-RESTORABLE_TABLES = {'overrides', 'override_history'} | {table for table, _ in TABLES.values()} | {
+RESTORABLE_TABLES = {'overrides', 'override_history', 'duplicate_hash_evidence'} | {table for table, _ in TABLES.values()} | {
     table for related in RELATED.values() for table, _ in related
 }
 ARCHIVE_FORMAT = 2
@@ -322,7 +322,9 @@ def register(owner):
                         if kind == 'journeys':
                             writer.add('plan', item, plans.pop(item))
                         if kind in ('captures', 'snapshots'):
-                            name = 'duplicate_reviews:' + ('capture:' if kind == 'captures' else 'snapshot:') + item
+                            source = ('capture:' if kind == 'captures' else 'snapshot:') + item
+                            writer.move_rows('duplicate_hash_evidence', 'source', source)
+                            name = 'duplicate_reviews:' + source
                             old = db.execute('SELECT value FROM settings WHERE name=?', (name,)).fetchone()
                             if old:
                                 writer.add('setting', name, old[0])

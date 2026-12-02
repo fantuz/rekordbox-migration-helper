@@ -47,6 +47,8 @@ class Store:
               CREATE TABLE IF NOT EXISTS override_revisions(scope_key TEXT PRIMARY KEY,revision INTEGER NOT NULL);
               CREATE TABLE IF NOT EXISTS catalog_assignments(scope_key TEXT NOT NULL,track_id TEXT NOT NULL,provider TEXT NOT NULL,catalog_track_id TEXT NOT NULL,catalog_release_id TEXT,revision INTEGER NOT NULL,PRIMARY KEY(scope_key,track_id,provider));
               CREATE INDEX IF NOT EXISTS catalog_assignments_scope_provider_id ON catalog_assignments(scope_key,provider,catalog_track_id);
+              CREATE TABLE IF NOT EXISTS duplicate_hash_evidence(source TEXT NOT NULL, proof_key TEXT NOT NULL, result TEXT NOT NULL,
+                   PRIMARY KEY(source,proof_key)) WITHOUT ROWID;
               CREATE TRIGGER IF NOT EXISTS override_insert_revision AFTER INSERT ON overrides BEGIN
                 INSERT INTO override_revisions VALUES (NEW.scope_key,1)
                 ON CONFLICT(scope_key) DO UPDATE SET revision=revision+1;
@@ -233,4 +235,3 @@ class Store:
                 if field in track.get('raw_tags',{}):track['raw_tags'][field]=edit['value']
         result['metadata_overrides_applied']=count
         return result
-

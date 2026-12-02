@@ -9,9 +9,13 @@ from flask import jsonify, request
 from analysis_audit import audit_assets
 from journeys import STEPS, context, integrity, new_plan, update_plan
 from journey_templates import TEMPLATES
+from journey_integrity import backup_confirmation, captured_counts, file_evidence, latest_report
+from library_preparation import latest_snapshot
 from library_checks import compare_snapshots
 from research_capture import capture_workspace
 from workbench_store import Store, now
+from result_cache import cached_collection
+from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
 
 
 def register(owner):
@@ -104,6 +108,50 @@ def register(owner):
         return jsonify(sources=sources, selected=selected, context=describe(selected, saved) if selected else None,
                        plans=sorted(saved_plans.values(), key=lambda row: row['updated'], reverse=True),
                        templates=TEMPLATES,steps=[{'id': key, 'title': title, 'view': view} for key, title, view in STEPS])
+
+    def checklist_signature():
+        source = request.args.get('source', '')
+        saved = store()
+        scope = source
+        if source.startswith('snapshot:'):
+            with saved.connection() as db:
+                row = db.execute('SELECT scope_key FROM snapshots WHERE id=?', (source[9:],)).fetchone()
+            scope = row['scope_key'] if row else ''
+        return [catalog_id_revision(saved, scope), saved.setting('duplicate_roots:' + source, [])]
+
+    @cached_collection(owner, vary=checklist_signature)
+    def checklist_counts():
+        source = request.args.get('source', '')
+        snapshot = resolve(source)
+        scope = snapshot['scope_key']
+        if request.args.get('scope') and request.args['scope'] != scope:
+            raise ValueError('This workspace is no longer loaded')
+        saved = store()
+        roots = saved.setting('duplicate_roots:' + source, [])
+        catalog = catalog_ids_for_tracks(saved, scope)
+        return jsonify(context=context(snapshot, source=source), checked_at=now(),
+                       **captured_counts(snapshot, catalog, roots, evidence(snapshot) or {}))
+
+    @app.get('/api/journeys/integrity-checklist')
+    def integrity_checklist():
+        value = checklist_counts().get_json()
+        selected = value['context']
+        source, scope = selected['source'], selected['scope_key']
+        saved = store()
+        snapshot_id = selected['snapshot']
+        value['files'] = file_evidence(owner, saved, source, scope, selected['tracks'])
+        prepared = (latest_snapshot(saved, scope) or {}) if not snapshot_id else {}
+        value['prepared_snapshot'] = snapshot_id or prepared.get('id')
+        value['prepared_label'] = selected['label'] if snapshot_id else prepared.get('label')
+        value['prepared_at'] = selected['saved_at'] if snapshot_id else prepared.get('created')
+        value['backup'] = {
+            'confirmed_at': backup_confirmation(saved.setting('journey_plans', {}).values(), source),
+            'report': latest_report(saved, snapshot_id, 'backup'),
+        }
+        value['readiness'] = latest_report(saved, snapshot_id, 'readiness')
+        response = jsonify(value)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @app.post('/api/journeys/context')
     def select_context():

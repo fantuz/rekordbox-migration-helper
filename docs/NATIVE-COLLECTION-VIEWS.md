@@ -123,6 +123,14 @@ Blank or placeholder tags leave a record out of this mode. **Review missing
 artists in DJ Insights** opens the metadata list for the same collection. If
 the capture has no saved snapshot, choose **Save snapshot** in DJ Insights.
 
+### Bookmarked filters
+
+Duplicate review and File references include their evidence mode and supported filters in the URL fragment. Open the bookmark in Workbench with the intended collection selected. Free-text searches, local paths, custom roots and collection identifiers stay in the local workspace or browser tab.
+
+### Audio-byte verification
+
+Open a candidate group for a saved collection and start the optional SHA-256 check. Set the maximum read size before starting. Workbench reports progress, reads locally available audio, and saves the completed comparison with the capture or snapshot. A confirmed group shows byte equality at the time of the check. Compare cues, ratings and playlist memberships before making any cleanup decision.
+
 ### File health in duplicate review
 
 The comparison pane includes cached local file evidence: **Playable**, **Missing**, **Inaccessible** and **Unverified**, with a summary and optional filter. Use **Refresh file evidence** when a removable drive has been connected or a path has been repaired. A status is about reachability on this computer, not about whether recordings are equivalent. Inaccessible and unverified records should be investigated rather than discarded; even a file reported missing may still exist elsewhere or on another computer. This feature neither deletes files nor changes the saved keep-separate/candidate review decision.

@@ -1,5 +1,8 @@
 """Synthetic saved journey flow, capability labels and unrestricted navigation."""
 
+from urllib.parse import parse_qs, urlsplit
+
+
 def check_guided_journeys_ui(page,base,sid,output):
     def start_journey():
         # Headed Firefox can miss native pointer events near the viewport's
@@ -37,4 +40,22 @@ def check_guided_journeys_ui(page,base,sid,output):
     page.locator('.nav[data-view="journeys"]').click();page.evaluate('()=>GuidedJourneys.load()');page.wait_for_selector('[data-guide="guide-sharing"]')
     page.locator('[data-guide="guide-sharing"]').click()
     assert 'audio files are not included' in page.locator('.guided-plan').inner_text()
-    return {'eight_guides':True,'external_reverse_migration_label':True,'saved_progress':True,'free_navigation':True,'language_preserves_draft':True}
+    assert page.locator('#guided-journeys h3').first.inner_text() == 'Library integrity check'
+    card = page.locator('#journey-integrity-card')
+    card.locator('[data-integrity-step="readiness"]').wait_for()
+    assert card.locator('[data-integrity-step]').count() == 7
+    missing_paths = card.locator('[data-integrity-action="reference:missing_path"]')
+    assert int(missing_paths.locator('b').inner_text()) > 0
+
+    def filtered_reference(response):
+        url = urlsplit(response.url)
+        return url.path == '/api/collection/references' and parse_qs(url.query).get('mode') == ['missing_path']
+
+    with page.expect_response(filtered_reference) as response:
+        missing_paths.click()
+    assert response.value.json()['source'] == 'snapshot:' + sid
+    reference = page.locator('#view-reference #reference-filters select[name="mode"]')
+    reference.wait_for()
+    assert reference.input_value() == 'missing_path'
+    return {'eight_guides':True,'external_reverse_migration_label':True,'saved_progress':True,'free_navigation':True,
+            'language_preserves_draft':True,'snapshot_integrity_card_and_filter':True}

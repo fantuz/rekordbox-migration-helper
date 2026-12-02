@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.3.17 — 2026-12-02
+
+- Start from the Library integrity check in Library journeys. Review saved evidence and open each check in its matching view.
+- Bookmark the evidence mode and supported filters in Duplicate review and File references. Search text and library details stay out of the link.
+- Verify audio bytes in a duplicate group on demand with SHA-256. The check uses a read budget and saves scoped evidence for the captured group.
+- Resume an interrupted release when the existing version tag points to the exact validated commit and release creation is still pending.
+- Verify the ad-hoc seal and launch the extracted macOS package. Publish the signed executable’s CDHash and SHA-256 for each architecture.
+- Install Workbench through its Homebrew tap with a checksum-pinned ZIP for Apple Silicon or Intel. Releases include an updated cask definition for tap maintenance.
+
 ## 1.3.16 — 2026-12-01
 
 - Open common captured duplicate searches with one click. The presets count matching results across the saved collection and follow the selected review status.

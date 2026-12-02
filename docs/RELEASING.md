@@ -4,7 +4,7 @@
 
 Every pull request and push to `main` runs source tests and exercises the portable applications on Linux, Windows, Mac Intel and Mac Apple Silicon. Open the run under **Actions → Check and package** and scroll to **Artifacts**, or follow the download link in the final check summary.
 
-Platforms run independently. On macOS, each architecture uses one runner for the native build, packaged startup, source suite and source startup check. The source diagnostics and validated portable app remain separate downloads. Each browser worker installs Playwright once and runs the language suite alongside its connector and workflow checks, with separate logs in the language validation artifact. The final required check verifies the five archives and Windows installer after every source, browser and native package check passes. Current Mac runners are macOS 15 for Intel and macOS 26 for Apple Silicon. Build manifests record the tested runner versions.
+Platforms run independently. On macOS, each architecture uses one runner for the native build, packaged startup, source suite and source startup check. The source diagnostics and validated portable app remain separate downloads. Each browser worker installs Playwright once and runs the language suite alongside its connector and workflow checks, with separate logs in the language validation artifact. The final required check verifies the five archives and Windows installer after every source, browser and native package check passes. The primary native Mac runners use macOS 15 for Apple Silicon and Intel. The second attempt uses macOS 26 for Apple Silicon. Each job logs the actual OS and architecture, and the package records the tested OS.
 
 | Download | Artifact |
 | --- | --- |
@@ -21,16 +21,29 @@ Archive filenames contain the version and architecture without a `-preview` suff
 
 The README download buttons always open the latest stable release's **Downloads** table. That table is generated for each release with links to its versioned downloads, so no README version edit is needed. Existing published releases keep their original names.
 
+## macOS bundle and Homebrew
+
+The native build checks the app, writes the final bundle resources, then seals the app with an ad-hoc signature. GitHub extracts the resulting ZIP, checks that the app still passes strict signature verification, and launches the extracted executable in a temporary workspace. Each native job also installs and smoke-tests its exact built ZIP through Homebrew in a temporary app directory. Each ZIP includes `MACOS-BUNDLE-IDENTITY.json` alongside the app. The release combines the CDHash and SHA-256 of each signed executable, the archive hash, and the macOS build version in `MACOS-CODE-SIGNATURES.json`.
+
+The repository also serves as a Homebrew tap. Use the fully qualified cask name.
+
+```bash
+brew tap fantuz/library-workbench https://github.com/fantuz/rekordbox-migration-helper.git
+brew install --cask fantuz/library-workbench/library-workbench
+```
+
+Homebrew selects the Apple Silicon or Intel archive and verifies its pinned SHA-256. The cask starts at the published 1.3.16 release. Each subsequent release carries a generated `library-workbench.rb` with the version and both validated ZIP digests. After reviewing that release, update `Casks/library-workbench.rb` from the generated asset. Users can then run `brew update` and `brew upgrade --cask fantuz/library-workbench/library-workbench`. Uninstalling the cask leaves the saved Workbench workspace in Application Support.
+
 ## Release from a reviewed version bump
 
 Treat each release as a reviewed source milestone, not merely a version override.
 
-1. Confirm the previous stable tag, the intended `main` commit, and that the target release and tag do not already exist. Merge feature PRs before starting release preparation.
-2. Open the **release-preparation PR** and set the root `VERSION` file to the target version. Move completed entries under **Unreleased** into one nonempty `## <version> — YYYY-MM-DD` section in `CHANGELOG.md`. Explain what users can do, where to find it and any relevant compatibility or evidence limits. Preserve `Unreleased` for new development and keep previously released features in their historical sections. The release renderer supplies the download table, installation and compatibility notes, source link, checksums and full commit history.
+1. Confirm the previous stable tag, the intended `main` commit, and that the target release and tag do not already exist. A single PR can include the features and the version bump.
+2. In the release PR, set the root `VERSION` file to the target version. Move completed entries under **Unreleased** into one nonempty `## <version> — YYYY-MM-DD` section in `CHANGELOG.md`. Explain what users can do, where to find it and any relevant compatibility or evidence limits. Preserve `Unreleased` for new development and keep previously released features in their historical sections. The release renderer supplies the download table, installation and compatibility notes, source link, checksums and full commit history.
 3. **Check and package** validates the dated notes alongside the source, browser and native-package tests. For an optional local notes check, run `python packaging/prepare_release.py --check-notes`. Merge after these checks and the security checks pass.
 4. After merging, **Release merged version** automatically follows the successful main-push **Check and package** run. It requires an increasing `VERSION` change against the merge's first parent, a dated non-empty changelog section, all validated artifacts, and successful **Security checks** and CodeQL analysis for the same source commit.
 5. Keep `main` at that commit until the release run starts from it. The trigger starts the existing **Create release** workflow with the version and expected source SHA, publishes stable versions as latest, and keeps alpha/beta/rc versions as prereleases. The workflow reuses the exact validated main build and repeats the dependency audit and archive verification before creating the tag and release.
-6. Verify that `v<version>` points to the validated commit, that the release is the latest stable, and that all five archives, the Windows installer, `SHA256SUMS`, `COMMIT-LOG.txt` and release notes are present. Do not consider a release published merely because a development run passed.
+6. Verify that `v<version>` points to the validated commit, that the release is the latest stable, and that all five archives, the Windows installer, `SHA256SUMS`, `COMMIT-LOG.txt`, the macOS identities, the Homebrew cask and release notes are present. Do not consider a release published merely because a development run passed.
 
 An explicit release version override is for exceptional releases and requires its own reviewed changelog section on `main`. The usual release starts with a change to `VERSION` on `main`. The release workflow generates the GitHub release body from the changelog and protects existing tags.
 
@@ -40,7 +53,7 @@ The trigger runs only after a successful **push to main** package build in this 
 
 The source SHA is checked before dispatch and when the release run starts. If `main` advances before either check, automatic publication stops. After the release run starts on the intended SHA, its build and publication stay pinned to that SHA. Automatic publication requires already validated artifacts and cannot silently fall back to an unvalidated build. The dispatcher waits up to about ten minutes for the same commit's security and CodeQL runs; failed or missing validation stops publication. The current native CodeQL setup is identified by its `dynamic/github-code-scanning/codeql` workflow path; update the trigger if that setup is replaced.
 
-Existing releases or tags are never overwritten. Serialized trigger runs and an active-release check avoid duplicate dispatches; tag creation remains atomic if a manual release races automation. Rerun a failed trigger after transient/API errors or delayed security checks are resolved. If the branch moved or artifacts expired, inspect the new main commit and use the manual workflow below. A failed publication that already created a tag/draft still requires deliberate recovery; it is not silently retried or replaced.
+Existing releases or tags are never overwritten. Serialized trigger runs and an active-release check avoid duplicate dispatches; tag creation remains atomic if a manual release races automation. Rerun a failed trigger after transient/API errors or delayed security checks are resolved. If the branch moved or artifacts expired, inspect the new main commit and use the manual workflow below. If publication stopped after creating the tag and before creating a release, rerun the failed **Create release** job. It verifies that the existing tag still points to the checked commit before using it. A release draft already created by a previous attempt requires review in **Releases**.
 
 ## Manual release and recovery without a shell
 

@@ -96,12 +96,13 @@ class InsightIndex:
         self.reference=saved_date(snapshot.get('captured')) or saved_date(snapshot.get('source_captured'))
         self.info={k:snapshot.get(k) for k in ('id','label','captured','source_kind')}
         identities=set();families={};initials={}
-        from track_flags import metadata_gaps
+        from track_flags import integrity_metadata_gaps, metadata_gaps
         for source in snapshot.get('tracks',[]):
             t={k:source.get(k) for k in TRACK_FIELDS};t['id']=str(t['id'])
             t.update(cloud_analysis.classify(source,cloud_context))
             t['_metadata_sidecar']=metadata_sidecars.is_sidecar(source)
             t['_metadata_gaps']=tuple(metadata_gaps(source))
+            t['_integrity_gaps']=tuple(integrity_metadata_gaps(source))
             if t['id'] in identities:raise ValueError('Snapshot track IDs are not unique')
             identities.add(t['id'])
             for field in ('title','artist','album','genre','format','tonality'):t[field]=str(t.get(field) or '')
@@ -292,12 +293,13 @@ def statistics(rows):
             'colour_unknown':sum(t['color_status']=='unknown' for t in rows)}
 
 
-def public_track(t,reason=''):
+def public_track(t,reason='',*,include_integrity=False):
     from track_flags import flags
+    gaps=t['_metadata_gaps'] + t['_integrity_gaps'] if include_integrity else t['_metadata_gaps']
     return {k:t.get(k) for k in TRACK_FIELDS}|{'family':t['family'],'preparation':t['preparation'],'plays':t['plays'],
                                             'evidence_last_date':t['_evidence_last'].isoformat() if t['_evidence_last'] else None,
                                             'evidence_date_after_snapshot':t['evidence_date_after_snapshot'],'reason':reason,
-                                            'flags':flags(t,gaps=t['_metadata_gaps']),
+                                            'flags':flags(t,gaps=gaps),
                                             'providers':t['providers'],'provider_checked':t['provider_checked']}
 
 
@@ -320,17 +322,19 @@ def sort_insight_tracks(rows,args):
                    value_key=value_keys.get(sort_field))
 
 
-def insight_track_page(index,selected,context,args,reason,limit,all_rows):
+def insight_track_page(index,selected,context,args,reason,limit,all_rows,*,include_integrity=False):
     offset=max(0,int(args.get('offset',0)))
     statuses=args.get('_file_statuses',{})
     page=selected if all_rows else selected[offset:offset+limit]
     return {'snapshot':index.info,'context':context,'total':len(selected),'offset':offset,'sort_scope':'collection',
-            'rows':[{**public_track(t,reason(t)),'file_status':statuses.get(t['id'])} for t in page]}
+            'rows':[{**public_track(t,reason(t),include_integrity=include_integrity),'file_status':statuses.get(t['id'])} for t in page]}
 
 
 def ranking(index,args,all_rows=False,limit=50,*,compact=False):
-    from track_flags import flags,checked_flag,FLAGS
-    quality=checked_flag(args.get('quality',''))
+    from track_flags import flags,checked_flag,FLAGS,INTEGRITY_GAP_FLAGS
+    quality=args.get('quality','')
+    if quality not in INTEGRITY_GAP_FLAGS:
+        checked_flag(quality)
     rows,context=index.scope(args);mode=args.get('perspective','most')
     if mode not in PERSPECTIVES:raise ValueError('Choose a supported insight perspective')
     def setting(name,default,minimum,maximum):
@@ -362,11 +366,11 @@ def ranking(index,args,all_rows=False,limit=50,*,compact=False):
                 'last_used':lambda t:known(t) and t['plays']>0 and t['_evidence_last'] is not None and not t['evidence_date_after_snapshot'],
                 'preparation':lambda t:t['analysed'] is False or t['preparation'] in ('auto','none'),
                 'random':lambda t:True,'all':lambda t:True}
-    selected=[];quality_counts=dict.fromkeys(FLAGS,0)
+    selected=[];quality_counts=dict.fromkeys((*FLAGS,*INTEGRITY_GAP_FLAGS),0)
     for t in rows:
         if not predicates[mode](t):
             continue
-        track_quality=flags(t,gaps=t['_metadata_gaps'])
+        track_quality=flags(t,gaps=t['_metadata_gaps'] + t['_integrity_gaps'])
         for key in track_quality:
             quality_counts[key]+=1
         if not quality or quality in track_quality:
@@ -406,7 +410,7 @@ def ranking(index,args,all_rows=False,limit=50,*,compact=False):
                 'rediscover':'Last recorded date is at least '+str(int(days))+' days before the snapshot reference date',
                 'preparation':'Saved status indicates analysis or manual cue preparation to review',
                 'random':('Genre-balanced' if args.get('random_mode','balanced')=='balanced' else 'Uniform')+' seeded sample; no taste prediction'}.get(mode,PERSPECTIVES[mode])
-    page=insight_track_page(index,selected,context,args,reason,limit,all_rows)
+    page=insight_track_page(index,selected,context,args,reason,limit,all_rows,include_integrity=True)
     groups=defaultdict(list)
     for t in rows:groups[t['family']].append(t)
     balance=[]
