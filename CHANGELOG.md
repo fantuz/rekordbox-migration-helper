@@ -8,6 +8,7 @@
 - An error notice leaves when you choose another page. It previously followed you from page to page until dismissed.
 - An unexpected application error reports a short reference that matches the application log, in place of a generic server message.
 - Duplicate review keeps the Track column readable at laptop widths. The Duration spread column now leaves a candidate pane of 700 pixels or less.
+- Reloading the interface no longer downloads and rebuilds the 2.9 MB translation script. It is built once and revalidated, so a warm reload transfers about 79 KB.
 - Native ZIP exports with many staged merges no longer spend more than a second per merged track in the database step. Each lookup now uses the track's own index.
 - Native ZIP verification passes for rekordbox 7 libraries that store the cue counter as text, and for merges that restore a cue from the serialized cue cache. Expected values now follow each column's declared type and default.
 

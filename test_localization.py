@@ -4,14 +4,18 @@ from contextlib import ExitStack
 from html.parser import HTMLParser
 import ast
 import json
+import os
 from pathlib import Path
 import re
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from flask import Flask
+
 import app as application
 import documentation
+import localization
 from localization import LANGUAGES,PLACEHOLDERS,browser_catalogues,catalogues
 
 ROOT=Path(__file__).parent
@@ -118,6 +122,27 @@ class LocalizationTests(unittest.TestCase):
         self.assertNotIn('</script>',script.lower());self.assertNotIn('\u2028',script)
         client=workspace_client(application);response=client.get('/api/i18n.js')
         self.assertEqual(response.status_code,200);self.assertIn('text/javascript',response.content_type)
+
+    def test_catalogue_script_is_built_once_and_revalidated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'locales.json'
+            source.write_text(json.dumps({'messages':{'Loading':{'de':'Laden'}}}),encoding='utf-8')
+            app=Flask(__name__);localization.register(app,folder);client=app.test_client()
+            with patch.object(localization,'browser_catalogues',wraps=localization.browser_catalogues) as builder:
+                first=client.get('/api/i18n.js');again=client.get('/api/i18n.js')
+                validator=first.headers['ETag']
+                unchanged=client.get('/api/i18n.js',headers={'If-None-Match':validator})
+                self.assertEqual(builder.call_count,1)
+                self.assertEqual((first.status_code,again.status_code,unchanged.status_code),(200,200,304))
+                self.assertEqual(unchanged.data,b'');self.assertEqual(again.headers['ETag'],validator)
+                self.assertEqual(first.headers['Cache-Control'],'no-cache')
+                self.assertIn('Laden',first.get_data(as_text=True));self.assertIn('text/javascript',first.content_type)
+                # An edited catalogue is served at once, even to a browser holding the old validator.
+                source.write_text(json.dumps({'messages':{'Loading':{'de':'Wird geladen'}}}),encoding='utf-8')
+                state=source.stat();os.utime(source,ns=(state.st_atime_ns,state.st_mtime_ns+1_000_000_000))
+                edited=client.get('/api/i18n.js',headers={'If-None-Match':validator})
+                self.assertEqual((edited.status_code,builder.call_count),(200,2))
+                self.assertIn('Wird geladen',edited.get_data(as_text=True));self.assertNotEqual(edited.headers['ETag'],validator)
 
     def test_interface_attributes_and_native_language_selectors_are_prepared(self):
         for name in ('index.html','explorer.html'):
