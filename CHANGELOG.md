@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Native ZIP exports with many staged merges no longer spend more than a second per merged track in the database step. Each lookup now uses the track's own index.
+- Native ZIP verification passes for rekordbox 7 libraries that store the cue counter as text, and for merges that restore a cue from the serialized cue cache. Expected values now follow each column's declared type and default.
+
 ## 1.3.18 — 2026-12-02
 
 - Automatic releases reuse the specific successful packaging run and verify its source commit and artifacts before publishing.

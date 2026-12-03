@@ -10,13 +10,15 @@ Before either writer runs, expectations are frozen from the original XML and enc
 | Native ZIP | Database schema, active content metadata and references, resolved artist/album/genre/key/colour values, native cue rows and serialized cue summaries, playlist hierarchy and order columns, active content relations and backup contents count |
 | Other ZIP members | Member names, original CRC and uncompressed size; existing writer checks also preserve compressed members |
 
+Planned native values are compared in the form SQLite stores them. The reader applies each source column's declared type and default to its expectation. A value planned for a text column is expected as text. A cue restored from the serialized cache is expected with the declared defaults of the columns its cache entry lacks. The written database is not consulted for either.
+
 Native bookkeeping timestamps, synchronization flags and update counters are excluded from semantic equality. Generated lookup IDs are resolved to the reviewed field values. Existing personal metadata is preserved unless covered by the frozen decisions. Native-only tracks required by XML playlists are checked against the original database and saved grids.
 
 The private `report.json` records the verification basis, comparisons and an expectation digest for each format. A mismatch raises an error and removes the pending set, so half a pair or a failed result is not listed in Completed exports. Sources are never edited.
 
 Read-back validation does not decode audio, authenticate third-party metadata or certify a restore in rekordbox. Unchanged archive CRC/size comparisons are not a fresh SHA-256 audit of every analysis or artwork file. Test generated copies in an isolated library on their selected Windows/macOS target before replacing a working library, with Cloud Library Sync paused as described in the recovery guide.
 
-Regression tests generate encrypted fixtures and deliberately alter playlist order, file references, cue labels, metadata and tempo entries after writer validation. They assert that the independent reader blocks publication. Other tests cover preserved repeated playlist entries, merges and native-only playlist recovery.
+Regression tests generate encrypted fixtures and deliberately alter playlist order, file references, cue labels, metadata and tempo entries after writer validation. They assert that the independent reader blocks publication. Other tests cover preserved repeated playlist entries, merges and native-only playlist recovery. A second fixture repeats the column types, defaults and index layout of a rekordbox 7 database. It covers a merge, a cue kept only in the serialized cache, later changes to those columns and the query plan of each per-track lookup.
 
 ## Hot Cue Banks and duplicate merges
 

@@ -10,6 +10,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 from urllib.parse import quote
 import zipfile
 
@@ -98,6 +99,54 @@ def cue_value(cue):
     return {key:cue.get(key) for key in ('ID','Kind','InMsec','OutMsec','Comment','Color')}
 
 
+class StoredValues:
+    """Give planned values the form SQLite stores in a source table.
+
+    A scratch table repeats each source column's declared type and default, so
+    a planned row receives the same type affinity and defaults as a written
+    one. Integer 1 planned for a VARCHAR column is expected as text '1'. A cue
+    restored from the serialized cache takes the declared default of every
+    column its cache entry lacks. Only declarations are copied.
+    """
+    def __init__(self,db):
+        self.db=db;self.scratch=sqlite3.connect(':memory:');self.columns={}
+
+    def close(self):
+        self.scratch.close()
+
+    @staticmethod
+    def quoted(name):
+        return '"'+name.replace('"','""')+'"'
+
+    def declare(self,table):
+        info=list(self.db.execute('PRAGMA table_info('+self.quoted(table)+')'))
+        names=[column[1] for column in info]
+        if names:
+            try:
+                self.scratch.execute('CREATE TABLE '+self.quoted(table)+'('+','.join(
+                    self.quoted(name)+' '+(kind or '')+('' if default is None else ' DEFAULT ('+default+')')
+                    for _,name,kind,_,default,*_ in info)+')')
+                declared=[column[1] for column in self.scratch.execute('PRAGMA table_info('+self.quoted(table)+')')]
+            except sqlite3.Error:declared=None
+            if declared!=names:raise ValueError('Independent verification cannot reproduce the column declarations of '+table)
+        self.columns[table]=names
+        return names
+
+    def row(self,table,values):
+        """Return every column of one planned row. An undeclared table leaves the values as planned."""
+        names=self.columns[table] if table in self.columns else self.declare(table)
+        if not names:return dict(values)
+        fields=[name for name in names if name in values];target=self.quoted(table)
+        try:
+            self.scratch.execute('DELETE FROM '+target)
+            self.scratch.execute('INSERT INTO '+target+(' ('+','.join(map(self.quoted,fields))+') VALUES ('+','.join('?'*len(fields))+')'
+                                                      if fields else ' DEFAULT VALUES'),[values[name] for name in fields])
+            stored=self.scratch.execute('SELECT * FROM '+target).fetchone()
+        except (sqlite3.Error,OverflowError):
+            raise ValueError('Independent verification cannot establish the stored form of a planned '+table+' row') from None
+        return dict(zip(names,stored))
+
+
 def native_state(db, mapping=None, results=None, edits=None, relocations=None):
     """Hash active metadata and relation multisets, preserving playlist order fields."""
     from export_references import decoded_path
@@ -115,17 +164,19 @@ def native_state(db, mapping=None, results=None, edits=None, relocations=None):
         for row in rows(db,'contentCue',active=False):
             for cue in json.loads(row.get('Cues') or '[]'):
                 cue_rows.setdefault(str(cue.get('ID')),cue)
-    selected={}
+    selected={};merged={}
     if expected:
-        for keeper,result in results.items():
-            selected[keeper]=[]
-            for cue in result['cues']:
-                original=deepcopy(cue_rows.get(str(cue.get('ID')),{}))
-                if not original:raise ValueError('Independent verification cannot establish the original native cue')
-                original.update({k:v for k,v in cue.items() if k in tables.get('djmdCue',[]) and k not in ('ID','UUID','ContentUUID','ContentID','created_at','rb_local_usn','usn')})
-                original.update(ContentID=keeper,rb_local_deleted=0)
-                if 'ContentUUID' in tables.get('djmdCue',[]):original['ContentUUID']=uuids[keeper]
-                selected[keeper].append(original)
+        with closing(StoredValues(db)) as stored:
+            for keeper,result in results.items():
+                selected[keeper]=[]
+                for cue in result['cues']:
+                    original=deepcopy(cue_rows.get(str(cue.get('ID')),{}))
+                    if not original:raise ValueError('Independent verification cannot establish the original native cue')
+                    original.update({k:v for k,v in cue.items() if k in tables.get('djmdCue',[]) and k not in ('ID','UUID','ContentUUID','ContentID','created_at','rb_local_usn','usn')})
+                    original.update(ContentID=keeper,rb_local_deleted=0)
+                    if 'ContentUUID' in tables.get('djmdCue',[]):original['ContentUUID']=uuids[keeper]
+                    selected[keeper].append(stored.row('djmdCue',original))
+                merged[keeper]=stored.row('djmdContent',{'Rating':result['rating'],'CueUpdated':1})
     checks={}
     for table,columns in tables.items():
         if table not in ('djmdContent','djmdCue','djmdPlaylist','contentCue') and table.casefold() != 'hotcuebanklistcue' and not any(k in columns for k in ('ContentID','ContentID1','ContentID2')):continue
@@ -144,8 +195,8 @@ def native_state(db, mapping=None, results=None, edits=None, relocations=None):
                 fields=edits.get(identity,{})
                 if expected:
                     if identity in results:
-                        row['Rating']=results[identity]['rating']
-                        if 'CueUpdated' in row:row['CueUpdated']=1
+                        row['Rating']=merged[identity].get('Rating',results[identity]['rating'])
+                        if 'CueUpdated' in row:row['CueUpdated']=merged[identity]['CueUpdated']
                     if identity in relocations:row['FolderPath']=decoded_path(relocations[identity])
                     for field,column in CONTENT_FIELDS.items():
                         if field in fields:row[column]=0 if field=='year' and fields[field] is None else fields[field]
