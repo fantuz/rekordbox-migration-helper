@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from analyzer import analyze_folder
+from collection_views import statistics
 from migration_readiness import tempo_key_review
 from workbench_store import Store
 
@@ -33,6 +34,20 @@ class XmlStatisticsTests(unittest.TestCase):
                 self.assertTrue(half['half_double']);self.assertEqual(half['saved_bpm'],87)
                 self.assertEqual(store.edit_state(captured['scope_key'])['overrides'],{})
             self.assertEqual(source.read_bytes(),original)
+
+    def test_collection_statistics_accept_an_xml_only_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);source=root/'collection.xml';output=root/'report'
+            source.write_text('<DJ_PLAYLISTS><COLLECTION><TRACK TrackID="1" Name="One" TotalTime="200"/>'
+                              '<TRACK TrackID="2" Name="Two"/></COLLECTION></DJ_PLAYLISTS>')
+            analyze_folder(str(source),output,lambda *_:None)
+            report=json.loads((output/'report.json').read_text());snapshot=json.loads((output/'comparison.json').read_text())
+            self.assertIsNone(report['database'])
+            result=statistics(snapshot,report=report)
+            self.assertEqual(result['counters']['total'],2)
+            self.assertEqual(result['unknown_duration'],1)
+            self.assertIsNone(result['counters']['broken_database_links'])
+            self.assertIsNone(result['counters']['orphan_analysis_folders'])
 
     def test_v5_xml_counts_tags_and_playlists_without_conversion_or_source_writes(self):
         with tempfile.TemporaryDirectory() as temp:
