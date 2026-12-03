@@ -21,6 +21,23 @@ class ExportProtectionTests(unittest.TestCase):
         self.client=workspace_client(application)
         self.headers={'X-Workbench-Token':application.TOKEN}
 
+    def test_unexpected_error_returns_a_reference_without_internal_detail(self):
+        failure=RuntimeError('unreadable /home/private-name/Music/library.db')
+        with patch.object(application,'discover_locations',side_effect=failure),self.assertLogs(application.app.logger,'ERROR') as logged:
+            response=self.client.get('/api/discovery?private-query=1')
+        self.assertEqual(response.status_code,500)
+        reference=response.json['reference']
+        self.assertRegex(reference,'^[0-9a-f]{8}$');self.assertIn(reference,response.json['error'])
+        self.assertNotIn('private-name',response.get_data(as_text=True))
+        self.assertNotIn('overloaded',response.json['error'])
+        self.assertIn(reference,logged.output[0]);self.assertIn('GET /api/discovery',logged.output[0])
+        self.assertNotIn('private-query',logged.records[0].getMessage())
+        # Planned failures keep their own status and wording.
+        self.assertEqual(self.client.get('/api/missing-route').status_code,404)
+        with patch.object(application,'discover_locations',side_effect=ValueError('Choose a folder')):
+            planned=self.client.get('/api/discovery')
+        self.assertEqual((planned.status_code,planned.json['error']),(400,'Choose a folder'))
+
     def test_transform_export_requires_backup_acknowledgement(self):
         response=self.client.post('/api/export',json={'format':'pair'},headers=self.headers)
         self.assertEqual(response.status_code,400)

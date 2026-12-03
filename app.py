@@ -261,6 +261,15 @@ def bad(error):
     return jsonify(error=str(error)),400
 
 
+@app.errorhandler(Exception)
+def unexpected(error):
+    """Log an unplanned failure under a short reference. The reply names no path, value or exception text."""
+    reference=secrets.token_hex(4)
+    app.logger.error('Unexpected error %s on %s %s',reference,request.method,request.path,exc_info=error)
+    return jsonify(error='Library Workbench could not complete this request because of an unexpected error. '
+                         'Quote reference '+reference+' when reporting it.',reference=reference),500
+
+
 from dropbox_http import DropboxError
 @app.errorhandler(DropboxError)
 def dropbox_error(error):

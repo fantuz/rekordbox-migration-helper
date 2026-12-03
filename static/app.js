@@ -439,6 +439,7 @@ async function saveDecision(action) {
 function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false}={}) {
   const reads=[];
   const read=promise=>{if(promise)reads.push(promise);};
+  if(chosen && $('#view-'+view)?.hidden)Activity.leavePage();
   if(view!=='bubbles' && !$('#view-bubbles').hidden)suspendBubbleExplorer();
   window.CollectionNavigation?.restore();
   window.BrowseState?.enter(view);

@@ -39,6 +39,14 @@ def check_activity_ui(browser,base,output):
         context.unroute('**/api/analyzer')
         expect(page.locator('#toast [role=alert]')).to_be_visible()
         page.locator('#toast').get_by_role('button',name='Dismiss').click()
+        # An error stays until dismissed, or until the reader chooses another page.
+        page.evaluate("Activity.notify(new Error('Synthetic page failure'),true)")
+        expect(page.locator('#toast [role=alert]')).to_be_visible()
+        page.locator('.nav[data-view="start"]').click()
+        expect(page.locator('#toast [role=alert]')).to_be_visible()
+        page.locator('.nav[data-view="files"]').click()
+        expect(page.locator('#toast')).to_be_hidden()
+        page.locator('.nav[data-view="start"]').click()
         # A real navigation stays interactive while its documentation is loading.
         context.route('**/api/docs',lambda route:held.update(docs=route))
         page.locator('.nav[data-view="docs"]').click()

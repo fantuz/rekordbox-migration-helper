@@ -224,8 +224,13 @@ window.Activity=(()=>{
     clearTimeout(toastTimer);
     if(!error)toastTimer=setTimeout(hideToast,4500);
   }
+  // An error stays until dismissed or until the reader chooses another page;
+  // one reported inside a dialog stays with that dialog.
+  function leavePage(){
+    if(!toast.hidden && toast.dataset.severity==='error' && !toast.closest('dialog'))hideToast();
+  }
   new MutationObserver(render).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
   window.addEventListener('workbench-language',render);
   const responseStatus=error=>diagnostics.get(error)?.status ?? null;
-  return {begin,loadView,openProgress,finishProgress,failure,responseStatus,notify};
+  return {begin,loadView,openProgress,finishProgress,failure,responseStatus,notify,leavePage};
 })();

@@ -45,6 +45,14 @@ def check_review_workspace_ui(browser,base,source,output):
         assert density['visible']>=12,density
         assert density['countLabelLines']==1,density
         assert density['scrollWidth']<=density['width']+1,density
+        # Up to a 700 px candidate pane, a wider window must not narrow the Track column.
+        track_widths=[]
+        for width in (1280,1440):
+            page.set_viewport_size({'width':width,'height':1000})
+            assert page.locator('.review-candidates>.native-table').evaluate('e=>e.clientWidth')<=700
+            track_widths.append(page.locator('.review-candidates .native-table thead th').first.bounding_box()['width'])
+        assert track_widths==sorted(track_widths),track_widths
+        page.set_viewport_size({'width':1715,'height':1000})
         assert page.locator('.native-review-note').get_attribute('open') is None
         page.locator('[data-native-group="g0"]').click();page.wait_for_selector('.native-compare-record')
         assert page.locator('.native-compare-record').count()==50
