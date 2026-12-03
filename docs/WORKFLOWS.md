@@ -22,7 +22,9 @@ dialog. Both remain available as you move between tools.
   XML exports from the same library edition. Keep untouched copies separately.
   This workspace supports duplicate decisions, path staging and paired exports.
 - **Collection XML:** the sharing page accepts XML alone for metadata and
-  offline summaries. XML does not create a native backup.
+  offline summaries. XML does not create a native backup. Source and
+  collection pickers list an uploaded XML by its file name. The name is a
+  label only; Workbench reads its own temporary copy.
 
 Connect your audio drive for availability, playback or tag checks. Database
 paths and XML references do not contain music. Make cloud-only audio locally

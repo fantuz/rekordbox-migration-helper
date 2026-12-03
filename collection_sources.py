@@ -6,6 +6,12 @@ from research_capture import capture_workspace
 from workbench_store import Store
 
 
+def capture_label(report):
+    """Name an uploaded copy by its file name ahead of its format; other captures keep the format."""
+    form = report.get('format', 'Saved source capture')
+    return report['name'] + ' · ' + form if report.get('name') else form
+
+
 def resolve(owner, source):
     if source == 'workspace':
         session = owner.current()
@@ -26,7 +32,7 @@ def resolve(owner, source):
             result = json.loads(path.read_text(encoding='utf-8'))
             report = json.loads(report_path.read_text(encoding='utf-8'))
             result.update(scope_key=source, source_capture=source[8:], captured=report.get('created'),
-                          label=report.get('format', 'Saved source capture'))
+                          label=capture_label(report))
             return result
     raise ValueError('Choose a loaded workspace or saved collection snapshot')
 
