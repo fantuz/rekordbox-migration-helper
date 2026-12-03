@@ -436,7 +436,7 @@ async function saveDecision(action) {
   session=result.session;renderSession();await loadPairs();await selectPair(selected.id);
   notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
-function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true}={}) {
+function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false}={}) {
   const reads=[];
   const read=promise=>{if(promise)reads.push(promise);};
   if(view!=='bubbles' && !$('#view-bubbles').hidden)suspendBubbleExplorer();
@@ -495,7 +495,14 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   const collection=window.NativeCollection;
   read(view==='review' && stalePaths ? collection?.openStalePaths(stalePaths) : collection?.update(view));
   Activity.loadView(document.getElementById('view-'+view),reads).catch(notifyError);
-  if(!ResultNavigation.restore(view))window.scrollTo(0,0);
+  if(!ResultNavigation.restore(view)){
+    // A narrow layout stacks the navigation above the content. After a chosen
+    // view change, show and focus its heading instead of returning to the menu.
+    const heading=$('#page-title');
+    if(chosen && getComputedStyle($('.sidebar')).position==='static'){
+      heading.focus({preventScroll:true});heading.scrollIntoView({block:'start',behavior:'instant'});
+    }else window.scrollTo(0,0);
+  }
   window.HeaderInformation?.refresh(view);
 }
 async function example() {
@@ -579,7 +586,8 @@ $("#local-import-form").onsubmit=wrap(async e=>{
   $("#import-dialog").close();
   await poll(started.job);selected=null;currentGroup=null;offset=0;await refresh();showView("review");notify(I18n.t("Existing files analyzed · no input copy created"));await window.LibraryPreparation?.loaded("workspace");
 });
-$$("[data-view]").forEach(b=>b.onclick=()=>showView(b.dataset.view));
+// "chosen" marks a page the reader picked, as opposed to a restored or redirected one.
+$$("[data-view]").forEach(b=>b.onclick=()=>showView(b.dataset.view,{chosen:true}));
 $$("[data-filter]").forEach(b=>b.onclick=wrap(async event=>{filter=b.dataset.filter;offset=0;$$(".tab").forEach(t=>t.classList.toggle("active",t===b));await loadPairs(ResultNavigation.after(event));}));
 $("#search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(wrap(async()=>{offset=0;await loadPairs();}),250);};
 $("#search").onkeydown=event=>{
