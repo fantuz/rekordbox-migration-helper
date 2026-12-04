@@ -36760,20 +36760,6 @@
       "pt-PT": "Os novos relatórios guardam até {count} resultados.",
       "pt-BR": "Os novos relatórios mantêm até {count} resultados."
     },
-    "This report kept {limit} findings and did not keep {count} more.": {
-      "de": "Dieser Bericht hat {limit} Befunde behalten und {count} weitere nicht.",
-      "fr": "Ce rapport a conservé {limit} résultats et n'en a pas conservé {count} autres.",
-      "it": "Questo rapporto ha conservato {limit} risultati e non ne ha conservati altri {count}.",
-      "es": "Este informe conservó {limit} hallazgos y no conservó {count} más.",
-      "el": "Αυτή η αναφορά κράτησε {limit} ευρήματα και δεν κράτησε άλλα {count}.",
-      "pl": "Ten raport zachował {limit} wyników i nie zachował kolejnych {count}.",
-      "cs": "Tato zpráva uchovala {limit} nálezů a dalších {count} neuchovala.",
-      "ru": "В этом отчёте сохранено {limit} результатов; ещё {count} не сохранено.",
-      "ja": "このレポートは {limit} 件の検出結果を保持し、さらに {count} 件は保持しませんでした。",
-      "ar": "احتفظ هذا التقرير بـ {limit} نتيجة ولم يحتفظ بـ {count} أخرى.",
-      "pt-PT": "Este relatório guardou {limit} resultados e não guardou mais {count}.",
-      "pt-BR": "Este relatório manteve {limit} resultados e não manteve outros {count}."
-    },
     "Raise the limit for new reports": {
       "de": "Limit für neue Berichte erhöhen",
       "fr": "Augmenter la limite pour les nouveaux rapports",
@@ -37095,6 +37081,48 @@
       "ar": "جارٍ إعادة المساحة الحرة إلى القرص",
       "pt-PT": "A devolver o espaço livre ao disco",
       "pt-BR": "Devolvendo o espaço livre ao disco"
+    },
+    "This report kept {kept} findings and did not keep {count} more.": {
+      "de": "Dieser Bericht hat {kept} Befunde behalten und {count} weitere nicht.",
+      "fr": "Ce rapport a conservé {kept} résultats et n'en a pas conservé {count} autres.",
+      "it": "Questo rapporto ha conservato {kept} risultati e non ne ha conservati altri {count}.",
+      "es": "Este informe conservó {kept} hallazgos y no conservó {count} más.",
+      "el": "Αυτή η αναφορά κράτησε {kept} ευρήματα και δεν κράτησε άλλα {count}.",
+      "pl": "Ten raport zachował {kept} wyników i nie zachował kolejnych {count}.",
+      "cs": "Tato zpráva uchovala {kept} nálezů a dalších {count} neuchovala.",
+      "ru": "В этом отчёте сохранено {kept} результатов; ещё {count} не сохранено.",
+      "ja": "このレポートは {kept} 件の検出結果を保持し、さらに {count} 件は保持しませんでした。",
+      "ar": "احتفظ هذا التقرير بـ {kept} نتيجة ولم يحتفظ بـ {count} أخرى.",
+      "pt-PT": "Este relatório guardou {kept} resultados e não guardou mais {count}.",
+      "pt-BR": "Este relatório manteve {kept} resultados e não manteve outros {count}."
+    },
+    "This report kept {kept} findings. Some lists stopped at their limit and counted the rest:": {
+      "de": "Dieser Bericht hat {kept} Befunde behalten. Einige Listen haben an ihrem Limit aufgehört und den Rest nur gezählt:",
+      "fr": "Ce rapport a conservé {kept} résultats. Certaines listes se sont arrêtées à leur limite et ont seulement compté le reste :",
+      "it": "Questo rapporto ha conservato {kept} risultati. Alcuni elenchi si sono fermati al loro limite e hanno solo contato il resto:",
+      "es": "Este informe conservó {kept} hallazgos. Algunas listas se detuvieron en su límite y solo contaron el resto:",
+      "el": "Αυτή η αναφορά κράτησε {kept} ευρήματα. Ορισμένες λίστες σταμάτησαν στο όριό τους και απλώς μέτρησαν τα υπόλοιπα:",
+      "pl": "Ten raport zachował {kept} wyników. Niektóre listy zatrzymały się na swoim limicie i resztę tylko policzyły:",
+      "cs": "Tato zpráva uchovala {kept} nálezů. Některé seznamy se zastavily na svém limitu a zbytek jen spočítaly:",
+      "ru": "В этом отчёте сохранено {kept} результатов. Некоторые списки остановились на своём пределе и остальное только подсчитали:",
+      "ja": "このレポートは {kept} 件の検出結果を保持しました。一部のリストは上限で保持を止め、残りは数えるだけにしました:",
+      "ar": "احتفظ هذا التقرير بـ {kept} نتيجة. توقفت بعض القوائم عند حدها واكتفت بعدّ الباقي:",
+      "pt-PT": "Este relatório guardou {kept} resultados. Algumas listas pararam no seu limite e apenas contaram o resto:",
+      "pt-BR": "Este relatório manteve {kept} resultados. Algumas listas pararam no limite e apenas contaram o restante:"
+    },
+    "{list}: {kept} of {total} kept, {count} not kept (limit {limit}).": {
+      "de": "{list}: {kept} von {total} behalten, {count} nicht behalten (Limit {limit}).",
+      "fr": "{list} : {kept} sur {total} conservés, {count} non conservés (limite {limit}).",
+      "it": "{list}: {kept} su {total} conservati, {count} non conservati (limite {limit}).",
+      "es": "{list}: {kept} de {total} conservados, {count} no conservados (límite {limit}).",
+      "el": "{list}: κρατήθηκαν {kept} από {total}, δεν κρατήθηκαν {count} (όριο {limit}).",
+      "pl": "{list}: zachowano {kept} z {total}, nie zachowano {count} (limit {limit}).",
+      "cs": "{list}: uchováno {kept} z {total}, neuchováno {count} (limit {limit}).",
+      "ru": "{list}: сохранено {kept} из {total}, не сохранено {count} (предел {limit}).",
+      "ja": "{list}: {total} 件中 {kept} 件を保持、{count} 件は保持せず (上限 {limit})。",
+      "ar": "{list}: احتُفظ بـ {kept} من {total}، ولم يُحتفظ بـ {count} (الحد {limit}).",
+      "pt-PT": "{list}: {kept} de {total} guardados, {count} não guardados (limite {limit}).",
+      "pt-BR": "{list}: {kept} de {total} mantidos, {count} não mantidos (limite {limit})."
     }
   }
 }
