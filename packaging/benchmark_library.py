@@ -3,6 +3,8 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 from time import perf_counter
@@ -62,14 +64,18 @@ def measure(count,in_scope,media_evidence):
             'budgets':{'cold_seconds':60,'warm_seconds':10,'incremental_peak_bytes':600*1024**2}}
 
 
-# The views most people open work on a saved snapshot. The first reader decodes the library and
-# every view classifies it once, so a first load grows with the library: its budget is about twice
-# the slowest value expected on a hosted runner. After that the decoded library is shared, so a
-# request that only looks something up must not pay for a decode again: stars for five tracks, a
-# later File references page, the Library intelligence options, a repeated view and the header's
-# two requests are held to fixed limits at either size, far below one decode of the library. A
-# Library lab page still merges working edits into every row, so its limit grows with the library.
-SNAPSHOT_BUDGETS={'first_load_seconds_per_1000_tracks':.1,'cached_repeat_seconds':.1,'header_request_seconds':.1,
+# The views most people open work on a saved snapshot. The header decodes the library and every
+# view classifies it once, so a first view grows with the library: 0.05 seconds per 1,000 tracks
+# is the 5 seconds a 100,000-track library is allowed. Each first view is measured in two ways.
+# In a new process that has only answered the header, nothing a view parses was read before:
+# this is what a person waits for after starting the application. In this process, one view after
+# the other, a later view finds the recorded paths already parsed by an earlier one. After that the
+# decoded library is shared, so a request that only looks something up must not pay for a decode
+# again: stars for five tracks, a later File references page, the Library intelligence options, a
+# repeated view and the header's two requests are held to fixed limits at either size, far below
+# one decode of the library. A Library lab page still merges working edits into every row, so its
+# limit grows with the library.
+SNAPSHOT_BUDGETS={'first_load_seconds_per_1000_tracks':.05,'cached_repeat_seconds':.1,'header_request_seconds':.1,
                   'shared_read_seconds':.1,'later_page_seconds':.25,'library_lab_page_seconds_per_1000_tracks':.006}
 
 
@@ -89,12 +95,36 @@ def snapshot_library(count):
             'capabilities':{'cue_positions':False,'playlist_order':False}}
 
 
+def first_view(data,url):
+    """Answer the header and then one view in this new process; print the seconds each took."""
+    os.environ['LIBRARY_WORKBENCH_DATA_DIR']=str(data)
+    import app as application
+    client=application.app.test_client();seconds=[]
+    for target in ('/api/journeys',url):
+        started=perf_counter();response=client.get(target);seconds.append(round(perf_counter()-started,5))
+        if response.status_code!=200 or response.headers.get('X-Workbench-Cache')=='hit':
+            raise AssertionError('Benchmark request failed or was not computed: '+target.split('?')[0]+' '+str(response.status_code))
+    print(json.dumps({'header':seconds[0],'view':seconds[1]}))
+
+
+def first_view_in_new_process(template,url):
+    """Time one view in a new process on its own copy of the data directory, so nothing is parsed or cached."""
+    with tempfile.TemporaryDirectory(prefix='workbench-benchmark-view-') as folder:
+        data=Path(folder)/'data';shutil.copytree(template,data)
+        done=subprocess.run([sys.executable,str(Path(__file__).resolve()),'--first-view',url,'--data',str(data)],
+                            cwd=ROOT,capture_output=True,text=True)
+    if done.returncode:raise AssertionError('A first view failed in a new process: '+done.stderr[-2000:])
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
 def measure_snapshot_views(count,application):
     from urllib.parse import urlencode
     from workbench_store import Store
     saved=Store(application.DATA/'workbench-sidecar.sqlite3')
     started=perf_counter();identity=saved.save_snapshot(snapshot_library(count),'Benchmark '+str(count))['id'];save=perf_counter()-started
     source='snapshot:'+identity;saved.set_setting('collection_context',source)
+    # A copy of the data as it is before any view is asked for, for the new processes below.
+    template=Path(tempfile.mkdtemp(prefix='workbench-benchmark-data-'))/'data';shutil.copytree(application.DATA,template)
     client=application.app.test_client()
     references={'source':source,'offset':0,'provider':'all','mode':'all','group_by':'none','key':'','q':'','sort':'title','direction':'asc'}
     def page(offset):return '/api/collection/references?'+urlencode({**references,'offset':offset})
@@ -109,10 +139,23 @@ def measure_snapshot_views(count,application):
         started=perf_counter();response=client.get(url);elapsed=perf_counter()-started
         if response.status_code!=200:raise AssertionError('Benchmark request failed: '+url.split('?')[0]+' '+str(response.status_code))
         return elapsed,response
-    def best(url):
+    runs={}
+    def best(name,url):
         # The smallest of three: one of them may include a pass of the cycle collector over the library.
-        runs=[timed(url) for _ in range(3)]
-        return round(min(elapsed for elapsed,_ in runs),5),runs[-1][1]
+        asked=[timed(url) for _ in range(3)];runs[name]=[round(elapsed,5) for elapsed,_ in asked]
+        return min(runs[name]),asked[-1][1]
+    allowed=SNAPSHOT_BUDGETS['first_load_seconds_per_1000_tracks']*count/1000
+    # New processes first, while this one has not parsed anything either. A view over its limit is
+    # measured once more in another new process and the smaller value counts, because one process
+    # can lose a second to other work on a shared runner. Every measurement is recorded.
+    new_process={};new_process_runs={};header_first=[]
+    try:
+        for name,url in views.items():
+            measured=[first_view_in_new_process(template,url)]
+            if measured[0]['view']>allowed:measured.append(first_view_in_new_process(template,url))
+            new_process_runs[name]=[run['view'] for run in measured];new_process[name]=min(new_process_runs[name])
+            header_first.extend(run['header'] for run in measured)
+    finally:shutil.rmtree(template.parent,ignore_errors=True)
     first={'file_references_first_page':round(timed(views['file_references_first_page'])[0],5)}
     # Each later page is asked for once, so none of them comes from the result cache.
     later=[timed(page(offset)) for offset in (100,200,300)]
@@ -126,34 +169,39 @@ def measure_snapshot_views(count,application):
     if response.headers.get('X-Workbench-Cache')!='hit':raise AssertionError('A repeated collection view was computed again')
     if response.get_json()['total']!=count:raise AssertionError('File references lost records')
     shared={};answers={}
-    for name,url in reads.items():shared[name],answers[name]=best(url)
+    for name,url in reads.items():shared[name],answers[name]=best(name,url)
     if ([row['track_id'] for row in answers['ratings_five_tracks'].get_json()['rows']]!=stars
             or 'playlists' not in answers['library_intelligence_options'].get_json()):
         raise AssertionError('A shared read returned other records')
-    lab_page,response=best(lab)
+    lab_page,response=best('library_lab_page',lab)
     if (response.get_json()['total'],len(response.get_json()['rows']))!=(count,30):raise AssertionError('The Library lab page lost records')
     # The header asks for these two on most page changes; the first request may decode the library.
     header={}
     for name,url in (('journeys','/api/journeys'),('library_preparation','/api/library-preparation?'+urlencode({'source':source}))):
         timed(url);header[name]=round(min(timed(url)[0] for _ in range(3)),5)
-    allowed=SNAPSHOT_BUDGETS['first_load_seconds_per_1000_tracks']*count/1000
     lab_allowed=SNAPSHOT_BUDGETS['library_lab_page_seconds_per_1000_tracks']*count/1000
-    if (max(first.values())>allowed or repeat>SNAPSHOT_BUDGETS['cached_repeat_seconds']
+    if (max(new_process.values())>allowed or max(first.values())>allowed or repeat>SNAPSHOT_BUDGETS['cached_repeat_seconds']
             or max(header.values())>SNAPSHOT_BUDGETS['header_request_seconds']
             or max(shared.values())>SNAPSHOT_BUDGETS['shared_read_seconds']
             or later_page>SNAPSHOT_BUDGETS['later_page_seconds'] or lab_page>lab_allowed):
         raise AssertionError('A snapshot view exceeded its CI budget: '+json.dumps(
-            {'first':first,'later_page':later_page,'shared':shared,'library_lab_page':lab_page,'repeat':repeat,'header':header}))
-    return {'tracks':count,'save_snapshot_seconds':round(save,5),'first_load_seconds':first,
+            {'first_in_a_new_process':new_process_runs,'first':first,'later_page':later_page,'shared':shared,
+             'library_lab_page':lab_page,'repeat':repeat,'header':header}))
+    return {'tracks':count,'save_snapshot_seconds':round(save,5),
+            'first_view_new_process_seconds':new_process,'first_view_new_process_runs_seconds':new_process_runs,
+            'header_first_request_new_process_seconds':header_first,'first_load_seconds':first,
             'later_page_seconds':later_page,'later_pages_seconds':[round(elapsed,5) for elapsed,_ in later],
-            'shared_read_seconds':shared,'library_lab_page_seconds':lab_page,'cached_repeat_seconds':round(repeat,5),
-            'header_request_seconds':header,
+            'shared_read_seconds':shared,'library_lab_page_seconds':lab_page,'repeated_runs_seconds':runs,
+            'cached_repeat_seconds':round(repeat,5),'header_request_seconds':header,
             'budgets':{**SNAPSHOT_BUDGETS,'first_load_seconds':allowed,'library_lab_page_seconds':lab_allowed}}
 
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=Path('ci-output/performance.json'))
+    # Used by this script for itself: one first view in a new process.
+    parser.add_argument('--first-view');parser.add_argument('--data',type=Path)
     args=parser.parse_args()
+    if args.first_view:return first_view(args.data,args.first_view)
     with tempfile.TemporaryDirectory(prefix='workbench-benchmark-') as workspace:
         os.environ['LIBRARY_WORKBENCH_DATA_DIR']=workspace
         import app as application
