@@ -45,6 +45,29 @@ class TemporaryFilesTests(unittest.TestCase):
         recovered=TemporaryWorkspace(self.root);self.addCleanup(recovered.best_effort_cleanup)
         self.assertIn(old.name,recovered.recovered);self.assertFalse(old.exists());self.assertTrue((unrelated/'original.db').exists())
 
+    def test_a_forced_kill_during_the_removal_leaves_no_copy_that_the_next_start_keeps(self):
+        # A kill can land after any one file is removed. APFS and NTFS list the marks before the copy.
+        class Killed(BaseException):pass
+        class Listing(list):
+            def __enter__(self):return self
+            def __exit__(self,*_):pass
+            def close(self):pass
+        listing,unlink=os.scandir,os.unlink
+        def by_name(path='.'):
+            with listing(path) as found:return Listing(sorted(found,key=lambda entry:entry.name))
+        for removed in (1,2,3):
+            with self.subTest(killed_after_files=removed):
+                runtime=TemporaryWorkspace(self.root);self.addCleanup(runtime.best_effort_cleanup)
+                (runtime.folder('analyzers','run','snapshot')/'master.db').write_bytes(b'private analysis')
+                gone=[]
+                def killing(path,*arguments,**options):
+                    unlink(path,*arguments,**options);gone.append(path)
+                    if len(gone)==removed:raise Killed
+                with patch('os.scandir',by_name),patch('os.unlink',killing),self.assertRaises(Killed):runtime.cleanup()
+                TemporaryWorkspace(self.root).best_effort_cleanup()
+                kept=[p.name for p in runtime.path.rglob('*') if p.is_file()] if runtime.path.exists() else []
+                self.assertLessEqual(set(kept),{'.lock','owner.json'},kept)
+
     def test_shutdown_requires_acknowledgement_and_waits_for_workers(self):
         stopped=Event();cancelled=Event()
         control=ShutdownController(self.runtime,cancelled.set,lambda:None,stopped.set)
