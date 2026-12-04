@@ -1,4 +1,5 @@
 """Real-server comparison, filters and saved evidence for preparation workflows."""
+from ui_requests import RequestWatch
 from copy import deepcopy
 import json
 import re
@@ -31,7 +32,7 @@ def check_snapshot_integrity_ui(browser,base,store,output):
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
     context.add_init_script("if(location.protocol==='http:')localStorage.setItem('library-workbench.language.v1','en')")
     context.tracing.start(screenshots=True,snapshots=True,sources=True)
-    page=context.new_page();errors=[]
+    page=context.new_page();errors=[];watch=RequestWatch(page)
     page.on('pageerror',lambda error:errors.append(str(error)))
     try:
         page.goto(base,wait_until='networkidle');page.locator('.nav[data-view="lab"]').click()
@@ -67,7 +68,7 @@ def check_snapshot_integrity_ui(browser,base,store,output):
         expect(page.locator('#lab-report-rows')).to_contain_text('Set <mix> 日本')
         assert page.locator('#lab-report-rows mix').count()==0
         page.screenshot(path=str(output/'workflow-comparison.png'),full_page=True)
-        page.reload(wait_until='networkidle');page.locator('.nav[data-view="lab"]').click()
+        watch.reload(wait_until='networkidle');page.locator('.nav[data-view="lab"]').click()
         page.select_option('#lab-report-select',saved)
         expect(page.locator('#lab-report-download')).to_have_attribute('href',re.compile('/'+saved+'/download'))
         page.set_viewport_size({'width':390,'height':844})

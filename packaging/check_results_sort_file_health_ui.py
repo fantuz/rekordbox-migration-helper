@@ -1,5 +1,6 @@
 """Synthetic browser regressions for result sorting and file-health browsing."""
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 
 
 def check_results_sort_file_health_ui(browser,base,sid,output):
@@ -7,7 +8,7 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
 
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':980})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
-    page=context.new_page()
+    page=context.new_page();watch=RequestWatch(page)
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     try:
         page.goto(base,wait_until='networkidle')
@@ -54,7 +55,7 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
           return window.scrollY;
         }''')
         assert position>0,position
-        page.reload(wait_until='domcontentloaded')
+        watch.reload(wait_until='domcontentloaded')
         page.wait_for_function('''position =>
           document.querySelector("#file-health-state").textContent.includes("complete")
           && Math.abs(window.scrollY-position)<2

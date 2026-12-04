@@ -1,4 +1,5 @@
 """CI browser regressions for region preferences, RTL and mixed-script metadata."""
+from ui_requests import RequestWatch
 import json
 
 
@@ -14,7 +15,7 @@ def check_regional_languages_ui(browser, base, output):
         try:
             if stored is not None:
                 context.add_init_script("if(!sessionStorage.getItem('seeded')){localStorage.setItem('library-workbench.language.v1',"+json.dumps(stored)+");sessionStorage.setItem('seeded','1')}")
-            page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
+            page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
             page.goto(base,wait_until='networkidle')
             page.wait_for_function('(code)=>document.documentElement.lang===code',arg=expected)
             assert page.locator('#language').input_value()==expected,(locale,stored,expected)
@@ -35,7 +36,7 @@ def check_regional_languages_ui(browser, base, output):
             assert page.locator('#analyzer-path').input_value()=='C:\\Music\\日本語\\موسيقى\\faixa.mp3'
             assert page.locator('html').get_attribute('dir')=='ltr'
             assert page.evaluate("localStorage.getItem('library-workbench.language.v1')")=='ja'
-            page.reload(wait_until='networkidle')
+            watch.reload(wait_until='networkidle')
             assert page.evaluate("localStorage.getItem('library-workbench.language.v1')")=='ja'
             expect(page.locator('html')).to_have_attribute('lang','ja')
             expect(page.locator('#language')).to_have_value('ja')

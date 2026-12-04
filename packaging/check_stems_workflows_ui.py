@@ -1,5 +1,6 @@
 """Real HTTP/SQLite STEMS acceptance using generated metadata, without inference."""
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from hashlib import sha256
 from pathlib import Path
 import json
@@ -47,7 +48,7 @@ def check_stems_workflows_ui(browser,base,store,root,output):
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
     context.add_init_script("if(location.protocol==='http:')localStorage.setItem('library-workbench.language.v1','en')")
     context.tracing.start(screenshots=True,snapshots=True,sources=True)
-    page=context.new_page();errors=[];external=[]
+    page=context.new_page();errors=[];external=[];watch=RequestWatch(page)
     page.on('pageerror',lambda error:errors.append(str(error)))
     origin=urlsplit(base)
     context.on('request',lambda r:external.append(r.url) if urlsplit(r.url).scheme not in ('data','blob','file') and
@@ -137,7 +138,7 @@ def check_stems_workflows_ui(browser,base,store,root,output):
         downloaded=output/'stems-filtered-report.json';pending.value.save_as(downloaded)
         assert json.loads(downloaded.read_text())['rows']==blocked['rows']
         # No scan is necessary to reopen a persisted report.
-        page.reload(wait_until='networkidle');page.locator('.nav[data-view="lab"]').click()
+        watch.reload(wait_until='networkidle');page.locator('.nav[data-view="lab"]').click()
         page.select_option('#lab-report-select',identity)
         expect(page.locator('#lab-report-download')).to_have_attribute('href',re.compile('/'+identity+'/download'))
         assert download()['summary']==summary

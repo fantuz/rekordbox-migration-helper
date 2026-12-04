@@ -1,5 +1,6 @@
 """CI-only destination controls and collection-wide metadata flags."""
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from copy import deepcopy
 import json
 import wave
@@ -28,7 +29,7 @@ def check_reference_flags_ui(browser,base,store,root,output):
     store.set_setting('audio_paths:'+scope,mapping)
     context=browser.new_context(locale='en-US',viewport={'width':1550,'height':1050})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
-    page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+    page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));watch=RequestWatch(page)
 
     def check_reference(button, expected):
         def forced_request(response):
@@ -154,7 +155,7 @@ def check_reference_flags_ui(browser,base,store,root,output):
         page.wait_for_function('document.querySelectorAll("#dj-tracks [data-insight-open]").length===2')
         page.locator('#dj-quality-quick [data-metadata-flag="zero_size"]').click()
         page.wait_for_function('document.querySelectorAll("#dj-tracks [data-insight-open]").length===1 && document.querySelector("#dj-tracks [data-insight-open]").dataset.insightOpen==="059-1"')
-        page.reload(wait_until='networkidle')
+        watch.reload(wait_until='networkidle')
         page.wait_for_function('document.querySelector("#dj-quality")?.value==="zero_size" && document.querySelector("#dj-tracks [data-insight-open]")?.dataset.insightOpen==="059-1"')
         page.locator('#dj-quality-quick [data-metadata-flag=""]').click()
         page.wait_for_function('document.querySelectorAll("#dj-tracks [data-insight-open]").length===50')
