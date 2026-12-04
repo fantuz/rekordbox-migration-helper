@@ -1,0 +1,18 @@
+# Tool configuration only. The application is not an installable package.
+
+[tool.coverage.run]
+# Application modules in the repository root. Tests, packaging scripts and
+# build helpers are measured by running them, not by counting their lines.
+source = ["."]
+omit = [
+    "test_*.py",
+    "packaging/*",
+    "Casks/*",
+]
+
+[tool.coverage.report]
+# Line coverage of the unit suite on the Linux source check. The floor sits
+# just below the measured value, so it can only be raised.
+fail_under = 89
+precision = 1
+skip_empty = true

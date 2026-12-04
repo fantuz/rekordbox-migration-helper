@@ -53,10 +53,28 @@ jobs:
       - name: Check English interface and documentation spelling
         if: runner.os == 'Linux'
         run: python packaging/check_english.py --output ci-output
-      - name: Benchmark synthetic 33k and 100k libraries
+      - name: Benchmark synthetic 33k and 100k libraries and saved-snapshot views
         if: runner.os == 'Linux'
         run: python packaging/benchmark_library.py --output ci-output/performance.json
-      - run: python -m unittest discover -v
+      - name: Run the unit suite and measure its line coverage
+        if: runner.os == 'Linux'
+        run: |
+          python -m coverage run -m unittest discover -v
+          # Publish the figures first, so a run below the floor still shows them.
+          python -m coverage json --fail-under=0 -o ci-output/coverage.json
+          {
+            echo '### Line coverage of the unit suite'
+            echo
+            echo 'The twenty least covered application modules and the total. The floor is `fail_under` in `pyproject.toml`.'
+            echo
+            echo '```'
+            python -m coverage report --fail-under=0 --sort=cover | sed -n '1,22p;$p'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --format=total
+      - name: Run the unit suite
+        if: runner.os != 'Linux'
+        run: python -m unittest discover -v
       - name: Generate a disposable synthetic Serato fixture
         if: runner.os == 'Linux'
         run: python packaging/create_serato_fixture.py --output ci-output/serato-smoke-fixture

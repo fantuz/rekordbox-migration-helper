@@ -13,3 +13,6 @@ __pycache__/
 *.zip
 *.xml
 .env*
+.coverage
+.coverage.*
+.ruff_cache/
