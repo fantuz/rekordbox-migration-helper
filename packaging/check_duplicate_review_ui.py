@@ -725,6 +725,26 @@ def focus_after_keys(scene):
     page.locator('#search').focus()
     scene.release();shown(5,5);scene.settle()
     assert focused()=='search',focused()
+    # Focus moved to a control of the comparison while a decision is saved: the comparison is redrawn and focus is
+    # on the same control of the new one, from a row as from the list itself, where the reveal of a filter puts it.
+    page.locator('[data-pair="key-pair-05"]').focus()
+    scene.ready('s');scene.hold('/api/decision');page.keyboard.press('s');scene.parked(1)
+    page.locator('#stage-pair').focus()
+    scene.release();scene.settle()
+    assert scene.asked()[-1]=='key-pair-05 skip' and focused()=='stage-pair',(scene.posted[-1:],focused())
+    with scene.pairs_loaded(filter='review'):page.locator('[data-filter="review"]').click()
+    shown(1,3,total=42);scene.settle()
+    assert focused()=='pair-list',focused()
+    scene.ready('s');scene.hold('/api/decision');page.keyboard.press('s');scene.parked(1)
+    page.locator('#stage-pair').focus()
+    scene.release();shown(1,4,total=41);scene.settle()
+    assert scene.asked()[-1]=='key-pair-03 skip' and focused()=='stage-pair',(scene.posted[-1:],focused())
+    # A decision that empties the list: focus on the row goes to the message that takes the place of the rows.
+    with scene.pairs_loaded(filter='staged'):page.locator('[data-filter="staged"]').click()
+    shown(1,1,total=1);page.locator('[data-pair="key-pair-01"]').focus()
+    scene.decide('u')
+    page.wait_for_selector('#pair-list .empty-state')
+    assert page.evaluate('document.activeElement.matches("#pair-list .empty-state")'),focused()
 
 
 @review_key_flow()
