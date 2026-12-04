@@ -38,6 +38,33 @@ class ExportProtectionTests(unittest.TestCase):
             planned=self.client.get('/api/discovery')
         self.assertEqual((planned.status_code,planned.json['error']),(400,'Choose a folder'))
 
+    def test_every_response_forbids_framing_and_type_sniffing(self):
+        expected={'Content-Security-Policy':"frame-ancestors 'none'",'X-Frame-Options':'DENY',
+                  'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
+        requests=[('get','/'),('get','/static/app.js'),('get','/static/style.css'),('get','/api/i18n.js'),('get','/api/status'),
+                  ('get','/api/missing-route'),('post','/api/export')]
+        for method,path in requests:
+            response=getattr(self.client,method)(path)
+            self.assertEqual({name:response.headers.get(name) for name in expected},expected,(path,response.status_code))
+            response.close()
+        # Sniffing is forbidden, so scripts and styles must carry their own types on every host.
+        for path,kind in (('/static/app.js','text/javascript'),('/static/style.css','text/css'),('/static/locales.json','application/json')):
+            response=self.client.get(path);self.assertEqual(response.mimetype,kind,path);response.close()
+        with patch.object(application,'discover_locations',side_effect=RuntimeError('x')),self.assertLogs(application.app.logger,'ERROR'):
+            failed=self.client.get('/api/discovery')
+        self.assertEqual((failed.status_code,failed.headers['X-Frame-Options']),(500,'DENY'))
+
+    def test_native_export_from_a_backup_without_its_manifest_is_refused_at_once(self):
+        from file_workflow import NO_CONTENTS
+        self.session['backup_acknowledged']='2026-01-01T00:00:00+00:00'
+        self.session['metadata'].update(version='7.0.1',backup_parts={'contents_xml':False,'analysis_files':0,'fingerprinted_tracks':0,'tracks':3})
+        with patch.object(application,'launch',side_effect=AssertionError('an export job started')),\
+             patch.object(application,'check_inputs',side_effect=AssertionError('inputs were read')):
+            for kind in ('pair','zip'):
+                response=self.client.post('/api/export',json={'format':kind},headers=self.headers)
+                self.assertEqual((response.status_code,response.json['error']),(400,NO_CONTENTS))
+        self.assertFalse((self.root/'exports').exists())
+
     def test_transform_export_requires_backup_acknowledgement(self):
         response=self.client.post('/api/export',json={'format':'pair'},headers=self.headers)
         self.assertEqual(response.status_code,400)

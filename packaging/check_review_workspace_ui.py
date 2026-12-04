@@ -45,14 +45,21 @@ def check_review_workspace_ui(browser,base,source,output):
         assert density['visible']>=12,density
         assert density['countLabelLines']==1,density
         assert density['scrollWidth']<=density['width']+1,density
-        # Up to a 700 px candidate pane, a wider window must not narrow the Track column.
-        track_widths=[]
-        for width in (1280,1440):
-            page.set_viewport_size({'width':width,'height':1000})
-            assert page.locator('.review-candidates>.native-table').evaluate('e=>e.clientWidth')<=700
-            track_widths.append(page.locator('.review-candidates .native-table thead th').first.bounding_box()['width'])
-        assert track_widths==sorted(track_widths),track_widths
-        page.set_viewport_size({'width':1715,'height':1000})
+        # Until a group is opened, the list uses the whole workspace and shows whole headings.
+        resting=page.locator('.native-review-workspace').evaluate('''e=>({root:e.clientWidth,list:e.querySelector('.review-candidates').getBoundingClientRect().width,
+            detailHidden:e.querySelector('.native-detail').hidden,selection:e.dataset.reviewSelection,
+            clipped:[...e.querySelectorAll('.native-table thead .native-sort-label')].filter(l=>l.getClientRects().length && l.scrollWidth>l.clientWidth+1).map(l=>l.textContent)})''')
+        assert resting['detailHidden'] and resting['selection']=='false' and resting['list']>=resting['root']-2 and not resting['clipped'],resting
+        # A wider font or a longer translation cuts headings off; each then takes the missing width from the Track column.
+        stretched=page.add_style_tag(content='.native-review-workspace .native-sort-label{letter-spacing:.12em}')
+        size=page.viewport_size;page.set_viewport_size({'width':size['width']-20,'height':size['height']})
+        fit='''()=>{const e=document.querySelector('.native-review-workspace'),table=e.querySelector('.review-candidates>.native-table'),heads=[...table.querySelectorAll('thead th')];
+            const cut=heads.filter(h=>{const l=h.querySelector('.native-sort-label');return l && l.getClientRects().length && l.scrollWidth>l.clientWidth+1;});
+            return !cut.length && {fitted:heads.filter(h=>h.style.width).length,track:heads[0].getBoundingClientRect().width,overflow:table.scrollWidth-table.clientWidth};}'''
+        fitted=page.wait_for_function(fit).json_value()
+        assert fitted['fitted']>=1 and fitted['track']>=220 and fitted['overflow']<=1,fitted
+        stretched.evaluate('node=>node.remove()');page.set_viewport_size(size)
+        page.wait_for_function(fit)
         assert page.locator('.native-review-note').get_attribute('open') is None
         page.locator('[data-native-group="g0"]').click();page.wait_for_selector('.native-compare-record')
         assert page.locator('.native-compare-record').count()==50
@@ -63,15 +70,30 @@ def check_review_workspace_ui(browser,base,source,output):
         assert '/Synthetic/Music/' in page.locator('.native-record-path code').first.inner_text()
         assert page.locator('.native-save').bounding_box()['y']<page.locator('.native-compare-record').first.bounding_box()['y']
         page.screenshot(path=str(output/'native-duplicate-review-dense.png'))
+        # Beside an open comparison, a wider window must not narrow the Track column. The floor guards against a column
+        # returning to the narrow pane (about 87 px); it leaves room for a classic page scrollbar, which takes up to 17 px.
+        track_widths=[]
+        for width in (1280,1440,1600,1715):
+            page.set_viewport_size({'width':width,'height':1000})
+            expect(page.locator('.native-detail')).to_be_visible()
+            track_widths.append(page.locator('.review-candidates .native-table thead th').first.bounding_box()['width'])
+        assert track_widths==sorted(track_widths) and track_widths[0]>=120,track_widths
         page.locator('[data-native-group="g49"]').click();page.wait_for_selector('.native-save')
         left=page.locator('.native-review-workspace>.review-candidates').bounding_box()
         right=page.locator('.native-detail').bounding_box()
         assert right['x']>=left['x']+left['width'] and abs(right['y']-left['y'])<2,(left,right)
         assert left['width']>right['width'],(left,right)
-        assert page.locator('.native-detail .review-close').is_hidden()
         table=page.locator('.native-review-workspace>.review-candidates>.native-table')
         assert table.evaluate('(e)=>e.scrollTop')>0
         assert page.locator('[data-native-group="g49"]').evaluate('(e)=>{const r=e.getBoundingClientRect(),p=e.closest(".native-table").getBoundingClientRect();return r.left>=p.left && r.right<=p.right && r.top>=p.top && r.bottom<=p.bottom}')
+        # Close returns the list to its full width and focus to the opened row; Enter opens it again.
+        page.locator('.native-detail .review-close').click()
+        expect(page.locator('.native-detail')).to_be_hidden()
+        assert page.locator('.native-review-workspace').evaluate('e=>e.querySelector(".review-candidates").getBoundingClientRect().width>=e.clientWidth-2')
+        assert page.locator('[data-native-group="g49"]').evaluate('(e)=>e===document.activeElement && e.getAttribute("aria-current")==="false"')
+        page.keyboard.press('Enter');page.wait_for_selector('.native-detail .native-save')
+        expect(page.locator('.native-detail')).to_be_visible()
+        assert page.locator('[data-native-group="g49"]').evaluate('(e)=>{const r=e.getBoundingClientRect(),p=e.closest(".native-table").getBoundingClientRect();return r.top>=p.top && r.bottom<=p.bottom}')
         for position in ('start','end'):
             page.locator('.native-detail .review-inspector-body').evaluate('(e,end)=>e.scrollTop=end?e.scrollHeight:0',position=='end')
             assert page.locator('.native-save').evaluate('(e)=>{const r=e.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight}'),position

@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 import shutil
 import zipfile
-from localization import browser_catalogues
+from localization import browser_catalogues,referenced
 
 from engine import is_auto
 from track_tags import native_colour,rgb,editable_colour,native_colour_support
@@ -270,8 +270,11 @@ def export_metadata(snapshot, root, export_id, assets, progress, title="My libra
         serialized = script_json(data)
         css, js = (assets/"explorer.css").read_text(encoding="utf-8"), (assets/"explorer.js").read_text(encoding="utf-8")
         css+='\n'+(assets/'language-layout.css').read_text(encoding='utf-8')
-        translations=browser_catalogues(assets)+'\n'+(assets/'i18n.js').read_text(encoding='utf-8')
+        runtime=(assets/'i18n.js').read_text(encoding='utf-8')
         template = (assets/"explorer.html").read_text(encoding="utf-8")
+        # A shared page carries only the interface messages its own sources and data can name,
+        # in every language, not the catalogue of the whole application.
+        translations=browser_catalogues(assets,referenced(assets,(template,js,runtime),data))+'\n'+runtime
         def page(view, single):
             return (template.replace("@@TITLE@@", html.escape(data["title"]))
                     .replace("@@VIEW@@", view).replace("@@MODE@@", "single" if single else "multi")

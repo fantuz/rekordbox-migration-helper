@@ -11,6 +11,7 @@ from uuid import uuid4
 from time import monotonic
 import argparse
 import json
+import mimetypes
 import os
 import secrets
 import sqlite3
@@ -18,12 +19,13 @@ import sys
 
 from report_files import save_json
 from flask import Flask, g, has_request_context, jsonify, request, send_file, send_from_directory
-from engine import Catalog, analyze, enrich_usage, decision_map, export_xml
+from engine import Catalog, analyze, enrich_usage, decision_map, export_xml, fingerprint_notice
 from native_export import export_native
 from media import scan as scan_media, verify_pair
+from file_workflow import require_contents
 from file_workflow import select_inputs, fingerprint_inputs, check_inputs, prepare_export, list_exports,pair_signature
 from analyzer import analyze_folder, COMPATIBILITY, source_stamps
-from platform_paths import default_data_directory, discover_cloud_roots, database_names
+from platform_paths import default_data_directory, discover_cloud_roots, database_names, keep_private
 from discovery import suggestions as discover_locations,scan_roots as discover_scan
 from storage_audit import scan_storage, verify_group
 from metadata_export import capture_catalog, export_metadata, list_metadata_exports
@@ -40,11 +42,16 @@ ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT.parent
 DATA = Path(os.environ.get("LIBRARY_WORKBENCH_DATA_DIR",str(default_data_directory(ROOT)))).expanduser().resolve()
 DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+if keep_private(DATA)=='open':
+    print('Other users of this computer can read the data folder, and its permissions could not be changed:',DATA,file=sys.stderr)
 from temporary_files import TemporaryWorkspace
 from shutdown_cleanup import ShutdownController
 TEMPORARY=TemporaryWorkspace(DATA)
 INPUTS=DATA/"inputs"
 INPUTS.mkdir(exist_ok=True)
+# Windows takes these types from its registry, which other software can change. Responses
+# forbid type sniffing, so a wrong type would stop the interface from loading.
+for kind,suffix in (('text/javascript','.js'),('text/css','.css'),('application/json','.json')):mimetypes.add_type(kind,suffix)
 app = Flask(__name__, static_folder="static")
 app.config.update(MAX_CONTENT_LENGTH=48*1024**3, TRUSTED_HOSTS=["127.0.0.1","localhost"])
 localization.register(app,ROOT/'static')
@@ -194,6 +201,8 @@ def load_session(metadata, sid, progress):
              "export_target":saved.get("export_target","auto"),"relocations":saved.get("relocations",{}),"events":saved.get("events",[]),"policy":catalog.policy,"last_batch":saved.get("last_batch",[]),"batches":saved.get("batches",[]),"held_pairs":saved.get("held_pairs",{}),"inventory":inventory,"inventory_path":saved.get("inventory_path"),"name":saved.get("name",metadata["name"]),"media_verifications":saved.get("media_verifications",{}),"backup_acknowledged":saved.get("backup_acknowledged")}
     with lock:
         log(session,f"Loaded {len(catalog.tracks):,} tracks and {len(catalog.pairs):,} candidate pairs")
+        notice=fingerprint_notice(metadata.get('backup_parts'))
+        if notice:log(session,notice)
         sessions[sid]=session
         active=sid
     return {"session":sid}
@@ -220,6 +229,7 @@ def summary(session,metadata_state=None):
         stamp=g.workspace_edit_revision
     return {"id":session["id"],"revision":revision(session,DATA,stamp),"name":session.get("name",session["metadata"]["name"]),"metadata":session["metadata"],"counts":session["catalog"].counts,
             "export_reference":target_info(session["catalog"],session.get("export_target","auto")),
+            "duplicate_notice":fingerprint_notice(session["metadata"].get("backup_parts")),
             "metadata_override_fields":sum(len(v) for v in fields.values()),
             "metadata_override_tracks":len(fields),"metadata_override_by_field":{f:sum(f in v for v in fields.values()) for f in {f for v in fields.values() for f in v}},
             "policy":session["policy"],"backup_acknowledged":session.get("backup_acknowledged"),"staged":sum(d["action"]=="merge" for d in decisions.values()),
@@ -243,6 +253,16 @@ def protect():
         return jsonify(error='The app is stopping and cleaning its temporary copies'),503
     if request.method in ("POST","PUT","PATCH","DELETE") and request.headers.get("X-Workbench-Token")!=TOKEN:
         return jsonify(error="Reload the local page to authorize this action"),403
+
+
+@app.after_request
+def response_protection(response):
+    # Another site must not show this app in a frame and steer clicks onto its buttons.
+    response.headers.setdefault('Content-Security-Policy',"frame-ancestors 'none'")
+    response.headers.setdefault('X-Frame-Options','DENY')
+    response.headers.setdefault('X-Content-Type-Options','nosniff')
+    response.headers.setdefault('Referrer-Policy','no-referrer')
+    return response
 
 
 from workspace_safety import register as register_workspace_safety
@@ -927,6 +947,7 @@ def export():
         catalog=reference_catalog(session)
         if kind in ("zip","pair") and str(catalog.metadata.get("version","")).split(".")[0]!="7":
             raise ValueError("Native ZIP generation is currently available for v7 inputs only. Older libraries can be inspected with Source analyzer; native round-trip validation for v6 is pending.")
+        if kind in ("zip","pair"):require_contents(catalog.metadata)
         check_inputs(catalog.metadata)
         from lab_routes import workspace_overrides
         from workbench_store import Store

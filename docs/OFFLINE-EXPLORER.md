@@ -36,7 +36,7 @@ Public summaries offer category tables and CSV export. Detailed presets retain s
 ## Open or share the result
 
 1. Choose **Generate offline explorer**.
-2. Download **Standalone HTML** and double-click it to browse. This single file is easiest to share.
+2. Download **Standalone HTML** and double-click it to browse. This single file is easiest to share. It carries the interface text the explorer uses, in every supported language, and none of the text of the rest of Workbench. A 40-record export is about 0.2 MB.
 3. Alternatively download **Minisite ZIP**, extract the entire archive, and open `index.html`. Keep its files together.
 4. Check the generated files before sending them to someone else. Library Workbench does not upload or publish them.
 

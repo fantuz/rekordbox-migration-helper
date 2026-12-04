@@ -11,7 +11,7 @@ import time
 import urllib.request
 import webbrowser
 import signal
-from platform_paths import default_data_directory,configure_packaged_certificates
+from platform_paths import default_data_directory,configure_packaged_certificates,keep_private
 
 
 def open_browser(url):
@@ -131,7 +131,8 @@ def main():
         return
     default=default_data_directory(Path(__file__).parent)
     data=workspace_directory(os.environ.get("LIBRARY_WORKBENCH_DATA_DIR",default))
-    data.mkdir(parents=True,exist_ok=True)
+    data.mkdir(mode=0o700,parents=True,exist_ok=True)
+    keep_private(data)
     os.environ["LIBRARY_WORKBENCH_DATA_DIR"]=str(data)
     file_lock=acquire_lock(data/"desktop.lock")
     instance=data/"instance.json"

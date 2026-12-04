@@ -399,6 +399,27 @@ def validate_import_schema(database):
                          '. No catalog was imported. Inspect this library with Source analyzer.')
 
 
+def fingerprint_notice(parts):
+    """Explain an empty or thin candidate list when the backup carried few waveform fingerprints.
+
+    Workspace duplicate matching compares fingerprints read from the backup's
+    analysis files. Without them no pair is considered, which is easy to
+    misread as a library without duplicates. Returns None when at least one
+    track in a hundred has a fingerprint, or when the parts were not recorded.
+    """
+    if not isinstance(parts, dict):
+        return None
+    tracks, found = parts.get('tracks') or 0, parts.get('fingerprinted_tracks') or 0
+    if not tracks or found * 100 >= tracks:
+        return None
+    advice = ' To match by path, ISRC and metadata, capture the library in Source analyzer and open Duplicate review there.'
+    if not parts.get('analysis_files'):
+        return ('This backup ZIP contains no analysis files, so no track has a waveform fingerprint '
+                'and duplicate matching in this workspace found nothing.' + advice)
+    return (f'Waveform fingerprints were read for {found:,} of {tracks:,} tracks, '
+            'so duplicate matching in this workspace covers little of the library.' + advice)
+
+
 def _analyze(backup, xml, folder, progress, scratch=None):
     progress(5, "Reading backup directory")
     scratch=Path(scratch or folder);scratch.mkdir(parents=True,exist_ok=True)
@@ -510,7 +531,12 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                     db.execute("INSERT INTO match_candidate VALUES (?,?,?)",(a,b,1 if shared else 2))
         db.commit()
     from file_workflow import pair_signature
+    parts = {"contents_xml": "contents.xml" in names,
+             "analysis_files": sum(1 for key, member in dats.items() if "/usbanlz/" in "/" + key and member is not None),
+             "fingerprinted_tracks": sum(1 for t in catalog.tracks.values() if t["preview_sha256"]),
+             "tracks": len(catalog.tracks)}
     return {"name": backup.name, "zip_path": str(backup), "xml_path": str(xml), "source": str(output),
+            "backup_parts": parts,
             "pair_signature":pair_signature(backup,xml,xml_hash,master),
             "version": version, "xml_sha256": xml_hash, "zip_bytes": backup.stat().st_size,
             "unpacked_bytes": sum(i.file_size for i in infos), "file_count": len(infos),

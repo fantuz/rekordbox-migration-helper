@@ -102,6 +102,26 @@ def check_inputs(metadata, *, content=False, progress=None):
     return actual
 
 
+NO_CONTENTS=("This backup ZIP has no contents.xml, so a native backup cannot be made from it. "
+             "Create a fresh Backup Library ZIP in rekordbox. The XML export is still available.")
+
+
+def require_contents(metadata):
+    """Let the export request refuse a native export before a job starts when the backup has no contents.xml.
+
+    rekordbox writes that manifest into every Backup Library ZIP. A repacked
+    or partly extracted archive can lack it, and the writer would otherwise
+    stop part-way with the archive library's own wording.
+    """
+    parts=metadata.get('backup_parts')
+    if isinstance(parts,dict) and isinstance(parts.get('contents_xml'),bool):
+        present=parts['contents_xml']
+    else:
+        # An import made before the parts were recorded.
+        with zipfile.ZipFile(metadata['zip_path']) as archive:present='contents.xml' in archive.namelist()
+    if not present:raise ValueError(NO_CONTENTS)
+
+
 def prepare_export(catalog,decisions,relocations,snapshot,root,export_id,kind,progress,
                    xml_writer=None,native_writer=None,temporary_root=None):
     """Expose a completed set only after every requested writer has validated it."""

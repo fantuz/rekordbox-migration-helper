@@ -29,6 +29,22 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
     def post(self,path,data=None):return self.client.post('/api/investigations/'+path,json=data or {},headers=self.headers)
     def get_stats(self):return self.client.get('/api/collection/statistics',query_string={'source':self.source})
 
+    def test_snapshot_identity_is_read_from_the_payload_once_per_digest(self):
+        import result_cache
+        capture='c'*32;folder=self.root/'analyzers'/capture;folder.mkdir(parents=True);(folder/'report.json').write_text('{}')
+        linked=self.store.save_snapshot(dict(self.data,source_capture=capture),'Linked')
+        with self.store.connection() as db:digests={row['id']:row['digest'] for row in db.execute('SELECT id,digest FROM snapshots')}
+        with patch.dict(result_cache._captures,clear=True):
+            first=[result_cache.signature(self.app,'snapshot:'+identity) for identity in (self.sid,linked['id'])]
+            self.assertEqual(sorted(result_cache._captures.values(),key=str),[None,capture])
+            # The digest names the saved payload, so the payload is not parsed again while the digest stands.
+            with self.store.connection() as db:db.execute("UPDATE snapshots SET payload='{}' WHERE id=?",(linked['id'],))
+            self.assertEqual([result_cache.signature(self.app,'snapshot:'+identity) for identity in (self.sid,linked['id'])],first)
+            self.assertEqual(first[0],[digests[self.sid],None])
+            self.assertEqual(first[1][0],digests[linked['id']]);self.assertEqual(first[1][1][0],'report.json')
+            self.assertIsNone(result_cache.signature(self.app,'snapshot:'+'f'*32))
+            self.assertEqual(len(result_cache._captures),2)
+
     def test_cache_hits_without_recomputing_and_persists_in_sidecar(self):
         first=self.get_stats();self.assertEqual(first.status_code,200);self.assertEqual(first.headers['X-Workbench-Cache'],'miss')
         with patch('collection_views.statistics',side_effect=AssertionError('must reuse')):

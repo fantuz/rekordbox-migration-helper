@@ -1,6 +1,7 @@
 """Platform data directories and conservative read-only library discovery."""
 import os
 import json
+import stat
 from pathlib import Path
 import sys
 from xml.etree import ElementTree
@@ -24,6 +25,27 @@ def configure_packaged_certificates(platform_name=None,environ=None,frozen=None,
             if path.is_file():env['SSL_CERT_FILE']=str(path);return str(path)
         except OSError:continue
     return None
+
+
+def keep_private(folder):
+    """Remove group and other access from the data folder on POSIX.
+
+    ``mkdir(mode=0o700)`` sets the mode only on a folder it creates. The
+    folder holds file paths, play history and comments, so one that already
+    existed with ordinary permissions is tightened as well. Only the folder
+    itself changes; nobody else can then reach what is inside it.
+
+    Returns 'private', 'tightened', 'open' when the permissions could not be
+    changed, or 'unchanged' where POSIX modes do not apply.
+    """
+    if os.name!='posix':return 'unchanged'
+    try:
+        mode=stat.S_IMODE(os.stat(folder).st_mode)
+        if not mode&0o077:return 'private'
+        os.chmod(folder,mode&0o700)
+        return 'tightened'
+    except OSError:
+        return 'open'
 
 
 def default_data_directory(app_root,platform_name=None,environ=None,home=None,frozen=None):

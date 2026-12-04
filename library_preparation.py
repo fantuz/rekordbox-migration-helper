@@ -5,7 +5,7 @@ from threading import RLock
 
 from flask import jsonify, request
 
-from collection_sources import resolve
+from collection_sources import heading, resolve
 from research_capture import capture_private_database, capture_workspace, open_capture
 from workbench_store import Store, now
 
@@ -25,7 +25,7 @@ def register(owner):
     def store():
         return Store(owner.DATA / 'workbench-sidecar.sqlite3')
 
-    def selection(values):
+    def selection(values, tracks=True):
         source = values.get('source', '')
         if source == 'workspace':
             session = owner.current()
@@ -34,12 +34,13 @@ def register(owner):
             return source, 'session:' + session['id'], session.get('name', 'Loaded XML + ZIP'), session
         if not isinstance(source, str) or not re.fullmatch(r'(?:capture|snapshot):[0-9a-f]{32}', source):
             raise ValueError('Choose a loaded workspace or saved collection snapshot')
-        payload = resolve(owner, source)
+        # Only preparation itself needs the tracks; status is asked on most view changes.
+        payload = resolve(owner, source) if tracks else heading(owner, source)
         return source, payload['scope_key'], payload.get('label', 'Library snapshot'), payload
 
     @app.get('/api/library-preparation')
     def library_preparation_status():
-        source, scope, label, _ = selection(request.args)
+        source, scope, label, _ = selection(request.args, tracks=False)
         saved = store()
         prepared = ({'id': source[9:], 'label': label} if source.startswith('snapshot:')
                     else latest_snapshot(saved, scope))

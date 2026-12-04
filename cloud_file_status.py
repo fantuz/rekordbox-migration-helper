@@ -1,5 +1,6 @@
 """Provider path evidence, not a remote inventory or an audio-content reader."""
 from copy import deepcopy
+from functools import lru_cache
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
@@ -10,6 +11,9 @@ from urllib.parse import unquote, urlsplit
 
 PROVIDERS = {'dropbox': 1, 'google_drive': 2}
 PATH_FIELDS = ('current_path', 'xml_location', 'original_path')
+# Parsed references kept for reuse; the least recently used leave first.
+# A full cache holds about 75 MB.
+PARSED_PATHS = 131072
 _ROOTS = {}
 _LOCK = RLock()
 
@@ -30,9 +34,20 @@ def provider_context():
     return roots
 
 
+_CONTROL = re.compile(r'[\x00-\x1f]')
+
+
 def lexical_path(value):
     """Parse captured Windows/POSIX references on any host without filesystem IO."""
-    if not isinstance(value, str) or not value or any(ord(c) < 32 for c in value):
+    # Collection views ask for the same reference several times per track and
+    # again for the next page. The result depends on the text alone and is an
+    # immutable pure path, so recent results are shared.
+    return _parsed(value) if isinstance(value, str) and value else None
+
+
+@lru_cache(maxsize=PARSED_PATHS)
+def _parsed(value):
+    if _CONTROL.search(value):
         return None
     if value.casefold().startswith('file:'):
         try:
@@ -44,7 +59,7 @@ def lexical_path(value):
         value = unquote(parsed.path)
         if re.match(r'^/[a-zA-Z]:[/\\]', value):
             value = value[1:]
-    if any(ord(c) < 32 for c in value) or value.startswith(('//', '\\\\')):
+    if _CONTROL.search(value) or value.startswith(('//', '\\\\')):
         return None
     path = PureWindowsPath(value) if re.match(r'^[a-zA-Z]:[/\\]', value) else PurePosixPath(value)
     if not path.is_absolute() or '..' in path.parts:

@@ -102,6 +102,30 @@ class IndependentExportTests(ExportFixture):
             self.assertEqual(len(value['independent_verification']['expectation_sha256']),64)
         self.assertEqual((self.backup.read_bytes(),self.xml.read_bytes()),self.originals)
 
+    def test_backup_without_contents_manifest_is_refused_before_any_export_work(self):
+        from file_workflow import NO_CONTENTS,require_contents
+        with zipfile.ZipFile(self.backup,'w') as archive:archive.write(self.master,'master.db')
+        originals=(self.backup.read_bytes(),self.xml.read_bytes())
+        self.assertIn('contents.xml',NO_CONTENTS)
+        # The export request asks this before it starts a job. An import made before the parts
+        # were recorded is looked up in the archive; a recorded answer is used as it is.
+        with self.assertRaises(ValueError) as refused:require_contents(self.catalog.metadata)
+        self.assertEqual(str(refused.exception),NO_CONTENTS)
+        with mock.patch('file_workflow.zipfile.ZipFile',side_effect=AssertionError('archive opened')):
+            with self.assertRaises(ValueError):require_contents({'backup_parts':{'contents_xml':False},'zip_path':str(self.backup)})
+            require_contents({'backup_parts':{'contents_xml':True},'zip_path':str(self.backup)})
+        # The verifier and the writer say the same if they are reached without that request, and nothing is published.
+        for kind in ('pair','zip'):
+            with self.assertRaises(ValueError) as refused:self.prepare(kind)
+            self.assertEqual(str(refused.exception),NO_CONTENTS)
+        from native_export import export_native
+        (self.root/'direct').mkdir()
+        with self.assertRaises(ValueError) as refused:export_native(self.catalog,{},{},self.root/'direct'/'edited-library.zip',lambda *_:None)
+        self.assertEqual(str(refused.exception),NO_CONTENTS)
+        self.assertEqual(list_exports(self.root/'exports'),[])
+        self.assertEqual(self.prepare('xml')['validation']['independent_verification']['status'],'passed')
+        self.assertEqual((self.backup.read_bytes(),self.xml.read_bytes()),originals)
+
     def test_merge_cue_labels_and_repeated_playlist_references_pass(self):
         result=self.prepare(decisions={'a~b':{'action':'merge','keeper':'a'}})
         folder=Path(result['directory']);tree=etree.parse(str(folder/'edited-collection.xml'))

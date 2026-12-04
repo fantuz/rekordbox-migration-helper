@@ -162,7 +162,10 @@ def export_native(catalog,decisions,relocations,destination,progress):
     master=folder/"native-master.db"
     backup=Path(catalog.metadata["zip_path"])
     with zipfile.ZipFile(backup) as archive:
-        contents=archive.read("contents.xml")
+        try:contents=archive.read("contents.xml")
+        except KeyError:
+            from file_workflow import NO_CONTENTS
+            raise ValueError(NO_CONTENTS) from None
         with archive.open("master.db") as src,master.open("wb") as dst:
             while chunk:=src.read(2*1024**2):dst.write(chunk)
     progress(5,"Applying decisions to an encrypted database copy")

@@ -3,6 +3,7 @@
 These helpers never inspect files, decode audio, contact a provider or remove
 records. A directory named contents_* is ordinary library data, not a sidecar.
 """
+from functools import lru_cache
 from urllib.parse import unquote, urlsplit
 
 
@@ -20,7 +21,13 @@ def enabled(value=False):
 
 
 def leaf_name(value):
-    if not isinstance(value, str) or not value or '\x00' in value:
+    # Views read the same reference several times per track; the result depends on the text alone.
+    return _leaf(value) if isinstance(value, str) and value else None
+
+
+@lru_cache(maxsize=131072)
+def _leaf(value):
+    if '\x00' in value:
         return None
     if value.casefold().startswith('file:'):
         try:
