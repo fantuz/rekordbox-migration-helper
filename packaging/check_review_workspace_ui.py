@@ -70,13 +70,14 @@ def check_review_workspace_ui(browser,base,source,output):
         assert '/Synthetic/Music/' in page.locator('.native-record-path code').first.inner_text()
         assert page.locator('.native-save').bounding_box()['y']<page.locator('.native-compare-record').first.bounding_box()['y']
         page.screenshot(path=str(output/'native-duplicate-review-dense.png'))
-        # Beside an open comparison, a wider window must not narrow the Track column.
+        # Beside an open comparison, a wider window must not narrow the Track column. The floor guards against a column
+        # returning to the narrow pane (about 87 px); it leaves room for a classic page scrollbar, which takes up to 17 px.
         track_widths=[]
         for width in (1280,1440,1600,1715):
             page.set_viewport_size({'width':width,'height':1000})
             expect(page.locator('.native-detail')).to_be_visible()
             track_widths.append(page.locator('.review-candidates .native-table thead th').first.bounding_box()['width'])
-        assert track_widths==sorted(track_widths) and track_widths[0]>=140,track_widths
+        assert track_widths==sorted(track_widths) and track_widths[0]>=120,track_widths
         page.locator('[data-native-group="g49"]').click();page.wait_for_selector('.native-save')
         left=page.locator('.native-review-workspace>.review-candidates').bounding_box()
         right=page.locator('.native-detail').bounding_box()
