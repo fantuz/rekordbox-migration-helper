@@ -1,5 +1,6 @@
 """Real HTTP results exchange: synthetic ID3 files, explicit review and persistence."""
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -29,7 +30,7 @@ def check_onetagger_results_ui(browser,base,store,root,output):
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
     context.add_init_script("if(location.protocol==='http:')localStorage.setItem('library-workbench.language.v1','en')")
     context.tracing.start(screenshots=True,snapshots=True,sources=True)
-    page=context.new_page();errors=[];external=[];origin=urlsplit(base)
+    page=context.new_page();errors=[];external=[];origin=urlsplit(base);watch=RequestWatch(page)
     page.on('pageerror',lambda e:errors.append(str(e)))
     context.on('request',lambda r:external.append(r.url) if urlsplit(r.url).scheme not in ('data','blob','file') and
                (urlsplit(r.url).scheme,urlsplit(r.url).netloc)!=(origin.scheme,origin.netloc) else None)
@@ -139,7 +140,7 @@ def check_onetagger_results_ui(browser,base,store,root,output):
             response.url==base+'/api/lab/musicbrainz/batches' and response.request.method=='GET')
         assert background.ok,background.text()
         assert background.finished() is None
-        page.wait_for_load_state('networkidle')
+        watch.settle()
         page.reload(wait_until='networkidle');page.locator('.nav[data-view="onetagger"]').click()
         select_collection(page,'#onetagger-snapshot',sid)
         page.wait_for_selector('#onetagger-selections option[value="'+identity+'"]',state='attached')

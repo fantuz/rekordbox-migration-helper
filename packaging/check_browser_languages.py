@@ -80,6 +80,8 @@ def main():
                 finally:
                     deep_link.close()
                 report['startup_journeys_reads']={'workflow_map':initial_reads,'files_deep_link':len(deep_reads)}
+                from ui_requests import check_request_settling
+                report['request_settling']=check_request_settling(browser,base)
                 from check_display_workflows_ui import check_display_workflows_ui
                 report['display_workflows_ui']=check_display_workflows_ui(browser,base,store,root,args.output,opener_log,sid)
                 from check_audition_ui import check_audition_ui

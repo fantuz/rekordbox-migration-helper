@@ -4,6 +4,7 @@ from io import StringIO
 from urllib.parse import parse_qs, urlsplit
 
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 
 
 def check_nearby_keys_ui(browser, base, store, output, original_sid):
@@ -30,6 +31,7 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
     context.add_init_script("""localStorage.setItem('library-workbench.language.v1','en');
         localStorage.setItem('library-workbench.display.v1','{"key_notation":"camelot"}');""")
     page = context.new_page()
+    watch = RequestWatch(page)
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     results = page.locator('#tonal-tracks [data-insight-open]')
@@ -115,8 +117,8 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
         expect_rows(['15'])
         expect(scope.locator('[data-key-badge]')).to_have_text(['1A', '1B', '12A', '2A'])
         # Let the playback availability request for these rows finish before reloading. WebKit
-        # can report a fetch canceled by document teardown as an access-control error.
-        page.wait_for_load_state('networkidle')
+        # reports a fetch cancelled by document teardown as an access-control error.
+        watch.settle()
         page.reload(wait_until='networkidle')
         expect_rows(['15'])
         expect(key).to_have_value('"key:8:minor"')

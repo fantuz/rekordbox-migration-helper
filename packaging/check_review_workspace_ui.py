@@ -1,5 +1,6 @@
 """Long-list interaction checks with intercepted, entirely invented native records."""
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from urllib.parse import urlsplit
 
 
@@ -26,7 +27,7 @@ def check_review_workspace_ui(browser,base,source,output):
                      'current_path':'/Synthetic/Music/'+('long-folder/'*6)+str(i)+'.flac'} for i in range(50)]})
     context.route('**/api/collection/duplicates**',duplicates)
     context.route('**/api/playback/availability',lambda route:route.fulfill(json={'tracks':{i:False for i in route.request.post_data_json['track_ids']}}))
-    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
+    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
     try:
         page.goto(base,wait_until='networkidle')
         page.select_option('#theme','light')
@@ -129,7 +130,7 @@ def check_review_workspace_ui(browser,base,source,output):
         assert len(held)==1
         with page.expect_response(lambda response:urlsplit(response.url).path.endswith('/review')):
             held.pop().fulfill(json={'saved':True})
-        page.wait_for_load_state('networkidle')
+        watch.settle()
         assert page.locator('.review-drawer[open]').count()==0
         assert page.locator('#view-review').is_hidden()
         assert not page.evaluate('Boolean(document.activeElement.closest("#view-review"))')

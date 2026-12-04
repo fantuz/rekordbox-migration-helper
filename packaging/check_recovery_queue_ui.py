@@ -1,5 +1,6 @@
 """Real-browser recovery and stacked enrichment flows with synthetic responses."""
 from urllib.parse import urlsplit, parse_qs
+from ui_requests import RequestWatch
 
 
 def check_recovery_queue_ui(browser,base,sid,output):
@@ -14,7 +15,7 @@ def check_recovery_queue_ui(browser,base,sid,output):
         localStorage.setItem('workbench-lab-batch', '%s');
         sessionStorage.setItem('recovery-fixture-seeded', 'true');
     }""" % removed_batch)
-    page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+    page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));watch=RequestWatch(page)
     staged=False;stage_requests=[]
     session={'id':'recovery-fixture','name':'Recovery fixture','metadata':{'name':'Recovery fixture','version':'7','input_check':'synthetic'},
              'counts':{'tracks':3,'pairs':0,'xml_tracks':3,'ready':0,'auto':0},'events':[],
@@ -210,7 +211,7 @@ def check_recovery_queue_ui(browser,base,sid,output):
         assert background.ok,background.text()
         assert background.finished() is None
         page.evaluate('()=>BackgroundPilot.refresh()')
-        page.wait_for_load_state('networkidle')
+        watch.settle()
         page.evaluate('console.info("Recovery queue: background response and refresh complete before reload")')
         page.reload(wait_until='networkidle')
         page.locator('.nav[data-view="musicbrainz"]').click()

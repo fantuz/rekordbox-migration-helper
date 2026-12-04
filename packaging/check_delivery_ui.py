@@ -1,5 +1,6 @@
 """GitHub browser acceptance: mount mapping, complete sorting and explicit enrichment."""
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from hashlib import sha256
 import json
 import time
@@ -29,7 +30,7 @@ def check_delivery_ui(browser,base,store,root,output):
                                'playlists':[]},'Other capture of this library')['id']
     context=browser.new_context(locale='en-US',viewport={'width':1550,'height':1050})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
-    page=context.new_page();errors=[];network=[]
+    page=context.new_page();errors=[];network=[];watch=RequestWatch(page)
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.on('request',lambda r:network.append(r.url))
     try:
@@ -73,7 +74,7 @@ def check_delivery_ui(browser,base,store,root,output):
         assert background.ok,background.text()
         assert background.finished() is None
         page.evaluate('()=>BackgroundPilot.refresh()')
-        page.wait_for_load_state('networkidle')
+        watch.settle()
         page.reload(wait_until='networkidle')
         page.wait_for_selector('#view-insights:not([hidden])')
         page.wait_for_function('document.querySelector("#dj-tracks [data-insight-open]")?.dataset.insightOpen==="69"')
