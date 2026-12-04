@@ -73,7 +73,8 @@ class RequestWatch:
 
     def _download(self, download):
         # So does a navigation that becomes a download. Chromium reports its request as failed, but
-        # Firefox reports it as finished. (A WebKit build that cannot download shows the file instead.)
+        # Firefox reports it as finished. WebKit on Linux downloads no text, JSON, XML or HTML attachment:
+        # it shows the file as a new document, and _navigated ends that navigation.
         if self.navigation is not None and download.url == self.navigation.url:
             self.navigation = None
 
@@ -198,8 +199,8 @@ def check_request_settling(browser, base, settle=RequestWatch.settle, reload=Req
         since = began - max(at for at in polled if at <= began)
         assert since <= POLL_INTERVAL / 2000, 'The reload began %.1f s after the background poll' % since
         # Prepare export and other pages link to files that download. The document and its requests stay too.
-        # A WebKit build that cannot download shows the file as a new document instead, so this step
-        # comes last and begins between two background polls.
+        # WebKit on Linux shows a text attachment such as this one as a new document instead of downloading
+        # it, so this step comes last and begins between two background polls.
         attachment = probe + '&attachment'
         page.route(
             lambda url: url == attachment,
