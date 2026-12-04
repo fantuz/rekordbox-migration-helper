@@ -9,7 +9,7 @@ from collections import OrderedDict
 import csv
 from io import StringIO
 import re
-from threading import RLock
+from threading import Event, RLock
 
 from flask import jsonify, request
 
@@ -49,14 +49,24 @@ def _descending(value):
     return (1, 0) if value is None else (0, -value)
 
 
-def _playlist_count(track):
+def _playlist_count(track, membership):
     names = track.get('playlists')
     if not isinstance(names, list):
         return None
-    return len({str(name).strip() for name in names} - {''})
+    count = len({str(name).strip() for name in names} - {''})
+    # Without captured membership an empty list says nothing; saved names still count.
+    return count if count or membership else None
 
 
-def upgrade_candidates(tracks, max_bitrate=DEFAULT_MAX_BITRATE, min_plays=DEFAULT_MIN_PLAYS, min_rating=None):
+def membership_captured(library):
+    """Whether the library recorded playlist membership, by the rule of the statistics counters."""
+    capabilities = library.get('capabilities') or {}
+    return capabilities.get('playlist_membership', capabilities.get('playlist_order')) is True
+
+
+def upgrade_candidates(
+    tracks, max_bitrate=DEFAULT_MAX_BITRATE, min_plays=DEFAULT_MIN_PLAYS, min_rating=None, membership=True
+):
     """Return ranked upgrade candidates and the counts that explain what was left out.
 
     A candidate is not in a lossless format, has a recorded bitrate of at most
@@ -67,6 +77,8 @@ def upgrade_candidates(tracks, max_bitrate=DEFAULT_MAX_BITRATE, min_plays=DEFAUL
     low one; unknown plays and ratings do not qualify a track and rank last.
     An M4A or MP4 record above ``AAC_CEILING`` kbps is counted as lossless,
     whatever the limit; at or below it the record is judged by its bitrate.
+    With ``membership`` false, a track without saved playlist names has an
+    unknown playlist count, not zero.
     """
     candidates = []
     lossless = unknown_bitrate = 0
@@ -100,7 +112,7 @@ def upgrade_candidates(tracks, max_bitrate=DEFAULT_MAX_BITRATE, min_plays=DEFAUL
                 'bitrate': bitrate,
                 'play_count': plays,
                 'rating': rating,
-                'playlists': _playlist_count(track),
+                'playlists': _playlist_count(track, membership),
             }
         )
     candidates.sort(
@@ -158,11 +170,16 @@ def candidates_csv(rows):
 def register(owner):
     app = owner.app
     rankings = OrderedDict()
+    # Lists being ranked, each with the event that other requests for the same list wait for.
+    ranking = {}
+    generation = 0
     guard = RLock()
 
     def clear_cache():
+        nonlocal generation
         with guard:
             rankings.clear()
+            generation += 1
 
     owner.clear_quality_upgrade_cache = clear_cache
 
@@ -172,7 +189,9 @@ def register(owner):
         Every page and the CSV of one list are cut from the same ranking, so paging does not decode the
         collection again. The ranking is kept in memory under the state of the saved collection and the
         limits; pages are not written to the shared collection result cache, where a long list would push
-        out other results.
+        out other results. The lock is held only to read and store rankings, so a page of a kept list and
+        cache clearing do not wait while another list is read. Requests for a list that is being ranked
+        wait for that ranking instead of ranking it again.
         """
         thresholds = checked_thresholds(request.args)
         source = request.args.get('source', '')
@@ -180,20 +199,36 @@ def register(owner):
         if stamp is None:
             raise ValueError('Choose a saved collection snapshot')
         key = (str(owner.DATA.resolve()), source, repr(stamp), *thresholds.values())
-        with guard:
-            result = rankings.get(key)
-            held = result is not None
-            if held:
-                rankings.move_to_end(key)
-            else:
-                # Ranking only reads the tracks, so it uses the library the other views share.
-                result = upgrade_candidates(shared(owner, source)['tracks'], **thresholds)
-                # A collection replaced while it was read is not kept; the next request ranks it again.
-                if signature(owner, source) == stamp:
+        while True:
+            with guard:
+                result = rankings.get(key)
+                if result is not None:
+                    rankings.move_to_end(key)
+                    return source, thresholds, result, True
+                pending = ranking.get(key)
+                if pending is None:
+                    pending = ranking[key] = Event()
+                    started = generation
+                    break
+            # Take the other request's ranking once it is kept, or rank here if it was not kept.
+            pending.wait()
+        try:
+            # Ranking only reads the tracks, so it uses the library the other views share.
+            library = shared(owner, source)
+            result = upgrade_candidates(library['tracks'], membership=membership_captured(library), **thresholds)
+            # A collection replaced while it was read, or a ranking begun before the caches were cleared, is
+            # not kept; the next request ranks it again.
+            current = signature(owner, source) == stamp
+            with guard:
+                if current and started == generation:
                     rankings[key] = result
                     while len(rankings) > RANKINGS_KEPT:
                         rankings.popitem(last=False)
-        return source, thresholds, result, held
+        finally:
+            with guard:
+                del ranking[key]
+            pending.set()
+        return source, thresholds, result, False
 
     @app.get('/api/collection/quality-upgrades')
     def quality_upgrades():
