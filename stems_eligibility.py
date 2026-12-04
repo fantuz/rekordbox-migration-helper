@@ -5,6 +5,8 @@ from pathlib import PureWindowsPath
 import re
 from urllib.parse import urlsplit
 
+from report_limits import REPORT_ROW_LIMIT
+
 PROFILE_VERSION='2026-11-17.1'
 SOURCES={'faq':'https://rekordbox.com/en/support/faq/rekordbox7/',
          'manual':'https://cdn.rekordbox.com/files/20260807093645/rekordbox7.2.18_manual_EN.pdf',
@@ -79,7 +81,7 @@ def provider(track,profile):
     return profile.get('source_provider','unknown'),'User-declared fallback provider' if profile.get('source_provider','unknown')!='unknown' else 'Provider evidence unavailable'
 
 
-def eligibility(snapshot,profile,progress=lambda *_:None,max_rows=10000):
+def eligibility(snapshot,profile,progress=lambda *_:None,max_rows=REPORT_ROW_LIMIT):
     rows=[];counts=Counter();tracks=snapshot.get('tracks',[])
     for index,track in enumerate(tracks):
         if index%250==0:progress(10+70*index/max(1,len(tracks)),'Checking STEMS source and session evidence')
@@ -99,5 +101,5 @@ def eligibility(snapshot,profile,progress=lambda *_:None,max_rows=10000):
                      'Local source and declared settings permit a candidate; decoding, plan, model and live readiness remain unverified' if state=='candidate' else
                      'Source or session evidence is incomplete; STEMS eligibility is unknown'})
     return {'tracks':len(tracks),'eligible_candidates':counts['candidate'],'blocked':counts['blocked'],'unknown':counts['unknown'],
-            'retained_findings':len(rows),'findings_complete':len(rows)==len(tracks),'profile':profile,'sources':SOURCES,
+            'retained_findings':len(rows),'row_limit':max_rows,'findings_complete':len(rows)==len(tracks),'profile':profile,'sources':SOURCES,
             'native_prepared_tracks':None,'source_writes':False},rows

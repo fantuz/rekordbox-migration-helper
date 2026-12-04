@@ -1,4 +1,4 @@
-"""CI-only synthetic 33k/100k budgets: the duplicate query, and the views of a saved snapshot."""
+"""CI-only synthetic budgets: the duplicate query and saved-snapshot views at 33k/100k tracks, and a 50,000-finding report."""
 import argparse
 import json
 import os
@@ -198,6 +198,47 @@ def measure_snapshot_views(count,application):
             'budgets':{**SNAPSHOT_BUDGETS,'first_load_seconds':allowed,'library_lab_page_seconds':lab_allowed}}
 
 
+# A saved Library lab report of 50,000 findings, the default limit. A page reads only its own rows
+# and the counts are stored with the report; sorting, search and the download read every row. The
+# limits leave room for a shared runner; on a 4-core development machine these take a quarter of it.
+REPORT_BUDGETS={'page_seconds':.2,'filter_seconds':.2,'sort_seconds':.7,'search_seconds':.6,
+                'download_seconds':3.2,'download_peak_bytes':5*1024**2}
+
+
+def measure_report_views(application):
+    import tracemalloc
+    from workbench_store import Store
+    saved=Store(application.DATA/'workbench-sidecar.sqlite3')
+    rows=[{'section':('native_fields','artist_role','cue_validation')[index%3],'severity':'review' if index%7==0 else 'info',
+           'validation':'corrupt' if index%7==0 else 'recognized','title':'Invented title '+str(index),
+           'artist':'Artist '+str(index%600),'track_id':str(index),'detail':'Invented finding detail '+str(index%977)}
+          for index in range(50000)]
+    started=perf_counter();identity=saved.save_report('source_insights',[],{'findings':len(rows)},rows)['id']
+    save=perf_counter()-started
+    client=application.app.test_client();path='/api/lab/reports/'+identity
+    views={'first_page':('page',{}),'last_page':('page',{'offset':49950}),
+           'section_offset':('filter',{'section':'cue_validation','offset':5000}),'validation':('filter',{'validation':'corrupt'}),
+           'two_filters':('filter',{'severity':'review','validation':'corrupt','offset':50}),
+           'sort_title_desc':('sort',{'sort':'title','direction':'desc','offset':25000}),'search':('search',{'q':'invented title 4999'})}
+    seconds={};runs={}
+    for name,(_,args) in views.items():
+        asked=[]
+        for _ in range(3):
+            started=perf_counter();response=client.get(path,query_string=args);asked.append(perf_counter()-started)
+            if response.status_code!=200:raise AssertionError('A report page failed: '+name+' '+str(response.status_code))
+        runs[name]=[round(value,5) for value in asked];seconds[name]=min(runs[name])
+    tracemalloc.start();started=perf_counter()
+    response=client.get(path+'/download');size=sum(len(piece) for piece in response.response);response.close()
+    download=perf_counter()-started;peak=tracemalloc.get_traced_memory()[1];tracemalloc.stop()
+    if size<len(rows)*100:raise AssertionError('The report download lost rows')
+    over={name:value for name,value in seconds.items() if value>REPORT_BUDGETS[views[name][0]+'_seconds']}
+    if over or download>REPORT_BUDGETS['download_seconds'] or peak>REPORT_BUDGETS['download_peak_bytes']:
+        raise AssertionError('A report view exceeded its CI budget: '+json.dumps(
+            {'over':over,'download_seconds':download,'download_peak_bytes':peak,'runs':runs}))
+    return {'rows':len(rows),'save_report_seconds':round(save,5),'view_seconds':seconds,'view_runs_seconds':runs,
+            'download_seconds':round(download,5),'download_bytes':size,'download_peak_bytes':peak,'budgets':REPORT_BUDGETS}
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=Path('ci-output/performance.json'))
     # Used by this script for itself: one first view in a new process.
@@ -209,11 +250,13 @@ def main():
         import app as application
         results=[measure(count,application.in_scope,application.media_evidence) for count in (33000,100000)]
         snapshot_views=[measure_snapshot_views(count,application) for count in (33000,100000)]
+        report_views=measure_report_views(application)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps({'status':'passed','scope':'Synthetic duplicate graph, real API filters, 40-row pages; '
-                                               'saved-snapshot views over the real routes',
-                                     'python':sys.version,'results':results,'snapshot_views':snapshot_views},indent=2),encoding='utf-8')
-    print(json.dumps({'results':results,'snapshot_views':snapshot_views},indent=2))
+                                               'saved-snapshot views and a 50,000-finding report over the real routes',
+                                     'python':sys.version,'results':results,'snapshot_views':snapshot_views,
+                                     'report_views':report_views},indent=2),encoding='utf-8')
+    print(json.dumps({'results':results,'snapshot_views':snapshot_views,'report_views':report_views},indent=2))
 
 
 if __name__=='__main__':main()

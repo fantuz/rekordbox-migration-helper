@@ -20,7 +20,8 @@ from migration_readiness import export_readiness,tempo_key_review
 from source_insights import source_insights
 from stems_report import stems_report
 from stems_eligibility import context as stems_context
-from stems_formats import REPORT_FILTERS
+from report_limits import REPORT_ROW_LIMIT
+from report_pages import report_download,report_page
 from result_order import ordered,page_result,scan_statuses,TRACK_FIELDS
 from history_browser import list_history,history_session
 from audio_paths import mappings_for
@@ -154,15 +155,17 @@ def register(owner):
         working=store().effective(s,state['overrides']) if b.get('working') is True else s
         edit_revision=state['edit_revision']
         if kind=='stems':stems_context(b.get('profile'))
+        # One limit for every capped job of this check, read once when the check starts.
+        limit=REPORT_ROW_LIMIT
         def work(progress):
             if kind=='consistency':summary,rows=metadata_consistency(working)
             elif kind=='coverage':summary,rows=collection_coverage(working,b.get('min_cues',1),b.get('min_manual',0),b.get('require_analysis',True) is True)
-            elif kind=='assets':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True)
-            elif kind=='formats':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True,inspect=True)
+            elif kind=='assets':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True,max_rows=limit)
+            elif kind=='formats':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True,inspect=True,max_rows=limit)
             elif kind=='stems':
                 summary,rows=stems_report(s,b.get('paths') or b.get('path',''),b.get('profile'),progress,
-                                          b.get('verify') is True,recordbox_sources=b.get('recordbox_sources'))
-            elif kind=='source_insights':summary,rows=source_insights(s,progress)
+                                          b.get('verify') is True,recordbox_sources=b.get('recordbox_sources'),max_rows=limit)
+            elif kind=='source_insights':summary,rows=source_insights(s,progress,max_rows=limit)
             elif kind=='backup':summary,rows=backup_manifest(s,b.get('path',''),progress,b.get('verify') is True)
             elif kind=='readiness':summary,rows=export_readiness(working,b.get('profile','generic'),b.get('filesystem','not_checked'))
             elif kind=='tempo':summary,rows=tempo_key_review(working)
@@ -180,12 +183,14 @@ def register(owner):
             with saved.connection() as db:
                 if db.execute('SELECT 1 FROM reports WHERE id=? AND kind=?',(identity,'collection cleanup')).fetchone():
                     abort(403,'Open this cleanup report on the computer running Library Workbench.')
-        result=saved.report(identity,request.args.get('offset',0),request.args.get('section',''),request.args.get('q',''),True,
-                              severity=request.args.get('severity',''),validation=request.args.get('validation',''),
-                              **{field:request.args.get(field,'') for field in REPORT_FILTERS})
-        result=page_result(result,request.args,('section','severity','validation','title','artist','detail','track_id',*REPORT_FILTERS),full=request.path.endswith('/download'))
-        if request.path.endswith('/download'):return download(result,'library-lab-report.json')
-        return jsonify(result)
+        # A page reads only its own rows; a download is streamed one piece at a time.
+        if request.path.endswith('/download'):
+            db,pieces=report_download(saved.path,identity,request.args)
+            response=app.response_class(pieces,mimetype='application/json',
+                                        headers={'Content-Disposition':'attachment; filename="library-lab-report.json"'})
+            response.call_on_close(db.close)
+            return response
+        return jsonify(report_page(saved.path,identity,request.args))
 
     @app.get('/api/lab/tracks')
     def lab_tracks():

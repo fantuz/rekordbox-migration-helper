@@ -7,6 +7,7 @@ import struct
 import time
 
 from media import cloud_placeholder
+from report_limits import REPORT_ROW_LIMIT
 from stems_formats import HEX64,RECORDBOX_SAVED_NAME
 from stems_eligibility import namespace_status,cache_profile
 
@@ -152,9 +153,14 @@ def recordbox_source_keys(path, size, mtime_ns):
     return {'legacy': legacy, 'rekordbox': digest.hexdigest()[:24]}
 
 
-def recordbox_source_matches(snapshot, rows, folders, progress, deadline, max_sources=10000):
+# A work budget of stat calls on selected source files, not a limit on report rows.
+RECORDBOX_SOURCE_LIMIT = 10_000
+
+
+def recordbox_source_matches(snapshot, rows, folders, progress, deadline, max_sources=RECORDBOX_SOURCE_LIMIT):
     """Associate recognized file names with selected, unchanged source metadata."""
     scopes = recordbox_source_scopes(folders)
+    late = False
     roots = [(alias, scope) for alias, scope in scopes.items() if scope is not None]
     cache_rows = [row for row in rows if row.get('recordbox_key') and row.get('validation') == 'recognized']
     keys = {row['recordbox_key'] for row in cache_rows}
@@ -165,6 +171,7 @@ def recordbox_source_matches(snapshot, rows, folders, progress, deadline, max_so
             progress(88, 'Checking selected Recordbox source metadata')
         if time.monotonic() >= deadline:
             complete = False
+            late = True
             break
         raw_path = track.get('current_path')
         if not isinstance(raw_path, str) or '\0' in raw_path or not Path(raw_path).is_absolute():
@@ -209,6 +216,7 @@ def recordbox_source_matches(snapshot, rows, folders, progress, deadline, max_so
         if raw_path not in rechecked:
             if time.monotonic() >= deadline:
                 complete = False
+                late = True
                 break
             expected = (source['status'], source['path'], source['stamp'])
             if selected_source(raw_path, roots) != expected:
@@ -228,24 +236,25 @@ def recordbox_source_matches(snapshot, rows, folders, progress, deadline, max_so
     return {'source_folders': [{'path': str(alias), 'available': scope is not None} for alias, scope in scopes.items()],
             'source_paths_checked': checked, 'source_paths_unavailable': len(sources) - checked,
             'matched_cache_files': matched, 'ambiguous_cache_files': ambiguous,
-            'source_check_complete': complete, 'source_bytes_read': 0}
+            'source_check_complete': complete, 'deadline_reached': late, 'source_bytes_read': 0}
 
 
-def provider_report(rows,roots,profile,progress,deadline,inventory_complete=True,max_rows=10000,now=None,source_aliases=None):
+def provider_report(rows,roots,profile,progress,deadline,inventory_complete=True,max_rows=REPORT_ROW_LIMIT,now=None,source_aliases=None):
+    """Only the deadline stops counting. The row limit stops keeping rows; omitted rows are still counted."""
     now=time.time() if now is None else now
-    caches={};markers={};reports=[];checked_sources={};source_memo={};counts=Counter();partial=False
+    caches={};markers={};reports=[];checked_sources={};source_memo={};counts=Counter();late=False;omitted=0
     def root_key(row,root):return (row.get('_archive_scope') or '',str(root))
     def display(key):return key[0]+'!/'+key[1] if key[0] else key[1]
     def cache(key):return caches.setdefault(key,{'chunks':defaultdict(lambda:defaultdict(list)),'marker':None})
     for index,row in enumerate(rows):
         if index%250==0:progress(85,'Grouping provider cache metadata')
-        if time.monotonic()>=deadline:partial=True;break
+        if time.monotonic()>=deadline:late=True;break
         if row.get('format')=='rbstems_marker':
             key=root_key(row,PurePosixPath(row['_source'].replace('\\','/')).parent)
             markers[key]=row;cache(key)['marker']=row
     for index,row in enumerate(rows):
         if index%250==0:progress(85,'Grouping provider cache companions')
-        if time.monotonic()>=deadline:partial=True;break
+        if time.monotonic()>=deadline:late=True;break
         path=PurePosixPath(row['_source'].replace('\\','/'));parts=path.parts
         kind=row.get('format');suffix=path.suffix.casefold()
         unchecked=kind=='unknown' and row.get('validation')=='not_checked' and suffix in ('.flac','.desc')
@@ -269,7 +278,7 @@ def provider_report(rows,roots,profile,progress,deadline,inventory_complete=True
         location='recognized' if marker and marker['validation']=='recognized' else 'default_layout' if not needs_marker else 'unverified_marker'
         for (model,key),members in group['chunks'].items():
             if len(facts)%250==0:progress(85,'Checking scoped cache companions')
-            if time.monotonic()>=deadline:partial=True;break
+            if time.monotonic()>=deadline:late=True;break
             state='present';reason='Expected FLAC and descriptor structures agree; audio payload and source identity are unverified'
             flacs=members['flac'];descs=members['descriptor']
             if not flacs or not descs:state='incomplete';reason='Expected cache FLAC/descriptor companion is absent from this scoped inventory'
@@ -288,8 +297,8 @@ def provider_report(rows,roots,profile,progress,deadline,inventory_complete=True
                                 'title':key,'model_namespace':model,'cache_root':display(identity),'cache_state':state,
                                 'location_status':location,'retention_status':retention,'cache_profile_status':cache_profile(profile),
                                 'native_stems_readiness':None,'detail':reason})
-            else:partial=True
-    inventory_complete=inventory_complete and not partial
+            else:omitted+=1
+    inventory_complete=inventory_complete and not late
     # Accept only aliases explicitly selected by the user, tied to their approved
     # physical scope. Do not resolve arbitrary manifest paths to discover scope.
     source_roots=[(root,root) for root in roots if root.is_dir()]
@@ -298,14 +307,14 @@ def provider_report(rows,roots,profile,progress,deadline,inventory_complete=True
         if row.get('format')!='rbstems_manifest' or row['validation']!='recognized':continue
         model=row['model_namespace'];records=row.get('_manifest_records',[]);duplicates=Counter(r['path'] for r in records)
         for entry in records:
-            if len(reports)>=max_rows or time.monotonic()>=deadline:partial=True;break
+            if time.monotonic()>=deadline:late=True;break
             progress(85,'Checking selected provider manifests and cache scopes')
             if entry['path'] not in source_memo:source_memo[entry['path']]=selected_source(entry['path'],source_roots)
             source_status,source_path,stamp=source_memo[entry['path']]
             stamp_status='matches_manifest' if stamp and (stamp['size'],stamp['mtime_ns'])==(entry['size'],entry['mtime_ns']) else 'changed' if stamp else source_status
             if source_path is not None:checked_sources[str(source_path)]=stamp
             for identity in caches or [None]:
-                if len(reports)>=max_rows or time.monotonic()>=deadline:partial=True;break
+                if time.monotonic()>=deadline:late=True;break
                 root_facts=[facts.get((identity,model,key)) for key in entry['keys']] if identity else []
                 missing=sum(value is None or value=='incomplete' for value in root_facts)
                 unverified=sum(value=='unknown' for value in root_facts)
@@ -323,6 +332,7 @@ def provider_report(rows,roots,profile,progress,deadline,inventory_complete=True
                 if state=='consistent' and (model_status=='model_mismatch' or profile_status=='profile_mismatch'):
                     state='profile_mismatch';detail='Cache belongs to a different declared model or session profile'
                 counts['manifest_'+state]+=1
+                if len(reports)>=max_rows:omitted+=1;continue
                 reports.append({'section':'stems_preparation','asset_family':'preparation_manifest','provider':'rbstemsplus',
                                 'title':PurePosixPath(entry['path'].replace('\\','/')).name,'path':entry['path'],'manifest':row['path'],
                                 'cache_root':display(identity) if identity else None,'model_namespace':model,
@@ -331,7 +341,7 @@ def provider_report(rows,roots,profile,progress,deadline,inventory_complete=True
                                 'model_status':model_status,'cache_profile_status':profile_status,'native_stems_readiness':None,
                                 'validation':'recognized' if state=='consistent' else 'not_checked','severity':'info' if state=='consistent' else 'review',
                                 'detail':detail+'; metadata consistency does not establish native readiness or audio identity'})
-        if partial:break
+        if late:break
     # Recheck metadata checked through manifest references; nothing outside selected roots was opened.
     for index,(path,stamp) in enumerate(checked_sources.items()):
         if index%250==0:progress(88,'Rechecking selected source metadata')
@@ -340,5 +350,7 @@ def provider_report(rows,roots,profile,progress,deadline,inventory_complete=True
                     'chunk_sets_incomplete':counts['chunks_incomplete'],'chunk_sets_unknown':counts['chunks_unknown'],
                     'manifest_associations_consistent':counts['manifest_consistent'],'manifest_associations_incomplete':counts['manifest_incomplete'],
                     'manifest_associations_stale':counts['manifest_stale'],'manifest_associations_unknown':counts['manifest_unknown'],
-                    'profile_mismatches':counts['manifest_profile_mismatch'],'findings_complete':not partial,
+                    'profile_mismatches':counts['manifest_profile_mismatch'],
+                    'findings':len(reports)+omitted,'retained_findings':len(reports),'row_limit':max_rows,
+                    'findings_complete':not late and not omitted,'deadline_reached':late,
                     'native_prepared_tracks':None,'source_bytes_read':0}

@@ -4,10 +4,13 @@
 health_check.py
 packaging/ui_requests.py
 quality_upgrades.py
+report_limits.py
+report_pages.py
 shared_library.py
 stored_json.py
 test_cloud_classifier.py
 test_health_check.py
+test_large_reports.py
 test_quality_upgrades.py
 test_shared_library.py
 test_shared_views.py
