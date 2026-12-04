@@ -186,7 +186,9 @@ function labLimitRender() {
   const box=$('#lab-report-limit-choices'),focused=box.contains(document.activeElement)?document.activeElement.value:null;
   box.innerHTML=choices.map(c=>'<label class="lab-limit-choice"><input type="radio" name="lab-report-limit" value="'+esc(c.limit)+'"'+(c.limit===current?' checked':'')+'><span><b>'+
     esc(I18n.t('{count} findings',{count:num(c.limit)}))+'</b>'+(c.default?' <span class="lab-limit-default">'+esc(I18n.t('Default'))+'</span>':'')+'<br><span class="subtle">'+
-    esc(I18n.t('Up to {size} on disk per report. Saving takes up to {save} s; sorting or searching up to {view} s.',{size:bytes(c.disk_bytes[1]),save:num(c.save_seconds),view:num(c.view_seconds)}))+'</span></span></label>').join('');
+    esc(I18n.t('Each list that reaches this limit takes {low} to {high} on disk and about {save} s to save. Sorting or searching that many findings takes about {view} s.',
+      {low:bytes(c.disk_bytes[0]),high:bytes(c.disk_bytes[1]),save:num(c.save_seconds),view:num(c.view_seconds)}))+'</span></span></label>').join('');
+  $('#lab-report-limit-scope').textContent=I18n.t('The limit applies to each list a check keeps: Native source insights, STEMS eligibility and provider cache evidence. Checks of folders and ZIPs also keep findings for the files and folders they inspect and for missing analysis folders, whatever the limit; they read at most {files} files.',{files:num(labInfo.inventory_file_limit)});
   if(focused)box.querySelector('input[value="'+CSS.escape(focused)+'"]')?.focus();
 }
 // The lists of a report that counted more findings than they kept. A source-insights report is one such list
@@ -283,7 +285,7 @@ $('#lab-report-limit-choices').addEventListener('change',wrap(async event=>{
   catch(error){const back=box.querySelector('input[value="'+previous+'"]');if(back)back.checked=true;throw error;}
   finally{box.removeAttribute('aria-busy');}
   $('#lab-report-limit-summary').textContent=I18n.t('Findings kept per report: {count}',{count:num(labInfo.report_row_limit)});
-  $('#lab-report-status').textContent=I18n.t('New reports keep up to {count} findings.',{count:num(labInfo.report_row_limit)});
+  $('#lab-report-status').textContent=I18n.t('New reports keep up to {count} findings in each list.',{count:num(labInfo.report_row_limit)});
 }));
 window.addEventListener('workbench-language',()=>{$('#lab-report-status').textContent='';if(labInfo)labLimitRender();});
 function labClearReport() {

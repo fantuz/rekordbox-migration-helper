@@ -9,6 +9,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+import analysis_audit
 import app as application
 import lab_routes
 import report_limits
@@ -111,6 +112,12 @@ class ReportLimitSettingTests(AppTestCase):
             self.assertTrue(1_400 * choice['limit'] <= low <= high <= 2_300 * choice['limit'], choice)
             self.assertGreater(choice['save_seconds'], 0)
             self.assertGreater(choice['view_seconds'], 0)
+        # Folder checks keep their per-file findings whatever the limit; the setting names the inventory bound.
+        import inspect
+
+        default = inspect.signature(analysis_audit.audit_assets).parameters['max_files'].default
+        self.assertEqual(info['inventory_file_limit'], default)
+        self.assertEqual(default, 300_000)
 
     def test_only_an_offered_limit_is_kept(self):
         refused = [49_999, 50_000.0, 100_000.0, '100000', True, None, -1, 0, 10**9, 1_000_000, [100_000], {}]
