@@ -142,7 +142,8 @@ def check_sharing_ui(page,base,sid,output):
         offline.fill('#search','')
         offline.locator('#offline-bubble-map [aria-label^="Other ·"]').click()
         offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("genre")==="v:other"')
-        assert offline.locator('#metadata-table tbody').inner_text()=='Other'
+        # The address changes before the table is drawn again, so wait for the filtered rows.
+        offline.wait_for_function('document.querySelector("#metadata-table tbody").innerText.trim()==="Other"')
 
         title_path=private_path.with_name('synthetic-title-only.html')
         payload={**private,'columns':['title'],'rows':[[f'Synthetic title {i:02}'] for i in range(62)],'track_count':62}
