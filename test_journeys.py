@@ -127,7 +127,7 @@ class JourneyRoutesTests(unittest.TestCase):
         import collection_sources
         source = 'snapshot:' + self.saved['id']
         self.store.set_setting('collection_context', source)
-        with patch('collection_sources.resolve', wraps=collection_sources.resolve) as decode:
+        with patch('collection_sources.frozen', wraps=collection_sources.frozen) as decode:
             first = self.client.get('/api/journeys').json['context']
             with self.store.connection() as db:
                 db.execute('INSERT INTO overrides VALUES (?,?,?,?,?,?,?)', ('scope', '1', 'genre', 'Techno', 'House', 'user', 'now'))
@@ -150,7 +150,7 @@ class JourneyRoutesTests(unittest.TestCase):
         (folder / 'metadata.json').write_text(json.dumps(snapshot()), encoding='utf-8')
         (folder / 'report.json').write_text(json.dumps({'format': 'rekordbox XML', 'created': '2026-01-02'}), encoding='utf-8')
         source = 'capture:' + 'c' * 32
-        with patch('collection_sources.resolve', wraps=collection_sources.resolve) as decode:
+        with patch('collection_sources.frozen', wraps=collection_sources.frozen) as decode:
             labels = [self.client.post('/api/journeys/context', json={'source': source}).json['label'] for _ in range(2)]
             self.assertEqual(decode.call_count, 1)
             (folder / 'report.json').write_text(json.dumps({'format': 'rekordbox XML', 'name': 'summer.xml', 'created': '2026-01-02'}), encoding='utf-8')

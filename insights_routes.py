@@ -8,6 +8,7 @@ from threading import RLock
 
 from flask import jsonify,request
 
+from collection_sources import shared
 from onetagger_catalog_ids import catalog_ids_for_tracks
 from track_identity import beatport_id_query
 from result_order import scan_statuses
@@ -29,7 +30,8 @@ def register(owner):
         cloud=cloud_analysis.context(owner,'snapshot:'+identity,{'scope_key':r['scope_key']},working)
         key=(str(owner.DATA.resolve()),identity,r[0],cloud_analysis.signature(cloud))
         with guard:
-            if key not in cache:cache[key]=InsightIndex(working.snapshot(identity),cloud)
+            # The index is a projection built by reading; the library itself stays shared.
+            if key not in cache:cache[key]=InsightIndex(shared(owner,'snapshot:'+identity),cloud)
             cache.move_to_end(key)
             while len(cache)>2:cache.popitem(last=False)
             return cache[key]

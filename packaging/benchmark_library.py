@@ -62,11 +62,15 @@ def measure(count,in_scope,media_evidence):
             'budgets':{'cold_seconds':60,'warm_seconds':10,'incremental_peak_bytes':600*1024**2}}
 
 
-# The views most people open work on a saved snapshot. A first load decodes and classifies the
-# whole library, so its budget grows with the library: about three times the value measured on
-# a hosted runner. A repeated view and the header's two requests must not depend on its size:
-# they measure a few milliseconds, and the budget is far below one decode of the library.
-SNAPSHOT_BUDGETS={'first_load_seconds_per_1000_tracks':.2,'cached_repeat_seconds':.1,'header_request_seconds':.1}
+# The views most people open work on a saved snapshot. The first reader decodes the library and
+# every view classifies it once, so a first load grows with the library: its budget is about twice
+# the slowest value expected on a hosted runner. After that the decoded library is shared, so a
+# request that only looks something up must not pay for a decode again: stars for five tracks, a
+# later File references page, the Library intelligence options, a repeated view and the header's
+# two requests are held to fixed limits at either size, far below one decode of the library. A
+# Library lab page still merges working edits into every row, so its limit grows with the library.
+SNAPSHOT_BUDGETS={'first_load_seconds_per_1000_tracks':.1,'cached_repeat_seconds':.1,'header_request_seconds':.1,
+                  'shared_read_seconds':.1,'later_page_seconds':.25,'library_lab_page_seconds_per_1000_tracks':.006}
 
 
 def snapshot_library(count):
@@ -93,29 +97,58 @@ def measure_snapshot_views(count,application):
     source='snapshot:'+identity;saved.set_setting('collection_context',source)
     client=application.app.test_client()
     references={'source':source,'offset':0,'provider':'all','mode':'all','group_by':'none','key':'','q':'','sort':'title','direction':'asc'}
-    views={'file_references_first_page':'/api/collection/references?'+urlencode(references),
-           'file_references_second_page':'/api/collection/references?'+urlencode({**references,'offset':100}),
+    def page(offset):return '/api/collection/references?'+urlencode({**references,'offset':offset})
+    views={'file_references_first_page':page(0),
            'dj_insights_options':'/api/insights/options?'+urlencode({'snapshot':identity,'key_notation':'alpha','hide_unknown':0,'hide_metadata_sidecars':0}),
            'duplicate_facets':'/api/collection/duplicate-facets?'+urlencode({'source':source,'hide_metadata_sidecars':0})}
+    stars=[str(count//2+step) for step in range(5)]
+    reads={'ratings_five_tracks':'/api/ratings?'+urlencode([('source',source),*(('track_id',star) for star in stars)]),
+           'library_intelligence_options':'/api/intelligence/options?'+urlencode({'snapshot':identity})}
+    lab='/api/lab/tracks?'+urlencode({'snapshot':identity,'offset':30})
     def timed(url):
         started=perf_counter();response=client.get(url);elapsed=perf_counter()-started
         if response.status_code!=200:raise AssertionError('Benchmark request failed: '+url.split('?')[0]+' '+str(response.status_code))
         return elapsed,response
-    first={name:round(timed(url)[0],5) for name,url in views.items()}
+    def best(url):
+        # The smallest of three: one of them may include a pass of the cycle collector over the library.
+        runs=[timed(url) for _ in range(3)]
+        return round(min(elapsed for elapsed,_ in runs),5),runs[-1][1]
+    first={'file_references_first_page':round(timed(views['file_references_first_page'])[0],5)}
+    # Each later page is asked for once, so none of them comes from the result cache.
+    later=[timed(page(offset)) for offset in (100,200,300)]
+    later_page=round(min(elapsed for elapsed,_ in later),5)
+    for offset,(_,response) in zip((100,200,300),later):
+        value=response.get_json()
+        if (value['offset'],value['total'],len(value['rows']))!=(offset,count,100):raise AssertionError('A later File references page lost records')
+    first.update({name:round(timed(views[name])[0],5) for name in ('dj_insights_options','duplicate_facets')})
     repeats=[timed(views['file_references_first_page']) for _ in range(3)]
     repeat,response=min(elapsed for elapsed,_ in repeats),repeats[-1][1]
     if response.headers.get('X-Workbench-Cache')!='hit':raise AssertionError('A repeated collection view was computed again')
     if response.get_json()['total']!=count:raise AssertionError('File references lost records')
+    shared={};answers={}
+    for name,url in reads.items():shared[name],answers[name]=best(url)
+    if ([row['track_id'] for row in answers['ratings_five_tracks'].get_json()['rows']]!=stars
+            or 'playlists' not in answers['library_intelligence_options'].get_json()):
+        raise AssertionError('A shared read returned other records')
+    lab_page,response=best(lab)
+    if (response.get_json()['total'],len(response.get_json()['rows']))!=(count,30):raise AssertionError('The Library lab page lost records')
     # The header asks for these two on most page changes; the first request may decode the library.
     header={}
     for name,url in (('journeys','/api/journeys'),('library_preparation','/api/library-preparation?'+urlencode({'source':source}))):
         timed(url);header[name]=round(min(timed(url)[0] for _ in range(3)),5)
     allowed=SNAPSHOT_BUDGETS['first_load_seconds_per_1000_tracks']*count/1000
+    lab_allowed=SNAPSHOT_BUDGETS['library_lab_page_seconds_per_1000_tracks']*count/1000
     if (max(first.values())>allowed or repeat>SNAPSHOT_BUDGETS['cached_repeat_seconds']
-            or max(header.values())>SNAPSHOT_BUDGETS['header_request_seconds']):
-        raise AssertionError('A snapshot view exceeded its CI budget: '+json.dumps({'first':first,'repeat':repeat,'header':header}))
-    return {'tracks':count,'save_snapshot_seconds':round(save,5),'first_load_seconds':first,'cached_repeat_seconds':round(repeat,5),
-            'header_request_seconds':header,'budgets':{**SNAPSHOT_BUDGETS,'first_load_seconds':allowed}}
+            or max(header.values())>SNAPSHOT_BUDGETS['header_request_seconds']
+            or max(shared.values())>SNAPSHOT_BUDGETS['shared_read_seconds']
+            or later_page>SNAPSHOT_BUDGETS['later_page_seconds'] or lab_page>lab_allowed):
+        raise AssertionError('A snapshot view exceeded its CI budget: '+json.dumps(
+            {'first':first,'later_page':later_page,'shared':shared,'library_lab_page':lab_page,'repeat':repeat,'header':header}))
+    return {'tracks':count,'save_snapshot_seconds':round(save,5),'first_load_seconds':first,
+            'later_page_seconds':later_page,'later_pages_seconds':[round(elapsed,5) for elapsed,_ in later],
+            'shared_read_seconds':shared,'library_lab_page_seconds':lab_page,'cached_repeat_seconds':round(repeat,5),
+            'header_request_seconds':header,
+            'budgets':{**SNAPSHOT_BUDGETS,'first_load_seconds':allowed,'library_lab_page_seconds':lab_allowed}}
 
 
 def main():

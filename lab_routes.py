@@ -64,6 +64,10 @@ def register(owner):
     owner.cancel_lab_jobs=cancel_all
     owner.lab_jobs_active=lambda: bool(cancellations)
     def snapshot(body):return store().snapshot(body.get('snapshot',''))
+    def reading(identity):
+        # Tables and details only read the captured rows; working edits are merged into their own rows.
+        from collection_sources import shared
+        return shared(owner,'snapshot:'+identity)
     def unlocked(s):
         if s['scope_key'] not in edit_unlocked:raise ValueError('Metadata is read-only. Unlock edits for this snapshot first.')
     def body():
@@ -185,7 +189,7 @@ def register(owner):
 
     @app.get('/api/lab/tracks')
     def lab_tracks():
-        saved=store();s=saved.snapshot(request.args.get('snapshot',''));state=saved.edit_state(s['scope_key']);edits=state['overrides']
+        saved=store();s=reading(request.args.get('snapshot',''));state=saved.edit_state(s['scope_key']);edits=state['overrides']
         query=request.args.get('q','').strip().casefold();library_id=library_id_query(query)
         assignments=None
         if library_id is not None:
@@ -211,16 +215,16 @@ def register(owner):
 
     @app.get('/api/lab/history')
     def lab_history():
-        from collection_sources import history_source
-        s=history_source(owner, request.args)
+        from collection_sources import history_source,shared
+        s=history_source(owner, request.args, shared)
         return jsonify(page_result(list_history(s,request.args.get('q',''),request.args.get('year',''),all_rows=True),
                                    request.args,('name','date','tracks'),page_size=30))
 
     @app.get('/api/lab/history/<identity>')
     @app.get('/api/lab/history/<identity>/download')
     def lab_history_session(identity):
-        from collection_sources import history_source
-        s=history_source(owner, request.args);full=request.path.endswith('/download')
+        from collection_sources import history_source,shared
+        s=history_source(owner, request.args, shared);full=request.path.endswith('/download')
         result=page_result(history_session(s,identity,request.args.get('q',''),all_rows=True),
                            request.args,('position','missing_from_active_collection',*TRACK_FIELDS),statuses=scan_statuses(store(),s),full=full)
         if full:return download(result,'saved-play-history.json')
@@ -251,7 +255,7 @@ def register(owner):
 
     @app.get('/api/lab/track')
     def lab_track_detail():
-        saved=store();s=saved.snapshot(request.args.get('snapshot',''));identity=request.args.get('track_id','')
+        saved=store();s=reading(request.args.get('snapshot',''));identity=request.args.get('track_id','')
         t=next((t for t in s['tracks'] if t['id']==identity),None)
         if t is None:raise ValueError('Choose a track in this snapshot')
         fields=('id',*FIELDS,'bpm','duration','tonality','color_name','color_hex','color_status','color_basis','play_count','manual_cues','auto_cues','analysed')

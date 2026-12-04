@@ -39,7 +39,7 @@ class CloudFileEvidenceTests(unittest.TestCase):
     def test_cloud_present_does_not_turn_local_unknown_into_accessible(self):
         self.ready();f=self.fixture
         for provider in f.providers.values():provider.calls.clear()
-        with patch.object(Path,'open',side_effect=AssertionError('Audio opened')),patch('file_health.resolve',side_effect=AssertionError('Snapshot decoded')):
+        with patch.object(Path,'open',side_effect=AssertionError('Audio opened')),patch('file_health.resolve',side_effect=AssertionError('Snapshot decoded')),patch('file_health.shared',side_effect=AssertionError('Snapshot read')):
             result=self.health()
         self.assertTrue(all(not provider.calls and not provider.downloads for provider in f.providers.values()))
         by_id={row['track_id']:row for row in result['rows']}
@@ -72,7 +72,7 @@ class CloudFileEvidenceTests(unittest.TestCase):
         context=dropbox_connector.evidence_context(f.application,f.source)
         for provider in f.providers.values():provider.calls.clear()
         def evidence():
-            with patch.object(Path,'open',side_effect=AssertionError('Audio opened')),patch('file_health.resolve',side_effect=AssertionError('Snapshot decoded')):
+            with patch.object(Path,'open',side_effect=AssertionError('Audio opened')),patch('file_health.resolve',side_effect=AssertionError('Snapshot decoded')),patch('file_health.shared',side_effect=AssertionError('Snapshot read')):
                 row=next(row for row in self.health()['rows'] if row['track_id']=='db-0')
             return next(item for item in row['cloud_evidence'] if item['provider']=='dropbox')
         # Existing installations retain reachability but have no captured size

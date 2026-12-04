@@ -110,10 +110,11 @@ class Store:
         with self.connection() as db:insert_snapshot(db,record)
         return {**{key:record[key] for key in ('id','label','created','digest')},'tracks':len(payload['tracks'])}
 
-    def snapshot(self,identity):
+    def snapshot(self,identity,decode=None):
+        """A private, mutable copy of a saved library; ``decode`` replaces the plain JSON decoder."""
         with self.connection() as db:r=db.execute('SELECT payload FROM snapshots WHERE id=?',(identity,)).fetchone()
         if not r:raise ValueError('Choose a saved Library lab snapshot')
-        return json.loads(unpack(r[0]))
+        return (decode or json.loads)(unpack(r[0]))
 
     def save_report(self,kind,sources,summary,rows):
         identity=uuid4().hex;created=now()

@@ -1,6 +1,7 @@
 """Bounded derived JSON cache; original libraries and live scans are never cached."""
 from functools import wraps
 from hashlib import sha256
+import shared_library
 import stored_json
 import re
 import time
@@ -105,6 +106,8 @@ def clear(owner,providers=False):
         db.execute('DELETE FROM result_cache')
         db.execute('DELETE FROM file_status_cache')
         if providers:db.execute('DELETE FROM mb_cache')
+    # Shared decoded libraries are valid by their own marks; clearing frees their memory too.
+    shared_library.clear()
     for name in ('clear_insight_cache','clear_chart_cache','clear_cloud_source_cache'):
         callback=getattr(owner,name,None)
         if callback:callback()

@@ -6,7 +6,7 @@ or implicit snapshot creation is needed to edit the stars in a displayed row.
 from flask import jsonify, request
 from werkzeug.exceptions import Conflict
 
-from collection_sources import resolve
+from collection_sources import shared
 from metadata_export import track
 from metadata_overrides import comparable
 from workbench_store import Store
@@ -25,9 +25,11 @@ def register(owner):
                     for identity in identities if identity in session['catalog'].tracks}
             scope = 'session:' + session['id']
         else:
-            snapshot = resolve(owner, source)
+            # Only the captured stars are read, so the library is shared with other requests.
+            snapshot = shared(owner, source)
             scope = snapshot['scope_key']
-            rows = {str(row['id']): row for row in snapshot['tracks'] if str(row['id']) in identities}
+            wanted = set(identities)
+            rows = {str(row['id']): row for row in snapshot['tracks'] if str(row['id']) in wanted}
         if any(identity not in rows for identity in identities):
             raise ValueError('Choose a track in this collection')
         return scope, rows

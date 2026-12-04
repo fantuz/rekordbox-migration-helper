@@ -12,7 +12,7 @@ import re
 import time
 from flask import jsonify,request
 
-from collection_sources import resolve
+from collection_sources import resolve,shared
 from file_status_cache import inspect as cached_inspect
 from workbench_store import Store
 from onetagger_catalog_ids import catalog_ids_for_tracks
@@ -135,7 +135,7 @@ def register(owner):
                         raise ValueError('Choose an existing saved source capture')
                 total_records=record['total']
             else:
-                total_records=len(resolve(owner,source)['tracks'])
+                total_records=len(shared(owner,source)['tracks'])
             # An observed filename wins over an older source-path hint.
             sidecar_predicate="(CASE WHEN filename<>'' THEN metadata_sidecar_name(filename) ELSE coalesce(metadata_sidecar,0) END=1)"
             sidecar_count=db.execute('SELECT count(*) FROM file_health_records WHERE source=? AND '+sidecar_predicate,(source,)).fetchone()[0]

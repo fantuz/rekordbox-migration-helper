@@ -3,6 +3,8 @@ import json
 import re
 
 from research_capture import capture_workspace
+from result_cache import file_stamp
+import shared_library
 import stored_json
 from workbench_store import Store
 
@@ -46,6 +48,21 @@ def heading(owner, source):
     raise ValueError('Choose a loaded workspace or saved collection snapshot')
 
 
+def captured_document(owner, source, decode):
+    """The document of an ordinary saved capture and the fields its report adds, or None.
+
+    ``decode`` is None for a plain private document, or the decoder of a shared one.
+    """
+    files = capture_files(owner, source)
+    if not files:
+        return None
+    path, report_path = files
+    document = stored_json.load(path, decode)
+    report = json.loads(report_path.read_text(encoding='utf-8'))
+    return document, dict(scope_key=source, source_capture=source[8:], captured=report.get('created'),
+                          label=capture_label(report))
+
+
 def resolve(owner, source):
     if source == 'workspace':
         session = owner.current()
@@ -55,23 +72,74 @@ def resolve(owner, source):
     if isinstance(source, str) and source.startswith('snapshot:'):
         return Store(owner.DATA / 'workbench-sidecar.sqlite3').snapshot(source[9:])
     if isinstance(source, str) and re.fullmatch(r'capture:[a-f0-9]{32}', source):
-        files = capture_files(owner, source)
-        if files:
-            path, report_path = files
-            result = stored_json.load(path)
-            report = json.loads(report_path.read_text(encoding='utf-8'))
-            result.update(scope_key=source, source_capture=source[8:], captured=report.get('created'),
-                          label=capture_label(report))
+        found = captured_document(owner, source, None)
+        if found:
+            result, added = found
+            result.update(added)
             return result
     raise ValueError('Choose a loaded workspace or saved collection snapshot')
 
 
-def history_source(owner, values):
+def stamp(owner, source):
+    """Identify the saved evidence behind a source cheaply; None when it cannot be identified.
+
+    A snapshot is identified by its content digest and a capture by the size,
+    time and identity of its two files. The loaded workspace has no such mark.
+    """
+    try:
+        if isinstance(source, str) and source.startswith('snapshot:'):
+            with Store(owner.DATA / 'workbench-sidecar.sqlite3').connection() as db:
+                row = db.execute('SELECT digest FROM snapshots WHERE id=?', (source[9:],)).fetchone()
+            return ('snapshot', row['digest']) if row and row['digest'] else None
+        if isinstance(source, str) and re.fullmatch(r'capture:[a-f0-9]{32}', source):
+            files = capture_files(owner, source)
+            marks = tuple(file_stamp(path) for path in files) if files else ()
+            return ('capture',) + marks if marks and all(marks) else None
+    except (OSError, ValueError):
+        # Let the normal source reader report unavailable or changing evidence.
+        pass
+    return None
+
+
+def frozen(owner, source):
+    """Decode saved evidence as ``resolve`` does, into containers that refuse changes."""
+    if isinstance(source, str) and source.startswith('snapshot:'):
+        return Store(owner.DATA / 'workbench-sidecar.sqlite3').snapshot(source[9:], shared_library.loads)
+    if isinstance(source, str) and re.fullmatch(r'capture:[a-f0-9]{32}', source):
+        found = captured_document(owner, source, shared_library.loads)
+        if found:
+            document, added = found
+            return shared_library.FrozenDict({**document, **added})
+    raise ValueError('Choose a loaded workspace or saved collection snapshot')
+
+
+def shared(owner, source):
+    """The library behind a source for a reader that changes nothing.
+
+    ``resolve`` decodes the whole library for every caller, which costs time
+    in proportion to its size. This returns one decoded copy to every reader
+    for as long as the saved evidence is unchanged. Its dicts and lists raise
+    TypeError on any change, so use it only to read; ``resolve`` still gives
+    a private copy to change. Working edits are not part of it: they change
+    without the evidence changing, and a reader applies them to its own rows.
+    The loaded workspace has no cheap mark and is captured privately each time.
+    """
+    if source == 'workspace':
+        return resolve(owner, source)
+    mark = stamp(owner, source)
+    if mark is None:
+        return frozen(owner, source)
+    return shared_library.LIBRARIES.fetch((str(owner.DATA), source), mark, lambda: frozen(owner, source),
+                                          lambda: stamp(owner, source))
+
+
+def history_source(owner, values, read=None):
+    """The library a history or playback request names; ``read`` is ``shared`` for a reader that changes nothing."""
     source = values.get('source')
     if not source:
         identity = values.get('snapshot', '')
         source = identity if str(identity).startswith('capture:') else 'snapshot:' + str(identity)
-    return resolve(owner, source)
+    return (read or resolve)(owner, source)
 
 
 def source_report(owner, snapshot):

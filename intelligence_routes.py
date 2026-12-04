@@ -2,7 +2,7 @@
 from result_order import page_result,scan_statuses
 from flask import jsonify, request
 from workbench_store import Store
-from collection_sources import resolve
+from collection_sources import resolve,shared
 from library_intelligence import playlists,playlist_overlap,session_progression,evolution,duplicate_impact,playlist_contents,collection_lenses
 from metadata_export import capture_catalog
 from engine import decision_map
@@ -25,7 +25,12 @@ def register(owner):
         result=resolve(owner,value) if value.startswith(('capture:','snapshot:')) else saved.snapshot(value)
         if value.startswith('capture:'):result['id']=value
         return result
-    def snapshot():return captured(store(),request.args.get('snapshot',''))
+    def reading(value):
+        """The same library for a view that only reads it, shared with other requests."""
+        value=identity(value)
+        result=shared(owner,value if value.startswith(('capture:','snapshot:')) else 'snapshot:'+value)
+        # A capture is named by its source. The name goes on a copy of the top level; the tracks stay shared.
+        return {**result,'id':value} if value.startswith('capture:') else result
     def body():
         value=request.get_json(silent=True)
         if not isinstance(value,dict):raise ValueError('Provide an intelligence report request')
@@ -33,14 +38,14 @@ def register(owner):
 
     @owner.app.get('/api/intelligence/options')
     def intelligence_options():
-        s=snapshot()
+        s=reading(request.args.get('snapshot',''))
         return jsonify(playlists=[{k:p[k] for k in ('id','name','order_available')}|{'entries':len(p['tracks']),'smart':p['smart']} for p in playlists(s)],
                        histories=[{'id':h['id'],'name':h.get('name',''),'date':h.get('date')} for h in s.get('histories',[]) if not h.get('folder')],
                        playlist_membership='playlists' in s or bool(s['tracks']) and all('playlists' in t for t in s['tracks']),
                        history_order=s.get('capabilities',{}).get('history_order',False),history_details=s.get('capabilities',{}).get('history_details',False))
 
     def sorted_view(kind,values):
-        s=captured(store(),values.get('snapshot',''))
+        s=reading(values.get('snapshot',''))
         operations={'playlists':lambda:playlist_overlap(s,values.get('playlist',''),values.get('minimum',.5),all_rows=True),
                     'contents':lambda:playlist_contents(s,values.get('playlist',''),values.get('q',''),all_rows=True),
                     'lenses':lambda:collection_lenses(s,values.get('lens','unfiled'),values.get('q',''),all_rows=True),

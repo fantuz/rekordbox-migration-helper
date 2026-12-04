@@ -33,12 +33,12 @@ def find(folder, *names):
     return None
 
 
-def load(path):
-    """Decode a stored document, whichever form it was written in."""
+def load(path, decode=None):
+    """Decode a stored document, whichever form it was written in; ``decode`` replaces the plain JSON decoder."""
     data = Path(path).read_bytes()
     if data[:2] == _GZIP:
         data = gzip.decompress(data)
-    return json.loads(data.decode('utf-8'))
+    return (decode or json.loads)(data.decode('utf-8'))
 
 
 def save(folder, name, value):

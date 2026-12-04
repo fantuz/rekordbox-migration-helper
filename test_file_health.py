@@ -229,7 +229,7 @@ class FileHealthTests(unittest.TestCase):
         self.scan()
         # Once scanned, page/sort queries must use the indexed SQLite rows,
         # not reconstruct the complete saved collection for every request.
-        with patch('file_health.resolve',side_effect=AssertionError('unexpected JSON reload')):
+        with patch('file_health.resolve',side_effect=AssertionError('unexpected JSON reload')),patch('file_health.shared',side_effect=AssertionError('unexpected library read')):
             rows=self.query(sort='status',direction='desc')
             self.assertEqual(rows.status_code,200,rows.json)
             self.assertEqual(rows.json['source_total'],3)
@@ -261,6 +261,7 @@ class FileHealthTests(unittest.TestCase):
             return 'synthetic-partial-health-job'
 
         with (patch('file_health.resolve', return_value=snapshot),
+              patch('file_health.shared', return_value=snapshot),
               patch('cloud_file_status.provider_context', return_value=[]),
               patch('file_status_cache.Store', side_effect=AssertionError('reuse the scan store')),
               patch('file_health.cached_inspect', wraps=inspect_file_status) as inspect,
@@ -287,7 +288,7 @@ class FileHealthTests(unittest.TestCase):
         self.scan()
         snapshot = self.store.snapshot(self.source[9:])
         save_catalog_ids(self.store, snapshot, 'playable', 'beatport', '12345678', '7654321', 0)
-        with patch('file_health.resolve', side_effect=AssertionError('unexpected JSON reload')):
+        with patch('file_health.resolve', side_effect=AssertionError('unexpected JSON reload')), patch('file_health.shared', side_effect=AssertionError('unexpected library read')):
             row = self.query(q='library-id:playable').json['rows'][0]
             self.assertEqual(row['track_id'], 'playable')
             self.assertEqual(row['catalog_ids']['beatport']['track_id'], '12345678')
