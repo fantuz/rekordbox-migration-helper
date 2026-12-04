@@ -111,8 +111,12 @@ def register(owner):
     def intelligence_chart_export():
         values=body()
         if values.get('reviewed') is not True:raise ValueError('Review the chart matches before exporting')
-        saved=store();report=saved.report(identity(values.get('report_id','')),all_rows=True)
-        if report['kind']!='ListenBrainz chart draft':raise ValueError('Choose a chart draft')
+        saved=store();report_id=identity(values.get('report_id',''))
+        # The kind is read first, so another report's rows are never loaded only to be refused.
+        with saved.connection() as db:kind=db.execute('SELECT kind FROM reports WHERE id=?',(report_id,)).fetchone()
+        if not kind:raise ValueError('Report not found')
+        if kind[0]!='ListenBrainz chart draft':raise ValueError('Choose a chart draft')
+        report=saved.report(report_id,all_rows=True)
         s=captured(saved,report['sources'][0])
         text=chart_m3u(s,report,values.get('selected'))
         return owner.app.response_class(text,mimetype='audio/x-mpegurl',

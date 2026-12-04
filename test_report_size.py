@@ -437,5 +437,18 @@ class ReportDeletionTests(AppTestCase):
         self.assertLessEqual({'reports', 'report_rows', 'report_facets', 'settings', 'snapshots'}, tables)
 
 
+class ChartExportTests(AppTestCase):
+    def test_a_report_that_is_not_a_chart_draft_is_refused_before_its_rows_are_read(self):
+        identity = self.store.save_report('source_insights', ['invented'], {'name': 'lab'}, mixed_rows(500, False))[
+            'id'
+        ]
+        with patch.object(Store, 'report', side_effect=AssertionError('rows read')) as read:
+            answer = self.post('/api/intelligence/chart/export', {'report_id': identity, 'reviewed': True}, status=400)
+        self.assertEqual(answer['error'], 'Choose a chart draft')
+        read.assert_not_called()
+        answer = self.post('/api/intelligence/chart/export', {'report_id': 'missing', 'reviewed': True}, status=400)
+        self.assertEqual(answer['error'], 'Report not found')
+
+
 if __name__ == '__main__':
     unittest.main()
