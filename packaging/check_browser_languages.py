@@ -163,7 +163,7 @@ def main():
                 report['journeys_ui']=check_journeys_ui(page,base,sid,args.output,watch)
                 from check_guided_journeys_ui import check_guided_journeys_ui
                 report['guided_journeys_ui']=check_guided_journeys_ui(page,base,sid,args.output)
-                from check_sharing_ui import check_sharing_ui
+                from check_sharing_ui import check_sharing_ui,wait_offline
                 report['sharing_ui']=check_sharing_ui(page,base,sid,args.output)
                 from check_intelligence_ui import check_intelligence_ui
                 report['intelligence_ui']=check_intelligence_ui(page,base,sid,args.output,store)
@@ -212,7 +212,7 @@ def main():
                 page.goto(Path(offline['directory']).joinpath('library.html').as_uri(),wait_until='load')
                 page.select_option('#offline-bubble-dimension','artists')
                 for code in LANGUAGES:
-                    page.select_option('#language',code);page.wait_for_function('(code)=>document.documentElement.lang===code',arg=code)
+                    page.select_option('#language',code);wait_offline(page,'(code)=>document.documentElement.lang===code',code)
                     assert page.locator('#offline-bubble-title').inner_text()==messages[code]['Library bubbles']
                     assert page.locator('#offline-bubble-panel label span').inner_text()==messages[code]['Group by']
                     assert page.locator('#offline-bubble-dimension').input_value()=='artists'
