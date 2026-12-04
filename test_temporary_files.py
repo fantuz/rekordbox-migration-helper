@@ -11,7 +11,7 @@ import sys
 import time
 import urllib.request
 
-from temporary_files import TemporaryWorkspace,OWNER
+from temporary_files import TemporaryWorkspace
 from shutdown_cleanup import ShutdownController
 from file_workflow import pair_signature
 

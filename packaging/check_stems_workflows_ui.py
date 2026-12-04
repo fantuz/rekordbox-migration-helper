@@ -1,5 +1,5 @@
 """Real HTTP/SQLite STEMS acceptance using generated metadata, without inference."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 from hashlib import sha256
 from pathlib import Path
 import json

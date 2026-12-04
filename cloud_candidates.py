@@ -4,7 +4,7 @@ Provider configuration, captured paths and local availability are separate
 evidence. Suggestions never attach a folder or infer an account or sync mode.
 """
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field as dataclass_field
 from itertools import islice
 import os
 from pathlib import PurePosixPath,PureWindowsPath
@@ -57,8 +57,8 @@ class _Candidate:
     tracks: int = 0
     last_track: int = -1
     common_parts: tuple = ()
-    fields: set = field(default_factory=set)
-    samples: list = field(default_factory=list)
+    fields: set = dataclass_field(default_factory=set)
+    samples: list = dataclass_field(default_factory=list)
 
     def observe(self, track_index, reference_field, path):
         # Tracks arrive in order. Multiple references from one track may add

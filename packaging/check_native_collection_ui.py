@@ -1,7 +1,6 @@
 """Browser regressions using a tiny, invented native SQLite collection only."""
 from ui_navigation import select_collection, open_collection_picker
 from pathlib import Path
-import json
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 import wave

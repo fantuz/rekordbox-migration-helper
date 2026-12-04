@@ -6,9 +6,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from cloud_candidates import suggestions
 import dropbox_files
-from workbench_store import Store
 
 
 class CloudRootPathTests(unittest.TestCase):

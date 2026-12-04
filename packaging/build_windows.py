@@ -11,7 +11,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import urllib.request
 import zipfile
 from release_tools import build_version,archive_name

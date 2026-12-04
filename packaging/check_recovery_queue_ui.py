@@ -1,5 +1,4 @@
 """Real-browser recovery and stacked enrichment flows with synthetic responses."""
-from copy import deepcopy
 from urllib.parse import urlsplit, parse_qs
 
 

@@ -1,7 +1,6 @@
 """Real HTTP regression flows for display, compact navigation and cloud consent."""
 from copy import deepcopy
 import json
-from pathlib import Path
 import sys
 from ui_navigation import select_collection, open_collection_picker
 from onetagger_catalog_ids import save_catalog_ids

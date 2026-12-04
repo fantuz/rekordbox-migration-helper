@@ -466,7 +466,7 @@ def register(owner,unlocked):
                 copies={};before={};unreadable={}
                 for number,(path,expected) in enumerate(states.items(),1):
                     amount=30*(number-1)/len(states)
-                    def checkpoint():progress(amount,'Copying selected audio for OneTagger')
+                    def checkpoint(amount=amount):progress(amount,'Copying selected audio for OneTagger')
                     copy=audio/(f'{number:04d}'+path.suffix.lower())
                     copy_audio(path,copy,expected,checkpoint)
                     try:before[path]=read_tags(copy)[0]

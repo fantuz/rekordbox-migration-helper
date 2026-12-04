@@ -1,5 +1,5 @@
 """Real-browser journey interactions using only the CI server's synthetic snapshot."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 
 
 def check_journeys_ui(page, base, sid, output):

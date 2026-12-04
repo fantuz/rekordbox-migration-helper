@@ -1,6 +1,5 @@
 """Synthetic browser regressions for result sorting and file-health browsing."""
-from ui_navigation import select_collection, open_collection_picker
-from pathlib import Path
+from ui_navigation import select_collection
 
 
 def check_results_sort_file_health_ui(browser,base,sid,output):

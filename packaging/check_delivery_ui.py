@@ -1,5 +1,5 @@
 """GitHub browser acceptance: mount mapping, complete sorting and explicit enrichment."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 from hashlib import sha256
 import json
 import time

@@ -1,5 +1,5 @@
 """Long-list interaction checks with intercepted, entirely invented native records."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 from urllib.parse import urlsplit
 
 

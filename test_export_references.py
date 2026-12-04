@@ -18,7 +18,6 @@ from native_export import mutable_copy,export_native
 from serato_paths import resolve_serato_profile
 from test_support import workspace_client
 from track_playback import available_audio
-from workbench_store import Store
 
 
 def catalog(path='D:/Music/Café.wav',target='auto'):

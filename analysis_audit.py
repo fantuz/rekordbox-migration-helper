@@ -42,7 +42,7 @@ def audit_assets(snapshot,source,progress,verify=False,max_hash_bytes=256*1024**
     folders={};seen_files=set();scopes=[];warnings=[];hash_bytes=0;skipped=0;partial=False;directories=0;files_seen=0;started=time.monotonic()
     stem_files={};inspection_records={};extension_counts=defaultdict(lambda:{'files':0,'bytes':0})
     def stem_evidence(path,size,identity,record,scope):
-        name=path.replace('\\','/').casefold();parts=name.split('/')
+        name=path.replace('\\','/').casefold()
         documented=name.endswith('.rbsc')
         hint=stem_candidate(path) or cache_candidate(path)
         if hint:stem_files[identity]={'path':path,'scope':scope,'bytes':size,'evidence':'RBSC drum-capture filename type; binary format unverified' if documented else 'Filename/folder candidate; purpose unverified','rbsc':documented}
@@ -308,7 +308,7 @@ def inspect_records(records,progress,verify,max_inspect_bytes,max_hash_bytes,dea
                     limit=max(len(prefix),min(f['bytes'],wanted(f,prefix),max_inspect_bytes-inspected+len(prefix)))
                     if limit>len(prefix):
                         extra=reader.read(limit-len(prefix));prefix+=extra;inspected+=len(extra)
-                    def read_at(offset,length):
+                    def read_at(offset,length,prefix=prefix,f=f):
                         nonlocal inspected
                         if offset+length<=len(prefix):return prefix[offset:offset+length]
                         if f['archive']:raise ContainerLimit('Movie metadata is beyond the bounded ZIP prefix; inspect a selected local copy')

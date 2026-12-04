@@ -1,5 +1,5 @@
 """Real HTTP preparation, native/paired inputs and scoped inventory; no API stubs."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path

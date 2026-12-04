@@ -1,5 +1,5 @@
 """Real HTTP results exchange: synthetic ID3 files, explicit review and persistence."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 from copy import deepcopy
 from hashlib import sha256
 import json

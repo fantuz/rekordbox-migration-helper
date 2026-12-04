@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import app
-from enrichment_context import context, prepare, require_snapshot
+from enrichment_context import prepare, require_snapshot
 from musicbrainz_pilot import create_batch
 from workbench_store import Store
 

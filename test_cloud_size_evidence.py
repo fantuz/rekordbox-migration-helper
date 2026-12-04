@@ -40,7 +40,6 @@ class CloudSizeEvidenceTests(unittest.TestCase):
         self.assertEqual(size_evidence(rows['unknown'],{'size':456789})['size_comparison'],'unknown')
 
     def test_xml_size_survives_capture_without_touching_referenced_audio(self):
-        import json
         from xml_analysis import analyze_xml
         with TemporaryDirectory() as temporary:
             root=Path(temporary);source=root/'collection.xml';output=root/'capture'

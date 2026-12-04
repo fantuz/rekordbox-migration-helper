@@ -148,7 +148,7 @@ def build_report(snapshot, *, inspector=None, compare_bytes=False, protected_ids
                 if size > HASH_BUDGET - used:
                     skipped += 1
                     continue
-                def on_bytes(consumed):
+                def on_bytes(consumed, used=used):
                     progress(65 + 30 * (used + consumed) // HASH_BUDGET, 'Comparing eligible local audio files')
                 digest, consumed = inspector.digest(rows[i]['path'], findings[i][0], HASH_BUDGET - used,
                                                     on_bytes if progress else None)

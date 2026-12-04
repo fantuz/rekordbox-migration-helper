@@ -1,6 +1,5 @@
 """Real HTTP acceptance for format/STEMS inspection, native insights and report filters."""
-from ui_navigation import select_collection, open_collection_picker
-from copy import deepcopy
+from ui_navigation import select_collection
 from hashlib import sha256
 import re
 from urllib.parse import parse_qs,urlsplit

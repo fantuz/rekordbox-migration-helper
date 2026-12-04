@@ -4,6 +4,8 @@ Use a focused branch and pull request. GitHub runs source/property tests, native
 
 For local development use Python 3.13 or newer, `requirements.txt` and `requirements-test.txt`; run `python -m unittest discover -v`. Browser checks additionally use `requirements-browser.txt` and `python -m playwright install chromium`, then `python packaging/check_browser_languages.py --browser chromium --output ci-output/languages`. Native packaging requires its target platform or the documented Windows cross-build tooling.
 
+The Linux source check runs `python -m ruff check .` with the rules in `pyproject.toml`: syntax errors, unused or undefined names, and a function defined in a loop that reads the loop variable when it runs later. Run it before pushing; `python -m ruff check --fix .` removes unused imports. Layout and line length are not checked, and the code is not reformatted: reformatting a module belongs in a commit that contains nothing else, recorded in `.git-blame-ignore-revs`.
+
 The Linux source check measures the line coverage of the unit suite and fails below the floor in `pyproject.toml` (`fail_under`). The floor sits just under the measured value; raise it when coverage rises, and do not lower it to make a change pass. To measure locally, run `python -m coverage run -m unittest discover` and then `python -m coverage report --sort=cover`. The run's summary page lists the least covered modules, and `coverage.json` is in the source-validation artifact.
 
 Use synthetic fixtures. Do not commit personal libraries, database exports, audio, cloud credentials or working data. Describe reproduction steps with a small generated example when possible. Report vulnerabilities through [SECURITY.md](SECURITY.md).

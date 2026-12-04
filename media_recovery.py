@@ -175,7 +175,7 @@ def scan(tracks, mappings, progress):
         state, current = inspect_audio(track)
         candidates = {}
 
-        def add(records, evidence, rank):
+        def add(records, evidence, rank, candidates=candidates):
             for record in records:
                 path = record['path']
                 if path not in candidates:

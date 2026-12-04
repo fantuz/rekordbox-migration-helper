@@ -3,10 +3,9 @@ from test_support import workspace_client
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch,MagicMock
+from unittest.mock import patch
 from types import SimpleNamespace
 import os
-import subprocess
 import time
 
 from track_playback import available_audio,recorded_path,open_audio,inspect_audio

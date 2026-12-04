@@ -7,7 +7,7 @@ import struct
 import time
 
 from media import cloud_placeholder
-from stems_formats import HEX64,CACHE_FOLDERS,RECORDBOX_SAVED_NAME
+from stems_formats import HEX64,RECORDBOX_SAVED_NAME
 from stems_eligibility import namespace_status,cache_profile
 
 

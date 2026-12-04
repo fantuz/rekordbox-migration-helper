@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import app
 from metadata_export import payload
-from onetagger_bridge import read_tags,stamp
+from onetagger_bridge import stamp
 from onetagger_results import FIELDS,decode_report,validate_report
 from task_control import OperationCancelled
 import test_onetagger_bridge as bridge_fixtures
@@ -281,7 +281,7 @@ class ResultsTests(TestCase):
         self.assertEqual(response.status_code,400,response.json)
 
     def test_mixed_cancelled_results_keep_all_rows_and_only_verify_written_files(self):
-        identity=self.export();manifest=self.store.setting('onetagger:'+identity)
+        identity=self.export()
         # A native library can contain several IDs for the same selected audio.
         snapshot=deepcopy(self.before);snapshot['tracks'].append({**snapshot['tracks'][0],'id':'two'})
         self.sid=self.store.save_snapshot(snapshot,'Two IDs')['id'];self.before=self.store.snapshot(self.sid)

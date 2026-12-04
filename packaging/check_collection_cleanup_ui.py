@@ -1,5 +1,4 @@
 """Exercise the cleanup report on a disposable server with invented Rekordbox XML exports."""
-import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import sys
 from tempfile import TemporaryDirectory

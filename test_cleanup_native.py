@@ -1,7 +1,6 @@
 """Native path-to-snapshot regression using the public cleanup web endpoints and generated WAVs."""
 import stored_json
 from io import BytesIO
-import json
 import os
 from pathlib import Path
 import sys

@@ -33,7 +33,7 @@ class JournalActivityTests(unittest.TestCase):
                 db.execute('CREATE TABLE synthetic(value TEXT)')
                 db.commit()
             data=Path(temp)/'work'
-            captured=analyze_folder(root,data/'analyzers'/('f'*32),lambda *_:None)
+            analyze_folder(root,data/'analyzers'/('f'*32),lambda *_:None)
             original=(root/'master.db').read_bytes()
             with patch.object(application,'DATA',data):
                 client=workspace_client(application)

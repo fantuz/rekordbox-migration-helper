@@ -20,8 +20,7 @@ import sys
 
 from report_files import save_json
 from flask import Flask, g, has_request_context, jsonify, request, send_file, send_from_directory
-from engine import Catalog, analyze, enrich_usage, decision_map, export_xml, fingerprint_notice
-from native_export import export_native
+from engine import Catalog, analyze, enrich_usage, decision_map, fingerprint_notice
 from media import scan as scan_media, verify_pair
 from file_workflow import require_contents
 from file_workflow import select_inputs, fingerprint_inputs, check_inputs, prepare_export, list_exports,pair_signature
@@ -86,6 +85,10 @@ def clean_provider_cache():
         with closing(sqlite3.connect(path,timeout=30)) as db:
             if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='mb_cache'").fetchone():return
             db.execute('DELETE FROM mb_cache');db.commit();db.execute('VACUUM');db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+
+
+def cancel_lab_jobs():
+    """Stop Library lab lookups at shutdown. ``lab_routes.register`` replaces this with its own function."""
 
 
 shutdown=ShutdownController(TEMPORARY,lambda:cancel_lab_jobs(),clean_provider_cache,lambda:app.config['SHUTDOWN_CALLBACK']())
@@ -819,7 +822,7 @@ def stage(session,pair_id,choice,group_state=None):
     if choice["action"] not in ("merge","skip","undo"):
         raise ValueError("Unknown decision")
     if choice["action"]=="undo":
-        old=session["decisions"].pop(pair_id,None)
+        session["decisions"].pop(pair_id,None)
         # Re-evaluate the remaining group on the next staging action.
         return
     if choice["action"]=="merge":

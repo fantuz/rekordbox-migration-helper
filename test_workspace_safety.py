@@ -12,7 +12,7 @@ import app as application
 from temporary_files import TemporaryWorkspace
 from upload_recovery import receive, slot
 from workspace_safety import revision
-from werkzeug.exceptions import ClientDisconnected, Conflict
+from werkzeug.exceptions import ClientDisconnected
 
 
 class WorkspaceSafetyTests(unittest.TestCase):

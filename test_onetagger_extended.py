@@ -4,7 +4,6 @@ from pathlib import Path
 import json
 import sqlite3
 import struct
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 from xml.etree.ElementTree import Element

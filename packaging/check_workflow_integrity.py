@@ -2,7 +2,7 @@
 
 Uses disposable synthetic snapshots; no intercepted API responses or user data.
 """
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 import argparse
 from copy import deepcopy
 from hashlib import sha256

@@ -1,7 +1,6 @@
 """Bounded derived JSON cache; original libraries and live scans are never cached."""
 from functools import wraps
 from hashlib import sha256
-import json
 import stored_json
 import re
 import time

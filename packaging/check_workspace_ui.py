@@ -1,7 +1,6 @@
 """Synthetic CI interactions: source readiness, progress, preferences and layout."""
 from ui_navigation import select_collection, open_collection_picker
 import json
-from urllib.parse import urlsplit
 import urllib.request
 
 from check_duplicate_review_ui import check_duplicate_review_ui

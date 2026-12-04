@@ -6,7 +6,6 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from metadata_export import payload
 from research_capture import capture_private_database

@@ -1,5 +1,5 @@
 """Measured SVG text and interaction checks on invented categories in GitHub CI."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 from copy import deepcopy
 from contextlib import nullcontext, suppress
 import json

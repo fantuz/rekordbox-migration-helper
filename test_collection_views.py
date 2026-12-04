@@ -1,6 +1,5 @@
 from test_support import workspace_client
 """Synthetic regressions for native contexts and reversible investigation cleanup."""
-from hashlib import sha256
 import json
 from pathlib import Path
 import tempfile

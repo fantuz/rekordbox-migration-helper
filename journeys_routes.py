@@ -15,7 +15,6 @@ from journey_templates import TEMPLATES
 from journey_integrity import backup_confirmation, captured_counts, file_evidence, latest_report
 from library_preparation import latest_snapshot
 from library_checks import compare_snapshots
-from research_capture import capture_workspace
 from workbench_store import Store, now
 from result_cache import cached_collection, file_stamp
 from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks

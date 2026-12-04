@@ -1,7 +1,6 @@
 from test_support import workspace_client
 """Synthetic recovery evidence, stale-candidate guards and reversible staging."""
 from io import BytesIO
-import json
 from pathlib import Path
 import struct
 import tempfile

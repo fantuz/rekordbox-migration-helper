@@ -1,7 +1,6 @@
 """Real encrypted exports must survive an independent, source-based reader."""
 from collections import defaultdict
 from contextlib import closing
-from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase,mock

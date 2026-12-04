@@ -5,7 +5,6 @@ from hashlib import sha256
 import tempfile
 import unittest
 import wave
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import app as application

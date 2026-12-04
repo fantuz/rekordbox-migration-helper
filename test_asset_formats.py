@@ -1,10 +1,8 @@
 """Invented binary layouts only; no model weights, personal libraries or audio."""
 from copy import deepcopy
-from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import binascii
-import json
 import os
 import struct
 import tempfile

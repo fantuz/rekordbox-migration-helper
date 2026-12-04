@@ -1,7 +1,6 @@
 """Offline rekordbox review, with streaming inputs and reversible decisions."""
 from collections import Counter, defaultdict
 from contextlib import closing
-from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -682,7 +681,6 @@ def export_xml(catalog, decisions, relocations, destination, progress):
         if i not in catalog.tracks or not value.lower().startswith("file:"):
             raise ValueError("Relocation needs a file URI and a known track ID")
     namespace = lambda tag,attrs: "<" + tag + "".join(" "+k+"="+quoteattr(str(v)) for k,v in attrs.items()) + ">"
-    staged_native = set(results) | needed
     working = destination.parent
     master = working / "export-master.db"
     with zipfile.ZipFile(backup) as archive:

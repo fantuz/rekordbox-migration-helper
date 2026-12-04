@@ -10,7 +10,7 @@ from flask import jsonify,request
 
 from onetagger_catalog_ids import catalog_ids_for_tracks
 from track_identity import beatport_id_query
-from result_order import ordered,scan_statuses
+from result_order import scan_statuses
 from dj_insights import InsightIndex,ranking,bubbles,tonalities
 from workbench_store import Store
 import cloud_analysis

@@ -1,5 +1,5 @@
 """CI-only destination controls and collection-wide metadata flags."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 from copy import deepcopy
 import json
 import wave
