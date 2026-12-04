@@ -19,13 +19,17 @@ skip_empty = true
 
 [tool.ruff]
 target-version = "py313"
-# Line length and layout are not checked yet; see the lint notes in CONTRIBUTING.md.
-line-length = 320
+# The formatter's line length. The lint rules below do not check line length.
+line-length = 120
 
 [tool.ruff.lint]
 # Mistakes, not style: syntax errors, unused or undefined names, and a
 # function defined in a loop that reads the loop variable when it runs later.
 select = ["E9", "F", "B023"]
+
+[tool.ruff.format]
+# Only the modules listed in packaging/formatted-python.txt are formatted and checked.
+quote-style = "preserve"
 
 [tool.ruff.lint.per-file-ignores]
 # Tests and browser checks define small helpers inside a loop and call them

@@ -1,0 +1,5 @@
+# Python files kept in `ruff format` layout; CI checks exactly these.
+# Add a new module here when it is created. Add an existing module in a commit
+# that only reformats it, and record that commit in .git-blame-ignore-revs.
+stored_json.py
+test_stored_json.py

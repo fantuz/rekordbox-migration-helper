@@ -4,6 +4,7 @@ A captured library is highly repetitive JSON: the same forty keys for every
 track. It is stored compressed, about a tenth of its size. Documents written
 as plain JSON by earlier versions are still found and read.
 """
+
 import base64
 import binascii
 import gzip
@@ -77,7 +78,7 @@ def unpack(stored):
     """Return the JSON text of a column written by ``pack``, or as plain JSON by an earlier version."""
     if isinstance(stored, str) and stored.startswith(_PACKED):
         try:
-            return zlib.decompress(base64.b64decode(stored[len(_PACKED):], validate=True)).decode('utf-8')
+            return zlib.decompress(base64.b64decode(stored[len(_PACKED) :], validate=True)).decode('utf-8')
         except (binascii.Error, zlib.error, UnicodeDecodeError):
             raise ValueError('A stored library document is damaged') from None
     return stored

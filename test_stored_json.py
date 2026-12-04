@@ -1,4 +1,5 @@
 """Stored library documents are compressed; documents from earlier versions stay readable."""
+
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -12,9 +13,22 @@ from workbench_store import Store, encoded
 
 
 def library(tracks=400):
-    return {'scope_key': 'capture:' + 'a' * 32, 'source_capture': 'a' * 32, 'playlists': [],
-            'tracks': [track({'id': str(n), 'title': 'Synthetic title ' + str(n), 'artist': 'Synthetic artist',
-                              'current_path': 'D:/Music/Synthetic artist/' + str(n) + '.flac'}) for n in range(tracks)]}
+    return {
+        'scope_key': 'capture:' + 'a' * 32,
+        'source_capture': 'a' * 32,
+        'playlists': [],
+        'tracks': [
+            track(
+                {
+                    'id': str(n),
+                    'title': 'Synthetic title ' + str(n),
+                    'artist': 'Synthetic artist',
+                    'current_path': 'D:/Music/Synthetic artist/' + str(n) + '.flac',
+                }
+            )
+            for n in range(tracks)
+        ],
+    }
 
 
 class StoredDocumentTests(unittest.TestCase):
@@ -77,8 +91,10 @@ class SnapshotPayloadTests(unittest.TestCase):
 
     def row(self, identity):
         with self.store.connection() as db:
-            return db.execute('SELECT digest,payload,typeof(payload) AS kind,length(payload) AS size FROM snapshots WHERE id=?',
-                              (identity,)).fetchone()
+            return db.execute(
+                'SELECT digest,payload,typeof(payload) AS kind,length(payload) AS size FROM snapshots WHERE id=?',
+                (identity,),
+            ).fetchone()
 
     def test_a_saved_snapshot_is_stored_compressed_and_its_digest_names_the_document(self):
         value = library()
@@ -99,8 +115,18 @@ class SnapshotPayloadTests(unittest.TestCase):
         value = dict(library(3), id='b' * 32, label='Earlier', saved_at='2026-01-01T00:00:00+00:00')
         document = encoded(value)
         with self.store.connection() as db:
-            db.execute('INSERT INTO snapshots VALUES (?,?,?,?,?,?,?)',
-                       ('b' * 32, 'Earlier', value['saved_at'], None, value['scope_key'], sha256(document.encode()).hexdigest(), document))
+            db.execute(
+                'INSERT INTO snapshots VALUES (?,?,?,?,?,?,?)',
+                (
+                    'b' * 32,
+                    'Earlier',
+                    value['saved_at'],
+                    None,
+                    value['scope_key'],
+                    sha256(document.encode()).hexdigest(),
+                    document,
+                ),
+            )
         self.assertEqual(self.row('b' * 32)['kind'], 'text')
         self.assertEqual(self.store.snapshot('b' * 32), value)
 
@@ -108,10 +134,17 @@ class SnapshotPayloadTests(unittest.TestCase):
         saved = self.store.save_snapshot(library(3), 'Synthetic')
         document = encoded(dict(library(3), id='c' * 32, label='Earlier', saved_at='2026-01-01T00:00:00+00:00'))
         with self.store.connection() as db:
-            db.execute('INSERT INTO snapshots VALUES (?,?,?,?,?,?,?)', ('c' * 32, 'Earlier', 'now', None, 'scope', 'digest', document))
-            found = [row[0] for row in db.execute(
-                "SELECT json_extract(stored_text(payload),'$.source_capture') FROM snapshots WHERE id IN (?,?) ORDER BY id",
-                (saved['id'], 'c' * 32))]
+            db.execute(
+                'INSERT INTO snapshots VALUES (?,?,?,?,?,?,?)',
+                ('c' * 32, 'Earlier', 'now', None, 'scope', 'digest', document),
+            )
+            found = [
+                row[0]
+                for row in db.execute(
+                    "SELECT json_extract(stored_text(payload),'$.source_capture') FROM snapshots WHERE id IN (?,?) ORDER BY id",
+                    (saved['id'], 'c' * 32),
+                )
+            ]
         self.assertEqual(found, ['a' * 32, 'a' * 32])
 
 
@@ -122,21 +155,30 @@ class CompressedCaptureTests(unittest.TestCase):
         import app
         from test_support import workspace_client
         from xml_analysis import analyze_xml
+
         self.app = app
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        for name, value in (('DATA', self.root), ('active', None), ('sessions', {}), ('tasks', {}),
-                            ('discover_locations', lambda: {'found': [], 'candidates': [], 'cloud_locations': []})):
+        for name, value in (
+            ('DATA', self.root),
+            ('active', None),
+            ('sessions', {}),
+            ('tasks', {}),
+            ('discover_locations', lambda: {'found': [], 'candidates': [], 'cloud_locations': []}),
+        ):
             patcher = patch.object(app, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.identity = 'd' * 32
         source = self.root / 'collection.xml'
-        source.write_text('<DJ_PLAYLISTS><COLLECTION>'
-                          '<TRACK TrackID="1" Name="One" Artist="A" TotalTime="200" Location="file://localhost/D:/Music/one.flac"/>'
-                          '<TRACK TrackID="2" Name="Two" Artist="B" Location="file://localhost/D:/Music/two.flac"/>'
-                          '</COLLECTION></DJ_PLAYLISTS>', encoding='utf-8')
+        source.write_text(
+            '<DJ_PLAYLISTS><COLLECTION>'
+            '<TRACK TrackID="1" Name="One" Artist="A" TotalTime="200" Location="file://localhost/D:/Music/one.flac"/>'
+            '<TRACK TrackID="2" Name="Two" Artist="B" Location="file://localhost/D:/Music/two.flac"/>'
+            '</COLLECTION></DJ_PLAYLISTS>',
+            encoding='utf-8',
+        )
         self.folder = self.root / 'analyzers' / self.identity
         analyze_xml(source, self.folder, lambda *_: None, 'summer.xml')
         self.client = workspace_client(app)
@@ -156,9 +198,14 @@ class CompressedCaptureTests(unittest.TestCase):
         first = self.client.get('/api/collection/statistics', query_string=query)
         self.assertEqual((first.status_code, first.json['counters']['total']), (200, 2))
         self.assertEqual(first.headers['X-Workbench-Cache'], 'miss')
-        self.assertEqual(self.client.get('/api/collection/statistics', query_string=query).headers['X-Workbench-Cache'], 'hit')
+        self.assertEqual(
+            self.client.get('/api/collection/statistics', query_string=query).headers['X-Workbench-Cache'], 'hit'
+        )
         chosen = self.client.post('/api/journeys/context', json=query, headers={'X-Workbench-Token': self.app.TOKEN})
-        self.assertEqual((chosen.status_code, chosen.json['tracks'], chosen.json['label']), (200, 2, 'summer.xml · rekordbox (version unspecified) XML metadata'))
+        self.assertEqual(
+            (chosen.status_code, chosen.json['tracks'], chosen.json['label']),
+            (200, 2, 'summer.xml · rekordbox (version unspecified) XML metadata'),
+        )
         status = self.client.get('/api/library-preparation', query_string=query)
         self.assertEqual((status.status_code, status.json['scope']), (200, 'capture:' + self.identity))
         # A replaced document is a different capture state for the result cache.
