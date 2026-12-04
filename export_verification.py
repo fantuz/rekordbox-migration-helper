@@ -318,19 +318,48 @@ class ExportExpectations:
         return {'status':'passed','basis':'original inputs and frozen review decisions','expectation_sha256':self.expectation_sha256,'checks':checks}
 
 
+def xml_only_cue_keepers(results):
+    """Return the keepers whose staged merge result holds a cue known only from the collection XML."""
+    return [keeper for keeper, result in results.items()
+            if any(cue.get('representation') == 'xml' for cue in result['cues'])]
+
+
+def keeper_titles(catalog, keepers, limit):
+    """Return one-line titles of the first keepers, or the track ID where no title is recorded."""
+    names = []
+    for keeper in keepers[:limit]:
+        title = catalog.tracks.get(keeper, {}).get('title')
+        names.append(' '.join(str(title or keeper).split())[:100] or str(keeper))
+    return names
+
+
+def xml_only_cue_merges(catalog, decisions):
+    """Return the staged merges that a native backup export refuses for an XML-only cue.
+
+    ``pairs`` lists the pair IDs in staging order and ``keepers`` the keeper
+    tracks that ``require_native_merge_cues`` counts. Both are read from the same
+    ``decision_map`` result as that refusal. Every merge into an affected keeper
+    is included, so undoing ``pairs`` removes the refusal and never leaves part
+    of a keeper's group staged.
+    """
+    from engine import decision_map
+    _, results = decision_map(catalog, decisions)
+    keepers = xml_only_cue_keepers(results)
+    affected = set(keepers)
+    pairs = [pair for pair, choice in decisions.items()
+             if choice['action'] == 'merge' and choice['keeper'] in affected]
+    return {'pairs': pairs, 'keepers': keepers}
+
+
 def require_native_merge_cues(catalog, results, kind):
     """Reject staged cues that lack native seek fields before opening the archive."""
     if kind not in ('pair', 'zip'):
         return
-    affected = [keeper for keeper, result in results.items()
-                if any(cue.get('representation') == 'xml' for cue in result['cues'])]
+    affected = xml_only_cue_keepers(results)
     if not affected:
         return
 
-    names = []
-    for keeper in affected[:3]:
-        title = catalog.tracks.get(keeper, {}).get('title')
-        names.append(' '.join(str(title or keeper).split())[:100] or str(keeper))
+    names = keeper_titles(catalog, affected, 3)
     count = len(affected)
     noun = 'track' if count == 1 else 'tracks'
     raise ValueError(

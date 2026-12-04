@@ -1,6 +1,7 @@
 """CI-only review layout and selection checks, using synthetic browser responses."""
 from copy import deepcopy
 import json
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 import urllib.request
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -52,6 +53,99 @@ def review_fixture():
              'counts':{'tracks':2,'xml_tracks':2,'pairs':1,'ready':0,'auto':0},'staged':0,'relocations':0,
              'metadata_override_fields':0,'policy':'newest','events':[]}
     return session,pair
+
+
+def check_xml_only_merge_notice(browser,base,status,output):
+    """Prepare export names the staged merges a native backup refuses and unstages them with one request."""
+    from localization import catalogues
+    messages=catalogues(Path(__file__).resolve().parents[1]/'static')
+    session,pair=review_fixture();session['staged']=3;pair['decision']={'action':'merge','keeper':'synthetic-a'}
+    titles=[pair['title'],'Second keeper <img src=x onerror="window.duplicateMetadataExecuted=1">']
+    found={'count':2,'keepers':2,'titles':titles};reads=[];undone=[];errors=[];unexpected_mutations=[]
+    context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.setItem('library-workbench.sidebar-size.v1','standard')")
+    def synthetic_api(route):
+        request=route.request;path=urlsplit(request.url).path
+        if path=='/api/journeys':
+            route.fulfill(json={'sources':[], 'selected':'workspace', 'context':{'source':'workspace','tracks':2}, 'plans':[], 'steps':[]});return
+        if path=='/api/status':route.fulfill(json={**status,'session':deepcopy(session),'example_available':False});return
+        if path=='/api/pairs':
+            row={key:pair[key] for key in ('id','title','artist','cue_equal')}
+            row.update(category='review',cue_a={'total':2},cue_b={'total':2},decision=pair.get('decision'))
+            route.fulfill(json={'rows':[row],'total':1,'groups':1,'tracks':2,'pair_count':1,'review_groups':1,'potential_reduction':1,'facets':{}});return
+        if path=='/api/pair/synthetic-pair':route.fulfill(json=deepcopy(pair));return
+        if path=='/api/statistics':
+            from chart_views import collection_charts
+            additions={'years':[{'year':2026,'tracks':2}],'unknown':0}
+            route.fulfill(json={'counters':{'total':2,'rated':2,'analysed':2},'histogram':[],'addition_dates':additions,
+                                'charts':collection_charts([{'duration':360}]*2,[{'label':'5–10 min','count':2}],additions)});return
+        if path=='/api/playback/availability':
+            route.fulfill(json={'tracks':{tid:False for tid in request.post_data_json['track_ids']}});return
+        if path=='/api/merges/xml-only-cues':
+            assert request.method=='GET'
+            reads.append(found['count']);route.fulfill(json=deepcopy(found));return
+        if path=='/api/merges/undo':
+            assert request.method=='POST'
+            undone.append(request.post_data_json);count=found['count']
+            session['staged']-=count;found.update(count=0,keepers=0,titles=[]);pair.pop('decision')
+            route.fulfill(json={'session':deepcopy(session),'count':count,'not_staged':0});return
+        # A regression must never send a synthetic decision to the real application.
+        if request.method!='GET':unexpected_mutations.append(path);route.abort();return
+        route.continue_()
+    context.route('**/api/**',synthetic_api)
+    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
+    try:
+        page.goto(base,wait_until='networkidle')
+        page.wait_for_selector('#detail-panel #undo-pair',state='attached')
+        notice=page.locator('#xml-only-merges')
+        # The count is read when the page is opened, not with every workspace refresh.
+        assert notice.is_hidden() and not reads,reads
+        page.locator('.nav[data-view="exports"]').click();notice.wait_for(state='visible')
+        assert page.locator('#nav-staged').inner_text()=='3'
+        assert page.locator('#xml-only-merges-count').inner_text()=='Staged merges with XML-only cues: 2'
+        assert 'A native backup cannot include such a cue' in notice.inner_text()
+        assert 'An export of the edited XML alone still includes them.' in notice.inner_text()
+        assert page.locator('#xml-only-merges-titles bdi').all_inner_texts()==titles
+        assert notice.locator('img').count()==0 and page.evaluate('window.duplicateMetadataExecuted') is None
+        layout=notice.evaluate('''el=>({card:el.parentElement.matches('.paired-export'),
+            belowAction:el.getBoundingClientRect().top>=document.querySelector('#export-pair').getBoundingClientRect().bottom,
+            aboveRestore:el.getBoundingClientRect().bottom<=el.parentElement.querySelector('.restore-note').getBoundingClientRect().top,
+            fullWidth:el.getBoundingClientRect().width>=el.parentElement.clientWidth*.9})''')
+        assert all(layout.values()),layout
+        undo=page.locator('#xml-only-merges-undo');assert undo.is_enabled() and undo.inner_text()=='Unstage these merges'
+        notice.scroll_into_view_if_needed();page.screenshot(path=str(output/'xml-only-merge-notice.png'))
+        page.select_option('#language','de');page.wait_for_function('document.documentElement.lang==="de" && document.documentElement.dataset.languageBusy!=="true"')
+        assert notice.is_visible()
+        assert page.locator('#xml-only-merges-count').inner_text()==messages['de']['Staged merges with XML-only cues: {count}'].replace('{count}','2')
+        assert undo.inner_text()==messages['de']['Unstage these merges']
+        page.select_option('#language','en');page.wait_for_function('document.documentElement.lang==="en" && document.documentElement.dataset.languageBusy!=="true"')
+        with page.expect_response(lambda response:urlsplit(response.url).path=='/api/merges/undo'):
+            undo.click()
+        notice.wait_for(state='hidden')
+        assert undone==[{'selection':'xml_only_cues'}],undone
+        page.wait_for_function('document.querySelector("#toast").textContent==="Merges with XML-only cues unstaged: 2"')
+        assert page.locator('#nav-staged').inner_text()=='1' and page.locator('#metric-staged').inner_text()=='1'
+        assert page.locator('#paired-export-summary').inner_text().startswith('1 staged merges')
+        # The open comparison was one of the unstaged merges and no longer offers Undo.
+        page.wait_for_selector('#detail-panel #stage-pair',state='attached')
+        assert page.locator('#detail-panel #undo-pair').count()==0
+        before=len(reads)
+        page.locator('.nav[data-view="review"]').click()
+        with page.expect_response(lambda response:urlsplit(response.url).path=='/api/merges/xml-only-cues'):
+            page.locator('.nav[data-view="exports"]').click()
+        assert reads[before:]==[0] and notice.is_hidden()
+        # Native export is unavailable for an older library, so nothing would be refused and nothing is asked.
+        session['metadata']['version']='6.7.7';found.update(count=2,keepers=2,titles=titles);before=len(reads)
+        page.reload(wait_until='networkidle');page.wait_for_selector('#detail-panel #stage-pair',state='attached')
+        page.locator('.nav[data-view="exports"]').click();page.wait_for_selector('#native-version-note',state='visible')
+        assert len(reads)==before and notice.is_hidden(),reads
+        assert len(undone)==1 and not unexpected_mutations,(undone,unexpected_mutations)
+        assert not errors,errors
+        return {'count_and_keeper_titles':True,'escaped_titles':True,'beside_paired_export':True,'translated_count':True,
+                'one_undo_request':True,'counters_refreshed':True,'hidden_at_zero':True,'not_asked_without_native_export':True,
+                'transport':'synthetic browser responses; no source files or real decisions'}
+    finally:
+        context.close()
 
 
 def check_duplicate_review_ui(browser,base,output):
@@ -275,7 +369,7 @@ def check_duplicate_review_ui(browser,base,output):
         assert not errors,errors
         assert not unexpected_mutations,unexpected_mutations
         assert page.locator('#toast').is_hidden() or '2' in page.locator('#toast').inner_text(),page.locator('#toast').inner_text()
-        return {'readable_native_controls':True,'fresh_comparison_waited':True,'delayed_comparison_response':True,'repeated_initial_navigation':3,'comparison_width_prioritized':True,'mouse_and_keyboard_keeper':True,
+        return {'xml_only_merge_notice':check_xml_only_merge_notice(browser,base,status,output),'readable_native_controls':True,'fresh_comparison_waited':True,'delayed_comparison_response':True,'repeated_initial_navigation':3,'comparison_width_prioritized':True,'mouse_and_keyboard_keeper':True,
                 'decision_payload_preserved':True,'escaped_unicode_metadata':True,'responsive_german_layout':True,'persistent_merge_actions':True,'mobile_review_drawer_and_focus_return':True,
                 'group_comparison_refresh_preserved':True,'all_group_members_visible':True,'donor_exclusion_and_policy_preserved':True,'multi_donor_stage_payload':True,'removed_comparison_fallback':True,'different_group_uses_representative':True,
                 'transport':'synthetic browser responses; no source files or real decisions'}

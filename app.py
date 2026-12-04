@@ -920,6 +920,40 @@ def undo_batch():
         return jsonify(session=summary(session),count=count)
 
 
+@app.get("/api/merges/xml-only-cues")
+def xml_only_cue_merge_count():
+    """Count the staged merges a native backup export refuses, with a few keeper titles."""
+    from export_verification import keeper_titles,xml_only_cue_merges
+    with lock:
+        session=current()
+        found=xml_only_cue_merges(session["catalog"],session["decisions"])
+        return jsonify(count=len(found["pairs"]),keepers=len(found["keepers"]),titles=keeper_titles(session["catalog"],found["keepers"],5))
+
+
+@app.post("/api/merges/undo")
+@atomic_workspace
+def undo_merges():
+    """Unstage the merges that carry XML-only cues, or the listed staged merges, with one state write."""
+    from export_verification import xml_only_cue_merges
+    body=request.get_json(silent=True)
+    selection,listed=(body.get("selection"),body.get("pairs")) if isinstance(body,dict) else (None,None)
+    if (selection is None)==(listed is None) or selection not in (None,"xml_only_cues") or not (listed is None or isinstance(listed,list) and all(isinstance(i,str) for i in listed)):
+        raise ValueError("Choose the merges with XML-only cues or a list of pair IDs to unstage")
+    with lock:
+        session=current()
+        decisions=session["decisions"]
+        wanted=xml_only_cue_merges(session["catalog"],decisions)["pairs"] if listed is None else list(dict.fromkeys(listed))
+        staged=[i for i in wanted if decisions.get(i,{}).get("action")=="merge"]
+        for i in staged:decisions.pop(i)
+        missing=len(wanted)-len(staged)
+        if staged:
+            counted=lambda number,noun:f"{number:,} {noun}{'' if number==1 else 's'}"
+            text="Unstaged "+counted(len(staged),"merge")+" with XML-only cues" if listed is None else "Unstaged "+counted(len(staged),"selected merge")
+            # The only write of the request: one activity entry saves the whole state.
+            log(session,text+("; "+counted(missing,"listed pair")+" had no staged merge" if missing else ""))
+        return jsonify(session=summary(session),count=len(staged),not_staged=missing)
+
+
 @app.post("/api/policy")
 def policy():
     value=request.get_json().get("policy")

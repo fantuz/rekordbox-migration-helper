@@ -287,6 +287,7 @@ function renderWorkflow() {
   $("#export-pair").disabled=!session || busy || !acknowledged || !nativeVersion;
   $("#export-zip").disabled=!session || busy || !acknowledged || !nativeVersion;
   $("#export-xml").disabled=!session || busy || !acknowledged;
+  $("#xml-only-merges-undo").disabled=!session || busy;
   $("#backup-ack").checked=acknowledged;
   $("#backup-ack").disabled=!session || busy;
   $("#backup-ack-state").textContent=acknowledged?I18n.t("Acknowledged for this workspace ·")+" "+new Date(session.backup_acknowledged).toLocaleString(I18n.language):session?I18n.t("Acknowledge your separate backup to enable export. This records your statement; it does not verify restorability."):I18n.t("Load a workspace to acknowledge your backup.");
@@ -476,6 +477,7 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   if (view==="intelligence") read(Intelligence.load());
   if (refreshJourneys && (view==="files" || view==="start") && window.Journeys)read(Journeys.load());
   if (refreshWorkspace && (view==="files" || view==="exports"))read(loadWorkspace());
+  if (view==="exports") read(loadXmlOnlyMerges());
   $("#collection-metrics").hidden=["start","files","analyzer","storage","inventory","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
   $(".dataset-bar").hidden=["start","analyzer","storage","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
   $("#page-title").textContent={get start(){return I18n.t("Workflow map");},get files(){return I18n.t("Library preparation");},get analyzer(){return I18n.t("Source analysis");},get storage(){return I18n.t("Cloud and local storage");},get quick(){return I18n.t("Offline metadata export");},get review(){return I18n.t("Duplicate review");},get reference(){return I18n.t("File references");},get activity(){return I18n.t("Activity and reports");},get statistics(){return I18n.t("Collection statistics");},get inventory(){return I18n.t("Media inventory");},get exports(){return I18n.t("Library export");}}[view];
@@ -647,6 +649,32 @@ async function generateExport(format) {
     await refresh();notify(format==="pair"?I18n.t("XML + ZIP validated and saved together"):I18n.t("Export validated and saved"));
   } finally {renderWorkflow();}
 }
+// Staged merges that a native backup export refuses. The server counts them from the same merge results as that refusal.
+// A library without native export has nothing to refuse, so nothing is asked or shown for it.
+let xmlOnlyMergeRead=0;
+async function loadXmlOnlyMerges() {
+  const box=$("#xml-only-merges"),turn=++xmlOnlyMergeRead,workspaceId=session?.id;
+  let found={count:0};
+  try {if (String(session?.metadata?.version || "").split(".")[0]==="7") found=await api("/api/merges/xml-only-cues");}
+  catch (error) {if (turn===xmlOnlyMergeRead) box.hidden=true;throw error;}
+  if (turn!==xmlOnlyMergeRead || session?.id!==workspaceId) return;
+  box.hidden=!found.count;
+  if (!found.count) return;
+  I18n.text($("#xml-only-merges-count"),"Staged merges with XML-only cues: {count}",{count:found.count});
+  $("#xml-only-merges-titles").innerHTML=found.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
+}
+$("#xml-only-merges-undo").onclick=wrap(async event=>{
+  if (!session || busy) return;
+  event.currentTarget.disabled=true;
+  try {
+    const result=await api("/api/merges/undo",{method:"POST",body:JSON.stringify({selection:"xml_only_cues"})});
+    session=result.session;renderSession();
+    await Promise.all([loadXmlOnlyMerges(),loadPairs()]);
+    // The open comparison may be one of the merges that were unstaged.
+    if (selected?.decision && !groupMode) await selectPair(selected.id);
+    notify(I18n.t("Merges with XML-only cues unstaged: {count}",{count:result.count}));
+  } finally {renderWorkflow();}
+});
 $("#export-pair").onclick=wrap(async()=>generateExport("pair"));
 $("#export-xml").onclick=wrap(async()=>generateExport("xml"));
 
