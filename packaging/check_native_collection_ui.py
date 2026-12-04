@@ -291,6 +291,17 @@ def check_quality_upgrades_ui(browser, base, store, output):
             stop: region.getAttribute('tabindex') === '0', track: heading.getBoundingClientRect().width,
             row: Math.max(...rows), page: document.documentElement.scrollWidth, width: innerWidth, height: innerHeight};
         }'''
+        # Keyboard scrolling is animated. A key pressed during the animation, or in the frame in which it ends,
+        # can be dropped (seen in WebKit and Chromium), so the next key waits until the position has stopped changing.
+        scroll_rest = '''() => new Promise(resolve => {
+          const node = document.querySelector("#stats-upgrades .native-table");
+          let last = node.scrollTop, calm = 0;
+          const tick = () => {
+            if (node.scrollTop === last) calm += 1; else { last = node.scrollTop; calm = 0; }
+            if (calm >= 12) resolve(last); else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        })'''
         for width, height in ((1440, 1000), (768, 1024), (390, 844)):
             page.set_viewport_size({'width': width, 'height': height})
             page.wait_for_function('width=>innerWidth===width', arg=width)
@@ -305,13 +316,20 @@ def check_quality_upgrades_ui(browser, base, store, output):
             page.wait_for_function('document.querySelector("#stats-upgrades .native-table").tabIndex===0')
             assert region.get_attribute('aria-labelledby') == 'stats-upgrades-title', width
             region.focus()
+            # A reader scrolls a table they can see. After the window changed size the focused table can lie
+            # outside it, and Firefox ignores scroll keys for a focused box that is out of view.
+            region.scroll_into_view_if_needed()
             page.keyboard.press('End')
             page.wait_for_function('document.querySelector("#stats-upgrades .native-table").scrollTop>0')
+            bottom = page.evaluate(scroll_rest)
+            assert region.evaluate('node => node.scrollTop + node.clientHeight >= node.scrollHeight - 2'), (width, bottom)
             # The column headings stay in view above the scrolled rows.
             assert region.evaluate('''node => Math.abs(node.querySelector("thead th").getBoundingClientRect().top
                 - node.getBoundingClientRect().top) <= 2'''), width
             page.keyboard.press('Home')
-            page.wait_for_function('document.querySelector("#stats-upgrades .native-table").scrollTop===0')
+            page.wait_for_function('from => document.querySelector("#stats-upgrades .native-table").scrollTop < from',
+                                   arg=bottom)
+            assert page.evaluate(scroll_rest) == 0, width
         section.scroll_into_view_if_needed()
         section.screenshot(path=str(output / 'quality-upgrade-candidates-390.png'))
         page.set_viewport_size({'width': 1440, 'height': 1000})
