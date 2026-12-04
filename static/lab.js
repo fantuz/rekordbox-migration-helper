@@ -44,6 +44,7 @@ async function loadLab() {
   if(!labSnapshot() && shared && !shared.snapshot){$('#lab-snapshot').value='';$('#lab-tracks').replaceChildren();$('#lab-edit-form').hidden=true;}
   if(!shared && !labSnapshot() && labInfo.snapshots.length)$('#lab-snapshot').value=labInfo.snapshots[0].id;
   labSelect('#lab-report-select',labInfo.reports,r=>r.kind+' · '+new Date(r.created).toLocaleString(I18n.language),I18n.t("Choose an evidence report"));
+  labLimitRender();
   $('#lab-pilot-enabled').checked=labInfo.musicbrainz_enabled;$('#lab-pilot-enabled').disabled=labInfo.musicbrainz_forced_off;
   labPilotButtons();await labSnapshotChanged(false);
   if(window.BackgroundPilot)await BackgroundPilot.refresh();
@@ -176,6 +177,27 @@ function labScopeWarning(warning) {
   return Object.hasOwn(known,warning)?known[warning]():warning;
 }
 
+// Findings kept per report: offered choices with their measured cost; a choice applies to new reports.
+function labLimitRender() {
+  const choices=labInfo?.report_row_limits||[],current=labInfo?.report_row_limit;
+  if(!choices.length)return;
+  $('#lab-report-limit-summary').textContent=I18n.t('Findings kept per report: {count}',{count:num(current)});
+  const box=$('#lab-report-limit-choices'),focused=box.contains(document.activeElement)?document.activeElement.value:null;
+  box.innerHTML=choices.map(c=>'<label class="lab-limit-choice"><input type="radio" name="lab-report-limit" value="'+esc(c.limit)+'"'+(c.limit===current?' checked':'')+'><span><b>'+
+    esc(I18n.t('{count} findings',{count:num(c.limit)}))+'</b>'+(c.default?' <span class="lab-limit-default">'+esc(I18n.t('Default'))+'</span>':'')+'<br><span class="subtle">'+
+    esc(I18n.t('Up to {size} on disk per report. Saving takes up to {save} s; sorting or searching up to {view} s.',{size:bytes(c.disk_bytes[1]),save:num(c.save_seconds),view:num(c.view_seconds)}))+'</span></span></label>').join('');
+  if(focused)box.querySelector('input[value="'+CSS.escape(focused)+'"]')?.focus();
+}
+// Findings a report counted but did not keep, in the parts of it that have a limit.
+function labOmitted(summary) {
+  let omitted=0,limit=0;
+  for(const part of [summary,summary?.stems_eligibility,summary?.format_inspection?.provider_cache]){
+    if(!part || typeof part.row_limit!=='number' || typeof part.retained_findings!=='number')continue;
+    const total=typeof part.findings==='number'?part.findings:part.tracks;
+    if(typeof total==='number' && total>part.retained_findings){omitted+=total-part.retained_findings;limit=part.row_limit;}
+  }
+  return omitted?{omitted,limit}:null;
+}
 async function labLoadReport() {
   const id=$('#lab-report-select').value;if(!id)return;
   const revision=++labReportRevision;
@@ -204,6 +226,9 @@ async function labLoadReport() {
   if(summary.format_inspection?.provider_cache)$('#lab-report-summary').insertAdjacentHTML('beforeend','<div class="stems-summary"><h3>'+esc(I18n.t('Provider cache evidence'))+'</h3>'+labSummary(summary.format_inspection.provider_cache)+'</div>');
   if(summary.stems_eligibility)$('#lab-report-summary').insertAdjacentHTML('beforeend','<div class="stems-summary"><h3>'+esc(I18n.t('STEMS session evidence'))+'</h3>'+labSummary(summary.stems_eligibility)+'<p>'+esc(I18n.t('Session settings are declared; cache consistency does not establish native preparation.'))+'</p><details><summary>'+esc(I18n.t('Show evidence'))+'</summary><pre>'+esc(JSON.stringify(summary.stems_eligibility.profile,null,2))+'</pre></details></div>');
   if(summary.scope_warnings?.length)$('#lab-report-summary').insertAdjacentHTML('beforeend',summary.scope_warnings.map(w=>'<p class="subtle">'+esc(labScopeWarning(w))+'</p>').join(''));
+  const omitted=labOmitted(summary);
+  if(omitted)$('#lab-report-summary').insertAdjacentHTML('beforeend','<div class="callout lab-limit-notice"><p>'+esc(I18n.t('This report kept {limit} findings and did not keep {count} more.',{limit:num(omitted.limit),count:num(omitted.omitted)}))+
+    '</p><button class="button secondary" type="button" data-lab-limit-open>'+esc(I18n.t('Raise the limit for new reports'))+'</button></div>');
   $('#lab-report-section').innerHTML=("<option value=\"\">"+esc(I18n.t("All findings"))+"</option>")+labReport.sections.map(r=>'<option value="'+esc(r.section)+'">'+esc(labFindingName(r.section))+' · '+num(r.count)+'</option>').join('');$('#lab-report-section').value=section;
   $('#lab-report-validation').innerHTML='<option value="">'+esc(I18n.t('All validation states'))+'</option>'+(labReport.validations || []).map(r=>'<option value="'+esc(r.validation)+'">'+esc(I18n.t(({recognized:'Recognized',corrupt:'Corrupt',unsupported:'Unsupported',not_checked:'Not checked'})[r.validation] || r.validation))+' · '+num(r.count)+'</option>').join('');$('#lab-report-validation').value=validation;
   for(const field of labStemsFields){const el=$('#lab-report-'+field);el.innerHTML='<option value="">'+esc(I18n.t(labStemsAll[field]))+'</option>'+(labReport.filter_facets?.[field]||[]).map(row=>'<option value="'+esc(row.value)+'">'+esc(I18n.t(labStemsLabels[field][row.value]||row.value))+' · '+num(row.count)+'</option>').join('');el.value=filters[field];}
@@ -230,6 +255,23 @@ async function labLoadReport() {
 }
 $('#lab-report-select').onchange=wrap(async()=>{labReportOffset=0;for(const id of ['section',...labReportFilterFields])$('#lab-report-'+id).value='';await labLoadReport();});
 for(const id of ['#lab-report-section',...labReportFilterFields.map(field=>'#lab-report-'+field),'#lab-report-find'])$(id)[id.endsWith('find')?'onclick':'onchange']=wrap(async()=>{labReportOffset=0;await labLoadReport();});
+$('#lab-report-summary').addEventListener('click',event=>{
+  if(!event.target.closest('[data-lab-limit-open]'))return;
+  const details=$('#lab-report-limit');details.open=true;
+  const choice=$('#lab-report-limit-choices input:checked')||$('#lab-report-limit-choices input');
+  details.scrollIntoView({block:'nearest'});choice?.focus();
+});
+$('#lab-report-limit-choices').addEventListener('change',wrap(async event=>{
+  const input=event.target;if(input.name!=='lab-report-limit')return;
+  const box=$('#lab-report-limit-choices'),previous=labInfo.report_row_limit;
+  box.setAttribute('aria-busy','true');
+  try{labInfo.report_row_limit=(await labPost('report-limit',{limit:Number(input.value)})).report_row_limit;}
+  catch(error){const back=box.querySelector('input[value="'+previous+'"]');if(back)back.checked=true;throw error;}
+  finally{box.removeAttribute('aria-busy');}
+  $('#lab-report-limit-summary').textContent=I18n.t('Findings kept per report: {count}',{count:num(labInfo.report_row_limit)});
+  $('#lab-report-status').textContent=I18n.t('New reports keep up to {count} findings.',{count:num(labInfo.report_row_limit)});
+}));
+window.addEventListener('workbench-language',()=>{$('#lab-report-status').textContent='';if(labInfo)labLimitRender();});
 $('#lab-report-prev').onclick=wrap(async()=>{labReportOffset=Math.max(0,labReportOffset-50);await labLoadReport();});
 $('#lab-report-next').onclick=wrap(async()=>{labReportOffset+=50;await labLoadReport();});
 

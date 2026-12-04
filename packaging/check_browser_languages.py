@@ -205,6 +205,8 @@ def main():
                 report['preparation_inventory_ui']=check_preparation_inventory_ui(browser,base,store,root,args.output)
                 from check_collection_cleanup_ui import check_collection_cleanup_ui
                 report['collection_cleanup_ui']=check_collection_cleanup_ui(browser,base,store,args.output)
+                from check_report_limits_ui import check_report_limits_ui
+                report['report_limits_ui']=check_report_limits_ui(browser,base,store,args.output)
                 # Leave Workbench just after a background poll, as a reload does.
                 watch.between_polls()
                 page.goto(Path(offline['directory']).joinpath('library.html').as_uri(),wait_until='load')
