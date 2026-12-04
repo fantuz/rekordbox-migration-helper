@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A collection XML analysis and its saved snapshots take about a tenth of the disk space. The analysis stored the same library document twice and each snapshot stored a third copy, all uncompressed: 295 MB for a 100,000-track library, now 25 MB. Existing analyses and snapshots stay readable. Snapshots and XML analyses saved by this version cannot be opened by an earlier version.
 - A backup ZIP without `contents.xml` is refused for **XML + ZIP** and native ZIP export as soon as you ask, with the reason and what to do. The export previously failed part-way with "There is no item named 'contents.xml' in the archive". XML export is unaffected.
 - When a backup ZIP carries no analysis files, the activity log and the empty Duplicate review list say that no waveform fingerprints were available and point to Source analyzer. The workspace previously showed 0 candidate pairs with no reason.
 - Another web page can no longer display Workbench inside a frame. Every response also forbids content-type sniffing and sends no referrer.

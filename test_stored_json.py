@@ -1,0 +1,173 @@
+"""Stored library documents are compressed; documents from earlier versions stay readable."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from metadata_export import track
+import stored_json
+from workbench_store import Store, encoded
+
+
+def library(tracks=400):
+    return {'scope_key': 'capture:' + 'a' * 32, 'source_capture': 'a' * 32, 'playlists': [],
+            'tracks': [track({'id': str(n), 'title': 'Synthetic title ' + str(n), 'artist': 'Synthetic artist',
+                              'current_path': 'D:/Music/Synthetic artist/' + str(n) + '.flac'}) for n in range(tracks)]}
+
+
+class StoredDocumentTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_a_saved_document_is_compressed_and_reads_back_unchanged(self):
+        value = library()
+        path = stored_json.save(self.root, 'metadata.json', value)
+        self.assertEqual(path, self.root / 'metadata.json.gz')
+        self.assertEqual([p.name for p in self.root.iterdir()], ['metadata.json.gz'])
+        self.assertLess(path.stat().st_size, len(encoded(value).encode()) / 4)
+        self.assertEqual(stored_json.load(path), value)
+        self.assertEqual(stored_json.load(stored_json.find(self.root, 'comparison.json', 'metadata.json')), value)
+
+    def test_saving_again_replaces_the_document_and_leaves_no_partial_file(self):
+        stored_json.save(self.root, 'metadata.json', library(3))
+        stored_json.save(self.root, 'metadata.json', library(5))
+        self.assertEqual([p.name for p in self.root.iterdir()], ['metadata.json.gz'])
+        self.assertEqual(len(stored_json.load(self.root / 'metadata.json.gz')['tracks']), 5)
+
+    def test_a_plain_document_from_an_earlier_version_still_reads(self):
+        value = library(3)
+        (self.root / 'metadata.json').write_text(json.dumps(value), encoding='utf-8')
+        self.assertEqual(stored_json.find(self.root, 'comparison.json', 'metadata.json'), self.root / 'metadata.json')
+        self.assertEqual(stored_json.load(self.root / 'metadata.json'), value)
+
+    def test_find_follows_the_order_of_names_and_reports_absence(self):
+        self.assertIsNone(stored_json.find(self.root, 'comparison.json', 'metadata.json'))
+        (self.root / 'metadata.json').write_text('{}', encoding='utf-8')
+        stored_json.save(self.root, 'comparison.json', {'kind': 'comparison'})
+        self.assertEqual(stored_json.find(self.root, 'comparison.json', 'metadata.json').name, 'comparison.json.gz')
+        self.assertEqual(stored_json.find(self.root, 'metadata.json').name, 'metadata.json')
+        # A folder is never taken for a document.
+        (self.root / 'report.json').mkdir()
+        self.assertIsNone(stored_json.find(self.root, 'report.json'))
+
+    def test_packed_text_round_trips_and_earlier_plain_text_passes_through(self):
+        text = encoded(library(50))
+        packed = stored_json.pack(text)
+        # The packed form is text, so a row that holds it can still be archived as JSON.
+        self.assertIsInstance(packed, str)
+        self.assertEqual(json.loads(json.dumps(packed)), packed)
+        self.assertLess(len(packed), len(text.encode()) / 4)
+        self.assertEqual(stored_json.unpack(packed), text)
+        self.assertEqual(stored_json.unpack(text), text)
+        self.assertEqual(stored_json.unpack('{}'), '{}')
+        self.assertIsNone(stored_json.unpack(None))
+        with self.assertRaises(ValueError):
+            stored_json.unpack(packed[:-8])
+
+
+class SnapshotPayloadTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.store = Store(Path(temporary.name) / 'workbench-sidecar.sqlite3')
+
+    def row(self, identity):
+        with self.store.connection() as db:
+            return db.execute('SELECT digest,payload,typeof(payload) AS kind,length(payload) AS size FROM snapshots WHERE id=?',
+                              (identity,)).fetchone()
+
+    def test_a_saved_snapshot_is_stored_compressed_and_its_digest_names_the_document(self):
+        value = library()
+        saved = self.store.save_snapshot(value, 'Synthetic')
+        row = self.row(saved['id'])
+        loaded = self.store.snapshot(saved['id'])
+        self.assertEqual(loaded['tracks'], value['tracks'])
+        self.assertEqual((loaded['id'], loaded['label']), (saved['id'], 'Synthetic'))
+        document = encoded(loaded)
+        self.assertEqual(row['kind'], 'text')
+        self.assertFalse(row['payload'].startswith('{'))
+        self.assertLess(row['size'], len(document.encode()) / 4)
+        # The digest is still the hash of the document itself, whatever its stored form.
+        self.assertEqual(row['digest'], sha256(document.encode()).hexdigest())
+        self.assertEqual(saved['digest'], row['digest'])
+
+    def test_a_snapshot_saved_as_text_by_an_earlier_version_still_loads(self):
+        value = dict(library(3), id='b' * 32, label='Earlier', saved_at='2026-01-01T00:00:00+00:00')
+        document = encoded(value)
+        with self.store.connection() as db:
+            db.execute('INSERT INTO snapshots VALUES (?,?,?,?,?,?,?)',
+                       ('b' * 32, 'Earlier', value['saved_at'], None, value['scope_key'], sha256(document.encode()).hexdigest(), document))
+        self.assertEqual(self.row('b' * 32)['kind'], 'text')
+        self.assertEqual(self.store.snapshot('b' * 32), value)
+
+    def test_one_key_of_a_stored_snapshot_can_be_read_in_sql_from_either_form(self):
+        saved = self.store.save_snapshot(library(3), 'Synthetic')
+        document = encoded(dict(library(3), id='c' * 32, label='Earlier', saved_at='2026-01-01T00:00:00+00:00'))
+        with self.store.connection() as db:
+            db.execute('INSERT INTO snapshots VALUES (?,?,?,?,?,?,?)', ('c' * 32, 'Earlier', 'now', None, 'scope', 'digest', document))
+            found = [row[0] for row in db.execute(
+                "SELECT json_extract(stored_text(payload),'$.source_capture') FROM snapshots WHERE id IN (?,?) ORDER BY id",
+                (saved['id'], 'c' * 32))]
+        self.assertEqual(found, ['a' * 32, 'a' * 32])
+
+
+class CompressedCaptureTests(unittest.TestCase):
+    """A collection XML analysed by this version, seen through the application's own routes."""
+
+    def setUp(self):
+        import app
+        from test_support import workspace_client
+        from xml_analysis import analyze_xml
+        self.app = app
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        for name, value in (('DATA', self.root), ('active', None), ('sessions', {}), ('tasks', {}),
+                            ('discover_locations', lambda: {'found': [], 'candidates': [], 'cloud_locations': []})):
+            patcher = patch.object(app, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.identity = 'd' * 32
+        source = self.root / 'collection.xml'
+        source.write_text('<DJ_PLAYLISTS><COLLECTION>'
+                          '<TRACK TrackID="1" Name="One" Artist="A" TotalTime="200" Location="file://localhost/D:/Music/one.flac"/>'
+                          '<TRACK TrackID="2" Name="Two" Artist="B" Location="file://localhost/D:/Music/two.flac"/>'
+                          '</COLLECTION></DJ_PLAYLISTS>', encoding='utf-8')
+        self.folder = self.root / 'analyzers' / self.identity
+        analyze_xml(source, self.folder, lambda *_: None, 'summer.xml')
+        self.client = workspace_client(app)
+
+    def test_the_library_document_is_written_once(self):
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ['metadata.json.gz', 'report.json'])
+
+    def test_listings_offer_the_capture(self):
+        reports = self.client.get('/api/analyzer').json['reports']
+        self.assertEqual([(r['id'], r['metadata_available']) for r in reports], [(self.identity, True)])
+        self.assertIn(self.identity, [s['id'] for s in self.client.get('/api/quick-export').json['sources']])
+        self.assertIn('capture:' + self.identity, [s['id'] for s in self.client.get('/api/journeys').json['sources']])
+        self.assertIn(self.identity, [s['id'] for s in self.client.get('/api/lab').json['sources']])
+
+    def test_views_read_the_capture_and_cache_against_its_document(self):
+        query = {'source': 'capture:' + self.identity}
+        first = self.client.get('/api/collection/statistics', query_string=query)
+        self.assertEqual((first.status_code, first.json['counters']['total']), (200, 2))
+        self.assertEqual(first.headers['X-Workbench-Cache'], 'miss')
+        self.assertEqual(self.client.get('/api/collection/statistics', query_string=query).headers['X-Workbench-Cache'], 'hit')
+        chosen = self.client.post('/api/journeys/context', json=query, headers={'X-Workbench-Token': self.app.TOKEN})
+        self.assertEqual((chosen.status_code, chosen.json['tracks'], chosen.json['label']), (200, 2, 'summer.xml · rekordbox (version unspecified) XML metadata'))
+        status = self.client.get('/api/library-preparation', query_string=query)
+        self.assertEqual((status.status_code, status.json['scope']), (200, 'capture:' + self.identity))
+        # A replaced document is a different capture state for the result cache.
+        value = stored_json.load(self.folder / 'metadata.json.gz')
+        value['tracks'] = value['tracks'][:1]
+        stored_json.save(self.folder, 'metadata.json', value)
+        again = self.client.get('/api/collection/statistics', query_string=query)
+        self.assertEqual((again.headers['X-Workbench-Cache'], again.json['counters']['total']), ('miss', 1))
+
+
+if __name__ == '__main__':
+    unittest.main()

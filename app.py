@@ -11,6 +11,7 @@ from uuid import uuid4
 from time import monotonic
 import argparse
 import json
+import stored_json
 import mimetypes
 import os
 import secrets
@@ -331,7 +332,7 @@ def analyzer_info():
             record=json.loads(path.read_text(encoding="utf-8"))
             reports.append({**{key:record.get(key) for key in ("id","created","source","name","format","read_status")},
                             "track_paths_available":(path.parent/"track-paths.json").is_file(),
-                            "metadata_available":(path.parent/"metadata.json").is_file()})
+                            "metadata_available":stored_json.find(path.parent,"metadata.json") is not None})
         except (OSError,ValueError):continue
     discovery=discover_locations()
     return jsonify(compatibility=COMPATIBILITY,suggestions=[row["path"] for row in discovery["found"]],discovery=discovery,
@@ -443,7 +444,7 @@ def quick_export_info():
     from workbench_store import Store
     sources=[]
     for path in (DATA/"analyzers").glob("*/report.json"):
-        if not (path.parent/"metadata.json").is_file():continue
+        if not stored_json.find(path.parent,"metadata.json"):continue
         try:
             report=json.loads(path.read_text(encoding="utf-8"))
             counters=(report.get('database') or report.get('xml') or {}).get('counters',{})
@@ -468,9 +469,9 @@ def quick_snapshot(body):
     else:
         if not isinstance(source,str) or not re_uuid(source):raise ValueError('Choose a loaded workspace or saved source snapshot')
         if scope!='all':raise ValueError('XML collection scope is available only for an imported XML/ZIP workspace')
-        path=DATA/'analyzers'/source/'metadata.json'
-        if not path.is_file():raise ValueError('This report has no metadata snapshot. Run Source analyzer again to enable quick export.')
-        snapshot=json.loads(path.read_text(encoding='utf-8'))
+        path=stored_json.find(DATA/'analyzers'/source,'metadata.json')
+        if path is None:raise ValueError('This report has no metadata snapshot. Run Source analyzer again to enable quick export.')
+        snapshot=stored_json.load(path)
         if isinstance(snapshot,dict):snapshot.setdefault('scope_key','capture:'+source)
     if not isinstance(snapshot,dict) or not isinstance(snapshot.get('tracks'),list) or any(
             not isinstance(track,dict) or not isinstance(track.get('id'),str) or

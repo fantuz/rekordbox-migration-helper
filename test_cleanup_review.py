@@ -1,3 +1,4 @@
+import stored_json
 import json
 from pathlib import Path
 import sqlite3
@@ -138,7 +139,7 @@ class ReviewTests(unittest.TestCase):
             doc = '<DJ_PLAYLISTS><COLLECTION>'+tracks+'</COLLECTION><PLAYLISTS>{}</PLAYLISTS></DJ_PLAYLISTS>'
             for playlist, complete in [('',True),('<NODE Type="1"><TRACK Key="absent"/></NODE>',False)]:
                 source.write_text(doc.format(playlist)); analyze_xml(source,root/'out',lambda *_:None)
-                snapshot=json.loads((root/'out'/'comparison.json').read_text())
+                snapshot=stored_json.load(stored_json.find(root/'out','comparison.json','metadata.json'))
                 self.assertEqual(snapshot['cleanup_coverage']['complete'],complete)
                 report=build_report(snapshot,inspector=self.fs,compare_bytes=True)
                 self.assertEqual(report['counts']['eligible'],0)

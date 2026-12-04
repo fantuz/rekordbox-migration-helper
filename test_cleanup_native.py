@@ -1,4 +1,5 @@
 """Native path-to-snapshot regression using the public cleanup web endpoints and generated WAVs."""
+import stored_json
 from io import BytesIO
 import json
 import os
@@ -69,7 +70,7 @@ class NativeCleanupWorkflow(unittest.TestCase):
         xml_file.write_bytes(document)
         capture = home / uuid4().hex
         analyze_xml(xml_file, capture, lambda *_: None)
-        meta = store.save_snapshot(json.loads((capture / 'comparison.json').read_text()), 'Fixture library')
+        meta = store.save_snapshot(stored_json.load(stored_json.find(capture, 'comparison.json', 'metadata.json')), 'Fixture library')
         parent = meta['id']
         original = store.snapshot(parent)
         parked = home / 'temporarily relocated.wav'

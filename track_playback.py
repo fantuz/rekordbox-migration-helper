@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import stat
+import stored_json
 import secrets
 import time
 from threading import Thread, RLock
@@ -260,9 +261,7 @@ class SavedPlaybackSources:
         folder = profile/'analyzers'/source[8:]
         if folder.is_symlink() or folder.is_junction():
             return None
-        metadata = folder/'comparison.json'
-        if not metadata.is_file():
-            metadata = folder/'metadata.json'
+        metadata = stored_json.find(folder, 'comparison.json', 'metadata.json') or folder/'metadata.json'
         stamps = []
         try:
             for path in (metadata, folder/'report.json'):

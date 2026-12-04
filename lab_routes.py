@@ -4,6 +4,7 @@ from collections import OrderedDict
 from contextlib import closing
 from copy import deepcopy
 import json
+import stored_json
 import os
 from threading import Event,RLock
 
@@ -87,7 +88,9 @@ def register(owner):
     def lab_info():
         sources=[]
         for p in (owner.DATA/'analyzers').glob('*/report.json'):
-            if not (p.parent/'comparison.json').is_file() and not (p.parent/'snapshot/master.db').is_file():continue
+            # A collection XML analysed by this version has one compressed document that serves as both.
+            if (not stored_json.find(p.parent,'comparison.json') and not (p.parent/('metadata.json'+stored_json.SUFFIX)).is_file()
+                    and not (p.parent/'snapshot/master.db').is_file()):continue
             try:
                 r=json.loads(p.read_text(encoding='utf-8'));sources.append({'id':r['id'],'created':r['created'],'label':str(r.get('name') or r.get('source','Source capture'))})
             except (OSError,ValueError,KeyError):continue
@@ -117,12 +120,12 @@ def register(owner):
         else:
             if not isinstance(source,str) or not owner.re_uuid(source):raise ValueError('Choose a saved source capture')
             private=owner.DATA/'analyzers'/source/'snapshot/master.db';scope='capture:'+source
-            comparison=owner.DATA/'analyzers'/source/'comparison.json'
-            metadata=owner.DATA/'analyzers'/source/'metadata.json'
-            if not private.is_file() and not comparison.is_file() and not metadata.is_file():raise ValueError('Capture this source folder with Source analyzer first')
+            comparison=stored_json.find(owner.DATA/'analyzers'/source,'comparison.json')
+            metadata=stored_json.find(owner.DATA/'analyzers'/source,'metadata.json')
+            if not private.is_file() and not comparison and not metadata:raise ValueError('Capture this source folder with Source analyzer first')
         def work(progress):
             progress(10,'Reading the already detached private database copy')
-            if source!='session' and comparison.is_file():s=json.loads(comparison.read_text(encoding='utf-8'))
+            if source!='session' and comparison:s=stored_json.load(comparison)
             elif private.is_file():
                 with closing(open_capture(private.resolve())) as db:s=capture_private_database(db,scope)
             elif source!='session':

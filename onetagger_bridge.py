@@ -25,6 +25,7 @@ from onetagger_catalog_ids import catalog_ids_for_tracks
 from track_identity import beatport_id_query,library_id_query
 from onetagger_results import IDENTITY,MAX_BYTES,decode_report,validate_report,FIELDS as V1_FIELDS,EXTENDED_FIELDS
 from track_playback import available_audio
+from stored_json import unpack
 from workbench_store import Store,encoded,now
 
 FIELDS=EXTENDED_FIELDS
@@ -281,7 +282,7 @@ def register(owner,unlocked):
                     )''',(requested_scope,)).fetchone()
         if row is not None:
             choice=dict(row)
-            snapshot=json.loads(choice.pop('payload'))
+            snapshot=json.loads(unpack(choice.pop('payload')))
             identity=choice['id']
             if identity!=requested:offset=0
             if not any(item['id']==identity for item in choices):choices.append(choice)

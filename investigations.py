@@ -11,6 +11,7 @@ from threading import RLock
 from uuid import uuid4
 
 from flask import jsonify, request
+from stored_json import unpack
 from workbench_store import Store, encoded, now
 
 ID = re.compile(r'^[a-f0-9]{32}$')
@@ -166,7 +167,7 @@ def register(owner):
                     if fingerprint and kind == 'reports':
                         refs = [str(s) for s in json.loads(row['sources'])]
                     if fingerprint and kind == 'snapshots' and str(row.get('scope_key')).startswith('cleanup:'):
-                        lineage = json.loads(row['payload']).get('cleanup_lineage', {})
+                        lineage = json.loads(unpack(row['payload'])).get('cleanup_lineage', {})
                         refs = ['snapshot:' + lineage.get('parent_snapshot_id',''), 'reports:' + lineage.get('report_id','')]
                     if fingerprint and kind == 'batches':
                         refs = ['snapshot:' + row['snapshot_id']]

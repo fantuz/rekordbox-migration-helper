@@ -8,6 +8,7 @@ from uuid import uuid4
 import xml.etree.ElementTree as ET
 
 from ui_navigation import select_collection
+import stored_json
 from xml_analysis import analyze_xml
 
 
@@ -34,7 +35,7 @@ def check_collection_cleanup_ui(browser, base, store, output):
             capture = Path(scratch) / uuid4().hex
             ET.ElementTree(library).write(source_file, encoding='utf-8', xml_declaration=True)
             analyze_xml(source_file, capture, lambda *_: None)
-            source_data = json.loads((capture / 'metadata.json').read_text(encoding='utf-8'))
+            source_data = stored_json.load(stored_json.find(capture, 'metadata.json'))
         return store.save_snapshot(source_data, label)['id']
 
     primary = snapshot('Cleanup mixed drives', specimens)

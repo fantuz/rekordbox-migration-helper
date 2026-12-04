@@ -2,6 +2,7 @@
 from functools import wraps
 from hashlib import sha256
 import json
+import stored_json
 import re
 import time
 from flask import request,make_response
@@ -34,7 +35,7 @@ def snapshot_capture(saved,identity):
         if row is None:return None
         key=(str(saved.path),identity,row[0])
         if row[0] and key in _captures:return row[0],_captures[key]
-        row=db.execute("SELECT digest,json_extract(payload,'$.source_capture') FROM snapshots WHERE id=?",(identity,)).fetchone()
+        row=db.execute("SELECT digest,json_extract(stored_text(payload),'$.source_capture') FROM snapshots WHERE id=?",(identity,)).fetchone()
     if row is None:return None
     if row[0]:
         if len(_captures)>=256:_captures.clear()
@@ -53,7 +54,7 @@ def signature(owner,source):
         if re.fullmatch(r'capture:[a-f0-9]{32}',source):
             root=owner.DATA/'analyzers'/source[8:]
             if root.is_symlink() or root.is_junction():return None
-            files=[root/'comparison.json' if (root/'comparison.json').is_file() else root/'metadata.json',root/'report.json']
+            files=[stored_json.find(root,'comparison.json','metadata.json') or root/'metadata.json',root/'report.json']
             stamps=[file_stamp(p) for p in files]
             return stamps if all(stamps) else None
     except OSError:

@@ -6,6 +6,7 @@ runs in the existing cancellable job worker, never during page rendering.
 import ipaddress
 from itertools import islice
 import json
+import stored_json
 import re
 import time
 from flask import jsonify,request
@@ -82,7 +83,7 @@ def register(owner):
                 if source.startswith('capture:'):
                     root=owner.DATA/'analyzers'/source[8:]
                     report=root/'report.json'
-                    metadata=root/'comparison.json' if (root/'comparison.json').is_file() else root/'metadata.json'
+                    metadata=stored_json.find(root,'comparison.json','metadata.json') or root/'metadata.json'
                     if (root.is_symlink() or root.is_junction() or
                             not report.is_file() or report.is_symlink() or
                             not metadata.is_file() or metadata.is_symlink()):

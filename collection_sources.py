@@ -3,6 +3,7 @@ import json
 import re
 
 from research_capture import capture_workspace
+import stored_json
 from workbench_store import Store
 
 
@@ -17,11 +18,9 @@ def capture_files(owner, source):
     folder = owner.DATA / 'analyzers' / source[8:]
     if folder.is_symlink():
         raise ValueError('Choose an ordinary saved capture')
-    path = folder / 'comparison.json'
-    if not path.is_file():
-        path = folder / 'metadata.json'
+    path = stored_json.find(folder, 'comparison.json', 'metadata.json')
     report_path = folder / 'report.json'
-    if path.is_file() and report_path.is_file() and not path.is_symlink() and not report_path.is_symlink():
+    if path is not None and report_path.is_file() and not path.is_symlink() and not report_path.is_symlink():
         return path, report_path
     return None
 
@@ -59,7 +58,7 @@ def resolve(owner, source):
         files = capture_files(owner, source)
         if files:
             path, report_path = files
-            result = json.loads(path.read_text(encoding='utf-8'))
+            result = stored_json.load(path)
             report = json.loads(report_path.read_text(encoding='utf-8'))
             result.update(scope_key=source, source_capture=source[8:], captured=report.get('created'),
                           label=capture_label(report))

@@ -2,6 +2,7 @@
 from collections import OrderedDict
 from copy import deepcopy
 import json
+import stored_json
 import re
 from threading import RLock
 
@@ -124,7 +125,7 @@ def register(owner):
         sources = [{**row, 'id': 'snapshot:' + row['id']} for row in saved.snapshots()]
         captures = []
         for path in (owner.DATA / 'analyzers').glob('*/report.json'):
-            if not re.fullmatch('[a-f0-9]{32}', path.parent.name) or not (path.parent / 'metadata.json').is_file():
+            if not re.fullmatch('[a-f0-9]{32}', path.parent.name) or not stored_json.find(path.parent, 'metadata.json'):
                 continue
             try:
                 r = json.loads(path.read_text(encoding='utf-8'))
