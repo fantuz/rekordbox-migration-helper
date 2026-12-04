@@ -13,7 +13,7 @@ from threading import RLock
 
 from flask import jsonify, request
 
-from collection_sources import resolve
+from collection_sources import shared
 from insights_routes import spreadsheet_cell
 from metadata_export import number
 from result_cache import signature
@@ -186,7 +186,8 @@ def register(owner):
             if held:
                 rankings.move_to_end(key)
             else:
-                result = upgrade_candidates(resolve(owner, source)['tracks'], **thresholds)
+                # Ranking only reads the tracks, so it uses the library the other views share.
+                result = upgrade_candidates(shared(owner, source)['tracks'], **thresholds)
                 # A collection replaced while it was read is not kept; the next request ranks it again.
                 if signature(owner, source) == stamp:
                     rankings[key] = result

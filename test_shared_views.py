@@ -448,6 +448,16 @@ class SharedViewTests(unittest.TestCase):
         self.assertEqual(page['source_total'], 6)
         self.assert_unchanged()
 
+    def test_quality_upgrade_candidates_are_ranked_from_the_shared_library(self):
+        limits = {'max_bitrate': '2000', 'min_plays': '0'}
+        ranked = self.read('/api/collection/quality-upgrades', {'source': self.source, **limits})
+        self.assertEqual((ranked.json['counts']['considered'], ranked.headers['X-Workbench-Cache']), (16, 'miss'))
+        ranked = self.read('/api/collection/quality-upgrades', {'source': self.capture, **limits}, source=self.capture)
+        self.assertEqual(ranked.json['counts']['considered'], 6)
+        listing = self.read('/api/collection/quality-upgrades.csv', {'source': self.source, 'min_plays': '1'})
+        self.assertEqual(listing.mimetype, 'text/csv')
+        self.assert_unchanged()
+
     def test_collection_statistics_and_references_read_the_shared_library(self):
         statistics = self.read('/api/collection/statistics', {'source': self.source}).json
         self.assertEqual(statistics['counters']['total'], 16)

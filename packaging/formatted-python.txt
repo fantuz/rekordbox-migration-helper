@@ -3,14 +3,14 @@
 # that only reformats it, and record that commit in .git-blame-ignore-revs.
 health_check.py
 packaging/ui_requests.py
+quality_upgrades.py
 shared_library.py
 stored_json.py
 test_cloud_classifier.py
 test_health_check.py
+test_quality_upgrades.py
 test_shared_library.py
 test_shared_views.py
 test_stored_json.py
 test_track_identity.py
 test_xml_only_merges.py
-quality_upgrades.py
-test_quality_upgrades.py

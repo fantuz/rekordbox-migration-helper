@@ -357,10 +357,10 @@ class RouteTests(unittest.TestCase):
 
     def test_pages_and_the_csv_share_one_ranking_and_stay_out_of_the_result_cache(self):
         source = self.save([song(f'{index:03}', play_count=500 - index) for index in range(120)])
-        with patch('quality_upgrades.resolve', wraps=quality_upgrades.resolve) as resolve:
+        with patch('quality_upgrades.shared', wraps=quality_upgrades.shared) as read:
             pages = [self.get(source, offset=offset) for offset in (0, 50, 100, 0)]
             exported = self.get(source, '.csv')
-            self.assertEqual(resolve.call_count, 1)
+            self.assertEqual(read.call_count, 1)
             self.assertEqual([page.headers['X-Workbench-Cache'] for page in pages], ['miss', 'hit', 'hit', 'hit'])
             self.assertEqual([len(page.json['rows']) for page in pages], [50, 50, 20, 50])
             self.assertEqual(pages[3].json, pages[0].json)
@@ -368,9 +368,9 @@ class RouteTests(unittest.TestCase):
             # Other limits are another list of the same collection.
             narrowed = self.get(source, min_plays='450')
             self.assertEqual((narrowed.headers['X-Workbench-Cache'], narrowed.json['total']), ('miss', 51))
-            self.assertEqual(resolve.call_count, 2)
+            self.assertEqual(read.call_count, 2)
             self.assertEqual(self.get(source, min_plays='450', offset='50').json['rows'][0]['id'], '050')
-            self.assertEqual(resolve.call_count, 2)
+            self.assertEqual(read.call_count, 2)
         # Paging far through a long list must not push other results out of the shared collection cache.
         with result_cache.connection(application) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM result_cache').fetchone()[0], 0)
@@ -379,10 +379,10 @@ class RouteTests(unittest.TestCase):
         source = self.save([song('a'), song('b', play_count=3)])
         kept = quality_upgrades.RANKINGS_KEPT
         limits = [str(value) for value in range(1, kept + 2)]
-        with patch('quality_upgrades.resolve', wraps=quality_upgrades.resolve) as resolve:
+        with patch('quality_upgrades.shared', wraps=quality_upgrades.shared) as read:
             for value in limits:
                 self.assertEqual(self.get(source, min_plays=value).headers['X-Workbench-Cache'], 'miss')
-            self.assertEqual(resolve.call_count, kept + 1)
+            self.assertEqual(read.call_count, kept + 1)
             # The latest lists are still held; the oldest one was dropped and is ranked again.
             for value in limits[1:]:
                 self.assertEqual(self.get(source, min_plays=value).headers['X-Workbench-Cache'], 'hit')
@@ -406,11 +406,11 @@ class RouteTests(unittest.TestCase):
         for suffix in ('', '.csv'):
             for values, message in cases:
                 with self.subTest(suffix=suffix, values=values):
-                    with patch('quality_upgrades.resolve') as resolve:
+                    with patch('quality_upgrades.shared') as read:
                         response = self.get(source, suffix, **values)
                     self.assertEqual(response.status_code, 400)
                     self.assertEqual(response.json['error'], message)
-                    resolve.assert_not_called()
+                    read.assert_not_called()
 
     def test_csv_holds_the_full_filtered_list_and_neutralizes_formulas(self):
         tracks = [song(f'{index:03}', play_count=500 - index) for index in range(60)]
