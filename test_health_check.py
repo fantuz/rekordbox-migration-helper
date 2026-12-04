@@ -106,12 +106,15 @@ def entries(folder):
 
 # A run for the stop tests: it captures the source, leaves a mark and waits for the stop request.
 # The removal of the working folder leaves a mark too and can be slowed, to be asked to stop again.
+# With "ending", the process waits after the command has returned, as the interpreter takes a
+# moment to end after a large library, until the test has asked it to stop once more.
 STOPPABLE = '''
 import pathlib, signal, sys, time
 import health_check
 from temporary_files import TemporaryWorkspace
 
-marks, pause = pathlib.Path(sys.argv[1]), float(sys.argv[2])
+marks, again = pathlib.Path(sys.argv[1]), sys.argv[2]
+pause = 1 if again == 'removing' else 0
 capture, remove = health_check.analyze_folder, TemporaryWorkspace.cleanup
 # A job as a scheduler starts it: no stop request is ignored, however the test run itself was started.
 signal.signal(signal.SIGINT, signal.default_int_handler)
@@ -139,7 +142,13 @@ def slow_removal(workspace):
 
 health_check.analyze_folder = slow_capture
 TemporaryWorkspace.cleanup = slow_removal
-sys.exit(health_check.main(sys.argv[3:]))
+status = health_check.main(sys.argv[3:])
+if again == 'ending':
+    (marks / 'ending').touch()
+    deadline = time.monotonic() + 30
+    while not (marks / 'sent').exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+sys.exit(status)
 '''
 
 
@@ -175,6 +184,18 @@ class HealthCheckTests(unittest.TestCase):
 
     def run_check(self, source, *options, report=None):
         return self.run_command(source, '--report', report or self.report, '--data-dir', self.data, *options)
+
+    def run_process(self, *arguments, interpreter=(), **options):
+        """Run the command as a scheduler does, in its own process: what any library writes to standard error counts."""
+        result = subprocess.run(
+            [sys.executable, *interpreter, ROOT / 'health_check.py', *arguments],
+            cwd=self.root,
+            env=options.pop('env', {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}),
+            stdout=options.pop('stdout', subprocess.PIPE),
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        return result.returncode, result.stdout or '', result.stderr
 
     def saved(self, path=None):
         return json.loads((path or self.report).read_text(encoding='utf-8'))
@@ -609,7 +630,8 @@ class HealthCheckTests(unittest.TestCase):
         ):
             with self.subTest(source=str(source.relative_to(self.root) if source.is_absolute() else source)):
                 before = fingerprint(source) if source.exists() else None
-                status, out, err = self.run_check(source)
+                # In a process of its own, so that the lines the database library writes itself are counted.
+                status, out, err = self.run_process(source, '--report', self.report, '--data-dir', self.data)
                 self.assertEqual((status, out), (2, ''))
                 self.assertIn(reason, err)
                 self.assertTrue(err.startswith('health_check: '))
@@ -619,6 +641,89 @@ class HealthCheckTests(unittest.TestCase):
                     self.assert_nothing_kept()
                 if before is not None:
                     self.assertEqual(fingerprint(source), before)
+
+    def test_a_stored_text_value_that_is_not_utf8_is_not_repeated_on_standard_error(self):
+        plain = library_folder(self.root / 'plain')
+        encrypted = self.root / 'encrypted'
+        encrypted.mkdir()
+        with closing(mutable_copy(encrypted / 'master.db')) as db:
+            db.executescript(
+                '''CREATE TABLE djmdContent(ID TEXT,Title TEXT,FolderPath TEXT,rb_local_deleted INTEGER DEFAULT 0);
+                INSERT INTO djmdContent VALUES('a','Synthetic opener','C:/Fixture Music/opener.mp3',0);'''
+            )
+            db.commit()
+        for source, connect in ((plain, sqlite3.connect), (encrypted, mutable_copy)):
+            with self.subTest(source=source.name):
+                with closing(connect(source / 'master.db')) as db:
+                    # A Latin-1 "é" stored as text: the database reader quotes the value it cannot decode.
+                    db.execute("UPDATE djmdContent SET Title=CAST(? AS TEXT) WHERE ID='a'", (b'Synthetic caf\xe9',))
+                    db.commit()
+                before = fingerprint(source)
+                status, out, err = self.run_process(source, '--report', self.report, '--data-dir', self.data)
+                self.assertEqual((status, out), (2, ''))
+                self.assertEqual(
+                    err,
+                    'health_check: The private database copy could not be read: '
+                    'a stored text value is not valid UTF-8.\n',
+                )
+                self.assertFalse(self.report.exists())
+                self.assert_nothing_kept()
+                self.assertEqual(fingerprint(source), before)
+
+    def test_a_database_the_reader_refuses_is_named_by_the_kind_of_error_only(self):
+        source = library_folder(self.root / 'rekordbox')
+        refusal = sqlite3.OperationalError("could not convert 'Synthetic opener' at C:/Fixture Music/opener.mp3")
+        with patch('analyzer.inspect_database', side_effect=refusal):
+            status, out, err = self.run_check(source)
+        self.assertEqual((status, out), (2, ''))
+        self.assertEqual(
+            err,
+            'health_check: The private database copy could not be read with the available database reader '
+            '(OperationalError).\n',
+        )
+        self.assert_nothing_kept()
+
+    def test_a_python_without_the_required_packages_exits_two_with_one_line(self):
+        # Without site-packages, as a system Python without requirements.txt or a half-installed virtual environment.
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')], playlist=('1', '404'))
+        status, out, err = self.run_process(
+            source, '--report', self.report, '--data-dir', self.data, interpreter=('-E', '-S')
+        )
+        self.assertEqual((status, out), (2, ''))
+        self.assertRegex(
+            err,
+            r'\Ahealth_check: The command could not start: the module [\w.]+ could not be imported\. '
+            r'Install the packages in requirements\.txt for this Python\.\n\Z',
+        )
+        self.assertFalse(self.report.exists() or self.data.exists())
+
+    def test_an_internal_error_while_the_command_starts_prints_a_traceback_and_exits_two(self):
+        # A module of the checkout that fails as it is imported, as in a half-updated checkout.
+        probe = '''
+import sys
+
+
+class Broken:
+    def find_spec(self, name, path=None, target=None):
+        if name == 'analyzer':
+            raise RuntimeError('synthetic defect')
+
+
+sys.meta_path.insert(0, Broken())
+import health_check
+sys.exit(health_check.main(sys.argv[1:]))
+'''
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        result = subprocess.run(
+            [sys.executable, '-c', probe, source, '--report', self.report, '--data-dir', self.data],
+            cwd=ROOT,
+            env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual((result.returncode, result.stdout), (2, ''))
+        self.assertIn('RuntimeError: synthetic defect', result.stderr)
+        self.assertFalse(self.report.exists() or self.data.exists())
 
     def test_a_source_the_account_may_not_read_exits_two(self):
         source = library_folder(self.root / 'rekordbox')
@@ -741,6 +846,49 @@ class HealthCheckTests(unittest.TestCase):
                 self.assertFalse(self.data.exists())
                 self.assertFalse(self.report.exists())
 
+    def test_a_report_named_through_a_link_in_the_library_folder_is_refused(self):
+        folder = library_folder(self.root / 'rekordbox')
+        outside = self.root / 'outside.json'
+        outside.write_text('{"earlier": true}', encoding='utf-8')
+        links = {'health.json': outside, 'dangling.json': self.root / 'absent.json'}
+        for name, target in links.items():
+            try:
+                (folder / name).symlink_to(target)
+            except OSError:
+                self.skipTest('this account may not create symbolic links')
+        for name in links:
+            with self.subTest(report=name):
+                status, out, err = self.run_command(folder, '--report', folder / name, '--data-dir', self.data)
+                self.assertEqual((status, out), (2, ''))
+                self.assertIn('outside the library folder', err)
+                # The link in the library folder stays a link, and nothing else appears there.
+                self.assertEqual({path.name: path.readlink() for path in folder.iterdir() if path.is_symlink()}, links)
+                self.assertEqual(entries(folder), sorted(['master.db', *links]))
+                self.assertEqual(outside.read_text(encoding='utf-8'), '{"earlier": true}')
+                self.assertFalse(self.data.exists())
+
+    @unittest.skipUnless(os.path.exists('/dev/full'), 'needs a device that refuses every write')
+    def test_a_summary_that_cannot_be_printed_keeps_the_status_of_the_written_report(self):
+        # A job log on a full disk. The report is written before the summary, so its status stands.
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')], playlist=('1', '404'))
+        for unbuffered in ('', '1'):
+            with self.subTest(PYTHONUNBUFFERED=unbuffered), open('/dev/full', 'w') as full:
+                status, out, err = self.run_process(
+                    source,
+                    '--report',
+                    self.report,
+                    '--data-dir',
+                    self.data,
+                    stdout=full,
+                    env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': unbuffered},
+                )
+                self.assertEqual((status, self.saved()['exit_status']), (1, 1))
+                self.assertEqual(
+                    err,
+                    'health_check: The summary could not be printed: No space left on device. The report was written.\n',
+                )
+                self.assert_nothing_kept()
+
     def test_a_private_copy_left_by_a_killed_run_is_removed_by_the_next_run(self):
         stale = self.data / '.temporary' / ('0' * 32)
         (stale / 'analyzers' / 'run' / 'snapshot').mkdir(parents=True)
@@ -751,8 +899,9 @@ class HealthCheckTests(unittest.TestCase):
         self.assertEqual(self.run_check(source)[0], 0)
         self.assert_nothing_kept()
 
-    def stopped_run(self, source, request, again=None):
-        """Start a run, ask it to stop once its private copy exists and, with ``again``, once more during the removal.
+    def stopped_run(self, source, request, again=None, when='removing'):
+        """Start a run, ask it to stop once its private copy exists and, with ``again``, once more at the mark ``when``:
+        during the removal (``removing``) or after the command returned, while the process ends (``ending``).
 
         Returns the exit status, both outputs and the marks the run left.
         """
@@ -768,7 +917,7 @@ class HealthCheckTests(unittest.TestCase):
                 time.sleep(0.01)
 
         process = subprocess.Popen(
-            [sys.executable, '-c', STOPPABLE, marks, '1' if again else '0', source]
+            [sys.executable, '-c', STOPPABLE, marks, when if again else '', source]
             + ['--report', self.report, '--data-dir', self.data],
             cwd=ROOT,
             env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
@@ -781,8 +930,9 @@ class HealthCheckTests(unittest.TestCase):
             self.assertEqual(len(list(self.data.rglob('snapshot/master.db'))), 1)
             process.send_signal(request)
             if again:
-                wait_for('removing')
+                wait_for(when)
                 process.send_signal(again)
+                (marks / 'sent').touch()
             out, err = process.communicate(timeout=30)
         finally:
             if process.poll() is None:
@@ -809,10 +959,23 @@ class HealthCheckTests(unittest.TestCase):
         # GNU timeout, for one, sends its request to the process and to the process group.
         source = library_folder(self.root / 'rekordbox')
         status, out, err, marks = self.stopped_run(source, signal.SIGTERM, again=signal.SIGTERM)
-        self.assertEqual(marks, ['captured', 'removing'])
+        self.assertEqual(marks, ['captured', 'removing', 'sent'])
         self.assertEqual((status, out), (2, ''))
         self.assertEqual(err, 'health_check: The check was stopped before it finished.\n')
         self.assert_nothing_kept()
+
+    @unittest.skipIf(os.name == 'nt', 'Windows ends a process without a request that the process could answer')
+    def test_a_stop_request_repeated_while_the_process_ends_does_not_change_its_status(self):
+        # After a large library the interpreter takes a moment to end: Ctrl+C pressed twice, or a supervisor's repeat.
+        for name in ('SIGTERM', 'SIGHUP', 'SIGINT'):
+            with self.subTest(request=name):
+                source = library_folder(self.root / name)
+                number = getattr(signal, name)
+                status, out, err, marks = self.stopped_run(source, number, again=number, when='ending')
+                self.assertEqual(marks, ['captured', 'ending', 'removing', 'sent'])
+                self.assertEqual((status, out), (2, ''))
+                self.assertEqual(err, 'health_check: The check was stopped before it finished.\n')
+                self.assert_nothing_kept()
 
     def test_stop_requests_are_answered_during_a_run_only_and_an_ignored_request_stays_ignored(self):
         source = write_xml(self.root / 'collection.xml', [xml_track('1')])
