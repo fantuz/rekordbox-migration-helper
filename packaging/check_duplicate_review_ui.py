@@ -64,19 +64,23 @@ def check_xml_only_merge_notice(browser,base,status,output):
     messages=catalogues(Path(__file__).resolve().parents[1]/'static')
     session,pair=review_fixture();session['staged']=3;pair['decision']={'action':'merge','keeper':'synthetic-a'}
     titles=[pair['title'],'Second keeper <img src=x onerror="window.duplicateMetadataExecuted=1">']
-    found={'count':2,'keepers':2,'titles':titles};reads=[];undone=[];errors=[];unexpected_mutations=[];resumed=[]
+    found={'count':2,'keepers':2,'titles':titles};reads=[];undone=[];errors=[];unexpected_mutations=[];resumed=[];holding=[];parked=[]
     saved={'synthetic-workspace-b':['Keeper in workspace B'],'synthetic-workspace-c':[]}
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.setItem('library-workbench.sidebar-size.v1','standard')")
+    def candidates(route):
+        row={key:pair[key] for key in ('id','title','artist','cue_equal')}
+        row.update(category='review',cue_a={'total':2},cue_b={'total':2},decision=pair.get('decision'))
+        route.fulfill(json={'rows':[row],'total':1,'groups':1,'tracks':2,'pair_count':1,'review_groups':1,'potential_reduction':1,'facets':{}})
     def synthetic_api(route):
         request=route.request;path=urlsplit(request.url).path
         if path=='/api/journeys':
             route.fulfill(json={'sources':[], 'selected':'workspace', 'context':{'source':'workspace','tracks':2}, 'plans':[], 'steps':[]});return
         if path=='/api/status':route.fulfill(json={**status,'session':deepcopy(session),'example_available':False});return
         if path=='/api/pairs':
-            row={key:pair[key] for key in ('id','title','artist','cue_equal')}
-            row.update(category='review',cue_a={'total':2},cue_b={'total':2},decision=pair.get('decision'))
-            route.fulfill(json={'rows':[row],'total':1,'groups':1,'tracks':2,'pair_count':1,'review_groups':1,'potential_reduction':1,'facets':{}});return
+            if holding:parked.append(route)
+            else:candidates(route)
+            return
         if path=='/api/pair/synthetic-pair':route.fulfill(json=deepcopy(pair));return
         if path=='/api/statistics':route.fulfill(json=synthetic_statistics(2));return
         if path=='/api/playback/availability':
@@ -106,7 +110,7 @@ def check_xml_only_merge_notice(browser,base,status,output):
         page.goto(base,wait_until='networkidle')
         page.wait_for_selector('#detail-panel #undo-pair',state='attached')
         notice=page.locator('#xml-only-merges')
-        # The count is read when the page is opened, not with every workspace refresh.
+        # The count is read on Prepare export only: when it opens, and with a workspace refresh while it is shown.
         assert notice.is_hidden() and not reads,reads
         page.locator('.nav[data-view="exports"]').click();notice.wait_for(state='visible')
         assert page.locator('#nav-staged').inner_text()=='3'
@@ -146,16 +150,29 @@ def check_xml_only_merge_notice(browser,base,status,output):
         shown='''()=>({workspace:document.querySelector('#paired-export-summary').textContent,
             visible:!document.querySelector('#xml-only-merges').hidden,count:document.querySelector('#xml-only-merges-count').textContent,
             titles:[...document.querySelectorAll('#xml-only-merges-titles bdi')].map(node=>node.textContent)})'''
-        for workspace,keepers in saved.items():
-            before=len(reads);page.locator('#open-sessions').click()
-            page.locator('#sessions-dialog[open] [data-resume="'+workspace+'"]').click()
-            expected={'visible':bool(keepers),'count':'Staged merges with XML-only cues: %d'%len(keepers) if keepers else None,'titles':keepers}
+        def follows(workspace,expected,moment):
             try:
                 page.wait_for_function('([name,expected])=>{const now=('+shown+')();return now.workspace.endsWith(name) && now.visible===expected.visible'
                                        ' && (!expected.visible || now.count===expected.count && now.titles.join("|")===expected.titles.join("|"))}',
                                        arg=[workspace,expected],timeout=10000)
             except PlaywrightTimeoutError:
-                raise AssertionError('The notice did not follow the resumed workspace: '+json.dumps({'expected':expected,'shown':page.evaluate(shown)},ensure_ascii=False)) from None
+                raise AssertionError('The notice did not follow the resumed workspace '+moment+': '+
+                                     json.dumps({'expected':expected,'shown':page.evaluate(shown)},ensure_ascii=False)) from None
+        for workspace,keepers in saved.items():
+            before=len(reads);page.locator('#open-sessions').click()
+            # The refresh of the resumed workspace is held at its candidate list, after the card names that workspace.
+            # Its notice is read first, so nothing on screen offers to unstage the merges of the previous workspace.
+            holding.append('/api/pairs')
+            page.locator('#sessions-dialog[open] [data-resume="'+workspace+'"]').click()
+            deadline=time.monotonic()+10
+            while not parked:
+                assert time.monotonic()<deadline,'The resumed workspace did not read its candidate list'
+                page.wait_for_timeout(20)
+            expected={'visible':bool(keepers),'count':'Staged merges with XML-only cues: %d'%len(keepers) if keepers else None,'titles':keepers}
+            follows(workspace,expected,'while it loads')
+            holding.clear()
+            while parked:candidates(parked.pop(0))
+            follows(workspace,expected,'once it has loaded')
             assert reads[before:]==[len(keepers)],reads
             # The resumed workspace refresh still reads other views; let it finish before the next step or the reload.
             watch.settle()
@@ -171,6 +188,10 @@ def check_xml_only_merge_notice(browser,base,status,output):
                 'one_undo_request':True,'counters_refreshed':True,'hidden_at_zero':True,'follows_resumed_workspace':True,'not_asked_without_native_export':True,
                 'transport':'synthetic browser responses; no source files or real decisions'}
     finally:
+        holding.clear()
+        while parked:
+            try:parked.pop(0).abort()
+            except PlaywrightError:pass
         context.close()
 
 
