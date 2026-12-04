@@ -49,7 +49,11 @@ def audit_assets(snapshot,source,progress,verify=False,max_hash_bytes=256*1024**
         hint=stem_candidate(path) or cache_candidate(path)
         if hint:stem_files[identity]={'path':path,'scope':scope,'bytes':size,'evidence':'RBSC drum-capture filename type; binary format unverified' if documented else 'Filename/folder candidate; purpose unverified','rbsc':documented}
         if inspect and (hint or format_candidate(path)):inspection_records[identity]=(path,scope,record)
-    def exceeded():return directories>=max_directories or files_seen>=max_files or time.monotonic()-started>=max_seconds
+    def exceeded():
+        # Only the time budget is a deadline; the directory and entry budgets stop the inventory without one.
+        nonlocal late
+        if time.monotonic()-started>=max_seconds:late=True;return True
+        return directories>=max_directories or files_seen>=max_files
     def add(scope,location,reference,record,identity):
         if identity in seen_files:return
         seen_files.add(identity)

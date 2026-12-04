@@ -35,7 +35,7 @@ In Library lab, save/select a native snapshot, then provide up to 20 analysis-fo
 
 The audit keeps physical copies separate across roots even when their USBANLZ identifiers match. Overlapping roots do not count the same physical path twice. Matching analysis member names/sizes form candidates; only explicit SHA-256 comparison establishes equality of recognized ANLZ member sets. Verification has a 256 MiB read budget. Different content, skipped members, online-only assets, changed files and incomplete scans are distinguished. No audit deletes data.
 
-Missing means absent from the selected scopes. Unreferenced means no owner in the captured complete reference set, not safe to delete: another library may use the folder. The audit is bounded to 160,000 directories, 300,000 entries and 45 seconds for inventory. Byte verification has its separate explicit budget. Reported sizes are logical file sizes; compression, placeholders, sparse files and filesystem allocation can differ from occupied/freeable disk space.
+Missing means absent from the selected scopes. Unreferenced means no owner in the captured complete reference set, not safe to delete: another library may use the folder. The audit is bounded to 160,000 directories, 300,000 entries and 45 seconds for inventory. When the 45 seconds run out, the summary shows **deadline reached**. Byte verification has its separate explicit budget. Reported sizes are logical file sizes; compression, placeholders, sparse files and filesystem allocation can differ from occupied/freeable disk space.
 
 ## STEMS evidence
 
