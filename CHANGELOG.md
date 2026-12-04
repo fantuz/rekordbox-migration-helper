@@ -4,9 +4,11 @@
 
 ## 1.3.19 — 2026-12-04
 
+- Find missing files from File Health. Check a page of saved references using existing Audio folders mappings and see the expected path, size evidence, check time, and any online-only result.
+- Advanced relocate recognizes files that are already accessible through saved mappings and flags another track's claim on those files for review.
 - Native ZIP exports with many staged merges no longer spend more than a second per merged track in the database step. Each lookup now uses the track's own index.
 - Native ZIP verification passes for rekordbox 7 libraries that store the cue counter as text, and for merges that restore a cue from the serialized cue cache. Expected values now follow each column's declared type and default.
-- Known limit of the native ZIP export: a staged merge that carries a hot cue found only in the collection XML still stops the export. Unstage those merges or export XML only. A generated backup is verified structurally; restoring it in rekordbox remains your own check.
+- Native ZIP export explains which staged merges require XML-only cues before starting the export. Those merges can be kept in an XML-only export. Undoing only the affected merges in one step is not available yet. A generated backup is verified structurally; restoring it in rekordbox remains your own check.
 - A backup ZIP without `contents.xml` is refused for **XML + ZIP** and native ZIP export as soon as you ask, with the reason and what to do. The export previously failed part-way with "There is no item named 'contents.xml' in the archive". XML export is unaffected.
 - When a backup ZIP carries no analysis files, the activity log and the empty Duplicate review list say that no waveform fingerprints were available and point to Source analyzer. The workspace previously showed 0 candidate pairs with no reason.
 - A collection XML analysis and its saved snapshots take about a tenth of the disk space. The analysis stored the same library document twice and each snapshot stored a third copy, all uncompressed: 295 MB for a 100,000-track library, now 25 MB. Existing analyses and snapshots stay readable. Snapshots and XML analyses saved by this version cannot be opened by an earlier version.

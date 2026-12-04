@@ -125,6 +125,35 @@ class IndependentExportTests(ExportFixture):
         self.assertEqual(self.prepare('xml')['validation']['independent_verification']['status'],'passed')
         self.assertEqual((self.backup.read_bytes(),self.xml.read_bytes()),originals)
 
+    def test_xml_only_cue_blocks_native_verification_but_survives_xml_export(self):
+        original_xml = etree.parse(str(self.xml))
+        donor = original_xml.find(".//COLLECTION/TRACK[@TrackID='b']")
+        etree.SubElement(donor, 'POSITION_MARK', Name='XML only', Type='0', Start='3.500', Num='2')
+        original_xml.write(str(self.xml), encoding='utf-8')
+        self.catalog.cues['b'].append({
+            'ID': 'xml:b:2:3.500', 'ContentID': 'b', 'Kind': 3, 'InMsec': 3500,
+            'OutMsec': -1, 'Comment': 'XML only', 'representation': 'xml',
+        })
+        originals = (self.backup.read_bytes(), self.xml.read_bytes())
+        decisions = {'a~b': {'action': 'merge', 'keeper': 'a'}}
+
+        with mock.patch('export_verification.ExportExpectations',
+                        side_effect=AssertionError('native expectations opened the archive')):
+            for kind in ('pair', 'zip'):
+                with self.subTest(kind=kind), self.assertRaisesRegex(
+                    ValueError, r'XML-only cues on 1 staged keeper track \(Song a\).*Choose XML only or undo'
+                ):
+                    self.prepare(kind, decisions=decisions)
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+
+        result = self.prepare('xml', decisions=decisions)
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+        exported = etree.parse(str(Path(result['directory']) / 'edited-collection.xml'))
+        cue = exported.find(".//COLLECTION/TRACK[@TrackID='a']/POSITION_MARK[@Name='XML only']")
+        self.assertIsNotNone(cue)
+        self.assertEqual((cue.get('Num'), cue.get('Start')), ('2', '3.500'))
+        self.assertEqual((self.backup.read_bytes(), self.xml.read_bytes()), originals)
+
     def test_merge_cue_labels_and_repeated_playlist_references_pass(self):
         result=self.prepare(decisions={'a~b':{'action':'merge','keeper':'a'}})
         folder=Path(result['directory']);tree=etree.parse(str(folder/'edited-collection.xml'))

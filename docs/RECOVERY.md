@@ -2,6 +2,24 @@
 
 File health checks the captured paths. **Missing** means a specific file is absent while its parent folder is reachable; **Inaccessible** indicates an access problem. **Unverified** can mean an offline drive, an unsupported path, or insufficient evidence. The **Not playable** filter includes Missing and Inaccessible, not unchecked or uncertain entries. None of these states proves that audio is gone forever.
 
+## Check recorded and mapped paths from File health
+
+Choose the saved snapshot or source capture and scan local files. Filter for
+**Unavailable** or **Unverified**, then choose **Find missing files** to check
+the affected tracks on the current page. Use the **Audio folders** panel to
+preview and save a folder mapping if the library was moved to another disk.
+
+The preview shows the recorded path, the expected path under the saved local
+root, and the path actually observed when available. It compares recorded and
+observed sizes when both are known. An online-only placeholder or an
+unavailable path is shown separately from a reachable local folder with an
+absent file. Use **Refresh file evidence** after mounting a disk or making cloud media
+available. The normal check can reuse recent File health evidence.
+
+This pass checks filesystem metadata. The deeper search below can find files
+whose relative paths or names have changed. Stage the reviewed candidate in
+the matching XML/ZIP workspace.
+
 ## Search beyond the recorded paths
 
 Load the matching XML/ZIP workspace and open **Media inventory**. Enable **Advanced relocate**, enter local music folders, and choose **Scan these folders**. This opt-in search reads audio tags and duration with the bundled reader; it does not upload metadata, download cloud placeholders, move audio, or edit the live Rekordbox library. Saved snapshots in File health remain read-only; load their original matching pair to stage relocation changes.

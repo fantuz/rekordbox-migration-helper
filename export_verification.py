@@ -318,9 +318,31 @@ class ExportExpectations:
         return {'status':'passed','basis':'original inputs and frozen review decisions','expectation_sha256':self.expectation_sha256,'checks':checks}
 
 
+def require_native_merge_cues(catalog, results, kind):
+    """Reject staged cues that lack native seek fields before opening the archive."""
+    if kind not in ('pair', 'zip'):
+        return
+    affected = [keeper for keeper, result in results.items()
+                if any(cue.get('representation') == 'xml' for cue in result['cues'])]
+    if not affected:
+        return
+
+    names = []
+    for keeper in affected[:3]:
+        title = catalog.tracks.get(keeper, {}).get('title')
+        names.append(' '.join(str(title or keeper).split())[:100] or str(keeper))
+    count = len(affected)
+    noun = 'track' if count == 1 else 'tracks'
+    raise ValueError(
+        f'Native backup export cannot write XML-only cues on {count:,} staged keeper {noun} '
+        f'({", ".join(names)}). Choose XML only or undo the affected merges.'
+    )
+
+
 def freeze(catalog,decisions,relocations,kind,folder):
     from engine import decision_map
     from metadata_overrides import plan
     mapping,results=decision_map(catalog,deepcopy(decisions))
+    require_native_merge_cues(catalog, results, kind)
     return ExportExpectations(catalog,deepcopy(mapping),deepcopy(results),deepcopy(plan(catalog,mapping)),deepcopy(relocations),kind,folder)
 
