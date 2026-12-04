@@ -243,7 +243,9 @@ async function refresh() {
     loadPresets(),
     loadWorkspace(),
     loadAnalyzer().then(loadStorageInfo),
-    loadQuickExports()
+    loadQuickExports(),
+    // A saved workspace can be resumed while Prepare export is open.
+    $("#view-exports").hidden?null:loadXmlOnlyMerges()
   ]);
   if (typeof loadLab === 'function') await loadLab();
   if (window.Journeys) await Journeys.load();
