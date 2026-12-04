@@ -73,6 +73,26 @@ class DuplicatePathTests(unittest.TestCase):
         self.assertEqual(root_summary([{'current_path': 'https://example.org/track.wav',
                                         'original_path': 'D:/Music/track.wav'}]), [])
 
+    def test_paths_under_one_recorded_root_share_its_path_object(self):
+        # Grouping hashes the root of every track. A pure path derives its hash from its
+        # text once per object, so one object per root keeps that work off each track.
+        reader = review_path_reader(['E:/Sets'])
+        for first, second, root, stripped in (
+                ('D:/Label/One.wav', 'D:/Other/Deep/Two.wav', 'D:/', 'D:/'),
+                ('D:/Music/Label/One.wav', 'D:/Music/Other/Two.wav', 'D:/', 'D:/Music'),
+                ('C:/Users/Alex/Music/Label/One.wav', 'C:/Users/Alex/Music/Two/Three.wav', 'C:/Users/Alex', 'C:/Users/Alex/Music'),
+                ('/home/alex/Label/One.wav', '/home/alex/Other/Two.wav', '/home/alex', '/home/alex'),
+                ('/Volumes/USB/Music/Label/One.wav', '/Volumes/USB/Music/Two/Three.wav', '/Volumes/USB', '/Volumes/USB/Music'),
+                ('/Contents/Label/One.wav', '/Contents/Other/Two.wav', '/Contents', '/Contents'),
+                ('E:/Sets/Label/One.wav', 'E:/Sets/Other/Two.wav', 'E:/Sets', 'E:/Sets')):
+            with self.subTest(root=root):
+                one, two = reader(first), reader(second)
+                self.assertEqual((one.root.as_posix(), one.stripped_root.as_posix()), (root, stripped))
+                self.assertIs(one.root, two.root)
+                self.assertIs(one.stripped_root, two.stripped_root)
+        self.assertEqual(reader('D:/Label/One.wav').root, reader('d:/LABEL/Two.wav').root)
+        self.assertNotEqual(reader('/Volumes/USB/Label/One.wav').root, reader('/Volumes/usb/Label/One.wav').root)
+
     def test_prefix_validation_rejects_invalid_or_unbounded_inputs(self):
         self.assertEqual(validate_review_roots([]), [])
         self.assertEqual(validate_review_roots(['C:/Music', 'c:/MUSIC/', '/mnt/Keep', '/mnt/keep']),
