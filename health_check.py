@@ -467,6 +467,8 @@ def run(options, settled=lambda: None):
 
 def complain(text):
     """Write one line on standard error, if it can be written: a full disk there must not change the exit status."""
+    if sys.stderr is None:
+        return  # Standard error is closed. print(file=None) would write the line on standard output.
     to_standard_error(lambda: print('health_check: ' + text, file=sys.stderr))
 
 
@@ -482,6 +484,8 @@ def to_standard_error(write):
 
 def discard(stream):
     """Send what ``stream`` still holds to the null device, so that Python does not fail on it again and exit with 120."""
+    if stream is None:
+        return  # A closed standard stream: Python sets it to None and writes nothing to it at the end.
     try:
         null = os.open(os.devnull, os.O_WRONLY)
         try:

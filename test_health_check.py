@@ -1237,6 +1237,15 @@ sys.exit(health_check.main(sys.argv[1:]))
                     self.assertEqual((result.returncode, result.stdout), (2, ''))
                     self.assertFalse(self.report.exists() or self.data.exists())
 
+    def test_a_line_for_a_closed_standard_error_goes_nowhere(self):
+        # With descriptor 2 closed, Python sets sys.stderr to None, and print(file=None) writes on standard output.
+        out = io.StringIO()
+        with patch.object(sys, 'stderr', None), patch.object(sys, 'stdout', out):
+            health_check.complain('The private database copy could not be read.')
+            health_check.to_standard_error(lambda: (_ for _ in ()).throw(OSError('closed')))
+            health_check.discard(None)
+        self.assertEqual(out.getvalue(), '')
+
     def test_a_private_copy_left_by_a_killed_run_is_removed_by_the_next_run(self):
         stale = self.data / '.temporary' / ('0' * 32)
         (stale / 'analyzers' / 'run' / 'snapshot').mkdir(parents=True)
