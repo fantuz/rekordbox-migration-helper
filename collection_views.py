@@ -122,6 +122,9 @@ def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, p
 
 
 REFERENCE_PAGE_SIZE = 100
+# Everything a File references request says except its page, with the value used when it says nothing.
+REFERENCE_ARGUMENTS = (('mode', 'all'), ('group_by', 'none'), ('q', ''), ('key', ''), ('provider', 'all'),
+                       ('hide_metadata_sidecars', False), ('sort', 'title'), ('direction', 'asc'))
 PATH_REVIEW_BASES = ('relative_path', 'usb_export')
 DUPLICATE_BASES = ('path', 'metadata', 'isrc', 'catalog_id', 'filename_id', 'stale_path', *PATH_REVIEW_BASES)
 READ_ONLY_BASES = ('stale_path', *PATH_REVIEW_BASES)
@@ -462,24 +465,27 @@ def register(owner):
     @cached_collection(owner, vary=duplicate_facets_signature)
     def collection_duplicate_facets():
         key, snapshot = source()
-        tracks, sidecars = metadata_sidecars.select(snapshot['tracks'], request.args.get('hide_metadata_sidecars', False))
         roots = duplicate_root_options()
         catalog = catalog_lookup(snapshot)
         counts = {}
         presets = {}
-        for basis in DUPLICATE_BASES:
-            if basis == 'path':
-                counts[basis], presets['missing_artist'] = duplicate_path_facets(snapshot['tracks'], sidecars['enabled'], reviews(key, snapshot))
-            elif basis == 'usb_export':
-                counts[basis] = sum(1 for _ in usb_candidates(tracks))
-                presets[basis] = advisory_preset_counts(counts[basis] + sum(1 for _ in usb_record_links(tracks)))
-            else:
-                cohort = tracks_by_length(tracks, 0, math.inf) if basis == 'stale_path' else tracks
-                counts[basis] = sum(1 for _ in duplicate_entries(cohort, basis, catalog, roots, None))
-                if basis in ('relative_path', 'stale_path'):
-                    # Relative groups already require two distinct roots, and stale groups
-                    # require at least two different saved sizes at one current path.
-                    presets[basis] = advisory_preset_counts(counts[basis])
+        # Every basis groups the whole library once. The groups are counted and dropped, and the cycle
+        # collector would walk them and the kept library many times over while they are built.
+        with shared_library.collector_paused():
+            tracks, sidecars = metadata_sidecars.select(snapshot['tracks'], request.args.get('hide_metadata_sidecars', False))
+            for basis in DUPLICATE_BASES:
+                if basis == 'path':
+                    counts[basis], presets['missing_artist'] = duplicate_path_facets(snapshot['tracks'], sidecars['enabled'], reviews(key, snapshot))
+                elif basis == 'usb_export':
+                    counts[basis] = sum(1 for _ in usb_candidates(tracks))
+                    presets[basis] = advisory_preset_counts(counts[basis] + sum(1 for _ in usb_record_links(tracks)))
+                else:
+                    cohort = tracks_by_length(tracks, 0, math.inf) if basis == 'stale_path' else tracks
+                    counts[basis] = sum(1 for _ in duplicate_entries(cohort, basis, catalog, roots, None))
+                    if basis in ('relative_path', 'stale_path'):
+                        # Relative groups already require two distinct roots, and stale groups
+                        # require at least two different saved sizes at one current path.
+                        presets[basis] = advisory_preset_counts(counts[basis])
         return jsonify(source=key, basis_counts=counts, preset_counts=presets)
 
     @app.get('/api/collection/analysis-inventory')
@@ -766,16 +772,16 @@ def register(owner):
     def reference_signature():
         return ['reference-groups-v3', catalog_signature()]
 
-    def reference_list(key, snapshot):
-        """Classify, sort and group every matching reference for the request's arguments, whatever its page."""
+    def reference_list(key, snapshot, arguments):
+        """Classify, sort and group every matching reference for a request's arguments, whatever its page."""
         from reference_views import group_references, reference_rows
 
-        mode = request.args.get('mode', 'all')
-        grouping = request.args.get('group_by', 'none')
-        raw_query = request.args.get('q', '').strip()
+        mode = arguments['mode']
+        grouping = arguments['group_by']
+        raw_query = arguments['q'].strip()
         prefix, _, value = raw_query.partition(':')
         shortcut = key_notation.parse(value) if prefix.casefold() == 'key' else None
-        selected_key = shortcut or request.args.get('key', '')
+        selected_key = shortcut or arguments['key']
         if selected_key:
             selected_key = key_notation.selected_group(selected_key)
         search_query = '' if shortcut else raw_query
@@ -783,13 +789,15 @@ def register(owner):
         search = track_search(search_query, catalog,
                               ('id', 'title', 'artist', 'current_path', 'original_path', 'analysis_path', 'xml_location'))
 
-        rows, counts, sidecars, cloud, key_counts = reference_rows(
-            snapshot, search, mode, grouping, request.args.get('provider', 'all'),
-            cloud_context(), request.args.get('hide_metadata_sidecars', False), selected_key
-        )
-        sorting = request.args.get('sort', 'title')
-        direction = request.args.get('direction', 'asc')
-        rows = group_references(sort_collection_rows(rows, 'references', sorting, direction), grouping)
+        sorting = arguments['sort']
+        direction = arguments['direction']
+        # A row is built for every matching track and all of them stay, so the cycle collector waits.
+        with shared_library.collector_paused():
+            rows, counts, sidecars, cloud, key_counts = reference_rows(
+                snapshot, search, mode, grouping, arguments['provider'],
+                cloud_context(), arguments['hide_metadata_sidecars'], selected_key
+            )
+            rows = group_references(sort_collection_rows(rows, 'references', sorting, direction), grouping)
         return {'rows': rows,
                 'summary': dict(source=key, sidecars=sidecars, sort=sorting,
                                 direction=direction, mode=mode, group_by=grouping, counts=counts, tracks=len(rows),
@@ -807,13 +815,14 @@ def register(owner):
         # Read the mark before the library: a list is kept only if the mark is the same after it is built.
         kept = mark()
         key, snapshot = source()
+        # A list is built from these values and kept under them, so it can only answer a request that reads the same.
+        arguments = {name: request.args.get(name, default) for name, default in REFERENCE_ARGUMENTS}
         if kept is None:
             # The loaded workspace and unidentified evidence have no mark to hold a list against.
-            listed = reference_list(key, snapshot)
+            listed = reference_list(key, snapshot, arguments)
         else:
-            arguments = sorted(item for item in request.args.items(multi=True) if item[0] != 'offset')
             listed = reference_lists.fetch((str(owner.DATA), key, encoded(arguments)), kept,
-                                           lambda: reference_list(key, snapshot), mark)
+                                           lambda: reference_list(key, snapshot, arguments), mark)
         result = page(listed['rows'], REFERENCE_PAGE_SIZE)
         # Confirmed catalogue IDs are read for the page alone; a change to them is part of the mark.
         catalog = catalog_lookup(snapshot, [row['id'] for row in result['rows']])

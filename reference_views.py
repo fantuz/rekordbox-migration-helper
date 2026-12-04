@@ -107,12 +107,13 @@ def reference_rows(snapshot, matches, mode, grouping, provider, configuration, h
     analysis_captured = snapshot.get('capabilities', {}).get('analysis_references') is True
     matching, sidecars = metadata_sidecars.select((track for track in tracks if matches(track)), hide_sidecars)
     locations, selected_locations, rows = [], [], []
+    locate = cloud_analysis.classifier(configuration)
     counts = dict.fromkeys(MODES, 0)
     key_counts = Counter()
     for track in matching:
         musical_key = key_notation.group(track.get('tonality'))
         matches_key = not selected_key or musical_key == selected_key
-        location = cloud_analysis.classify(track, configuration)
+        location = locate(track)
         if matches_key:
             locations.append(location)
         if not cloud_analysis.matches(location, provider):

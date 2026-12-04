@@ -1,6 +1,7 @@
 """Views read one shared, frozen copy of a saved library; nothing they do can change it."""
 
 from contextlib import contextmanager
+import gc
 import json
 from pathlib import Path
 import tempfile
@@ -12,6 +13,7 @@ import app as application
 import collection_sources
 from collection_sources import resolve, shared
 import collection_views
+import insights_routes
 from metadata_export import track
 from onetagger_catalog_ids import save_catalog_ids
 import reference_views
@@ -666,6 +668,20 @@ class SharedViewTests(unittest.TestCase):
         found = self.read('/api/collection/references', {'source': self.source, 'q': '777001'}).json
         self.assertEqual([row['id'] for row in found['rows']], ['9'])
 
+    def test_a_repeated_argument_is_answered_from_the_list_of_the_value_that_is_read(self):
+        # The first value of a repeated argument is the one read, whatever the order of the others.
+        url = '/api/collection/references?source=' + self.source
+        with counted(reference_views, 'reference_rows') as classified:
+            first = self.client.get(url + '&mode=changed&mode=all&offset=0').json
+            second = self.client.get(url + '&mode=all&mode=changed&offset=1').json
+            self.assertEqual((first['mode'], first['total'], first['offset']), ('changed', 12, 0))
+            self.assertEqual((second['mode'], second['total'], second['offset']), ('all', 16, 1))
+            self.assertEqual(len(classified), 2)
+            # A default that is spelled out, or an argument that is not read, asks for the same list.
+            spelled = self.client.get(url + '&mode=all&group_by=none&sort=title&direction=asc&unread=1&offset=2').json
+            self.assertEqual((spelled['total'], spelled['offset'], spelled['rows']), (16, 2, second['rows'][1:]))
+            self.assertEqual(len(classified), 2)
+
     def test_a_library_that_cannot_be_identified_is_classified_for_each_page(self):
         # A row without a digest has no mark, so nothing derived from it is kept.
         with self.store.connection() as db:
@@ -679,6 +695,39 @@ class SharedViewTests(unittest.TestCase):
         self.assertEqual((first.status_code, second.status_code), (200, 200))
         self.assertEqual((len(first.json['rows']), len(second.json['rows']), second.json['total']), (5, 1, 16))
         self.assertEqual(len(classified), 2)
+
+    def test_first_views_are_built_while_the_cycle_collector_is_paused(self):
+        # A first view allocates rows for the whole library; the collector would walk them and the kept
+        # library again and again. It is restored when the view is built, also when the request is refused.
+        seen = {}
+
+        def watched(owner, name, label):
+            original = getattr(owner, name)
+
+            def watching(*args, **kwargs):
+                seen.setdefault(label, []).append(gc.isenabled())
+                return original(*args, **kwargs)
+
+            return patch.object(owner, name, watching)
+
+        self.addCleanup(gc.enable)
+        with (
+            watched(insights_routes, 'InsightIndex', 'DJ insights index'),
+            watched(reference_views, 'reference_rows', 'File references list'),
+            watched(collection_views, 'usb_candidates', 'duplicate facets'),
+        ):
+            for url, query, status in (
+                ('/api/insights/options', {'snapshot': self.identity}, 200),
+                ('/api/collection/references', {'source': self.source}, 200),
+                ('/api/collection/references', {'source': self.source, 'mode': 'unsupported'}, 400),
+                ('/api/collection/duplicate-facets', {'source': self.source}, 200),
+            ):
+                response = self.client.get(url, query_string=query)
+                self.assertEqual(response.status_code, status, url)
+                self.assertTrue(gc.isenabled(), url)
+        self.assertEqual(
+            seen, {'DJ insights index': [False], 'File references list': [False, False], 'duplicate facets': [False]}
+        )
 
     def test_the_first_reader_decodes_and_later_views_reuse_that_library(self):
         with counted(Store, 'snapshot') as decodes:

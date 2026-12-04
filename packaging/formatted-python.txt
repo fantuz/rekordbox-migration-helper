@@ -6,3 +6,5 @@ test_stored_json.py
 shared_library.py
 test_shared_library.py
 test_shared_views.py
+test_cloud_classifier.py
+test_track_identity.py

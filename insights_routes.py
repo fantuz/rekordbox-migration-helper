@@ -15,6 +15,7 @@ from result_order import scan_statuses
 from dj_insights import InsightIndex,ranking,bubbles,tonalities
 from workbench_store import Store
 import cloud_analysis
+import shared_library
 
 
 def register(owner):
@@ -31,7 +32,9 @@ def register(owner):
         key=(str(owner.DATA.resolve()),identity,r[0],cloud_analysis.signature(cloud))
         with guard:
             # The index is a projection built by reading; the library itself stays shared.
-            if key not in cache:cache[key]=InsightIndex(shared(owner,'snapshot:'+identity),cloud)
+            # Its rows all stay alive, so the cycle collector waits until they are built.
+            if key not in cache:
+                with shared_library.collector_paused():cache[key]=InsightIndex(shared(owner,'snapshot:'+identity),cloud)
             cache.move_to_end(key)
             while len(cache)>2:cache.popitem(last=False)
             return cache[key]
