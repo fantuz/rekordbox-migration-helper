@@ -79,22 +79,23 @@ def check_xml_only_merge_notice(browser,base,status,output):
         row={key:pair[key] for key in ('id','title','artist','cue_equal')}
         row.update(category='review',cue_a={'total':2},cue_b={'total':2},decision=pair.get('decision'))
         route.fulfill(json={'rows':[row],'total':1,'groups':1,'tracks':2,'pair_count':1,'review_groups':1,'potential_reduction':1,'facets':{}})
+    def counted(route):
+        reads.append(found['count']);route.fulfill(json=deepcopy(found))
+    answers={'/api/pairs':candidates,'/api/merges/xml-only-cues':counted}
     def synthetic_api(route):
         request=route.request;path=urlsplit(request.url).path
         if path=='/api/journeys':
             route.fulfill(json={'sources':[], 'selected':'workspace', 'context':{'source':'workspace','tracks':2}, 'plans':[], 'steps':[]});return
         if path=='/api/status':route.fulfill(json={**status,'session':deepcopy(session),'example_available':False});return
-        if path=='/api/pairs':
-            if holding:parked.append(route)
-            else:candidates(route)
+        if path in answers:
+            assert request.method=='GET'
+            if path in holding:parked.append(route)
+            else:answers[path](route)
             return
         if path=='/api/pair/synthetic-pair':route.fulfill(json=deepcopy(pair));return
         if path=='/api/statistics':route.fulfill(json=synthetic_statistics(2));return
         if path=='/api/playback/availability':
             route.fulfill(json={'tracks':{tid:False for tid in request.post_data_json['track_ids']}});return
-        if path=='/api/merges/xml-only-cues':
-            assert request.method=='GET'
-            reads.append(found['count']);route.fulfill(json=deepcopy(found));return
         if path=='/api/merges/undo':
             assert request.method=='POST'
             undone.append(request.post_data_json);count=found['count']
@@ -165,22 +166,38 @@ def check_xml_only_merge_notice(browser,base,status,output):
             except PlaywrightTimeoutError:
                 raise AssertionError('The notice did not follow the resumed workspace '+moment+': '+
                                      json.dumps({'expected':expected,'shown':page.evaluate(shown)},ensure_ascii=False)) from None
+        def held(path):
+            deadline=time.monotonic()+10
+            while not any(urlsplit(route.request.url).path==path for route in parked):
+                assert time.monotonic()<deadline,'The resumed workspace did not ask for %s while %s was held'%(
+                    path,', '.join(other for other in holding if other!=path) or 'nothing else')
+                page.wait_for_timeout(20)
+        def release(path):
+            holding.remove(path)
+            for route in [route for route in parked if urlsplit(route.request.url).path==path]:
+                parked.remove(route);answers[path](route)
+        previous=[]
         for workspace,keepers in saved.items():
             before=len(reads);page.locator('#open-sessions').click()
-            # The refresh of the resumed workspace is held at its candidate list, after the card names that workspace.
-            # Its notice is read first, so nothing on screen offers to unstage the merges of the previous workspace.
-            holding.append('/api/pairs')
+            # The refresh of the resumed workspace is held at its count of merges and at its candidate list. The
+            # card names that workspace by then, and two things keep the notice of the previous workspace from
+            # offering to unstage merges that are no longer loaded: the notice is hidden as soon as the other
+            # workspace is loaded, and the new count is read before the other views.
+            holding.extend(['/api/merges/xml-only-cues','/api/pairs'])
             page.locator('#sessions-dialog[open] [data-resume="'+workspace+'"]').click()
-            deadline=time.monotonic()+10
-            while not parked:
-                assert time.monotonic()<deadline,'The resumed workspace did not read its candidate list'
-                page.wait_for_timeout(20)
+            held('/api/merges/xml-only-cues')
+            now=page.evaluate(shown)
+            assert now['workspace'].endswith(workspace) and not now['visible'] and not page.locator('#xml-only-merges-undo').is_visible(),\
+                'While the count of the resumed workspace is read, the notice still shows: '+json.dumps(
+                    {'workspace':workspace,'previous_keepers':previous,'shown':now},ensure_ascii=False)
+            release('/api/merges/xml-only-cues')
+            held('/api/pairs')
             expected={'visible':bool(keepers),'count':'Staged merges with XML-only cues: %d'%len(keepers) if keepers else None,'titles':keepers}
             follows(workspace,expected,'while it loads')
-            holding.clear()
-            while parked:candidates(parked.pop(0))
+            release('/api/pairs')
             follows(workspace,expected,'once it has loaded')
             assert reads[before:]==[len(keepers)],reads
+            previous=keepers
             # The resumed workspace refresh still reads other views; let it finish before the next step or the reload.
             watch.settle()
         assert resumed==list(saved),resumed
