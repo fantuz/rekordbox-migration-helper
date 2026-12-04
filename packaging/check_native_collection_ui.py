@@ -209,7 +209,9 @@ def check_quality_upgrades_ui(browser, base, store, output):
     from localization import catalogues
 
     hostile = '</script><img src=x onerror="window.upgradeExecuted=1">'
-    tracks = [{'id': f'upgrade-{index:02}', 'title': f'Upgrade {index:02}', 'artist': 'Synthetic', 'format': 'MP3',
+    # Titles and artists of ordinary length: a squeezed Track column would break them every few characters.
+    mix, artist = ' (Extended Synthetic Club Mix)', 'Synthetic Artist feat. Invented Singer'
+    tracks = [{'id': f'upgrade-{index:02}', 'title': f'Upgrade {index:02}' + mix, 'artist': artist, 'format': 'MP3',
                'bitrate': 128, 'play_count': 200 - index, 'rating': index % 6, 'playlists': ['Synthetic set'],
                'current_path': f'/Synthetic/upgrade-{index:02}.mp3'} for index in range(55)]
     tracks[0].update(title=hostile, artist='=1+1', playlists=['Synthetic set', 'Second set'])
@@ -247,8 +249,16 @@ def check_quality_upgrades_ui(browser, base, store, output):
         page.goto(base, wait_until='networkidle')
         select_collection(page, '#journey-context-source', source)
         page.wait_for_function('source=>Journeys.context()?.source===source', arg=source)
-        with page.expect_response(lambda response: listing(response, source=source, max_bitrate='256', min_plays='10')):
-            page.locator('.nav[data-view=statistics]').click()
+        # Both requests decode the whole collection, so the list is requested once the statistics have arrived.
+        order = []
+        watched = {'/api/collection/statistics': 'statistics', '/api/collection/quality-upgrades': 'upgrades'}
+        page.on('request', lambda r: order.append(('request', watched.get(urlsplit(r.url).path))))
+        page.on('response', lambda r: order.append(('response', watched.get(urlsplit(r.url).path))))
+        with page.expect_response(lambda response: urlsplit(response.url).path == '/api/collection/statistics'):
+            with page.expect_response(lambda response: listing(response, source=source, max_bitrate='256', min_plays='10')):
+                page.locator('.nav[data-view=statistics]').click()
+        order = [event for event in order if event[1]]
+        assert order.index(('response', 'statistics')) < order.index(('request', 'upgrades')), order
         section = page.locator('#stats-upgrades')
         expect(section).to_be_visible()
         expect(section.locator('h3')).to_have_text('Quality upgrade candidates')
@@ -266,6 +276,54 @@ def check_quality_upgrades_ui(browser, base, store, output):
             'Tracks considered: 59 · lossless, skipped: 1 · no recorded bitrate, not judged: 1')
         pages = section.locator('.native-page-range')
         expect(pages).to_have_text('1–50 of 55 results')
+
+        # The section stays compact at every width. It follows the charts instead of pushing them down, its
+        # fifty rows scroll inside a bounded table, and the Track column keeps a readable width while the
+        # other columns are reached by scrolling the table sideways, not the page.
+        region = section.locator('.native-table')
+        measure = '''() => {
+          const section = document.querySelector('#stats-upgrades'), charts = document.querySelector('.statistics-chart-grid');
+          const region = section.querySelector('.native-table'), heading = section.querySelector('thead th');
+          const rows = [...section.querySelectorAll('tbody tr')].map(row => row.getBoundingClientRect().height);
+          return {follows: Boolean(charts.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING),
+            section: section.getBoundingClientRect().height, region: region.getBoundingClientRect().height,
+            scrolls: region.scrollHeight > region.clientHeight + 1, sideways: region.scrollWidth > region.clientWidth + 1,
+            stop: region.getAttribute('tabindex') === '0', track: heading.getBoundingClientRect().width,
+            row: Math.max(...rows), page: document.documentElement.scrollWidth, width: innerWidth, height: innerHeight};
+        }'''
+        for width, height in ((1440, 1000), (768, 1024), (390, 844)):
+            page.set_viewport_size({'width': width, 'height': height})
+            page.wait_for_function('width=>innerWidth===width', arg=width)
+            layout = page.evaluate(measure)
+            assert layout['follows'], layout
+            assert layout['scrolls'] and layout['region'] <= .62 * height, layout
+            assert layout['section'] <= 1.5 * height, layout
+            assert layout['track'] >= 200 and layout['row'] <= 100, layout
+            assert layout['page'] <= layout['width'] + 1, layout
+            assert layout['sideways'] == (width < 1440), layout
+            # A table that scrolls is in the tab order and carries the section's name; the keyboard scrolls it.
+            page.wait_for_function('document.querySelector("#stats-upgrades .native-table").tabIndex===0')
+            assert region.get_attribute('aria-labelledby') == 'stats-upgrades-title', width
+            region.focus()
+            page.keyboard.press('End')
+            page.wait_for_function('document.querySelector("#stats-upgrades .native-table").scrollTop>0')
+            # The column headings stay in view above the scrolled rows.
+            assert region.evaluate('''node => Math.abs(node.querySelector("thead th").getBoundingClientRect().top
+                - node.getBoundingClientRect().top) <= 2'''), width
+            page.keyboard.press('Home')
+            page.wait_for_function('document.querySelector("#stats-upgrades .native-table").scrollTop===0')
+        section.scroll_into_view_if_needed()
+        section.screenshot(path=str(output / 'quality-upgrade-candidates-390.png'))
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        page.wait_for_function('innerWidth===1440')
+        # Updating the counters above requests the list again. An unchanged page is left as it is, so the
+        # table keeps its scroll position.
+        region.evaluate('node=>{node.scrollTop=120;node.dataset.kept="1";}')
+        with page.expect_response(lambda response: listing(response, source=source, offset='0')):
+            page.locator('#stats-apply').click()
+        page.wait_for_function('!document.querySelector("#stats-upgrade-results").hasAttribute("aria-busy")')
+        assert region.evaluate('node=>node.dataset.kept==="1"&&node.scrollTop===120')
+        region.evaluate('node=>{node.scrollTop=0;}')
         previous = section.get_by_role('button', name='Previous', exact=True)
         following = section.get_by_role('button', name='Next', exact=True)
         expect(previous).to_be_disabled()
@@ -273,7 +331,9 @@ def check_quality_upgrades_ui(browser, base, store, output):
             following.click()
         expect(pages).to_have_text('51–55 of 55 results')
         expect(rows).to_have_count(5)
-        expect(rows.last.locator('td').first).to_have_text('Upgrade 54Synthetic')
+        expect(rows.last.locator('td').first).to_have_text('Upgrade 54' + mix + artist)
+        # Five rows fit: the table no longer scrolls, so it leaves the tab order.
+        page.wait_for_function('!document.querySelector("#stats-upgrades .native-table").hasAttribute("tabindex")')
         expect(following).to_be_disabled()
         # The replaced page keeps keyboard focus inside the pager.
         assert page.evaluate('document.activeElement?.closest("#stats-upgrades .native-pagination")!==null')
@@ -289,6 +349,7 @@ def check_quality_upgrades_ui(browser, base, store, output):
             section.get_by_role('button', name='Apply', exact=True).click()
         expect(rows).to_have_count(1)
         expect(rows.first.locator('td')).to_have_text(['Rarely played' + 'Synthetic', 'Unknown', '96 kbps', '2', 'Unknown', 'Unknown'])
+        assert region.get_attribute('tabindex') is None
         download = section.get_by_role('link', name='Download tracks CSV ↓', exact=True)
         link = urlsplit(download.get_attribute('href'))
         assert link.path == '/api/collection/quality-upgrades.csv'
@@ -338,7 +399,7 @@ def check_quality_upgrades_ui(browser, base, store, output):
         with page.expect_response(lambda response: listing(response, source=other, offset='0')):
             select_collection(page, '#journey-context-source', other)
         expect(rows).to_have_count(1)
-        expect(rows.first.locator('td').first).to_have_text('Only candidate' + 'Synthetic')
+        expect(rows.first.locator('td').first).to_have_text('Only candidate' + artist)
         expect(counts).to_have_text('Tracks considered: 1 · lossless, skipped: 0 · no recorded bitrate, not judged: 0')
         expect(pages).to_have_text('1–1 of 1 results')
         assert not errors, errors

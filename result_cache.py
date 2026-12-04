@@ -108,6 +108,6 @@ def clear(owner,providers=False):
         if providers:db.execute('DELETE FROM mb_cache')
     # Shared decoded libraries are valid by their own marks; clearing frees their memory too.
     shared_library.clear()
-    for name in ('clear_insight_cache','clear_chart_cache','clear_cloud_source_cache'):
+    for name in ('clear_insight_cache','clear_chart_cache','clear_cloud_source_cache','clear_quality_upgrade_cache'):
         callback=getattr(owner,name,None)
         if callback:callback()

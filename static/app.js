@@ -701,9 +701,13 @@ async function renderStatistics(reveal) {
   const workspaceId=session?.id;
   if(native)params.set('source',selectedSource);
   $('#stats-cohort').disabled=!!native;
-  // The upgrade list covers the whole selected capture or snapshot, whatever the length range above.
-  void window.QualityUpgrades.show(native?selectedSource:'');
-  const data=await api((native?'/api/collection/statistics?':'/api/statistics?')+params);
+  if(!native)window.QualityUpgrades.show('');
+  const pending=api((native?'/api/collection/statistics?':'/api/statistics?')+params);
+  // The upgrade list covers the whole selected capture or snapshot, whatever the length range above. It reads
+  // the same collection as the statistics, so it is requested once that request has settled, not beside it.
+  const upgrades=()=>{if(native&&revision===statsRevision&&selectedSource===window.NativeCollection?.source())void window.QualityUpgrades.show(selectedSource);};
+  pending.then(upgrades,upgrades);
+  const data=await pending;
   if(revision!==statsRevision || selectedSource!==window.NativeCollection?.source() || !native&&workspaceId!==session?.id)return;
   CloudAnalysis.statisticsPaint(data);
   window.CollectionStorage.render(data.storage, native ? selectedSource : '', {

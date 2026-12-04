@@ -5,16 +5,18 @@ is read: the format, bitrate, play count, rating and playlists come from the
 selected capture or snapshot, and recorded paths are never returned.
 """
 
+from collections import OrderedDict
 import csv
 from io import StringIO
 import re
+from threading import RLock
 
 from flask import jsonify, request
 
 from collection_sources import resolve
 from insights_routes import spreadsheet_cell
 from metadata_export import number
-from result_cache import cached_collection, signature
+from result_cache import signature
 from storage_sizes import byte_count
 
 SOURCE = re.compile(r'(?:capture|snapshot):[a-f0-9]{32}')
@@ -24,8 +26,12 @@ BITRATE_BOUNDS = (1, 2000)
 PLAYS_BOUNDS = (0, 1_000_000)
 RATING_BOUNDS = (1, 5)
 PAGE_SIZE = 50
-# M4A and MP4 can hold AAC or Apple Lossless, so those tracks are judged by their recorded bitrate.
+# Ranked lists held in memory, newest last. Pages and the CSV of one list are cut from the same ranking.
+RANKINGS_KEPT = 2
 LOSSLESS_FORMATS = frozenset({'AIF', 'AIFC', 'AIFF', 'ALAC', 'APPLE LOSSLESS', 'FLAC', 'WAV', 'WAVE'})
+# M4A and MP4 can hold AAC or Apple Lossless. AAC is not stored above this rate, so a higher one is lossless.
+LOSSLESS_CONTAINERS = frozenset({'M4A', 'MP4'})
+AAC_CEILING = 512
 CSV_COLUMNS = (
     ('id', 'id'),
     ('title', 'title'),
@@ -59,6 +65,8 @@ def upgrade_candidates(tracks, max_bitrate=DEFAULT_MAX_BITRATE, min_plays=DEFAUL
     whatever its play count. Candidates are ranked by plays, then rating, then
     the number of playlists. An unknown bitrate is counted and never read as a
     low one; unknown plays and ratings do not qualify a track and rank last.
+    An M4A or MP4 record above ``AAC_CEILING`` kbps is counted as lossless,
+    whatever the limit; at or below it the record is judged by its bitrate.
     """
     candidates = []
     lossless = unknown_bitrate = 0
@@ -71,6 +79,9 @@ def upgrade_candidates(tracks, max_bitrate=DEFAULT_MAX_BITRATE, min_plays=DEFAUL
         if not bitrate:
             # A saved zero is a missing value, not a measurement.
             unknown_bitrate += 1
+            continue
+        if audio_format in LOSSLESS_CONTAINERS and bitrate > AAC_CEILING:
+            lossless += 1
             continue
         if bitrate > max_bitrate:
             continue
@@ -146,22 +157,49 @@ def candidates_csv(rows):
 
 def register(owner):
     app = owner.app
+    rankings = OrderedDict()
+    guard = RLock()
+
+    def clear_cache():
+        with guard:
+            rankings.clear()
+
+    owner.clear_quality_upgrade_cache = clear_cache
 
     def selection():
-        """Validate the request before the collection is read, then rank the whole collection."""
+        """Validate the request before the collection is read, then rank the whole collection once.
+
+        Every page and the CSV of one list are cut from the same ranking, so paging does not decode the
+        collection again. The ranking is kept in memory under the state of the saved collection and the
+        limits; pages are not written to the shared collection result cache, where a long list would push
+        out other results.
+        """
         thresholds = checked_thresholds(request.args)
         source = request.args.get('source', '')
-        if not SOURCE.fullmatch(source) or signature(owner, source) is None:
+        stamp = signature(owner, source) if SOURCE.fullmatch(source) else None
+        if stamp is None:
             raise ValueError('Choose a saved collection snapshot')
-        return source, thresholds, upgrade_candidates(resolve(owner, source)['tracks'], **thresholds)
+        key = (str(owner.DATA.resolve()), source, repr(stamp), *thresholds.values())
+        with guard:
+            result = rankings.get(key)
+            held = result is not None
+            if held:
+                rankings.move_to_end(key)
+            else:
+                result = upgrade_candidates(resolve(owner, source)['tracks'], **thresholds)
+                # A collection replaced while it was read is not kept; the next request ranks it again.
+                if signature(owner, source) == stamp:
+                    rankings[key] = result
+                    while len(rankings) > RANKINGS_KEPT:
+                        rankings.popitem(last=False)
+        return source, thresholds, result, held
 
     @app.get('/api/collection/quality-upgrades')
-    @cached_collection(owner, vary=lambda: 'quality-upgrades-v1')
     def quality_upgrades():
         offset = checked_offset(request.args.get('offset'))
-        source, thresholds, result = selection()
+        source, thresholds, result, held = selection()
         rows = result['candidates']
-        return jsonify(
+        response = jsonify(
             source=source,
             rows=rows[offset : offset + PAGE_SIZE],
             total=len(rows),
@@ -170,9 +208,11 @@ def register(owner):
             counts=result['counts'],
             **thresholds,
         )
+        response.headers['X-Workbench-Cache'] = 'hit' if held else 'miss'
+        return response
 
     @app.get('/api/collection/quality-upgrades.csv')
     def quality_upgrades_csv():
-        _, _, result = selection()
+        _, _, result, _ = selection()
         headers = {'Content-Disposition': 'attachment; filename="quality-upgrades.csv"'}
         return app.response_class(candidates_csv(result['candidates']), mimetype='text/csv', headers=headers)

@@ -11,7 +11,10 @@ from unittest.mock import patch
 import app as application
 from analyzer import analyze_folder
 from insights_routes import spreadsheet_cell
+import quality_upgrades
 from quality_upgrades import checked_offset, checked_thresholds, upgrade_candidates
+import result_cache
+import stored_json
 from test_discovery_history import native_fixture
 from test_support import workspace_client
 from workbench_store import Store
@@ -71,15 +74,36 @@ class CandidateTests(unittest.TestCase):
         tracks = [
             song('flac', format='FLAC', bitrate=None),
             song('wav', format='wav', bitrate=1411),
+            song('wave', format='WAVE', bitrate=96),
             song('aiff', format='AIFF', bitrate=128),
             song('aif', format=' aif '),
+            song('aifc', format='aifc'),
             song('alac', format='ALAC'),
+            song('apple-lossless', format='Apple Lossless'),
             song('lossy-container', format='M4A', bitrate=256),
-            song('lossless-container', format='M4A', bitrate=900),
         ]
-        result = upgrade_candidates(tracks)
-        self.assertEqual(ids(result), ['lossy-container'])
-        self.assertEqual(result['counts'], {'considered': 7, 'lossless': 5, 'unknown_bitrate': 0})
+        for limits in ({}, {'max_bitrate': 2000, 'min_plays': 0}):
+            with self.subTest(limits=limits):
+                result = upgrade_candidates(tracks, **limits)
+                self.assertEqual(ids(result), ['lossy-container'])
+                self.assertEqual(result['counts'], {'considered': 9, 'lossless': 8, 'unknown_bitrate': 0})
+
+    def test_an_mp4_container_above_the_aac_range_is_counted_as_lossless(self):
+        # M4A and MP4 hold AAC or Apple Lossless. AAC is not stored above 512 kbps, so a higher rate is lossless.
+        tracks = [
+            song('aac', format='M4A', bitrate=256, play_count=40),
+            song('aac-ceiling', format='m4a', bitrate=512, play_count=30),
+            song('apple-lossless', format='M4A', bitrate=870, play_count=500),
+            song('apple-lossless-mp4', format=' mp4 ', bitrate=513, play_count=400),
+            song('other-format', format='OGG', bitrate=600, play_count=20),
+        ]
+        raised = upgrade_candidates(tracks, max_bitrate=2000, min_plays=0)
+        self.assertEqual(ids(raised), ['aac', 'aac-ceiling', 'other-format'])
+        self.assertEqual(raised['counts'], {'considered': 5, 'lossless': 2, 'unknown_bitrate': 0})
+        # The count does not depend on the limit in force.
+        default = upgrade_candidates(tracks)
+        self.assertEqual(ids(default), ['aac'])
+        self.assertEqual(default['counts'], raised['counts'])
 
     def test_unknown_bitrate_is_counted_and_never_listed_as_low_quality(self):
         tracks = [
@@ -294,6 +318,16 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json['counts'], {'considered': 2, 'lossless': 0, 'unknown_bitrate': 2})
         self.assertEqual(response.json['rows'], [])
+        self.assertEqual(self.get('capture:' + identity).headers['X-Workbench-Cache'], 'hit')
+        # A replaced capture document is a different collection: it is read and ranked again.
+        document = stored_json.find(self.data / 'analyzers' / identity, 'comparison.json', 'metadata.json')
+        value = stored_json.load(document)
+        value['tracks'][0].update(bitrate=128, play_count=50)
+        stored_json.save(document.parent, 'comparison.json', value)
+        changed = self.get('capture:' + identity)
+        self.assertEqual(changed.headers['X-Workbench-Cache'], 'miss')
+        self.assertEqual([row['id'] for row in changed.json['rows']], [value['tracks'][0]['id']])
+        self.assertEqual(changed.json['counts'], {'considered': 2, 'lossless': 0, 'unknown_bitrate': 1})
 
     def test_only_a_saved_capture_or_snapshot_is_accepted_as_source(self):
         known = self.save([song('a')])
@@ -320,6 +354,45 @@ class RouteTests(unittest.TestCase):
                 response = self.get(source, offset=offset)
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json['error'], 'Enter a whole, non-negative result offset')
+
+    def test_pages_and_the_csv_share_one_ranking_and_stay_out_of_the_result_cache(self):
+        source = self.save([song(f'{index:03}', play_count=500 - index) for index in range(120)])
+        with patch('quality_upgrades.resolve', wraps=quality_upgrades.resolve) as resolve:
+            pages = [self.get(source, offset=offset) for offset in (0, 50, 100, 0)]
+            exported = self.get(source, '.csv')
+            self.assertEqual(resolve.call_count, 1)
+            self.assertEqual([page.headers['X-Workbench-Cache'] for page in pages], ['miss', 'hit', 'hit', 'hit'])
+            self.assertEqual([len(page.json['rows']) for page in pages], [50, 50, 20, 50])
+            self.assertEqual(pages[3].json, pages[0].json)
+            self.assertEqual(len(exported.data.decode('utf-8-sig').splitlines()), 121)
+            # Other limits are another list of the same collection.
+            narrowed = self.get(source, min_plays='450')
+            self.assertEqual((narrowed.headers['X-Workbench-Cache'], narrowed.json['total']), ('miss', 51))
+            self.assertEqual(resolve.call_count, 2)
+            self.assertEqual(self.get(source, min_plays='450', offset='50').json['rows'][0]['id'], '050')
+            self.assertEqual(resolve.call_count, 2)
+        # Paging far through a long list must not push other results out of the shared collection cache.
+        with result_cache.connection(application) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM result_cache').fetchone()[0], 0)
+
+    def test_only_the_latest_rankings_are_kept_and_clearing_the_caches_drops_them(self):
+        source = self.save([song('a'), song('b', play_count=3)])
+        kept = quality_upgrades.RANKINGS_KEPT
+        limits = [str(value) for value in range(1, kept + 2)]
+        with patch('quality_upgrades.resolve', wraps=quality_upgrades.resolve) as resolve:
+            for value in limits:
+                self.assertEqual(self.get(source, min_plays=value).headers['X-Workbench-Cache'], 'miss')
+            self.assertEqual(resolve.call_count, kept + 1)
+            # The latest lists are still held; the oldest one was dropped and is ranked again.
+            for value in limits[1:]:
+                self.assertEqual(self.get(source, min_plays=value).headers['X-Workbench-Cache'], 'hit')
+            self.assertEqual(self.get(source, min_plays=limits[0]).headers['X-Workbench-Cache'], 'miss')
+            self.assertEqual(self.get(source, min_plays=limits[0]).headers['X-Workbench-Cache'], 'hit')
+            cleared = self.client.post(
+                '/api/investigations/cache/clear', json={}, headers={'X-Workbench-Token': application.TOKEN}
+            )
+            self.assertEqual(cleared.status_code, 200)
+            self.assertEqual(self.get(source, min_plays=limits[0]).headers['X-Workbench-Cache'], 'miss')
 
     def test_bad_thresholds_are_refused_before_the_collection_is_read(self):
         source = self.save([song('a')])

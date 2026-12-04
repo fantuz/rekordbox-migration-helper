@@ -15,6 +15,16 @@ window.QualityUpgrades = (() => {
       counted(track.rating) + '</td><td>' + counted(track.playlists) + '</td></tr>';
   }
 
+  /* The table has a bounded height and a floor for its Track column, so it can scroll both ways.
+     A table that scrolls takes a place in the tab order and the arrow keys scroll it; one that fits does not. */
+  function scrollStop() {
+    const region = results()?.querySelector('.native-table');
+    if (!region) return;
+    if (region.scrollHeight > region.clientHeight + 1 || region.scrollWidth > region.clientWidth + 1) region.tabIndex = 0;
+    else region.removeAttribute('tabindex');
+  }
+  new ResizeObserver(scrollStop).observe(document.getElementById('stats-upgrades'));
+
   function pager(result) {
     const first = result.rows.length ? result.offset + 1 : 0;
     const button = (direction, key, enabled) => '<button type="button" class="button secondary small" data-upgrade-page="' +
@@ -40,7 +50,8 @@ window.QualityUpgrades = (() => {
     // The download repeats the limits of the list on screen and returns every candidate, not one page.
     const download = new URLSearchParams({source: result.source, max_bitrate: result.max_bitrate, min_plays: result.min_plays});
     // The order is the server's ranking of the whole list, so the page offers no sorting of its visible rows.
-    host.innerHTML = counts + '<div class="native-table"><table data-sort-scope="server"><thead><tr>' +
+    host.innerHTML = counts + '<div class="native-table" role="group" aria-labelledby="stats-upgrades-title">' +
+      '<table data-sort-scope="server"><thead><tr>' +
       columns.map(key => '<th scope="col">' + label(key) + '</th>').join('') + '</tr></thead><tbody>' +
       result.rows.map(row).join('') + '</tbody></table></div>' + pager(result) +
       '<a class="button secondary small" data-upgrade-csv href="/api/collection/quality-upgrades.csv?' + esc(download) +
@@ -52,6 +63,7 @@ window.QualityUpgrades = (() => {
         return load(direction);
       });
     }
+    scrollStop();
     if (focus && document.activeElement === document.body) {
       (host.querySelector('[data-upgrade-page="' + focus + '"]:enabled') || host.querySelector('.native-page-range'))
         .focus({preventScroll: true});
@@ -73,7 +85,11 @@ window.QualityUpgrades = (() => {
     }
     if (revision !== state.revision || !host.isConnected) return;
     host.removeAttribute('aria-busy');
+    // A page that did not change is left as it is, so the table keeps its scroll position and keyboard focus
+    // when the counters above are updated.
+    const unchanged = result && state.result && JSON.stringify(result) === JSON.stringify(state.result);
     state.result = result;
+    if (unchanged) return;
     if (result) paint(result, focus);
     else host.innerHTML = '<p role="status">' + label('Quality upgrade candidates could not be loaded.') + '</p>';
   }
