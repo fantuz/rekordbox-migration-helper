@@ -349,7 +349,7 @@ async function loadPairs(reveal,entry=0) {
     const label={get ready(){return I18n.t("Ready");},get auto(){return I18n.t("Auto cues");},get review(){return I18n.t("Review");},get staged(){return I18n.t("Staged");},get skip(){return I18n.t("Skipped");}}[state];
     const cues=groupMode?r.track_count+" "+I18n.t("siblings"):r.cue_equal?I18n.t("Same cue set"):r.cue_a.total+" ↔ "+r.cue_b.total+" "+I18n.t("cues");
     return '<button class="pair-row '+((groupMode?currentGroup?.id:selected?.id)===r.id?"selected":"")+'" data-pair="'+esc(r.id)+'"><div style="min-width:0"><div class="pair-title">'+esc(r.title || I18n.t("Untitled"))+'</div><div class="pair-artist">'+esc(r.artist || I18n.t("Artist unknown"))+'</div></div><span class="cue-evidence">'+esc(cues)+'</span><span class="badge '+state+'">'+label+'</span></button>';
-  }).join("") || ("<div class=\"empty-state\"><h3>"+esc(I18n.t("A clear view."))+"</h3><p>"+esc(I18n.t("No candidate pairs match these filters."))+"</p>"+
+  }).join("") || ("<div class=\"empty-state\" tabindex=\"-1\"><h3>"+esc(I18n.t("A clear view."))+"</h3><p>"+esc(I18n.t("No candidate pairs match these filters."))+"</p>"+
     // The server explains a workspace with no candidates at all, for example a backup without analysis files.
     // Like the activity log, the explanation is shown as the server wrote it.
     (session?.counts?.pairs===0 && session.duplicate_notice?"<p class=\"callout\">"+esc(session.duplicate_notice)+"</p>":"")+"</div>");
@@ -501,17 +501,26 @@ function reviewDecision(drawn,decision) {
   if (drawn && !reviewStepsPending) return reviewStep(decision);
 }
 // A step redraws the list or the comparison, and with it the focused row or control. Focus on a row follows the
-// selection. Focus in the comparison returns to the same control of the comparison now drawn, or to its heading.
-// Focus that the reader has moved elsewhere in the meantime is left alone.
+// selection, or goes to the message of an emptied list. Focus in the comparison returns to the same control of the
+// comparison now drawn, or to its heading. Focus counts from where the reader last put it, also while the step ran:
+// focus moved to a control of the comparison meanwhile is kept there, and focus moved elsewhere is left alone.
 function reviewFocus() {
-  const list=$("#pair-list"),panel=$("#detail-panel"),before=document.activeElement;
-  const inList=list.contains(before),inPanel=panel.contains(before);
+  const list=$("#pair-list"),panel=$("#detail-panel");
+  let last,inList,inPanel;
+  const follow=node=>{last=node;inList=list.contains(node);inPanel=panel.contains(node);};
+  const moved=event=>follow(event.target);
+  follow(document.activeElement);
+  document.addEventListener("focusin",moved,true);
+  // The first target that takes focus: a control of a closed drawer or a disabled one does not.
+  const place=(...targets)=>targets.some(target=>{target?.focus({preventScroll:true});return target && document.activeElement===target;});
   return ()=>{
+    document.removeEventListener("focusin",moved,true);
     if (!inList && !inPanel) return;
-    const now=document.activeElement,lost=!before.isConnected && (!now || now===document.body || now.contains(panel));
-    const same=inPanel && before.id?panel.querySelector("#"+CSS.escape(before.id)):null;
-    if (inList && (lost || list.contains(now))) list.querySelector(".pair-row.selected")?.focus({preventScroll:true});
-    else if (inPanel && lost) (same && !same.disabled?same:panel.querySelector(".review-panel-heading h3"))?.focus({preventScroll:true});
+    const now=document.activeElement,lost=!last.isConnected && (!now || now===document.body || now.contains(panel));
+    const same=inPanel && last.id?panel.querySelector("#"+CSS.escape(last.id)):null;
+    const row=()=>[list.querySelector(".pair-row.selected"),list.querySelector(".empty-state")];
+    if (inList && (lost || list.contains(now))) place(...row());
+    else if (inPanel && lost) place(same && !same.disabled?same:null,panel.querySelector(".review-panel-heading h3"),...row());
   };
 }
 function markReviewKeys() {
