@@ -31,7 +31,7 @@ Compatible cues accumulate across donors. An existing nonzero keeper rating is r
 
 **Stage this recording group** applies only the ready merges. Held and excluded members remain separate. This prepares working-copy decisions; it does not remove original audio or alter the live rekordbox database. **Undo last batch** removes that group action and restores any earlier choices it replaced. Ordinary reports and the export recap retain the applied decisions and held reasons.
 
-In an XML/ZIP workspace the **G** key stages the group as the button does, and **J** and **K** select the next and previous group. The other keys and their limits are listed under Keyboard shortcuts in Duplicate review in the [interface guide](INTERFACE.md).
+In an XML/ZIP workspace the **G** key stages the group as the button does, once the plan of the group is shown, and **J** and **K** select the next and previous group. The other keys and their limits are listed under Keyboard shortcuts in Duplicate review in the [interface guide](INTERFACE.md).
 
 ## Groups are candidate relationships
 

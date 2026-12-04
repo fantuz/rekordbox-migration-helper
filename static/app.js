@@ -331,6 +331,10 @@ async function loadPairs(reveal,entry=0) {
   const scope=new URLSearchParams({...scopeValues(),filter,offset,view:groupMode?"groups":"pairs",...CollectionSort.args("pairs")});
   const result=await api("/api/pairs?"+scope);
   if(revision!==pairLoadRevision || session?.id!==workspaceId || window.NativeCollection?.active())return;
+  // Decisions can empty the last page of a filtered list while earlier pages still hold candidates:
+  // the last page that exists is opened at its last row.
+  const lastPage=Math.floor((result.total-1)/40)*40;
+  if (!result.rows.length && result.total>0 && lastPage<offset) {offset=lastPage;return loadPairs(reveal,-1);}
   CollectionSort.list("#pair-list","pairs",["title","artist","category"],async()=>{offset=0;await loadPairs();});
   total=result.total;pageRows=result.rows;pageStart=offset;
   renderEvidence(result.facets);
@@ -366,11 +370,14 @@ async function loadPairs(reveal,entry=0) {
 }
 // A candidate is a pair or, in group view, a recording group.
 function candidateIndex() {return pageRows.findIndex(row=>row.id===(groupMode?currentGroup?.id:selected?.id));}
-// "Candidate 120 of 3,340" counts the whole filtered result, not the page.
+// "Candidate 120 of 3,340" counts the whole filtered result, not the page. The drawer of a narrow layout covers
+// the list, so the heading bar of the comparison repeats the position; the style sheet shows it only in the drawer.
 function renderPosition() {
-  const at=candidateIndex(),node=$("#review-position"),place={position:pageStart+at+1,total};
-  node.hidden=at<0;
-  if (at>=0 && node.dataset.i18nParams!==JSON.stringify(place)) I18n.text(node,"Candidate {position} of {total}",place);
+  const at=candidateIndex(),place={position:pageStart+at+1,total};
+  for (const node of $$("#review-position,#detail-panel .review-drawer-position")) {
+    node.hidden=at<0;
+    if (at>=0 && node.dataset.i18nParams!==JSON.stringify(place)) I18n.text(node,"Candidate {position} of {total}",place);
+  }
 }
 async function selectPair(id,preferredKeeper=null) {
   selected=await api("/api/pair/"+encodeURIComponent(id));
@@ -439,9 +446,14 @@ function renderDetail() {
     el.onkeydown=e=>{if (e.target===el && (e.key==="Enter" || e.key===" ")) {e.preventDefault();choose();}};
   });
   $$("[data-ref]").forEach(el=>el.onclick=()=>{const t=r.tracks.find(t=>t.track_id===el.dataset.ref);$("#reference-track").value=t.track_id;$("#reference-uri").value=t.xml_location || "";showView("reference");});
-  $("#stage-pair").onclick=wrap(()=>reviewStep(()=>saveDecision("merge")));
-  $("#skip-pair").onclick=wrap(()=>reviewStep(()=>saveDecision("skip")));
-  if ($("#undo-pair")) $("#undo-pair").onclick=wrap(()=>reviewStep(()=>saveDecision("undo")));
+  // A decision belongs to the comparison drawn here: its pair, keeper and options are read when the button is pressed.
+  const decide=action=>wrap(()=>{
+    const request={pair:r.id,action,keeper:chosen,prefer_auto:$("#accept-auto")?.checked || false,prefer_rating:$("#accept-rating")?.checked || false};
+    return reviewDecision(selected===r,()=>saveDecision(request));
+  });
+  $("#stage-pair").onclick=decide("merge");
+  $("#skip-pair").onclick=decide("skip");
+  if ($("#undo-pair")) $("#undo-pair").onclick=decide("undo");
   const verify=document.createElement("button");verify.className="text-button verify-local-file";verify.textContent=I18n.t("Verify local file bytes");
   verify.onclick=wrap(async()=>{const job=await api("/api/inventory/verify",{method:"POST",body:JSON.stringify({pair:r.id})});const result=await poll(job.job);notify(result.same_file_bytes?I18n.t("The local file bytes are identical"):I18n.t("The local file bytes differ"));await selectPair(r.id);});
   $("#detail-panel").append(verify);
@@ -449,32 +461,58 @@ function renderDetail() {
   if (groupMode && currentGroup) renderGroupControls();
   markReviewKeys();
   ReviewWorkspace.refresh($("#view-review .review-layout"),$("#detail-panel"),[".detail-actions .action-row","#stage-group",".verify-local-file"]);
+  const place=document.createElement("span");place.className="review-drawer-position";
+  $("#detail-panel .review-panel-heading h3").after(place);renderPosition();
 }
-async function saveDecision(action) {
+async function saveDecision(request) {
   const at=candidateIndex();
-  const result=await api("/api/decision",{method:"POST",body:JSON.stringify({pair:selected.id,action,keeper:chosen,prefer_auto:$("#accept-auto")?.checked || false,prefer_rating:$("#accept-rating")?.checked || false})});
+  const result=await api("/api/decision",{method:"POST",body:JSON.stringify(request)});
   // A filtered list can lose the decided candidate: the row now in its place is selected, and an emptied list has none.
   session=result.session;renderSession();await loadPairs(null,Math.max(0,at));if (selected) await selectPair(selected.id);
-  notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
+  notify(request.action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
 // Review keys, without modifier keys. Chromium, Firefox and Safari give an unmodified letter no action of their own,
 // and a screen reader takes its single-letter navigation before the page receives the key. J and K are the usual
 // next and previous; M, S, U and G are the initials of Merge, Skip, Undo and Group. The keys that scroll or activate
 // (arrows, Space, Enter, Page Up and Down, Home, End, Tab, Escape) and Firefox's quick find (/ and ') keep their meaning.
+const reviewKeyMoves={j:1,k:-1};
 const reviewKeyButtons={m:"#stage-pair",s:"#skip-pair",u:"#undo-pair",g:"#stage-group"};
-const reviewKeyActions={
-  j:()=>moveCandidate(1),k:()=>moveCandidate(-1),
-  m:()=>saveDecision("merge"),s:()=>saveDecision("skip"),u:()=>saveDecision("undo"),
-  g:()=>stageGroup(currentGroup)
-};
 let reviewKeysEnabled=preferences.get("workbench-review-keys")!=="off";
 // One review step at a time, in the order asked for: a decision reloads the list and the comparison, and a move
-// begun before that has finished would be undone by it. After a failed step the keys typed behind it are dropped.
-let reviewSteps=Promise.resolve(),reviewKeysWaiting=0,reviewKeyFailures=0;
+// begun before that has finished would be undone by it. After a failed step the moves typed behind it are dropped.
+// The review workspace is marked busy until the last step asked for has finished.
+let reviewSteps=Promise.resolve(),reviewStepsPending=0,reviewStepFailures=0;
 function reviewStep(step) {
-  const run=reviewSteps.then(step);
+  const failures=reviewStepFailures,layout=$("#view-review .review-layout");
+  reviewStepsPending++;layout.dataset.reviewBusy="true";
+  const run=reviewSteps.then(async()=>{
+    const refocus=reviewFocus();
+    try {if (failures===reviewStepFailures) await step();}
+    catch (error) {reviewStepFailures++;throw error;}
+    finally {if (!--reviewStepsPending) delete layout.dataset.reviewBusy;refocus();}
+  });
   reviewSteps=run.catch(()=>{});
   return run;
+}
+// A decision is taken for the comparison on screen when it is asked for, never for one that a step still loading
+// will show. While a move or another decision is loading, and while the list reloads with the old comparison still
+// drawn, the decision keys and buttons do nothing. Moves can be typed ahead; decisions cannot.
+function reviewDecision(drawn,decision) {
+  if (drawn && !reviewStepsPending) return reviewStep(decision);
+}
+// A step redraws the list or the comparison, and with it the focused row or control. Focus on a row follows the
+// selection. Focus in the comparison returns to the same control of the comparison now drawn, or to its heading.
+// Focus that the reader has moved elsewhere in the meantime is left alone.
+function reviewFocus() {
+  const list=$("#pair-list"),panel=$("#detail-panel"),before=document.activeElement;
+  const inList=list.contains(before),inPanel=panel.contains(before);
+  return ()=>{
+    if (!inList && !inPanel) return;
+    const now=document.activeElement,lost=!before.isConnected && (!now || now===document.body || now.contains(panel));
+    const same=inPanel && before.id?panel.querySelector("#"+CSS.escape(before.id)):null;
+    if (inList && (lost || list.contains(now))) list.querySelector(".pair-row.selected")?.focus({preventScroll:true});
+    else if (inPanel && lost) (same && !same.disabled?same:panel.querySelector(".review-panel-heading h3"))?.focus({preventScroll:true});
+  };
 }
 function markReviewKeys() {
   for (const [key,selector] of Object.entries(reviewKeyButtons)) {
@@ -490,29 +528,30 @@ function reviewKeysReady() {
     ![...document.querySelectorAll("dialog[open]")].some(dialog=>!dialog.contains(panel));
 }
 // J and K. Past the last row of a page the next page opens at its first row; before the first row the previous
-// page opens at its last row. The review workspace and the selected row come into view, and focus on a row
-// follows the selection.
+// page opens at its last row. The page is counted from the rows on screen, because a page asked for with the mouse
+// may still be loading. The review workspace and the selected row come into view.
 async function moveCandidate(step) {
-  const list=$("#pair-list"),follow=list.contains(document.activeElement);
-  const at=candidateIndex(),row=at<0?null:pageRows[at+step];
-  if (row) await (groupMode?selectGroup(row):selectPair(row.id));
-  else if (step>0?at>=0 && offset+40<total:offset>0) {offset=Math.max(0,offset+step*40);await loadPairs(null,step>0?0:-1);}
-  else return;
-  const current=list.querySelector(".pair-row.selected");
-  list.closest(".review-layout").scrollIntoView({block:"nearest",behavior:"instant"});
-  current?.scrollIntoView({block:"nearest",behavior:"instant"});
-  if (follow) current?.focus({preventScroll:true});
-}
-// A decision key acts as its button does, and only while that button is enabled and on screen:
-// no decision is taken on a comparison that is hidden or scrolled out of sight.
-async function reviewKey(key) {
   if (!reviewKeysReady()) return;
-  if (key==="g") await currentGroup?.planned;
-  if (reviewKeyButtons[key]) {
-    const button=$(reviewKeyButtons[key]),box=button && !button.disabled?button.getBoundingClientRect():null;
-    if (!box?.width || box.bottom<=0 || box.top>=innerHeight) return;
+  const list=$("#pair-list"),at=candidateIndex(),row=at<0?null:pageRows[at+step];
+  if (row) await (groupMode?selectGroup(row):selectPair(row.id));
+  else if (step>0?at>=0 && pageStart+40<total:pageStart>0) {offset=Math.max(0,pageStart+step*40);await loadPairs(null,step>0?0:-1);}
+  else return;
+  list.closest(".review-layout").scrollIntoView({block:"nearest",behavior:"instant"});
+  list.querySelector(".pair-row.selected")?.scrollIntoView({block:"nearest",behavior:"instant"});
+}
+// A decision key presses its button, so it decides what that button would: the comparison drawn on screen, and
+// only while the button is enabled. It never decides for a comparison that is out of sight. The first press then
+// brings the comparison into view: a narrow layout opens its drawer, a wide one scrolls to the review workspace.
+function pressReviewButton(button) {
+  if (!button || button.disabled) return;
+  const seen=()=>{const box=button.getBoundingClientRect();return box.width>0 && box.bottom>0 && box.top<innerHeight;};
+  const layout=$("#view-review .review-layout");
+  if (seen()) button.click();
+  else if (!button.getClientRects().length) ReviewWorkspace.present(layout,$("#pair-list .pair-row.selected"));
+  else {
+    layout.scrollIntoView({block:"nearest",behavior:"instant"});
+    if (!seen()) button.scrollIntoView({block:"nearest",behavior:"instant"});
   }
-  await reviewKeyActions[key]();
 }
 // Heard at the window, before the page's own key handlers: a play button and the File view button keep every key
 // from spreading, and focus rests on them after a click.
@@ -521,19 +560,16 @@ window.addEventListener("keydown",event=>{
   // A layout without Latin letters, such as Greek, Russian or Arabic, uses the same physical keys.
   const key=/^[a-z]$/i.test(event.key)?event.key.toLowerCase():
     /^(?!\p{Script=Latin})\p{L}$/u.test(event.key) && /^Key[A-Z]$/.test(event.code)?event.code.slice(3).toLowerCase():"";
-  if (!Object.hasOwn(reviewKeyActions,key) || !reviewKeysReady()) return;
+  const move=Object.hasOwn(reviewKeyMoves,key);
+  if (!(move || Object.hasOwn(reviewKeyButtons,key)) || !reviewKeysReady()) return;
   // Text fields and selects use letters themselves. A checkbox, a slider, a button or a row does not.
   const target=event.target;
   if (target.isContentEditable || target.closest?.("textarea,select,input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range])")) return;
   // A held key repeats a move only as fast as the list answers, and never repeats a decision.
-  if (event.repeat && (reviewKeysWaiting || !"jk".includes(key))) return;
+  if (event.repeat && (reviewStepsPending || !move)) return;
   event.preventDefault();
-  const failures=reviewKeyFailures;reviewKeysWaiting++;
-  void wrap(()=>reviewStep(async()=>{
-    try {if (failures===reviewKeyFailures) await reviewKey(key);}
-    catch (error) {reviewKeyFailures++;throw error;}
-    finally {reviewKeysWaiting--;}
-  }))();
+  if (move) void wrap(()=>reviewStep(()=>moveCandidate(reviewKeyMoves[key])))();
+  else pressReviewButton($(reviewKeyButtons[key]));
 },true);
 $("#review-keys").checked=reviewKeysEnabled;
 $("#review-keys").onchange=event=>{
@@ -972,13 +1008,16 @@ function renderGroupControls() {
   $("#group-comparison").onchange=wrap(async e=>selectPair(e.target.value));
   box.querySelectorAll('[data-group-donor]').forEach(input=>input.onchange=wrap(async()=>{if(input.checked)group.excluded.delete(input.dataset.groupDonor);else group.excluded.add(input.dataset.groupDonor);await refreshGroupPlan(group,box);}));
   for(const [id,field] of [['group-auto','prefer_auto'],['group-rating','prefer_rating']])box.querySelector('#'+id).onchange=wrap(async e=>{group[field]=e.target.checked;await refreshGroupPlan(group,box);});
-  $("#stage-group").onclick=wrap(()=>reviewStep(()=>stageGroup(group)));
-  // The G key waits for this first plan before it looks at the button.
-  group.planned=refreshGroupPlan(group,box).catch(error=>{if(box.isConnected)box.querySelector('#group-plan-summary').textContent=error.message;});
+  // The button is enabled while the plan of this group is shown, and stages the group as that plan shows it.
+  $("#stage-group").onclick=wrap(()=>{
+    const request=groupRequest(group);
+    return reviewDecision(currentGroup===group,()=>stageGroup(request));
+  });
+  refreshGroupPlan(group,box).catch(error=>{if(box.isConnected)box.querySelector('#group-plan-summary').textContent=error.message;});
 }
-async function stageGroup(group) {
+async function stageGroup(request) {
   const at=candidateIndex();
-  const result=await api("/api/group/stage",{method:"POST",body:JSON.stringify(groupRequest(group))});
+  const result=await api("/api/group/stage",{method:"POST",body:JSON.stringify(request)});
   session=result.session;renderSession();await loadPairs(null,Math.max(0,at));notify(result.count+" "+I18n.t("siblings staged ·")+" "+Object.keys(result.held).length+" "+I18n.t("held for review"));
 }
 

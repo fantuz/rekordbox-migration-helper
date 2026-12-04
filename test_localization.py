@@ -169,7 +169,9 @@ class LocalizationTests(unittest.TestCase):
                   'Source scan: maximum 1,000,000 entries or 120 seconds.',
                   'Keyboard shortcuts','Next candidate','Previous candidate','Candidate {position} of {total}',
                   'Use keyboard shortcuts in Duplicate review',
-                  'The shortcuts act on the selected candidate. They are ignored while you type in a field or a dialog is open.')
+                  'The shortcuts act on the selected candidate. They are ignored while you type in a field or another dialog is open.',
+                  'A decision key acts only on the comparison on screen. When the comparison is out of sight, the first press brings it into view. '
+                  'While a candidate is loading or a decision is being saved, the key is ignored.')
         for key in required:
             self.assertIn(key,messages)
             self.assertEqual(set(messages[key]),set(LANGUAGES)-{'en'},key)

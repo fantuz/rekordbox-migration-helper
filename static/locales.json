@@ -18878,19 +18878,33 @@
       "pt-PT": "Atalhos de teclado",
       "pt-BR": "Atalhos de teclado"
     },
-    "The shortcuts act on the selected candidate. They are ignored while you type in a field or a dialog is open.": {
-      "de": "Die Kürzel wirken auf den ausgewählten Kandidaten. Beim Tippen in einem Feld oder bei geöffnetem Dialog werden sie ignoriert.",
-      "fr": "Les raccourcis agissent sur le candidat sélectionné. Ils sont ignorés pendant la saisie dans un champ ou lorsqu’une boîte de dialogue est ouverte.",
-      "it": "Le scorciatoie agiscono sul candidato selezionato. Vengono ignorate mentre scrivi in un campo o quando è aperta una finestra di dialogo.",
-      "es": "Los atajos actúan sobre el candidato seleccionado. Se ignoran mientras escribes en un campo o hay un cuadro de diálogo abierto.",
-      "el": "Οι συντομεύσεις ενεργούν στο επιλεγμένο υποψήφιο. Αγνοούνται όσο πληκτρολογείτε σε πεδίο ή όταν είναι ανοιχτό παράθυρο διαλόγου.",
-      "pl": "Skróty działają na wybranego kandydata. Są ignorowane podczas pisania w polu lub gdy otwarte jest okno dialogowe.",
-      "cs": "Zkratky působí na vybraného kandidáta. Při psaní do pole nebo při otevřeném dialogu se ignorují.",
-      "ru": "Горячие клавиши действуют на выбранного кандидата. Они не срабатывают при вводе текста в поле и при открытом диалоговом окне.",
-      "ja": "ショートカットは選択中の候補に作用します。入力欄に入力している間や、ダイアログが開いている間は無効です。",
-      "ar": "تعمل الاختصارات على المرشح المحدد. ويتم تجاهلها أثناء الكتابة في حقل أو عند فتح مربع حوار.",
-      "pt-PT": "Os atalhos atuam sobre o candidato selecionado. São ignorados enquanto escreve num campo ou quando há uma caixa de diálogo aberta.",
-      "pt-BR": "Os atalhos atuam sobre o candidato selecionado. São ignorados enquanto você digita em um campo ou quando há uma caixa de diálogo aberta."
+    "The shortcuts act on the selected candidate. They are ignored while you type in a field or another dialog is open.": {
+      "de": "Die Kürzel wirken auf den ausgewählten Kandidaten. Beim Tippen in einem Feld oder bei einem anderen geöffneten Dialog werden sie ignoriert.",
+      "fr": "Les raccourcis agissent sur le candidat sélectionné. Ils sont ignorés pendant la saisie dans un champ ou lorsqu’une autre boîte de dialogue est ouverte.",
+      "it": "Le scorciatoie agiscono sul candidato selezionato. Vengono ignorate mentre scrivi in un campo o quando è aperta un’altra finestra di dialogo.",
+      "es": "Los atajos actúan sobre el candidato seleccionado. Se ignoran mientras escribes en un campo o hay otro cuadro de diálogo abierto.",
+      "el": "Οι συντομεύσεις ενεργούν στο επιλεγμένο υποψήφιο. Αγνοούνται όσο πληκτρολογείτε σε πεδίο ή όταν είναι ανοιχτό άλλο παράθυρο διαλόγου.",
+      "pl": "Skróty działają na wybranego kandydata. Są ignorowane podczas pisania w polu lub gdy otwarte jest inne okno dialogowe.",
+      "cs": "Zkratky působí na vybraného kandidáta. Při psaní do pole nebo při jiném otevřeném dialogu se ignorují.",
+      "ru": "Горячие клавиши действуют на выбранного кандидата. Они не срабатывают при вводе текста в поле и при другом открытом диалоговом окне.",
+      "ja": "ショートカットは選択中の候補に作用します。入力欄に入力している間や、ほかのダイアログが開いている間は無効です。",
+      "ar": "تعمل الاختصارات على المرشح المحدد. ويتم تجاهلها أثناء الكتابة في حقل أو عند فتح مربع حوار آخر.",
+      "pt-PT": "Os atalhos atuam sobre o candidato selecionado. São ignorados enquanto escreve num campo ou quando há outra caixa de diálogo aberta.",
+      "pt-BR": "Os atalhos atuam sobre o candidato selecionado. São ignorados enquanto você digita em um campo ou quando há outra caixa de diálogo aberta."
+    },
+    "A decision key acts only on the comparison on screen. When the comparison is out of sight, the first press brings it into view. While a candidate is loading or a decision is being saved, the key is ignored.": {
+      "de": "Eine Entscheidungstaste wirkt nur auf den Vergleich, der auf dem Bildschirm zu sehen ist. Ist der Vergleich nicht zu sehen, holt ihn der erste Tastendruck ins Bild. Solange ein Kandidat geladen oder eine Entscheidung gespeichert wird, wird die Taste ignoriert.",
+      "fr": "Une touche de décision n’agit que sur la comparaison affichée à l’écran. Si la comparaison n’est pas visible, le premier appui l’affiche. Pendant le chargement d’un candidat ou l’enregistrement d’une décision, la touche est ignorée.",
+      "it": "Un tasto di decisione agisce solo sul confronto visibile sullo schermo. Se il confronto non è visibile, la prima pressione lo porta in vista. Mentre un candidato viene caricato o una decisione viene salvata, il tasto viene ignorato.",
+      "es": "Una tecla de decisión solo actúa sobre la comparación visible en pantalla. Si la comparación no está a la vista, la primera pulsación la muestra. Mientras se carga un candidato o se guarda una decisión, la tecla se ignora.",
+      "el": "Ένα πλήκτρο απόφασης ενεργεί μόνο στη σύγκριση που φαίνεται στην οθόνη. Όταν η σύγκριση δεν φαίνεται, το πρώτο πάτημα την εμφανίζει. Όσο φορτώνεται ένα υποψήφιο ή αποθηκεύεται μια απόφαση, το πλήκτρο αγνοείται.",
+      "pl": "Klawisz decyzji działa tylko na porównanie widoczne na ekranie. Gdy porównanie jest niewidoczne, pierwsze naciśnięcie je pokazuje. Podczas wczytywania kandydata lub zapisywania decyzji klawisz jest ignorowany.",
+      "cs": "Klávesa rozhodnutí působí jen na porovnání, které je vidět na obrazovce. Když porovnání není vidět, první stisk je zobrazí. Dokud se načítá kandidát nebo ukládá rozhodnutí, klávesa se ignoruje.",
+      "ru": "Клавиша решения действует только на сравнение, которое видно на экране. Если сравнение не видно, первое нажатие показывает его. Пока загружается кандидат или сохраняется решение, клавиша не срабатывает.",
+      "ja": "判断のキーは、画面に表示されている比較にのみ作用します。比較が見えていないときは、最初のキー操作で比較を表示します。候補の読み込み中や判断の保存中は、キーは無効です。",
+      "ar": "يعمل مفتاح القرار على المقارنة الظاهرة على الشاشة فقط. إذا لم تكن المقارنة ظاهرة، تُظهرها الضغطة الأولى. ويتم تجاهل المفتاح أثناء تحميل مرشح أو حفظ قرار.",
+      "pt-PT": "Uma tecla de decisão atua apenas sobre a comparação visível no ecrã. Quando a comparação não está à vista, a primeira pressão mostra-a. Enquanto um candidato é carregado ou uma decisão é guardada, a tecla é ignorada.",
+      "pt-BR": "Uma tecla de decisão atua apenas sobre a comparação visível na tela. Quando a comparação não está à vista, o primeiro pressionamento a exibe. Enquanto um candidato é carregado ou uma decisão é salva, a tecla é ignorada."
     },
     "Use keyboard shortcuts in Duplicate review": {
       "de": "Tastaturkürzel in der Duplikatprüfung verwenden",

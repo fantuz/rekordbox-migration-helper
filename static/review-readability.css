@@ -24,6 +24,9 @@
 #view-review .review-shortcuts dd{margin:0}
 #view-review .review-shortcuts kbd{display:inline-block;min-width:26px;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;background:var(--panel2);color:var(--text);font:600 12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-align:center}
 #view-review .review-shortcuts p{margin:0;font-size:12px;line-height:1.55}
+#view-review .review-shortcuts p+p{margin-top:4px}
+/* While a move or a decision is loading, the decision buttons take no click. */
+#view-review .review-layout[data-review-busy=true] :is(#stage-pair,#skip-pair,#undo-pair,#stage-group){cursor:progress}
 #view-review .advanced-filters{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 #view-review .advanced-filters label,#view-review .policy-control{font-size:12px}
 #view-review .advanced-filters :is(input,select),#view-review .policy-control select{font-size:13px;min-height:40px}
@@ -57,6 +60,9 @@
 /* The position in the whole filtered result sits above the page range and adds no row to the list. */
 #view-review .review-range{display:flex;flex-direction:column;gap:2px;min-width:0}
 #view-review #review-position{color:var(--text);font-variant-numeric:tabular-nums}
+/* The drawer of a narrow layout covers the list: only there the comparison repeats the position, beside its heading. */
+#view-review .review-drawer-position{display:none}
+#view-review .review-drawer .review-drawer-position:not([hidden]){display:inline;margin-inline-end:auto;font-size:12px;line-height:1.5;color:var(--muted);font-variant-numeric:tabular-nums}
 #view-review .batch-bar>span{display:block;font-size:12px;line-height:1.5}
 #view-review .batch-bar .button{font-size:12px;white-space:normal}
 
