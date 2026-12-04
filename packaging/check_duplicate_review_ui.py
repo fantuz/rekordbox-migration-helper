@@ -291,14 +291,33 @@ def review_key_scene(browser,base,status,count=45):
     def quiet():
         """Every step has finished, and time has passed for a request that must not follow."""
         settle();page.wait_for_timeout(350);settle()
+    buttons={'m':'#stage-pair','s':'#skip-pair','u':'#undo-pair','g':'#stage-group'}
+    # The review workspace's distance from the top of the window: a decision or a move leaves it where it is.
+    placed='document.querySelector("#view-review .review-layout").getBoundingClientRect().top'
+    def ready(key):
+        """Wait until a decision key can be taken: the review has finished every step and the key's button is
+        enabled. The button must then be on screen, as the review requires; Enter presses the focused button.
+        Returns the place of the review workspace in the window and the window position."""
+        settle()
+        selector=buttons.get(key)
+        if selector:page.wait_for_selector(selector+':enabled')
+        button=page.locator(selector) if selector else page.locator('#view-review button:focus, .review-drawer button:focus')
+        where=page.evaluate('['+placed+',scrollY]')
+        assert button.evaluate('node=>{const box=node.getBoundingClientRect();return box.width>0 && box.bottom>0 && box.top<innerHeight}'),\
+            'The button of the %s key is out of view; the window is at %s'%(key.upper(),where[1])
+        return where
     def decide(key):
-        """Press a decision key and wait until its decision is saved and the review has been redrawn."""
+        """Press a decision key that must be taken, once it can be, and wait until its decision is saved and the
+        review has been redrawn. The window does not move."""
+        where=ready(key)
         before=len(posted)+len(group_stages);deadline=time.monotonic()+5
         page.keyboard.press(key)
         while len(posted)+len(group_stages)==before:
             assert time.monotonic()<deadline,'The '+key.upper()+' key saved no decision'
             page.wait_for_timeout(20)
         settle()
+        after=page.evaluate('['+placed+',scrollY]')
+        assert abs(after[0]-where[0])<=1,'The window moved by itself after the %s key: from %s to %s'%(key.upper(),where[1],after[1])
     def asked():return [body['pair']+' '+body['action'] for body in posted]
     def title():return page.locator('#detail-panel .detail-head h3').inner_text()
     def reveal():
@@ -319,8 +338,8 @@ def review_key_scene(browser,base,status,count=45):
         close();raise
     return SimpleNamespace(page=page,close=close,decisions=decisions,posted=posted,rejected=rejected,group_stages=group_stages,
         details=details,errors=errors,unexpected_mutations=unexpected_mutations,shown=shown,toast=toast,pairs_loaded=pairs_loaded,keys=keys,
-        ignored=ignored,refused=refused,press=press,hold=hold,parked=parked,release=release,busy=busy,settle=settle,quiet=quiet,decide=decide,
-        asked=asked,title=title,reveal=reveal,on_screen=on_screen,focused=focused)
+        ignored=ignored,refused=refused,press=press,hold=hold,parked=parked,release=release,busy=busy,settle=settle,quiet=quiet,ready=ready,decide=decide,
+        asked=asked,title=title,reveal=reveal,on_screen=on_screen,focused=focused,placed=placed)
 
 
 def check_review_keys(browser,base,output,status):
@@ -330,6 +349,10 @@ def check_review_keys(browser,base,output,status):
     try:
         assert page.evaluate("I18n.t('Candidate {position} of {total}',{position:120,total:3340})")=='Candidate 120 of 3,340'
         assert page.locator('#review-position').get_attribute('role')=='status'
+        # A decision replaces content inside #view-review above the workspace. As a size container, #view-review let
+        # WebKit lay the page out once without that content and pull the window up; window_stays_in_place shows it.
+        container=page.evaluate('getComputedStyle(document.querySelector("#view-review")).containerType')
+        assert container=='normal','#view-review is a size container ('+container+')'
 
         # The switch is always shown. The key list is closed until asked for and names every key beside its action.
         shortcuts=page.locator('#review-shortcuts')
@@ -391,19 +414,19 @@ def check_review_keys(browser,base,output,status):
         assert page.evaluate('document.activeElement.dataset.pair')=='key-pair-02'
 
         # Stage, undo and skip the current candidate.
-        page.keyboard.press('m');toast('Decision saved to this workspace')
+        scene.decide('m');toast('Decision saved to this workspace')
         assert posted==[{'pair':'key-pair-02','action':'merge','keeper':'key-02-a','prefer_auto':False,'prefer_rating':False}],posted
         shown(2,2)
         assert page.locator('[data-pair="key-pair-02"] .badge').inner_text()=='Staged'
         assert page.locator('#undo-pair').get_attribute('aria-keyshortcuts')=='U'
-        page.keyboard.press('u');toast('Decision undone')
+        scene.decide('u');toast('Decision undone')
         assert posted[1:]==[{'pair':'key-pair-02','action':'undo','keeper':'key-02-a','prefer_auto':False,'prefer_rating':False}],posted
         page.wait_for_selector('#undo-pair',state='detached')
         assert page.locator('[data-pair="key-pair-02"] .badge').inner_text()=='Review'
         # Without a decision there is nothing to undo, and a pair has no group to stage.
         ignored('ug',2,2)
         page.keyboard.press('j');shown(3,3)
-        page.keyboard.press('s');toast('Decision saved to this workspace')
+        scene.decide('s');toast('Decision saved to this workspace')
         assert posted[2:]==[{'pair':'key-pair-03','action':'skip','keeper':'key-03-a','prefer_auto':False,'prefer_rating':False}],posted
         shown(3,3)
         assert page.locator('[data-pair="key-pair-03"] .badge').inner_text()=='Skipped'
@@ -411,8 +434,8 @@ def check_review_keys(browser,base,output,status):
         # A ticked review option is not a text field: the next key stages with it.
         page.keyboard.press('j');shown(4,4)
         page.locator('#accept-auto').focus();page.keyboard.press('Space')
-        page.keyboard.press('m')
-        page.wait_for_selector('#undo-pair')
+        scene.decide('m')
+        assert page.locator('#undo-pair').is_visible()
         assert posted[3:]==[{'pair':'key-pair-04','action':'merge','keeper':'key-04-a','prefer_auto':True,'prefer_rating':False}],posted
 
         # The same letters typed into the search field are text, and nothing else.
@@ -448,7 +471,7 @@ def check_review_keys(browser,base,output,status):
 
         # A refused decision is reported, and the key typed behind it is dropped instead of leaving the candidate.
         keys('jj');shown(9,9)
-        scene.hold('/api/decision');keys('mj');scene.parked(1);scene.release()
+        scene.ready('m');scene.hold('/api/decision');keys('mj');scene.parked(1);scene.release()
         page.wait_for_function('document.querySelector("#toast").dataset.severity==="error"')
         assert 'Review the remaining cue or rating conflict before staging this merge' in page.locator('#toast').inner_text()
         ignored('',9,9)
@@ -492,13 +515,13 @@ def check_review_keys(browser,base,output,status):
         # Candidates 3 (skipped) and 4 (staged) are not in this list; the selection starts at its first row.
         shown(1,1,total=43)
         keys('jjj');shown(4,6,total=43)
-        page.keyboard.press('m');shown(4,7,total=42)
+        scene.decide('m');shown(4,7,total=42)
         assert posted[4:]==[{'pair':'key-pair-06','action':'merge','keeper':'key-06-a','prefer_auto':False,'prefer_rating':False}],posted
         # The last decision of a filtered list leaves an empty list, not an error.
         with pairs_loaded(filter='staged'):page.locator('[data-filter="staged"]').click()
         shown(1,4,total=2)
         scene.decide('u');shown(1,6,total=1)
-        page.keyboard.press('u');toast('Decision undone')
+        scene.decide('u');toast('Decision undone')
         page.wait_for_function('document.querySelector("#review-position").hidden && document.querySelector("#detail-panel .detail-empty")')
         assert [choice['pair']+' '+choice['action'] for choice in posted[5:]]==['key-pair-04 undo','key-pair-06 undo'],posted
         before=len(posted);keys('jkmsug');page.wait_for_timeout(350)
@@ -507,7 +530,7 @@ def check_review_keys(browser,base,output,status):
         with pairs_loaded(filter='all'):page.locator('[data-filter="all"]').click()
         shown(1,1)
         # A decision and the move typed straight after it: the decision is finished first, on its own candidate.
-        scene.hold('/api/decision');keys('mj');scene.parked(1);scene.release()
+        scene.ready('m');scene.hold('/api/decision');keys('mj');scene.parked(1);scene.release()
         shown(2,2)
         assert posted[-1]=={'pair':'key-pair-01','action':'merge','keeper':'key-01-a','prefer_auto':False,'prefer_rating':False},posted[-1]
 
@@ -521,8 +544,8 @@ def check_review_keys(browser,base,output,status):
         page.keyboard.press('j');shown(2,2,kind='group')
         # G stages the plan of the group on screen.
         page.keyboard.press('j');shown(3,3,kind='group')
-        page.wait_for_selector('#stage-group:enabled');page.keyboard.press('g')
-        page.wait_for_function('document.querySelector("#toast").textContent.includes("siblings staged")')
+        scene.decide('g')
+        assert 'siblings staged' in page.locator('#toast').inner_text(),page.locator('#toast').inner_text()
         assert [body['track_ids'] for body in group_stages]==[['key-03-a','key-03-b']],group_stages
         shown(3,3,kind='group')
         page.locator('[data-pair="key-group-40"]').click();shown(40,40,kind='group')
@@ -557,7 +580,7 @@ def check_review_keys(browser,base,output,status):
         page.wait_for_selector('.review-drawer[open] #detail-panel .detail-head')
         assert position.is_visible() and position.inner_text()=='Candidate 3 of 45',position.inner_text()
         assert page.evaluate('document.activeElement.matches(".review-drawer[open] .review-panel-heading h3")')
-        page.keyboard.press('m');toast('Decision saved to this workspace')
+        scene.decide('m');toast('Decision saved to this workspace')
         assert page.locator('.review-drawer[open] #undo-pair').is_visible()
         assert posted[before:]==[{'pair':'key-pair-03','action':'merge','keeper':'key-03-a','prefer_auto':False,'prefer_rating':False}],posted[before:]
         assert page.evaluate('document.activeElement.matches(".review-drawer[open] .review-panel-heading h3")')
@@ -637,7 +660,7 @@ def second_decision_before_the_first_has_answered(scene):
     page,posted,shown=scene.page,scene.posted,scene.shown
     with scene.pairs_loaded(filter='review'):page.locator('[data-filter="review"]').click()
     shown(1,1);scene.reveal()
-    scene.hold('/api/decision');page.keyboard.press('s');scene.parked(1)
+    scene.ready('s');scene.hold('/api/decision');page.keyboard.press('s');scene.parked(1)
     assert scene.title()=='Synthetic candidate 01'
     scene.keys('sm');page.locator('#skip-pair').click();page.locator('#stage-pair').click()
     scene.release();scene.quiet()
@@ -652,7 +675,7 @@ def second_decision_before_the_first_has_answered(scene):
         scene.decisions['key-pair-%02d'%number]={'pair':'key-pair-%02d'%number,'action':'merge','keeper':'key-%02d-a'%number,'prefer_auto':False,'prefer_rating':False}
     with scene.pairs_loaded(filter='staged'):page.locator('[data-filter="staged"]').click()
     shown(1,5,total=3)
-    scene.hold('/api/decision');page.keyboard.press('u');scene.parked(1)
+    scene.ready('u');scene.hold('/api/decision');page.keyboard.press('u');scene.parked(1)
     assert scene.title()=='Synthetic candidate 05'
     page.keyboard.press('u');page.locator('#undo-pair').click()
     scene.release();scene.quiet()
@@ -757,8 +780,28 @@ def move_while_a_page_loads(scene):
     assert page.locator('#page-range').inner_text().startswith('41–80 of 125 pairs'),page.locator('#page-range').inner_text()
 
 
+@review_key_flow()
+def window_stays_in_place(scene):
+    """With the review workspace in view, decisions and moves leave the window where it is.
+
+    A decision replaces the evidence criteria and the workload above the workspace. While #view-review was a size
+    container, WebKit could lay the page out once without that content and pull the window up to the end of the
+    shorter page (from 1,320 to 863 px), so the next decision key found its button out of view.
+    """
+    page,shown=scene.page,scene.shown
+    with scene.pairs_loaded(offset='40'):page.locator('#next').click()
+    shown(41,41);scene.settle();scene.reveal()
+    where=page.evaluate(scene.placed)
+    for _ in range(20):
+        scene.decide('s');scene.decide('u')
+    assert scene.asked()==['key-pair-41 skip','key-pair-41 undo']*20,scene.posted
+    for key,position in (('j',42),('j',43),('k',42),('k',41)):
+        page.keyboard.press(key);shown(position,position);scene.settle()
+        assert abs(page.evaluate(scene.placed)-where)<=1,(key,position,where,page.evaluate('scrollY'))
+
+
 REVIEW_KEY_FLOWS=(decision_behind_a_move,second_decision_before_the_first_has_answered,focus_after_keys,last_page_emptied_by_decisions,
-                  decision_while_the_list_reloads,move_while_a_page_loads)
+                  decision_while_the_list_reloads,move_while_a_page_loads,window_stays_in_place)
 
 
 def check_review_key_timing(browser,base,status):

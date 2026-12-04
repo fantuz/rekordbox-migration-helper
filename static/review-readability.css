@@ -1,5 +1,9 @@
 /* Review controls stay readable without changing any keeper or export rules. */
-#view-review{container:duplicate-review / inline-size}
+/* #view-review is no size container: a decision replaces the evidence criteria and the workload inside it, and
+   WebKit could then lay the page out once without them and pull the window up to the end of the shorter page.
+   The narrow layout follows the workspace's own width (data-review-compact, set by review-workspace.js at 930 px).
+   flow-root keeps the margins of the first and last child inside the view, as the size container did. */
+#view-review{display:flow-root}
 #view-review .review-layout{grid-template-columns:minmax(280px,1fr) minmax(0,2.2fr);gap:16px;align-items:start}
 #view-review .review-layout>section{min-width:0}
 #view-review #detail-panel{width:100%;max-width:1100px;margin-inline:auto;container:pair-comparison / inline-size}
@@ -121,11 +125,6 @@
 #view-review .group-plan-summary{padding:10px;background:var(--soft-blue);border-radius:4px;font-weight:600}
 @container pair-comparison (max-width:580px){#view-review .group-options,#view-review .group-member{grid-template-columns:minmax(0,1fr)}}
 
-/* Container sizing also handles a wider sidebar without squeezing the cards. */
-@container duplicate-review (max-width:930px){
-  #view-review .review-layout{grid-template-columns:minmax(0,1fr)}
-  #view-review .pair-list{height:280px}
-}
 @container pair-comparison (max-width:580px){
   #view-review .sibling-cards{grid-template-columns:minmax(0,1fr)}
 }
