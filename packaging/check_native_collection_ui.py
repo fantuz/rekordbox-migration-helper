@@ -1,8 +1,10 @@
 """Browser regressions using a tiny, invented native SQLite collection only."""
 from ui_navigation import select_collection, open_collection_picker
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
+import csv
 import wave
 
 from analyzer import analyze_folder
@@ -199,6 +201,151 @@ def check_duplicate_advice_ui(browser, base, store):
     finally:
         context.close()
         media.cleanup()
+
+
+def check_quality_upgrades_ui(browser, base, store, output):
+    """Collection statistics lists low-bitrate tracks in frequent use for the selected collection."""
+    from playwright.sync_api import expect
+    from localization import catalogues
+
+    hostile = '</script><img src=x onerror="window.upgradeExecuted=1">'
+    tracks = [{'id': f'upgrade-{index:02}', 'title': f'Upgrade {index:02}', 'artist': 'Synthetic', 'format': 'MP3',
+               'bitrate': 128, 'play_count': 200 - index, 'rating': index % 6, 'playlists': ['Synthetic set'],
+               'current_path': f'/Synthetic/upgrade-{index:02}.mp3'} for index in range(55)]
+    tracks[0].update(title=hostile, artist='=1+1', playlists=['Synthetic set', 'Second set'])
+    tracks.extend([
+        {'id': 'lossless', 'title': 'Lossless', 'artist': 'Synthetic', 'format': 'FLAC', 'bitrate': None, 'play_count': 999},
+        {'id': 'unjudged', 'title': 'No bitrate', 'artist': 'Synthetic', 'format': 'MP3', 'bitrate': None, 'play_count': 999},
+        {'id': 'good', 'title': 'High bitrate', 'artist': 'Synthetic', 'format': 'MP3', 'bitrate': 320, 'play_count': 999},
+        {'id': 'rare', 'title': 'Rarely played', 'artist': 'Synthetic', 'format': '', 'bitrate': 96, 'play_count': 2,
+         'rating': None},
+    ])
+
+    def save(scope, records, label):
+        return 'snapshot:' + store.save_snapshot(
+            {'schema': 1, 'scope_key': 'synthetic:' + scope, 'source_kind': 'test', 'tracks': records,
+             'playlists': [], 'capabilities': {}}, label)['id']
+
+    source = save('quality-upgrades', tracks, 'Browser quality upgrade fixture')
+    other = save('quality-upgrades-other', [dict(tracks[1], id='only', title='Only candidate')],
+                 'Browser quality upgrade second fixture')
+    context = browser.new_context(locale='en-US', viewport={'width': 1440, 'height': 1000})
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
+    page = context.new_page()
+    errors = []
+    failures = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('response', lambda r: failures.append((r.url, r.status)) if '/api/' in r.url and r.status >= 400 else None)
+
+    def listing(response, **expected):
+        parsed = urlsplit(response.url)
+        args = parse_qs(parsed.query)
+        return (response.ok and parsed.path == '/api/collection/quality-upgrades'
+                and all(args.get(key) == [value] for key, value in expected.items()))
+
+    try:
+        page.goto(base, wait_until='networkidle')
+        select_collection(page, '#journey-context-source', source)
+        page.wait_for_function('source=>Journeys.context()?.source===source', arg=source)
+        with page.expect_response(lambda response: listing(response, source=source, max_bitrate='256', min_plays='10')):
+            page.locator('.nav[data-view=statistics]').click()
+        section = page.locator('#stats-upgrades')
+        expect(section).to_be_visible()
+        expect(section.locator('h3')).to_have_text('Quality upgrade candidates')
+        expect(section.locator('thead th')).to_have_text(['Track', 'Format', 'Bitrate', 'Plays', 'Rating', 'Playlists'])
+        # The ranking covers every page, so the table offers no sorting of the visible rows alone.
+        assert section.locator('[data-sort-column]').count() == 0
+        rows = section.locator('tbody tr')
+        expect(rows).to_have_count(50)
+        # Saved tags are shown as text: markup in a title is neither parsed nor run.
+        expect(rows.first.locator('td')).to_have_text([hostile + '=1+1', 'MP3', '128 kbps', '200', '0', '2'])
+        assert section.locator('img').count() == 0
+        assert page.evaluate('window.upgradeExecuted') is None
+        counts = section.locator('[data-upgrade-counts]')
+        expect(counts).to_have_text(
+            'Tracks considered: 59 · lossless, skipped: 1 · no recorded bitrate, not judged: 1')
+        pages = section.locator('.native-page-range')
+        expect(pages).to_have_text('1–50 of 55 results')
+        previous = section.get_by_role('button', name='Previous', exact=True)
+        following = section.get_by_role('button', name='Next', exact=True)
+        expect(previous).to_be_disabled()
+        with page.expect_response(lambda response: listing(response, offset='50')):
+            following.click()
+        expect(pages).to_have_text('51–55 of 55 results')
+        expect(rows).to_have_count(5)
+        expect(rows.last.locator('td').first).to_have_text('Upgrade 54Synthetic')
+        expect(following).to_be_disabled()
+        # The replaced page keeps keyboard focus inside the pager.
+        assert page.evaluate('document.activeElement?.closest("#stats-upgrades .native-pagination")!==null')
+        with page.expect_response(lambda response: listing(response, offset='0')):
+            previous.click()
+        expect(rows).to_have_count(50)
+        section.screenshot(path=str(output / 'quality-upgrade-candidates.png'))
+
+        # Both limits narrow the list, and the download link carries exactly the applied limits.
+        section.get_by_label('Bitrate maximum · kbps').fill('96')
+        section.get_by_label('Minimum plays').fill('1')
+        with page.expect_response(lambda response: listing(response, max_bitrate='96', min_plays='1', offset='0')):
+            section.get_by_role('button', name='Apply', exact=True).click()
+        expect(rows).to_have_count(1)
+        expect(rows.first.locator('td')).to_have_text(['Rarely played' + 'Synthetic', 'Unknown', '96 kbps', '2', 'Unknown', 'Unknown'])
+        download = section.get_by_role('link', name='Download tracks CSV ↓', exact=True)
+        link = urlsplit(download.get_attribute('href'))
+        assert link.path == '/api/collection/quality-upgrades.csv'
+        assert parse_qs(link.query) == {'source': [source], 'max_bitrate': ['96'], 'min_plays': ['1']}
+        section.get_by_label('Minimum plays').fill('5000')
+        with page.expect_response(lambda response: listing(response, min_plays='5000')):
+            section.get_by_role('button', name='Apply', exact=True).click()
+        expect(section.locator('table')).to_have_count(0)
+        expect(section.get_by_role('link')).to_have_count(0)
+        expect(section).to_contain_text('No tracks match these filters.')
+        expect(counts).to_have_text(
+            'Tracks considered: 59 · lossless, skipped: 1 · no recorded bitrate, not judged: 1')
+        # A value outside the bounds is refused in the form and sends no request.
+        section.get_by_label('Bitrate maximum · kbps').fill('5000')
+        section.get_by_role('button', name='Apply', exact=True).click()
+        assert section.get_by_label('Bitrate maximum · kbps').evaluate('field=>!field.validity.valid')
+        section.get_by_label('Bitrate maximum · kbps').fill('256')
+        section.get_by_label('Minimum plays').fill('10')
+        with page.expect_response(lambda response: listing(response, max_bitrate='256', min_plays='10')):
+            section.get_by_role('button', name='Apply', exact=True).click()
+        expect(rows).to_have_count(50)
+
+        # The CSV holds every candidate, not one page, and keeps a formula-like tag as text.
+        response = context.request.get(base + download.get_attribute('href'))
+        assert response.ok and response.headers['content-type'].startswith('text/csv')
+        exported = list(csv.reader(StringIO(response.text().lstrip('\ufeff'), newline='')))
+        assert exported[0] == ['id', 'title', 'artist', 'format', 'bitrate_kbps', 'play_count', 'rating', 'playlists']
+        assert len(exported) == 56
+        assert exported[1] == ['upgrade-00', hostile, "'=1+1", 'MP3', '128', '200', '0', '2']
+        assert '/Synthetic/' not in response.text()
+
+        # The interface language changes the section without losing the list.
+        german = catalogues(Path(__file__).resolve().parents[1] / 'static')['de']
+        page.select_option('#language', 'de')
+        page.wait_for_function('document.documentElement.lang==="de" && document.documentElement.dataset.languageBusy!=="true"')
+        expect(section.locator('h3')).to_have_text(german['Quality upgrade candidates'])
+        expect(section.locator('thead th').nth(3)).to_have_text(german['Plays'])
+        expect(counts).to_have_text(german[
+            'Tracks considered: {considered} · lossless, skipped: {lossless} · no recorded bitrate, not judged: {unknown}'
+        ].replace('{considered}', '59').replace('{lossless}', '1').replace('{unknown}', '1'))
+        expect(rows).to_have_count(50)
+        page.select_option('#language', 'en')
+        page.wait_for_function('document.documentElement.lang==="en" && document.documentElement.dataset.languageBusy!=="true"')
+        expect(section.locator('h3')).to_have_text('Quality upgrade candidates')
+
+        # The list follows the page-wide collection selection.
+        with page.expect_response(lambda response: listing(response, source=other, offset='0')):
+            select_collection(page, '#journey-context-source', other)
+        expect(rows).to_have_count(1)
+        expect(rows.first.locator('td').first).to_have_text('Only candidate' + 'Synthetic')
+        expect(counts).to_have_text('Tracks considered: 1 · lossless, skipped: 0 · no recorded bitrate, not judged: 0')
+        expect(pages).to_have_text('1–1 of 1 results')
+        assert not errors, errors
+        assert not failures, failures
+        return True
+    finally:
+        context.close()
 
 
 def check_duplicate_path_evidence(page, store):
@@ -670,12 +817,13 @@ def check_native_collection_ui(browser, base, data, output, root):
         store = Store(data/'workbench-sidecar.sqlite3')
         check_duplicate_path_evidence(page, store)
         check_duplicate_size_filters(page, store)
+        quality_upgrades = check_quality_upgrades_ui(browser, base, store, output)
         check_duplicate_advice_ui(browser, base, store)
         assert not errors, errors
         assert not failures, failures
         return {'direct_intelligence':True,'native_statistics':True, 'candidate_review':True, 'recorded_references':True,
                 'direct_history':True, 'snapshot_action':True, 'archive_restore':True,
                 'context_spacing':True, 'source_unchanged':True, 'synthetic':True,'review_workspace':review_workspace,
-                'duplicate_size_filters':True,'duplicate_path_evidence':True}
+                'duplicate_size_filters':True,'duplicate_path_evidence':True,'quality_upgrades':quality_upgrades}
     finally:
         context.close()

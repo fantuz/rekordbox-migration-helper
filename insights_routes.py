@@ -18,6 +18,16 @@ import cloud_analysis
 import shared_library
 
 
+def spreadsheet_cell(value):
+    """Return a CSV cell that a spreadsheet shows as text. The offline explorer applies the same rule in the browser."""
+    if value is None:return ''
+    if isinstance(value,str):
+        plain=value.lstrip()
+        while plain and (plain[0].isspace() or unicodedata.category(plain[0]) in ('Cc','Cf')):plain=plain[1:]
+        if plain.startswith(('=','+','-','@')) or value.startswith(('\t','\r','\n')):return "'"+value
+    return value
+
+
 def register(owner):
     app=owner.app;cache=OrderedDict();guard=RLock()
     def clear_cache():
@@ -93,14 +103,7 @@ def register(owner):
         columns=('id','title','artist','album','genre','family','year','tonality','color_name','color_hex','color_status','bpm','rating','duration','size','format',
                  'plays','play_count','manual_cues','auto_cues','analysed','date_added','evidence_last_date','reason')
         stream=StringIO(newline='');writer=csv.writer(stream);writer.writerow((*columns,'usage_evidence'))
-        def safe(value):
-            if value is None:return ''
-            if isinstance(value,str):
-                plain=value.lstrip()
-                while plain and (plain[0].isspace() or unicodedata.category(plain[0]) in ('Cc','Cf')):plain=plain[1:]
-                if plain.startswith(('=','+','-','@')) or value.startswith(('\t','\r','\n')):return "'"+value
-            return value
-        for row in result['rows']:writer.writerow([safe(row.get(field)) for field in columns]+[result['context']['basis_label']])
+        for row in result['rows']:writer.writerow([spreadsheet_cell(row.get(field)) for field in columns]+[result['context']['basis_label']])
         return app.response_class('\ufeff'+stream.getvalue(),mimetype='text/csv',headers={'Content-Disposition':'attachment; filename="dj-insights.csv"'})
 
     @app.post('/api/insights/report')

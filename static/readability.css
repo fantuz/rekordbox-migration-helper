@@ -38,6 +38,9 @@ main{padding:24px 28px 0}.topbar{margin-bottom:18px}.header-actions{gap:10px}.ey
   background:var(--panel2);color:var(--text);font-weight:600;cursor:pointer;
 }
 #stats-storage .native-table td{font-variant-numeric:tabular-nums}
+#view-statistics #stats-upgrades>h3{margin-block:0 5px}
+#stats-upgrades .stats-controls{margin-block:10px 0}
+#stats-upgrades [data-upgrade-csv]{display:inline-block;margin-block-start:10px}
 
 /* Track text remains selectable and wraps independently of its controls and ID. */
 .track-cell-line{display:flex;align-items:center;gap:6px;min-inline-size:0}

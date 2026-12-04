@@ -1558,6 +1558,8 @@ from intelligence_routes import register as register_intelligence
 register_intelligence(sys.modules[__name__])
 from collection_views import register as register_collection_views
 register_collection_views(sys.modules[__name__])
+from quality_upgrades import register as register_quality_upgrades
+register_quality_upgrades(sys.modules[__name__])
 from cleanup_routes import register as register_collection_cleanup
 register_collection_cleanup(sys.modules[__name__])
 from investigations import register as register_investigations

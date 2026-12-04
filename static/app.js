@@ -695,12 +695,14 @@ async function renderStatistics(reveal) {
   const preferenceHost=$('#stats-display-preferences');
   if(preferenceHost&&!preferenceHost.children.length){preferenceHost.innerHTML=preferences.controls({keys:false,sidecars:true});$('#stats-apply').before(preferenceHost);preferences.sync();}
   const native=window.NativeCollection?.active();
-  if (!session && !native){for(const id of ['stats-cards','length-histogram','added-histogram','release-histogram','genre-histogram','stats-omitted'])$('#'+id).innerHTML='';window.CollectionStorage.render(null);if($('#stats-source-note'))$('#stats-source-note').hidden=true;if($('#statistics-release-order'))$('#statistics-release-order').disabled=true;$('#stats-cohort').disabled=false;return;}
+  if (!session && !native){for(const id of ['stats-cards','length-histogram','added-histogram','release-histogram','genre-histogram','stats-omitted'])$('#'+id).innerHTML='';window.CollectionStorage.render(null);window.QualityUpgrades.show('');if($('#stats-source-note'))$('#stats-source-note').hidden=true;if($('#statistics-release-order'))$('#statistics-release-order').disabled=true;$('#stats-cohort').disabled=false;return;}
   const params=new URLSearchParams({min:$("#stats-min").value || "0",max:$("#stats-max").value,cohort:$("#stats-cohort").value,provider:$('#stats-provider').value,...preferences.args()});
   const selectedSource=window.NativeCollection?.source();
   const workspaceId=session?.id;
   if(native)params.set('source',selectedSource);
   $('#stats-cohort').disabled=!!native;
+  // The upgrade list covers the whole selected capture or snapshot, whatever the length range above.
+  void window.QualityUpgrades.show(native?selectedSource:'');
   const data=await api((native?'/api/collection/statistics?':'/api/statistics?')+params);
   if(revision!==statsRevision || selectedSource!==window.NativeCollection?.source() || !native&&workspaceId!==session?.id)return;
   CloudAnalysis.statisticsPaint(data);
