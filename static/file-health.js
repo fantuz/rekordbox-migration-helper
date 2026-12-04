@@ -140,7 +140,8 @@ window.FileHealth=(()=>{
       const result=await poll(job.id,null,Symbol(),{scoped:true,cancelButton:cancel,onProgress:state=>{
         if(!current())return;
         progress.value=state.progress||0;
-        node('recovery-state').textContent=label(state.message||'Checking exact local paths');
+        // A waiting job's message names the job ahead of it, so it is shown as the server wrote it.
+        node('recovery-state').textContent=state.queued?state.message:label(state.message||'Checking exact local paths');
       }});
       if(!current())return;
       if(result.source!==page.source||!Array.isArray(result.rows))

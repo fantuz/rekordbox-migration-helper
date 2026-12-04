@@ -90,8 +90,21 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
         expect(recovery_rows).to_have_count(0)
         action=page.locator('#file-health-recovery-find')
         expect(action).to_be_enabled()
+        # While the check waits behind another job, the status line shows the server's message as written.
+        # That message names the other job, so it is not looked up in the translation catalogue.
+        waiting_message='Waiting for: Checking local file health';first_poll=[True]
+        def held(route):
+            if route.request.method=='GET' and first_poll:
+                first_poll.clear()
+                route.fulfill(json={'id':route.request.url.rsplit('/',1)[-1],'status':'running','progress':0,'queued':True,
+                                    'ahead':1,'waiting_for':'Checking local file health','message':waiting_message})
+            else:route.continue_()
+        page.route('**/api/tasks/*',held)
         action.click()
+        expect(page.locator('#file-health-recovery-state')).to_have_text(waiting_message)
         expect(recovery_rows.first).to_be_visible()
+        page.unroute('**/api/tasks/*',held)
+        assert not first_poll and waiting_message not in page.evaluate('[...I18n.missing]')
         recovery_ids=set(recovery_rows.evaluate_all('(rows) => rows.map(row => row.dataset.recoveryTrack)'))
         assert recovery_ids and recovery_ids <= visible_ids,(recovery_ids,visible_ids)
         expect(page.locator('#file-health-recovery-state')).to_have_attribute('role','status')
