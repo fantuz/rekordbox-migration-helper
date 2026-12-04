@@ -590,6 +590,8 @@ $("#review-keys").onchange=event=>{
   if (reviewKeysEnabled) preferences.remove("workbench-review-keys");else preferences.set("workbench-review-keys","off");
   markReviewKeys();
 };
+// The first comparison mounts the review workspace. Before it, the empty review still takes its narrow layout.
+ReviewWorkspace.watch($("#view-review .review-layout"));
 function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false}={}) {
   const reads=[];
   const read=promise=>{if(promise)reads.push(promise);};

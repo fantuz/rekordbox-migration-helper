@@ -174,6 +174,54 @@ def check_xml_only_merge_notice(browser,base,status,output):
         context.close()
 
 
+def check_empty_review_columns(browser,base,status):
+    """Before a first comparison mounts the review workspace, the empty review still takes the narrow layout from
+    its own width: at 930 px or less the list is above the comparison panel, in one column. Every window here is
+    wider than 1,100 px, where the media query for narrow windows no longer applies."""
+    context=browser.new_context(locale='en-US',viewport={'width':1440,'height':900})
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.setItem('library-workbench.sidebar-size.v1','standard')")
+    errors=[];unexpected_mutations=[]
+    def synthetic_api(route):
+        request=route.request;path=urlsplit(request.url).path
+        # No workspace is loaded, so no comparison mounts the review workspace. A captured library selected by an
+        # earlier check would replace this review with its own.
+        if path=='/api/journeys':
+            route.fulfill(json={'sources':[], 'selected':'workspace', 'context':{'source':'workspace','tracks':0}, 'plans':[], 'steps':[]});return
+        if path=='/api/status':route.fulfill(json={**status,'session':None,'example_available':False});return
+        if request.method!='GET':unexpected_mutations.append(path);route.abort();return
+        route.continue_()
+    context.route('**/api/**',synthetic_api)
+    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
+    shown='''()=>{const layout=document.querySelector('#view-review .review-layout');
+        const list=layout.querySelector('.review-candidates').getBoundingClientRect(),panel=document.querySelector('#detail-panel').getBoundingClientRect();
+        return {window:innerWidth,review:layout.getBoundingClientRect().width,columns:getComputedStyle(layout).gridTemplateColumns,
+            stacked:panel.top>=list.bottom,mounted:Boolean(layout.querySelector('.review-list-heading')),
+            empty:Boolean(document.querySelector('#pair-list .empty-state'))};}'''
+    try:
+        page.goto(base,wait_until='networkidle')
+        page.locator('.nav[data-view="review"]').click();page.wait_for_selector('#view-review',state='visible')
+        layouts=[]
+        # The review is 884 px wide at 1,180 px with the standard sidebar, 924 px at 1,180 px with the compact one and
+        # at 1,280 px with the wide one, and 1,144 px at 1,440 px with the standard sidebar.
+        for sidebar,width,narrow in (('standard',1180,True),('standard',1440,False),('compact',1180,True),('wide',1280,True),('standard',1180,True)):
+            page.select_option('#sidebar-size',sidebar);page.set_viewport_size({'width':width,'height':900})
+            expected='now=>now.review>0 && now.stacked===%s && now.columns.trim().split(/\\s+/).length===%d'%('true' if narrow else 'false',1 if narrow else 2)
+            try:
+                page.wait_for_function('()=>('+expected+')(('+shown+')())',polling='raf',timeout=5000)
+            except PlaywrightTimeoutError:
+                raise AssertionError('The empty review has the wrong number of columns: '+json.dumps(
+                    {'sidebar':sidebar,'window':width,'one_column_expected':narrow,'shown':page.evaluate(shown)})) from None
+            now=page.evaluate(shown)
+            # The width falls in the band this case is about, and the workspace is still not mounted.
+            assert now['window']>1100 and (now['review']<=930)==narrow and now['empty'] and not now['mounted'],now
+            layouts.append('%s sidebar, %d px window: review %d px, %s'%(sidebar,width,now['review'],now['columns']))
+        assert not errors,errors
+        assert not unexpected_mutations,unexpected_mutations
+        return layouts
+    finally:
+        context.close()
+
+
 def synthetic_statistics(tracks):
     from chart_views import collection_charts
     additions={'years':[{'year':2026,'tracks':tracks}],'unknown':0}
@@ -1079,6 +1127,7 @@ def check_duplicate_review_ui(browser,base,output):
         return {'xml_only_merge_notice':check_xml_only_merge_notice(browser,base,status,output),'readable_native_controls':True,'fresh_comparison_waited':True,'delayed_comparison_response':True,'repeated_initial_navigation':3,'comparison_width_prioritized':True,'mouse_and_keyboard_keeper':True,
                 'decision_payload_preserved':True,'escaped_unicode_metadata':True,'responsive_german_layout':True,'persistent_merge_actions':True,'mobile_review_drawer_and_focus_return':True,
                 'group_comparison_refresh_preserved':True,'all_group_members_visible':True,'donor_exclusion_and_policy_preserved':True,'multi_donor_stage_payload':True,'removed_comparison_fallback':True,'different_group_uses_representative':True,
+                'empty_review_one_column_when_narrow':check_empty_review_columns(browser,base,status),
                 'keyboard_review':check_review_keys(browser,base,output,status),
                 'keyboard_review_timing':check_review_key_timing(browser,base,status),
                 'transport':'synthetic browser responses; no source files or real decisions'}
