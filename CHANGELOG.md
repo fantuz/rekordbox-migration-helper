@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The footer text meets the 4.5:1 contrast minimum in both themes. It measured 4.1:1 and 3.0:1 in the dark theme and 4.0:1 in the light theme.
+- In Library bubbles, a part of the category-detail panel that scrolls can be reached with Tab and scrolled with the arrow keys.
 - Moving between pages no longer slows down with the size of the selected library. The header's two status requests took 0.4 s each at 30,000 tracks and 1.2 s each at 100,000; both now take a few milliseconds after the first. A view that is already cached returns in under 0.01 s.
 - File references, DJ insights, Collection statistics and captured Duplicate review open two to three times faster on large libraries. Each track reference is now parsed once and reused.
 - Offline exports are much smaller. The standalone page and the minisite carry only the interface text the explorer uses, in every language: about 0.2 MB for a 40-record library, down from 3 MB.

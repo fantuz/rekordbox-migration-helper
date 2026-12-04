@@ -287,6 +287,36 @@ def _check_bubble_labels_ui(page,base,sid,output,store):
         assert row.evaluate('(el)=>el.classList.contains("is-selected")')
         assert page.locator('#library-bubbles [data-bubble-index="1"]').evaluate('(el)=>el.classList.contains("is-selected")')
         assert page.locator('#bubble-selected h4').inner_text()==labels[1]
+        # Footer text meets the 4.5:1 minimum against the page in both themes.
+        footer=page.evaluate('''()=>{
+            const backdrop=node=>{for(;node;node=node.parentElement){const colour=getComputedStyle(node).backgroundColor;if(!/^rgba\\(.*, 0\\)$|transparent/.test(colour))return colour;}return 'rgb(255, 255, 255)';};
+            const footer=document.querySelector('footer');
+            return [footer,footer.querySelector('span')].map(node=>({text:node.textContent.slice(0,40),colour:getComputedStyle(node).color,background:backdrop(node)}));
+        }''')
+        for part in footer:
+            lighter,darker=sorted((luminance(part['colour']),luminance(part['background'])),reverse=True)
+            part['contrast']=(lighter+.05)/(darker+.05)
+            assert part['contrast']>=4.5,(selected_theme,part)
+        # A part of the fixed-height inspector that scrolls is in the tab order, and only then.
+        inspector=page.locator('#bubble-selected')
+        measure='''node=>[...node.querySelectorAll(':scope>*,.bubble-key-evidence ul')].map(part=>({tag:part.tagName,
+            scrolls:part.scrollHeight>part.clientHeight+1||part.scrollWidth>part.clientWidth+1,stop:part.getAttribute('tabindex')==='0',name:part.getAttribute('aria-label')}))'''
+        parts=inspector.evaluate(measure)
+        assert parts and all(part['scrolls']==part['stop'] for part in parts),parts
+        inspector.evaluate('node=>{node.dataset.height=node.style.height;node.style.height="64px";node.style.maxHeight="64px";}')
+        page.wait_for_function('()=>document.querySelector("#bubble-selected>ul")?.getAttribute("tabindex")==="0"')
+        parts=inspector.evaluate(measure)
+        assert all(part['scrolls']==part['stop'] for part in parts),parts
+        tags=next(part for part in parts if part['tag']=='UL')
+        assert tags['stop'] and tags['name'],parts
+        saved_tags=page.locator('#bubble-selected>ul');saved_tags.focus()
+        assert saved_tags.evaluate('node=>node===document.activeElement')
+        page.keyboard.press('ArrowDown');page.keyboard.press('ArrowDown')
+        page.wait_for_function('()=>document.querySelector("#bubble-selected>ul").scrollTop>0')
+        inspector.evaluate('node=>{node.style.height=node.dataset.height;node.style.maxHeight="";delete node.dataset.height;}')
+        page.wait_for_function('''()=>[...document.querySelectorAll('#bubble-selected>*')].every(part=>
+            (part.scrollHeight>part.clientHeight+1||part.scrollWidth>part.clientWidth+1)===(part.getAttribute('tabindex')==='0'))''')
+        row.focus()
         if selected_theme=='light':
             other.hover()
             assert other.evaluate('(el)=>el.classList.contains("is-selected")')

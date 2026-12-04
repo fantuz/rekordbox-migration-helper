@@ -534,6 +534,18 @@ function bubbleTextColor(group,mode=$('#bubble-color').value,fill){
 }
 function bubbleWeight(value,metric){return metric==='duration'?(value<3600?num(Math.round(value/60))+' min':num(Math.round(value/360)/10)+' h'):num(value);}
 let bubbleNodes=[],bubbleButtons=[],bubbleSelection=-1;
+// The inspector has a fixed height, so a part whose text does not fit scrolls on its own.
+// A scrolling part takes a place in the tab order; arrow keys then scroll it.
+function bubbleScrollStops(){
+  for(const part of $('#bubble-selected').querySelectorAll(':scope>*,.bubble-key-evidence ul')){
+    const heading=part.previousElementSibling;
+    if(part.scrollHeight>part.clientHeight+1 || part.scrollWidth>part.clientWidth+1){
+      part.tabIndex=0;
+      if(part.tagName==='UL' && heading?.tagName==='SMALL')part.setAttribute('aria-label',heading.textContent.trim());
+    }else{part.removeAttribute('tabindex');part.removeAttribute('aria-label');}
+  }
+}
+new ResizeObserver(bubbleScrollStops).observe($('#bubble-selected'));
 function bubbleSelected(index){
   const r=insightState.bubble.result,group=r?.groups[index];
   if(!group || bubbleSelection===index)return;
@@ -544,6 +556,7 @@ function bubbleSelected(index){
   bubbleSelection=index;
   $('#bubble-selected').innerHTML='<h4>'+esc(group.label)+'</h4><p><b>'+esc(bubbleWeight(group.value,r.metric))+'</b> · '+esc(I18n.t(r.metric_label))+'</p><p>'+num(group.entries)+(" "+I18n.t("entries")+" \u00b7 ")+num(group.unknown_usage)+" "+I18n.t("unknown usage counts ·")+" "+num(group.weight_unknown_entries)+(" "+esc(I18n.t("unknown size inputs"))+"</p><p>"+esc(I18n.t("Mean BPM:"))+" ")+esc(group.bpm_mean===null?I18n.t("Unknown"):group.bpm_mean.toFixed(1))+("</p><small>"+esc(I18n.t("Saved tags behind this category")))+(group.saved_tags_total>8?" "+I18n.t("· first 8 of")+" "+num(group.saved_tags_total):'')+'</small><ul>'+group.saved_tags.map(t=>'<li>'+esc(t.tag)+' · '+num(t.tracks)+'</li>').join('')+'</ul>';
   if(group.source_keys)$('#bubble-selected').insertAdjacentHTML('beforeend','<section class="bubble-key-evidence"><small>'+esc(I18n.t('Original key tags'))+'</small><ul>'+group.source_keys.map(item=>'<li>'+esc(item.value || I18n.t('Unknown / not captured'))+' · '+num(item.tracks)+'</li>').join('')+'</ul></section>');
+  bubbleScrollStops();
 }
 const svgNode=(name,attrs={})=>{const element=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [key,value] of Object.entries(attrs))element.setAttribute(key,value);return element;};
 function bubbleLabelLines(label,characters){
