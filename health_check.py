@@ -12,7 +12,10 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import signal
+from stat import S_ISDIR, S_ISREG
 import sys
+import threading
 import traceback
 from uuid import uuid4
 
@@ -42,10 +45,20 @@ def tool_version():
     return 'development'
 
 
+def absolute(text):
+    """The absolute path of a command-line value. ``~`` stays as written when its account is not known."""
+    return Path(os.path.abspath(os.path.expanduser(text)))
+
+
 def data_directory(chosen):
     """``--data-dir``, or the data folder the application itself would use (computed as in ``app``)."""
     default = os.environ.get('LIBRARY_WORKBENCH_DATA_DIR', str(default_data_directory(ROOT)))
-    return Path(chosen or default).expanduser().resolve()
+    return Path(os.path.expanduser(chosen or default)).resolve()
+
+
+def reason(error):
+    """What the operating system said about a refused file operation, without the path."""
+    return error.strerror or type(error).__name__
 
 
 @contextmanager
@@ -54,34 +67,105 @@ def explained(problem):
     try:
         yield
     except OSError as error:
-        raise ValueError(problem + ': ' + (error.strerror or type(error).__name__)) from error
+        raise ValueError(problem + ': ' + reason(error)) from error
+
+
+class Stopped(KeyboardInterrupt):
+    """A stop request: Ctrl+C, SIGTERM or SIGHUP. Like its base it is no ``Exception``, so no reader swallows it."""
+
+
+@contextmanager
+def stop_requests():
+    """Answer a stop request with ``Stopped`` instead of ending at once, so that the private copy is removed.
+
+    Only the first request is answered: a repeated one would interrupt the removal that the first
+    began. A request that the job was started to ignore (``nohup``) stays ignored. Requests reach
+    the main thread only, so nothing is changed when the command runs in another thread.
+    """
+    answered = []
+
+    def stop(number, frame):
+        if not answered:
+            answered.append(number)
+            raise Stopped
+
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
+            number = getattr(signal, name, None)
+            # None stands for a handler that was not set from Python and could not be put back.
+            if number is not None and signal.getsignal(number) not in (signal.SIG_IGN, None):
+                previous[number] = signal.signal(number, stop)
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+def file_mode(path):
+    """The type of what is at ``path``, or None when nothing is there.
+
+    Any other answer of the system is raised. ``Path.exists`` and ``Path.is_dir`` raise or hide
+    a refusal depending on the Python version, so they cannot tell "absent" from "may not look".
+    """
+    try:
+        return os.stat(path).st_mode
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return None
 
 
 def locate(source):
-    """The absolute source path and its kind, decided before anything is created."""
-    path = Path(os.path.abspath(Path(source).expanduser()))
-    if not path.exists():
+    """The absolute source path, its kind and what must stay unwritten: the XML file or the library folder."""
+    path = absolute(source)
+    found = file_mode(path)
+    if found is None:
         raise ValueError('The source was not found. Give a rekordbox library folder or a collection XML export.')
-    if path.is_file() and path.suffix.lower() == '.xml':
-        return path, XML
-    if path.is_dir() or path.name.casefold() in DATABASES:
-        return path, FOLDER
+    if S_ISREG(found) and path.suffix.lower() == '.xml':
+        return path, XML, path
+    if S_ISDIR(found):
+        return path, FOLDER, path
+    if path.name.casefold() in DATABASES:
+        return path, FOLDER, path.parent
     raise ValueError('Give a rekordbox library folder, its master.db or a collection XML export.')
 
 
 def inside(path, container):
     """Whether ``path`` is ``container`` or lies in it, also through a link or another spelling of a name."""
     path = path.resolve()
-    return any(place.exists() and os.path.samefile(place, container) for place in (path, *path.parents))
+    return any(file_mode(place) is not None and os.path.samefile(place, container) for place in (path, *path.parents))
 
 
-def read_baseline(path, kind):
-    """An earlier report of the same kind of source, refused before any work starts if it cannot be compared."""
+def same_source(recorded, current, kind):
+    """Whether two source paths name one source, also through a link or another spelling of a name.
+
+    A library is its folder, whether the folder or the database in it was given.
+    """
+
+    def named(path):
+        path = Path(path)
+        return os.path.normcase(path.parent if kind == FOLDER and path.name.casefold() in DATABASES else path)
+
+    recorded, current = named(recorded), named(current)
     try:
-        value = json.loads(Path(path).expanduser().read_text(encoding='utf-8'))
+        return recorded == current or os.path.samefile(recorded, current)
+    except (OSError, ValueError):
+        return False
+
+
+def read_baseline(path, kind, current):
+    """An earlier report for the source at ``current``, refused before any work starts if it cannot be compared.
+
+    Only a report written with ``--include-paths`` says where its source was. Any other report
+    of the same kind of source is accepted.
+    """
+    try:
+        value = json.loads(Path(os.path.expanduser(path)).read_text(encoding='utf-8'))
     except FileNotFoundError:
         raise ValueError('The baseline report was not found. Run once without --baseline to create it.') from None
-    except (OSError, ValueError):
+    except OSError as error:
+        raise ValueError('The baseline report could not be read: ' + reason(error)) from None
+    except ValueError:
         raise ValueError('The baseline report could not be read as JSON.') from None
     source = value.get('source') if isinstance(value, dict) else None
     if (
@@ -97,11 +181,20 @@ def read_baseline(path, kind):
             'The baseline describes a ' + source['kind'] + ' and this source is a ' + kind + '. '
             'Counts of different kinds of source cannot be compared.'
         )
+    if isinstance(source.get('path'), str) and not same_source(source['path'], current, kind):
+        raise ValueError(
+            'The baseline was written for another source. '
+            'Give the baseline of this source, or create a new one without --baseline.'
+        )
     return value
 
 
-def regressions(checks, baseline):
-    """Checks whose count is higher than in the baseline. A count that either report lacks is not compared."""
+def regressions(checks, tracks, baseline):
+    """What is worse than in the baseline. A count that either report lacks is not compared.
+
+    Worse is a check with a higher count, and a source without any track where the baseline had
+    tracks: every count of an empty library is 0, so no check would report that loss.
+    """
 
     def counted(value):
         return isinstance(value, int) and not isinstance(value, bool)
@@ -111,11 +204,15 @@ def regressions(checks, baseline):
         for row in baseline['checks']
         if isinstance(row, dict) and isinstance(row.get('id'), str)
     }
-    return [
+    worse = [
         {'check': check['id'], 'title': check['title'], 'baseline': before[check['id']], 'current': check['count']}
         for check in checks
         if counted(check['count']) and counted(before.get(check['id'])) and check['count'] > before[check['id']]
     ]
+    had = baseline['source'].get('tracks')
+    if counted(tracks) and tracks == 0 and counted(had) and had > 0:
+        worse.insert(0, {'check': 'tracks', 'title': 'Tracks', 'baseline': had, 'current': 0})
+    return worse
 
 
 def unreadable(capture):
@@ -179,6 +276,8 @@ def examine(source, data, include_paths):
         snapshot = stored_json.load(document) if document else {'tracks': []}
         _, rows = integrity(snapshot, capture, depth='quick')
     finally:
+        # A stop request ends the run through this removal. Should the one request that is answered
+        # arrive during the removal itself, the workspace removes the folder when the process ends.
         try:
             workspace.cleanup()
         except OSError:
@@ -220,34 +319,36 @@ def summary(report):
     if report['baseline']:
         worse = report['baseline']['regressions']
         for row in worse:
-            lines.append(
-                'Baseline: ' + row['title'] + ' rose from ' + str(row['baseline']) + ' to ' + str(row['current'])
-            )
+            moved = ' rose from ' if row['current'] > row['baseline'] else ' fell from '
+            lines.append('Baseline: ' + row['title'] + moved + str(row['baseline']) + ' to ' + str(row['current']))
         result.append(number(len(worse), 'count is', 'counts are') + ' worse than in the baseline')
     lines.append('Result: ' + '; '.join(result) + '.')
     return '\n'.join(lines)
 
 
 def run(options):
-    source, kind = locate(options.source)
-    report_path = Path(os.path.abspath(Path(options.report).expanduser()))
+    # Every path is looked at before anything is created. A folder that the account may not
+    # enter refuses these looks, and that is a reason to give, not an error of the command.
+    with explained('The source could not be read'):
+        source, kind, protected = locate(options.source)
+    report_path = absolute(options.report)
     data = data_directory(options.data_dir)
-    if report_path.is_dir():
-        raise ValueError('Give a file name for the report, not a folder.')
-    if kind == XML:
-        if inside(report_path, source):
-            raise ValueError('The report would replace the collection XML. Choose another file name.')
-    else:
-        library = source if source.is_dir() else source.parent
-        if inside(report_path, library) or inside(data, library):
-            raise ValueError(
-                'Write the report and keep the data folder outside the library folder. '
-                'Nothing is written into the source.'
-            )
-    baseline = read_baseline(options.baseline, kind) if options.baseline else None
+    with explained('The report location could not be used'):
+        if S_ISDIR(file_mode(report_path) or 0):
+            raise ValueError('Give a file name for the report, not a folder.')
+        report_inside = inside(report_path, protected)
+    with explained('The data folder could not be used'):
+        data_inside = kind == FOLDER and inside(data, protected)
+    if kind == XML and report_inside:
+        raise ValueError('The report would replace the collection XML. Choose another file name.')
+    if report_inside or data_inside:
+        raise ValueError(
+            'Write the report and keep the data folder outside the library folder. Nothing is written into the source.'
+        )
+    baseline = read_baseline(options.baseline, kind, source) if options.baseline else None
     checks, tracks, details = examine(source, data, options.include_paths)
     issues = sum(check['status'] == 'issue' for check in checks)
-    worse = regressions(checks, baseline) if baseline else []
+    worse = regressions(checks, tracks, baseline) if baseline else []
     status = 1 if issues or worse else 0
     report = {
         'report': REPORT,
@@ -285,7 +386,12 @@ def arguments():
     )
     parser.add_argument('source', help='rekordbox library folder (or its master.db) or a collection XML export')
     parser.add_argument('--report', required=True, metavar='FILE', help='where to write the JSON report')
-    parser.add_argument('--baseline', metavar='FILE', help='an earlier report; a count above its count gives status 1')
+    parser.add_argument(
+        '--baseline',
+        metavar='FILE',
+        help='an earlier report of this source; a count above its count, or a library without any track left, '
+        'gives status 1',
+    )
     parser.add_argument(
         '--data-dir',
         metavar='DIR',
@@ -303,9 +409,15 @@ def arguments():
 def main(argv=None):
     options = arguments().parse_args(argv)
     try:
-        return run(options)
+        with stop_requests():
+            return run(options)
     except ValueError as error:
         print('health_check: ' + str(error), file=sys.stderr)
+    except OSError as error:
+        # The system refused a file operation outside the explained steps: a reason, not a defect.
+        print('health_check: The check could not run: ' + reason(error), file=sys.stderr)
+    except KeyboardInterrupt:
+        print('health_check: The check was stopped before it finished.', file=sys.stderr)
     except Exception:
         # Python ends with status 1 after a traceback, which here means that a check found something.
         traceback.print_exc()

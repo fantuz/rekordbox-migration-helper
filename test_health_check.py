@@ -8,10 +8,13 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -101,6 +104,57 @@ def entries(folder):
     return sorted(str(p.relative_to(folder)) for p in folder.rglob('*'))
 
 
+# A run for the stop tests: it captures the source, leaves a mark and waits for the stop request.
+# The removal of the working folder leaves a mark too and can be slowed, to be asked to stop again.
+STOPPABLE = '''
+import pathlib, signal, sys, time
+import health_check
+from temporary_files import TemporaryWorkspace
+
+marks, pause = pathlib.Path(sys.argv[1]), float(sys.argv[2])
+capture, remove = health_check.analyze_folder, TemporaryWorkspace.cleanup
+# A job as a scheduler starts it: no stop request is ignored, however the test run itself was started.
+signal.signal(signal.SIGINT, signal.default_int_handler)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
+
+
+def slow_capture(*arguments, **options):
+    result = capture(*arguments, **options)
+    (marks / 'captured').touch()
+    time.sleep(60)
+    return result
+
+
+def slow_removal(workspace):
+    if not workspace.cleaned:
+        (marks / 'removing').touch()
+        try:
+            time.sleep(pause)
+        except BaseException:
+            (marks / 'interrupted').touch()
+            raise
+    remove(workspace)
+
+
+health_check.analyze_folder = slow_capture
+TemporaryWorkspace.cleanup = slow_removal
+sys.exit(health_check.main(sys.argv[3:]))
+'''
+
+
+def refusing_stat(closed):
+    """``os.stat`` as the system answers for everything in a folder that the account may not enter."""
+    real = os.stat
+
+    def stat(path, *arguments, **options):
+        if not isinstance(path, int) and closed in Path(os.fsdecode(path)).parents:
+            raise PermissionError(13, 'Permission denied', os.fsdecode(path))
+        return real(path, *arguments, **options)
+
+    return patch('os.stat', stat)
+
+
 class HealthCheckTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -182,6 +236,25 @@ class HealthCheckTests(unittest.TestCase):
         self.assertEqual(entries(source), ['master.db'])
         self.assert_nothing_kept()
         self.assertEqual(entries(self.report.parent), ['health.json'])
+
+    def test_subfolders_of_the_library_folder_are_not_walked(self):
+        # As on the Source analyzer page without its optional inventory: analysis and artwork folders can be huge.
+        source = library_folder(self.root / 'rekordbox')
+        (source / 'share' / 'PIONEER' / 'USBANLZ').mkdir(parents=True)
+        (source / 'share' / 'PIONEER' / 'USBANLZ' / 'ANLZ0000.DAT').write_bytes(b'fixture')
+        listed, scan = [], os.scandir
+
+        def noting(path='.'):
+            # The removal of the working folder lists by file descriptor; the analyzer lists by path.
+            if not isinstance(path, int):
+                listed.append(Path(os.fsdecode(path)).resolve())
+            return scan(path)
+
+        with patch('os.scandir', noting):
+            status, _, err = self.run_check(source)
+        self.assertEqual((status, err), (0, ''))
+        self.assertIn(source, listed)
+        self.assertEqual([path for path in listed if source in path.parents], [])
 
     def test_a_selected_master_db_is_checked_like_its_folder(self):
         source = library_folder(self.root / 'rekordbox')
@@ -329,10 +402,78 @@ class HealthCheckTests(unittest.TestCase):
         self.assertEqual(self.saved()['baseline']['regressions'], [])
         self.assertIn('Result: 1 check reports an issue; no count is worse than in the baseline.', out)
 
+    def test_a_library_that_lost_all_its_tracks_is_worse_than_its_baseline(self):
+        source = library_folder(self.root / 'rekordbox')
+        baseline = self.root / 'baseline.json'
+        self.assertEqual(self.run_check(source, report=baseline)[0], 0)
+        with closing(sqlite3.connect(source / 'master.db')) as db:
+            db.execute("DELETE FROM djmdContent WHERE ID='b'")
+            db.commit()
+        # A smaller library is not judged: tracks are removed on purpose too.
+        status, _, _ = self.run_check(source, '--baseline', baseline)
+        self.assertEqual((status, self.saved()['source']['tracks']), (0, 1))
+        self.assertEqual(self.saved()['baseline']['regressions'], [])
+
+        with closing(sqlite3.connect(source / 'master.db')) as db:
+            db.execute('DELETE FROM djmdContent')
+            db.commit()
+        status, out, err = self.run_check(source, '--baseline', baseline)
+        self.assertEqual((status, err), (1, ''))
+        report = self.saved()
+        self.assertEqual((report['source']['tracks'], report['issues'], report['exit_status']), (0, 0, 1))
+        self.assertEqual(
+            report['baseline']['regressions'],
+            [{'check': 'tracks', 'title': 'Tracks', 'baseline': 2, 'current': 0}],
+        )
+        self.assertIn('Baseline: Tracks fell from 2 to 0', out)
+        self.assertIn('Result: no check reports an issue; 1 count is worse than in the baseline.', out)
+        # Compared with a report of the empty library, nothing got worse.
+        self.assertEqual(self.run_check(source, '--baseline', self.report)[0], 0)
+        self.assertEqual(self.saved()['baseline']['regressions'], [])
+        self.assertEqual(self.run_check(source)[0], 0)
+
+    def test_a_baseline_that_records_another_source_stops_the_run(self):
+        first = library_folder(self.root / 'Fixture first', untagged=3)
+        second = library_folder(self.root / 'Fixture second')
+        located = self.root / 'located.json'
+        self.assertEqual(self.run_check(first, '--include-paths', report=located)[0], 0)
+        shutil.rmtree(self.data)
+        # The source of this run is known also when its path is not written into the new report.
+        for options in ((), ('--include-paths',)):
+            with self.subTest(options=options):
+                status, out, err = self.run_check(second, '--baseline', located, *options)
+                self.assertEqual((status, out), (2, ''))
+                self.assertEqual(
+                    err,
+                    'health_check: The baseline was written for another source. '
+                    'Give the baseline of this source, or create a new one without --baseline.\n',
+                )
+                self.assertFalse(self.report.exists())
+                self.assertFalse(self.data.exists())
+        # The same library is accepted, also when its database is named in place of its folder.
+        for source in (first, first / 'master.db'):
+            with self.subTest(source=source.name):
+                self.assertEqual(self.run_check(source, '--baseline', located)[0], 0)
+        by_database = self.root / 'by-database.json'
+        self.assertEqual(self.run_check(first / 'master.db', '--include-paths', report=by_database)[0], 0)
+        self.assertEqual(self.run_check(first, '--baseline', by_database)[0], 0)
+
+        one = write_xml(self.root / 'one.xml', [xml_track('1')])
+        other = write_xml(self.root / 'other.xml', [xml_track('1')])
+        self.assertEqual(self.run_check(one, '--include-paths', report=located)[0], 0)
+        self.assertEqual(self.run_check(other, '--baseline', located)[0], 2)
+        self.assertEqual(self.run_check(one, '--baseline', located)[0], 0)
+        # A report without a path says nothing about where its source was: it is compared as before.
+        unlocated = self.root / 'unlocated.json'
+        self.assertEqual(self.run_check(one, report=unlocated)[0], 0)
+        self.assertEqual(self.run_check(other, '--baseline', unlocated, '--include-paths')[0], 0)
+
     def test_an_unusable_baseline_stops_the_run_before_anything_is_created(self):
         source = write_xml(self.root / 'collection.xml', [xml_track('1')])
         folder_report = self.root / 'folder.json'
         self.assertEqual(self.run_check(library_folder(self.root / 'rekordbox'), report=folder_report)[0], 0)
+        usable = self.root / 'usable.json'
+        self.assertEqual(self.run_check(source, report=usable)[0], 0)
         shutil.rmtree(self.data)
         not_json = self.root / 'not-json.json'
         not_json.write_text('not JSON', encoding='utf-8')
@@ -340,12 +481,19 @@ class HealthCheckTests(unittest.TestCase):
         other.write_text('{"checks": []}', encoding='utf-8')
         array = self.root / 'array.json'
         array.write_text('[]', encoding='utf-8')
+        # Complete reports of this command for this source, except for one field each.
+        changed = []
+        for field, value in (('report', 'Another health check'), ('schema', 2), ('checks', {})):
+            changed.append(self.root / (field + '.json'))
+            changed[-1].write_text(json.dumps({**self.saved(usable), field: value}), encoding='utf-8')
         for baseline, reason in (
             (self.root / 'absent.json', 'was not found'),
+            (Path('~no-such-account-fixture') / 'baseline.json', 'was not found'),
             (self.root, 'could not be read'),
             (not_json, 'could not be read'),
             (other, 'is not a health check report'),
             (array, 'is not a health check report'),
+            *((path, 'is not a health check report') for path in changed),
             (folder_report, 'library folder'),
         ):
             with self.subTest(baseline=baseline.name):
@@ -355,6 +503,15 @@ class HealthCheckTests(unittest.TestCase):
                 self.assertEqual(len(err.splitlines()), 1)
                 self.assertFalse(self.report.exists())
                 self.assertFalse(self.data.exists())
+        # The unchanged report is accepted, so each refusal above is due to its one changed field.
+        self.assertEqual(self.run_check(source, '--baseline', usable)[0], 0)
+        shutil.rmtree(self.data)
+        self.report.unlink()
+        with patch.object(Path, 'read_text', side_effect=PermissionError(13, 'Permission denied', str(usable))):
+            status, out, err = self.run_check(source, '--baseline', usable)
+        self.assertEqual((status, out), (2, ''))
+        self.assertEqual(err, 'health_check: The baseline report could not be read: Permission denied\n')
+        self.assertFalse(self.report.exists() or self.data.exists())
 
     def test_the_default_report_and_summary_hold_no_titles_artists_or_paths(self):
         sources = (
@@ -441,13 +598,16 @@ class HealthCheckTests(unittest.TestCase):
         truncated.write_text('<DJ_PLAYLISTS><COLLECTION>', encoding='utf-8')
         for source, reason in (
             (self.root / 'absent', 'was not found'),
+            # A home folder prefix for an account that does not exist is not expanded.
+            (Path('~no-such-account-fixture') / 'absent', 'was not found'),
+            (notes / 'absent', 'was not found'),
             (notes, 'library folder'),
             (empty, 'No master.db'),
             (legacy, 'collection as XML'),
             (damaged, 'could not be read'),
             (truncated, 'Invalid XML'),
         ):
-            with self.subTest(source=source.name):
+            with self.subTest(source=str(source.relative_to(self.root) if source.is_absolute() else source)):
                 before = fingerprint(source) if source.exists() else None
                 status, out, err = self.run_check(source)
                 self.assertEqual((status, out), (2, ''))
@@ -467,6 +627,71 @@ class HealthCheckTests(unittest.TestCase):
             status, out, err = self.run_check(source)
         self.assertEqual((status, out), (2, ''))
         self.assertEqual(err, 'health_check: The source could not be captured: Permission denied\n')
+        self.assertFalse(self.report.exists())
+        self.assert_nothing_kept()
+
+    def closed_folder(self):
+        """A folder with a library folder and a collection XML in it, for a test to close to the account."""
+        closed = self.root / 'closed'
+        closed.mkdir()
+        library_folder(closed / 'rekordbox')
+        write_xml(closed / 'collection.xml', [xml_track('1')])
+        return closed
+
+    def assert_a_closed_folder_is_explained(self, closed, *, creating_refused=False):
+        """Each path the command looks at before it starts may lie in a folder the account may not enter."""
+        folder = library_folder(self.root / 'rekordbox')
+        xml = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        cases = [
+            ('library folder', closed / 'rekordbox', self.report, self.data, 'The source could not be read'),
+            ('master.db', closed / 'rekordbox' / 'master.db', self.report, self.data, 'The source could not be read'),
+            ('collection XML', closed / 'collection.xml', self.report, self.data, 'The source could not be read'),
+            ('report', xml, closed / 'health.json', self.data, 'The report location could not be used'),
+            ('report of a folder', folder, closed / 'health.json', self.data, 'The report location could not be used'),
+            ('data folder', folder, self.report, closed / 'data', 'The data folder could not be used'),
+        ]
+        extra = {}
+        if creating_refused:
+            # No path of an XML run is compared with the data folder: the refusal comes when it is created.
+            cases.append(
+                ('data folder of an XML', xml, self.report, closed / 'data', 'The data folder could not be used')
+            )
+            cases.append(('baseline', xml, self.report, self.data, 'The baseline report could not be read'))
+            extra['baseline'] = ['--baseline', str(closed / 'baseline.json')]
+        for name, source, report, data, reason in cases:
+            with self.subTest(closed=name):
+                options = ['--report', report, '--data-dir', data, *extra.get(name, [])]
+                status, out, err = self.run_command(source, *options)
+                self.assertEqual((status, out), (2, ''))
+                self.assertEqual(err, 'health_check: ' + reason + ': Permission denied\n')
+                self.assertFalse(self.report.exists())
+                self.assertFalse(self.data.exists())
+
+    def test_a_path_in_a_folder_the_account_may_not_enter_exits_two_with_one_line(self):
+        closed = self.closed_folder()
+        with refusing_stat(closed):
+            self.assert_a_closed_folder_is_explained(closed)
+
+    def test_a_path_in_a_folder_with_mode_000_exits_two_with_one_line(self):
+        closed = self.closed_folder()
+        closed.chmod(0)
+        self.addCleanup(closed.chmod, 0o700)
+        try:
+            os.stat(closed / 'collection.xml')
+        except PermissionError:
+            pass
+        else:
+            self.skipTest('this account enters a folder with mode 000 (administrator, or a system without file modes)')
+        self.assert_a_closed_folder_is_explained(closed, creating_refused=True)
+        self.assertEqual(entries(self.root / 'rekordbox'), ['master.db'])
+
+    def test_a_file_operation_refused_at_any_other_point_is_one_line(self):
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        refusal = OSError(28, 'No space left on device', str(self.root / 'Fixture path'))
+        with patch('health_check.integrity', side_effect=refusal):
+            status, out, err = self.run_check(source)
+        self.assertEqual((status, out), (2, ''))
+        self.assertEqual(err, 'health_check: The check could not run: No space left on device\n')
         self.assertFalse(self.report.exists())
         self.assert_nothing_kept()
 
@@ -525,6 +750,108 @@ class HealthCheckTests(unittest.TestCase):
         source = write_xml(self.root / 'collection.xml', [xml_track('1')])
         self.assertEqual(self.run_check(source)[0], 0)
         self.assert_nothing_kept()
+
+    def stopped_run(self, source, request, again=None):
+        """Start a run, ask it to stop once its private copy exists and, with ``again``, once more during the removal.
+
+        Returns the exit status, both outputs and the marks the run left.
+        """
+        marks = Path(tempfile.mkdtemp(dir=self.root, prefix='marks-'))
+
+        def wait_for(mark):
+            deadline = time.monotonic() + 30
+            while not (marks / mark).exists():
+                if process.poll() is not None:
+                    self.fail('the run ended before "' + mark + '": ' + process.stderr.read())
+                if time.monotonic() > deadline:
+                    self.fail('the run did not reach "' + mark + '" in 30 seconds')
+                time.sleep(0.01)
+
+        process = subprocess.Popen(
+            [sys.executable, '-c', STOPPABLE, marks, '1' if again else '0', source]
+            + ['--report', self.report, '--data-dir', self.data],
+            cwd=ROOT,
+            env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            wait_for('captured')
+            self.assertEqual(len(list(self.data.rglob('snapshot/master.db'))), 1)
+            process.send_signal(request)
+            if again:
+                wait_for('removing')
+                process.send_signal(again)
+            out, err = process.communicate(timeout=30)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+        return process.returncode, out, err, sorted(mark.name for mark in marks.iterdir())
+
+    @unittest.skipIf(os.name == 'nt', 'Windows ends a process without a request that the process could answer')
+    def test_a_stop_request_removes_the_private_copy_and_exits_two_with_one_line(self):
+        for name in ('SIGTERM', 'SIGHUP', 'SIGINT'):
+            with self.subTest(request=name):
+                source = library_folder(self.root / name)
+                before = fingerprint(source)
+                status, out, err, marks = self.stopped_run(source, getattr(signal, name))
+                self.assertEqual((status, out), (2, ''))
+                self.assertEqual(err, 'health_check: The check was stopped before it finished.\n')
+                self.assertEqual(marks, ['captured', 'removing'])
+                self.assert_nothing_kept()
+                self.assertFalse(self.report.exists())
+                self.assertEqual(fingerprint(source), before)
+
+    @unittest.skipIf(os.name == 'nt', 'Windows ends a process without a request that the process could answer')
+    def test_a_repeated_stop_request_does_not_interrupt_the_removal(self):
+        # GNU timeout, for one, sends its request to the process and to the process group.
+        source = library_folder(self.root / 'rekordbox')
+        status, out, err, marks = self.stopped_run(source, signal.SIGTERM, again=signal.SIGTERM)
+        self.assertEqual(marks, ['captured', 'removing'])
+        self.assertEqual((status, out), (2, ''))
+        self.assertEqual(err, 'health_check: The check was stopped before it finished.\n')
+        self.assert_nothing_kept()
+
+    def test_stop_requests_are_answered_during_a_run_only_and_an_ignored_request_stays_ignored(self):
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        # The process as a scheduler starts a job, whatever started this test run. nohup starts a job
+        # with the hang-up request ignored; where that request does not exist, another one stands in.
+        before = {signal.SIGINT: signal.default_int_handler, signal.SIGTERM: signal.SIG_DFL}
+        before[getattr(signal, 'SIGHUP', signal.SIGTERM)] = signal.SIG_IGN
+        for number, handler in before.items():
+            self.addCleanup(signal.signal, number, signal.signal(number, handler))
+        during = {}
+        capture = health_check.analyze_folder
+
+        def noting(*arguments, **options):
+            during.update((number, signal.getsignal(number)) for number in before)
+            return capture(*arguments, **options)
+
+        with patch('health_check.analyze_folder', noting):
+            self.assertEqual(self.run_check(source)[0], 0)
+        self.assertEqual({number: signal.getsignal(number) for number in before}, before)
+        for number, earlier in before.items():
+            with self.subTest(request=number.name):
+                if earlier is signal.SIG_IGN:
+                    self.assertIs(during[number], signal.SIG_IGN)
+                else:
+                    self.assertTrue(callable(during[number]))
+                    self.assertIsNot(during[number], earlier)
+        # A run that could not start leaves the process as it found it, too.
+        self.assertEqual(self.run_check(self.root / 'absent')[0], 2)
+        self.assertEqual({number: signal.getsignal(number) for number in before}, before)
+
+    def test_the_command_runs_outside_the_main_thread_where_no_stop_request_can_be_answered(self):
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        results = []
+        thread = threading.Thread(target=lambda: results.append(self.run_check(source)))
+        thread.start()
+        thread.join()
+        status, out, err = results[0]
+        self.assertEqual((status, err), (0, ''))
+        self.assertIn('Result: no check reports an issue.', out)
 
     def test_a_working_copy_that_cannot_be_removed_is_reported_and_the_result_stands(self):
         source = write_xml(self.root / 'collection.xml', [xml_track('1')])

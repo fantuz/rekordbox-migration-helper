@@ -49,7 +49,7 @@ A scheduler starts jobs in its own working directory, so give every path in full
 | Option | Meaning |
 | --- | --- |
 | `--report FILE` | Required. Where the JSON report is written. Missing parent folders are created. The file appears only when it is complete. |
-| `--baseline FILE` | An earlier report of the same kind of source. A count above the count in that report gives exit status 1. See **Compare with a baseline** below. |
+| `--baseline FILE` | An earlier report of this source. A count above the count in that report, or a library without any track left, gives exit status 1. See **Compare with a baseline** below. |
 | `--data-dir DIR` | The folder in which the private working copy is made. The default is the application's data folder: `LIBRARY_WORKBENCH_DATA_DIR` when it is set, otherwise `%LOCALAPPDATA%\LibraryWorkbench` on Windows, `~/Library/Application Support/LibraryWorkbench` on macOS and `.data` in the checkout on Linux. |
 | `--include-paths` | Adds the source path and the titles, artists and recorded paths behind the counts to the report. |
 
@@ -57,17 +57,23 @@ A scheduler starts jobs in its own working directory, so give every path in full
 
 The working copy is a marked folder under `DIR/.temporary`, created for your account only on Linux and macOS. It is removed before the command ends, also when the check fails. `DIR` is created when it is missing. After a run, `DIR` holds an empty `.temporary` folder from this command and nothing else from it.
 
-A run that is killed cannot remove its working folder. The next run, or the next start of the application with the same data folder, removes it, as described in [temporary copies and shutdown](TEMPORARY-FILES.md). The command can run while the application is open: each uses its own working folder.
+A stop request ends the run through the same removal. The command answers the termination request (`SIGTERM`: `kill`, `timeout`, a systemd stop, a shutdown), the hang-up request (`SIGHUP`: the terminal or session closes) and Ctrl+C. It removes its working folder, prints `health_check: The check was stopped before it finished.` on standard error and ends with status 2. A request that is repeated while the folder is being removed does not interrupt the removal. A job that was started with `nohup` ignores the hang-up request and runs to its end. A request is answered when the file or database operation in progress returns, which can take a moment while a large database is checked.
+
+A forced kill (`kill -9`, **End task** in Windows Task Manager) or a power failure gives the command no chance to remove its working folder. The next run, or the next start of the application with the same data folder, removes it, as described in [temporary copies and shutdown](TEMPORARY-FILES.md). Windows has no termination request that this command could answer apart from Ctrl+C in its own console window, so treat a task that Task Scheduler ends as a forced kill.
+
+The command can run while the application is open: each uses its own working folder.
 
 ## Exit status
 
 | Status | Meaning |
 | --- | --- |
-| 0 | No check reports an issue. With `--baseline`, no count is above its baseline count. |
-| 1 | At least one check has the status `issue`, or at least one count is above its baseline count. |
-| 2 | The check could not run: the source is missing, unreadable or of an unsupported kind, the baseline cannot be used, or the report cannot be written. One line on standard error gives the reason. No report is written, and an earlier report at that location is left as it was. An internal error prints a traceback and also ends with status 2, so status 1 always means a finding. |
+| 0 | No check reports an issue. With `--baseline`, nothing is worse than in the baseline. |
+| 1 | At least one check has the status `issue`, or at least one count is above its baseline count, or the library has no track left where the baseline had tracks. |
+| 2 | The check could not run: the source is missing, unreadable or of an unsupported kind, the baseline cannot be used, the report cannot be written, or the run was asked to stop. One line on standard error gives the reason. No report is written, and an earlier report at that location is left as it was. An internal error prints a traceback and also ends with status 2, so status 1 always means a finding. |
 
 An issue gives status 1 on every run until it is resolved, also when the baseline already recorded it. A `review` status alone does not change the exit status.
+
+A scheduled job often runs under another account than the one that owns the library. When the source, the report location, the data folder or the baseline lies in a folder that this account may not enter or read, the run ends with status 2 and a line such as `health_check: The source could not be read: Permission denied`. The line gives the reason of the operating system and no path.
 
 ## The report
 
@@ -105,7 +111,7 @@ By default the report holds statuses and counts only. It contains no title, arti
 | `source.tracks` | The number of tracks read, or `null` when the database could not supply track records. |
 | `checks` | Each check of the quick scope with its status and count. `count` is `null` when the check has no count or was not made. |
 | `issues` | The number of checks with the status `issue`. |
-| `baseline` | `null`, or the time and version of the baseline report and the list of counts that rose. |
+| `baseline` | `null`, or the time and version of the baseline report and `regressions`, the list of what is worse. Each entry gives the `check` (a check `id`, or `tracks`), its `title`, the `baseline` count and the `current` count. |
 | `exit_status` | The exit status of the run: 0 or 1. |
 
 The statuses are those of the integrity checker: `clear` (no finding in the captured scope), `issue`, `review` (a candidate or quality gap to look at), `unknown` (the evidence is insufficient) and `not_checked`.
@@ -141,9 +147,13 @@ These counts are compared. A count is worse when it is higher than in the baseli
 | `duplicate_paths` | Groups of tracks recorded with the same path, ignoring letter case and the direction of slashes. Library folder only. |
 | `metadata` | Tracks without a title, artist, album, genre, year or BPM, plus year, BPM, rating and duration values outside the review thresholds, plus groups of artist, genre or album names that differ only in case, spacing or Unicode form. |
 
-A count that is `null` in either report is not compared. Database integrity has no count: a failed integrity check is an issue and gives status 1 by itself. The number of tracks is recorded and not compared.
+A count that is `null` in either report is not compared. Database integrity has no count: a failed integrity check is an issue and gives status 1 by itself.
+
+The number of tracks is recorded and compared in one case only. A library folder without any track is worse than a baseline that had tracks: the run ends with status 1, `regressions` lists it as `tracks` and the summary prints, for example, `Baseline: Tracks fell from 5000 to 0`. Every count of an empty library is 0, so no check would report that loss. A smaller number of tracks is not judged, because tracks are also removed on purpose. A collection XML without tracks cannot be read and ends the run with status 2.
 
 The baseline must be a report of this command for the same kind of source. A missing or unreadable baseline, a file of another kind, or a baseline for a collection XML when the source is a library folder (or the reverse) ends the run with status 2 before the source is read.
+
+A report written with `--include-paths` records where its source was. Such a baseline is accepted for that source only: with another library folder or another XML file the run ends with status 2 before the source is read. A library folder and the `master.db` in it are the same source. A report written without `--include-paths` records no location, so the command cannot tell whether it belongs to this source: a baseline of another library of the same kind is then compared without notice. Keep one baseline file for each source, and create a new one after a library moved to another folder.
 
 `--baseline` and `--report` may name the same file: the baseline is read first. Each run then compares with the run before it, so a count that rose once is accepted on the next run. Keep a separate baseline file and replace it deliberately to keep a fixed reference. After an upgrade of Library Workbench, create a new baseline, because a later version can count differently.
 
@@ -188,6 +198,8 @@ Task Scheduler shows the exit status in **Last Run Result**: `0x0`, `0x1` or `0x
 - **A collection XML beyond its own content.** XML cannot establish database integrity, required fields or repeated recorded paths. These three checks are `not_checked` for an XML source.
 - **The cloud Copy or Move setting.** It is always `unknown`: paths and database rows cannot prove it.
 - **Duplicate audio, cues, beat grids, ratings or exports.** The command does not compare audio or two snapshots and does not verify a backup or an export.
+- **A library that lost some of its tracks.** Fewer tracks than in the baseline are not reported. Only a library folder without any track is.
+- **Whether a baseline without a path belongs to this source.** Only a baseline written with `--include-paths` is tied to its source.
 - **Legacy and device libraries.** A v5 `.edb` database and a USB or device export are not decoded. The run ends with status 2. Export the collection as XML in rekordbox and check that file.
 
 There is no overall health score, and the command repairs nothing.
