@@ -6,6 +6,7 @@ packaging/ui_requests.py
 quality_upgrades.py
 report_limits.py
 report_pages.py
+report_removal.py
 shared_library.py
 stored_json.py
 test_cloud_classifier.py

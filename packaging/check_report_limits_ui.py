@@ -1,4 +1,4 @@
-"""Findings kept per report in Library lab, with invented reports only."""
+"""Findings kept per report and deleting one saved report in Library lab, with invented reports only."""
 from pathlib import Path
 import sqlite3
 
@@ -88,9 +88,10 @@ def check_report_limits_ui(browser, base, store, output):
         page.locator(choices + '[value="50000"]').check()
         page.wait_for_function('()=>document.querySelector("#lab-report-status").textContent.includes("50,000")')
         assert store.setting('report_row_limit') == 50_000
+        deletion = check_deletion(page, base, store, output, messages, identity)
         assert not errors, errors
         return {'limit_choices': 4, 'costs_shown': True, 'keyboard_change': True, 'status_announced': True,
-                'over_limit_notice': True, 'widths': [1440, 390], 'rtl': True, 'synthetic': True}
+                'over_limit_notice': True, 'widths': [1440, 390], 'rtl': True, 'synthetic': True, **deletion}
     finally:
         context.close()
         # Leaves the shared invented store as the other checks expect it.
@@ -98,3 +99,88 @@ def check_report_limits_ui(browser, base, store, output):
             for table in ('report_rows', 'report_facets'):
                 db.execute('DELETE FROM ' + table + ' WHERE report_id=?', (identity,))
             db.execute('DELETE FROM reports WHERE id=?', (identity,))
+
+
+def report_ids(store):
+    with sqlite3.connect(store.path) as db:
+        return {row[0] for row in db.execute('SELECT id FROM reports')}
+
+
+def check_deletion(page, base, store, output, messages, kept):
+    """Delete one chosen report through its confirmation; a report that saved work uses is kept."""
+    victim = store.save_report('formats', [], {'name': 'deleted'}, invented_rows(30))['id']
+    others = report_ids(store) - {victim}
+    dialog = page.locator('#lab-delete-dialog')
+
+    def choose(identity):
+        page.goto(base, wait_until='networkidle')
+        page.locator('.nav[data-view="lab"]').click()
+        page.wait_for_selector(f'#lab-report-select option[value="{identity}"]', state='attached')
+        page.select_option('#lab-report-select', identity)
+        page.wait_for_selector('#lab-report-delete:not([hidden])')
+
+    def open_dialog():
+        with page.expect_response(lambda r: r.url.endswith('/delete-preview')):
+            page.locator('#lab-report-delete').click()
+        page.wait_for_selector('#lab-delete-dialog[open]')
+
+    def active_id():
+        return page.evaluate('()=>document.activeElement?.id')
+
+    choose(victim)
+    open_dialog()
+    assert active_id() == 'lab-delete-cancel'
+    assert page.locator('#lab-delete-name').inner_text().startswith('formats · ')
+    # The kind and the time keep their own direction on a right-to-left page.
+    assert page.locator('#lab-delete-name > bdi').count() == 2
+    assert page.locator('#lab-delete-size').inner_text().startswith('30 findings · about ')
+    space = page.locator('#lab-delete-space').inner_text()
+    assert space.startswith('The database file (') or space.startswith('The disk has less than'), space
+    assert page.locator('#lab-delete-blocked').is_hidden() and page.locator('#lab-delete-confirm').is_enabled()
+    page.keyboard.press('Escape')
+    page.wait_for_selector('#lab-delete-dialog:not([open])', state='attached')
+    assert active_id() == 'lab-report-delete'
+    assert victim in report_ids(store)
+    for language, width in (('ar', 390), ('en', 390)):
+        page.set_viewport_size({'width': width, 'height': 800})
+        page.select_option('#language', language)
+        page.wait_for_function(
+            "(code)=>document.documentElement.lang===code && document.documentElement.dataset.languageBusy !== 'true'",
+            arg=language)
+        open_dialog()
+        assert page.locator('#lab-delete-title').inner_text() == messages[language]['Delete this report?']
+        assert dialog.evaluate('(node)=>node.scrollWidth<=node.clientWidth+1 && node.getBoundingClientRect().right<=innerWidth')
+        dialog.screenshot(path=str(output / f'report-delete-{language}-{width}.png'))
+        page.locator('#lab-delete-cancel').click()
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    # Confirmed: only this report goes, the status says what happened to the file, focus moves to the list.
+    open_dialog()
+    page.locator('#lab-delete-confirm').click()
+    page.wait_for_function('()=>document.querySelector("#lab-report-status").textContent.startsWith("Report deleted.")')
+    status = page.locator('#lab-report-status').inner_text()
+    assert report_ids(store) == others, (report_ids(store), others)
+    assert active_id() == 'lab-report-select'
+    assert page.locator(f'#lab-report-select option[value="{victim}"]').count() == 0
+    assert page.locator('#lab-report-select').input_value() in others
+    # A report that a saved journey uses is not deleted; the dialog says why and by whom.
+    plans = store.setting('journey_plans')
+    store.set_setting('journey_plans', {**(plans or {}), 'f' * 32: {'kind': 'migration', 'updated': '2026-12-04',
+                                                                    'report': {'id': kept}}})
+    try:
+        choose(kept)
+        open_dialog()
+        blocked = page.locator('#lab-delete-blocked')
+        assert blocked.is_visible() and 'Saved investigations' in blocked.inner_text(), blocked.inner_text()
+        assert 'Used by: migration journey' in blocked.inner_text()
+        assert page.locator('#lab-delete-confirm').is_disabled()
+        page.locator('#lab-delete-cancel').click()
+        assert active_id() == 'lab-report-delete'
+    finally:
+        if plans is None:
+            with sqlite3.connect(store.path) as db:
+                db.execute("DELETE FROM settings WHERE name='journey_plans'")
+        else:
+            store.set_setting('journey_plans', plans)
+    assert kept in report_ids(store)
+    return {'delete_confirmation': True, 'delete_focus': True, 'delete_status': status, 'delete_blocked_when_used': True,
+            'delete_rtl_390': True}
