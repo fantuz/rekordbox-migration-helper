@@ -305,6 +305,17 @@ function labDeleteMessage(r) {
   if(r.reason==='stopped')return I18n.t('Report deleted. {size} stays free inside the database file for new reports. Shrinking the file was stopped.',{size});
   return I18n.t('Report deleted. {size} stays free inside the database file for new reports. The file could not be shrunk.',{size});
 }
+// Saved work that uses a report: journeys by their name in the page's language, cleaned snapshots by their label.
+function labDeleteUsers(used) {
+  const list=names=>{
+    const unique=[...new Set(names)];
+    try{return new Intl.ListFormat(I18n.language,{type:'conjunction'}).format(unique);}catch{return unique.join(', ');}
+  };
+  const journeys=used.filter(user=>'journey' in user).map(user=>I18n.t(user.title));
+  const snapshots=used.filter(user=>'snapshot' in user).map(user=>user.snapshot);
+  return [journeys.length?I18n.t('Used by these journeys: {names}',{names:list(journeys)}):'',
+    snapshots.length?I18n.t('Used by these cleaned snapshots: {names}',{names:list(snapshots)}):''].filter(Boolean);
+}
 $('#lab-report-delete').onclick=wrap(async()=>{
   const id=$('#lab-report-select').value;if(!id)return;
   const preview=labDeletePreview=await labPost('reports/'+encodeURIComponent(id)+'/delete-preview',{});
@@ -316,7 +327,9 @@ $('#lab-report-delete').onclick=wrap(async()=>{
     ?I18n.t('The database file ({file}) then shrinks by about {size}. This needs {needed} of free disk space for a moment.',{file:bytes(preview.file_bytes),size:bytes(preview.bytes),needed:bytes(preview.needed_bytes)})
     :I18n.t('The disk has less than the {needed} of free space that shrinking the database file needs. The space stays free inside the file ({file}), and new reports reuse it.',{needed:bytes(preview.needed_bytes),file:bytes(preview.file_bytes)});
   const blocked=$('#lab-delete-blocked');blocked.hidden=!preview.blocked;
-  blocked.textContent=preview.blocked?I18n.error(preview.blocked)+' '+I18n.t('Used by: {names}',{names:preview.used_by.join(', ')}):'';
+  blocked.textContent=preview.blocked?[I18n.error(preview.blocked),...labDeleteUsers(preview.used_by)].join(' '):'';
+  // The description read with the dialog: the report, what is deleted, the disk space and, if any, why it cannot go.
+  $('#lab-delete-dialog').setAttribute('aria-describedby','lab-delete-report lab-delete-scope lab-delete-space'+(preview.blocked?' lab-delete-blocked':''));
   $('#lab-delete-confirm').disabled=Boolean(preview.blocked);
   labDeleteConfirmed=false;$('#lab-delete-dialog').showModal();$('#lab-delete-cancel').focus();
 });
@@ -326,18 +339,24 @@ $('#lab-delete-form').addEventListener('submit',wrap(async event=>{
   event.preventDefault();
   const preview=labDeletePreview;if(!preview || preview.blocked)return;
   labDeleteConfirmed=true;$('#lab-delete-dialog').close();
+  // Focus waits on the button that opened the dialog, and returns there when an error is dismissed.
+  const opener=$('#lab-report-delete');opener.focus();
   const select=$('#lab-report-select'),index=[...select.options].map(o=>o.value).filter(Boolean).indexOf(preview.id);
   $('#lab-report-status').textContent='';
-  const job=await labPost('reports/'+encodeURIComponent(preview.id)+'/delete',{token:preview.token,confirmed:true});
-  const result=await poll(job.job);
-  await loadLab();
-  // The report that took its place in the list, or the one before it when the last one was deleted.
-  const left=[...select.options].map(o=>o.value).filter(Boolean);
-  select.value=left[Math.min(Math.max(index,0),left.length-1)]||'';
-  labReportOffset=0;for(const id of ['section',...labReportFilterFields])$('#lab-report-'+id).value='';
-  await labLoadReport();
-  $('#lab-report-status').textContent=labDeleteMessage(result);
-  select.focus();
+  try{
+    const job=await labPost('reports/'+encodeURIComponent(preview.id)+'/delete',{token:preview.token,confirmed:true});
+    const result=await poll(job.job);
+    await loadLab();
+    // The report that took its place in the list, or the one before it when the last one was deleted.
+    const left=[...select.options].map(o=>o.value).filter(Boolean);
+    select.value=left[Math.min(Math.max(index,0),left.length-1)]||'';
+    labReportOffset=0;for(const id of ['section',...labReportFilterFields])$('#lab-report-'+id).value='';
+    await labLoadReport();
+    $('#lab-report-status').textContent=labDeleteMessage(result);
+    select.focus();
+  }catch(error){
+    notify(error,error?.name!=='OperationCancelled',opener.getClientRects().length?opener:select);
+  }
 }));
 $('#lab-report-prev').onclick=wrap(async()=>{labReportOffset=Math.max(0,labReportOffset-50);await labLoadReport();});
 $('#lab-report-next').onclick=wrap(async()=>{labReportOffset+=50;await labLoadReport();});

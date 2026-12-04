@@ -16,6 +16,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
+from journey_templates import TEMPLATES
 from workbench_store import Store
 
 # Database pages a saved report takes, against the bytes of its text. Measured on invented reports of 20,000
@@ -72,9 +73,17 @@ def _report(db, identity):
     return row['kind'], row['created'], rows
 
 
+# English names the journey pages give the two journeys that are not guided templates. The page translates them.
+JOURNEY_TITLES = {'migration': 'Migrate a library', 'integrity': 'Check library health'}
+
+
+def journey_title(kind):
+    return TEMPLATES[kind]['title'] if kind in TEMPLATES else JOURNEY_TITLES.get(kind, kind)
+
+
 def users(db, identity):
-    """Names of saved work that refers to this report: journey plans and cleanup snapshots."""
-    names = []
+    """Saved work that refers to this report: journeys by kind and English name, cleaned snapshots by label."""
+    found = []
     row = db.execute("SELECT value FROM settings WHERE name='journey_plans'").fetchone()
     plans = json.loads(row[0]) if row else {}
     for plan in plans.values() if isinstance(plans, dict) else ():
@@ -82,13 +91,14 @@ def users(db, identity):
             isinstance(plan.get(field), dict) and plan[field].get('id') == identity
             for field in ('report', 'comparison')
         ):
-            names.append(str(plan.get('kind', '')) + ' journey')
+            kind = str(plan.get('kind', ''))
+            found.append({'journey': kind, 'title': journey_title(kind)})
     query = (
         "SELECT label FROM snapshots WHERE scope_key LIKE 'cleanup:%' "
         "AND json_extract(stored_text(payload),'$.cleanup_lineage.report_id')=? ORDER BY created"
     )
-    names += [row[0] for row in db.execute(query, (identity,))]
-    return names
+    found += [{'snapshot': row[0]} for row in db.execute(query, (identity,))]
+    return found
 
 
 def deletion_preview(path, identity):
@@ -131,11 +141,22 @@ def confirm(path, identity, body):
     return kind
 
 
-def temporary_folder():
-    """The folder SQLite writes its temporary copy to on this system."""
-    if sys.platform != 'win32' and os.environ.get('SQLITE_TMPDIR'):
-        return os.environ['SQLITE_TMPDIR']
-    return tempfile.gettempdir()
+def temporary_folder(platform=sys.platform, environ=os.environ):
+    """The folder SQLite writes its temporary copy to on this system.
+
+    Python's tempfile looks in another order: on Linux without TMPDIR it gives /tmp, where SQLite uses /var/tmp.
+    """
+    if platform == 'win32':
+        # winGetTempname asks GetTempPathW, which reads TMP, then TEMP, then USERPROFILE.
+        for name in ('TMP', 'TEMP', 'USERPROFILE'):
+            if environ.get(name):
+                return environ[name]
+        return tempfile.gettempdir()
+    # unixTempFileDir: the first of these that is a directory SQLite may write to, else the working folder.
+    for folder in (environ.get('SQLITE_TMPDIR'), environ.get('TMPDIR'), '/var/tmp', '/usr/tmp', '/tmp'):
+        if folder and os.path.isdir(folder) and os.access(folder, os.W_OK | os.X_OK):
+            return folder
+    return os.getcwd()
 
 
 def room_needed(path, live):

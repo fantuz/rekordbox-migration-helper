@@ -36830,20 +36830,6 @@
       "pt-PT": "O disco tem menos do que os {needed} de espaço livre de que a redução do ficheiro da base de dados precisa. O espaço fica livre dentro do ficheiro ({file}) e os novos relatórios reutilizam-no.",
       "pt-BR": "O disco tem menos do que os {needed} de espaço livre que a redução do arquivo do banco de dados precisa. O espaço fica livre dentro do arquivo ({file}) e os novos relatórios o reutilizam."
     },
-    "Used by: {names}": {
-      "de": "Verwendet von: {names}",
-      "fr": "Utilisé par : {names}",
-      "it": "Usato da: {names}",
-      "es": "Lo usa: {names}",
-      "el": "Χρησιμοποιείται από: {names}",
-      "pl": "Używa go: {names}",
-      "cs": "Používá ji: {names}",
-      "ru": "Используется в: {names}",
-      "ja": "使用中: {names}",
-      "ar": "يستخدمه: {names}",
-      "pt-PT": "Usado por: {names}",
-      "pt-BR": "Usado por: {names}"
-    },
     "Delete report": {
       "de": "Bericht löschen",
       "fr": "Supprimer le rapport",
@@ -37137,6 +37123,34 @@
       "ar": "تحتفظ التقارير الجديدة بما يصل إلى {count} نتيجة في كل قائمة.",
       "pt-PT": "Os novos relatórios guardam até {count} resultados em cada lista.",
       "pt-BR": "Os novos relatórios mantêm até {count} resultados em cada lista."
+    },
+    "Used by these journeys: {names}": {
+      "de": "Verwendet von diesen Abläufen: {names}",
+      "fr": "Utilisé par ces parcours : {names}",
+      "it": "Usato da questi percorsi: {names}",
+      "es": "Lo usan estos recorridos: {names}",
+      "el": "Χρησιμοποιείται από αυτές τις διαδρομές: {names}",
+      "pl": "Używają go te ścieżki pracy: {names}",
+      "cs": "Používají ji tyto postupy: {names}",
+      "ru": "Используется в этих сценариях: {names}",
+      "ja": "これらの作業ガイドで使用中: {names}",
+      "ar": "تستخدمه مسارات العمل هذه: {names}",
+      "pt-PT": "Usado por estes percursos: {names}",
+      "pt-BR": "Usado por estes percursos: {names}"
+    },
+    "Used by these cleaned snapshots: {names}": {
+      "de": "Verwendet von diesen bereinigten Snapshots: {names}",
+      "fr": "Utilisé par ces instantanés nettoyés : {names}",
+      "it": "Usato da queste istantanee ripulite: {names}",
+      "es": "Lo usan estas instantáneas depuradas: {names}",
+      "el": "Χρησιμοποιείται από αυτά τα εκκαθαρισμένα στιγμιότυπα: {names}",
+      "pl": "Używają go te uporządkowane migawki: {names}",
+      "cs": "Používají ji tyto vyčištěné snímky: {names}",
+      "ru": "Используется в этих очищенных снимках: {names}",
+      "ja": "これらの整理済みスナップショットで使用中: {names}",
+      "ar": "تستخدمه هذه اللقطات المنقّحة: {names}",
+      "pt-PT": "Usado por estas capturas limpas: {names}",
+      "pt-BR": "Usado por estes instantâneos limpos: {names}"
     }
   }
 }

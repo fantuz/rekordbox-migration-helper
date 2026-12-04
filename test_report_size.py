@@ -296,7 +296,8 @@ class ReportDeletionTests(AppTestCase):
         self.store.set_setting('journey_plans', plans)
         answer, _ = self.delete(status=400, token=token, confirmed=True)
         self.assertIn('Saved investigations', answer['error'])
-        self.assertEqual(self.preview()['used_by'], ['migration journey'])
+        # The kind of saved work and its English name; the page translates the name.
+        self.assertEqual(self.preview()['used_by'], [{'journey': 'migration', 'title': 'Migrate a library'}])
         self.assertEqual(self.tables(), before)
         self.store.set_setting('journey_plans', {})
         lineage = {
@@ -307,10 +308,32 @@ class ReportDeletionTests(AppTestCase):
         }
         self.store.save_snapshot(lineage, 'Invented cleanup')
         preview = self.preview()
-        self.assertEqual(preview['used_by'], ['Invented cleanup'])
+        self.assertEqual(preview['used_by'], [{'snapshot': 'Invented cleanup'}])
         self.assertIn('Saved investigations', preview['blocked'])
         self.delete(status=400, token=token, confirmed=True)
         self.assertEqual(self.tables(), before)
+
+    def test_guided_journeys_are_named_by_their_template(self):
+        from journey_templates import TEMPLATES
+
+        kind = next(iter(TEMPLATES))
+        self.store.set_setting('journey_plans', {'g' * 32: {'kind': kind, 'report': {'id': self.victim}}})
+        self.assertEqual(self.preview()['used_by'], [{'journey': kind, 'title': TEMPLATES[kind]['title']}])
+
+    def test_the_room_check_looks_where_sqlite_writes_its_temporary_copy(self):
+        folder = self.removal.temporary_folder
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            # Unix and macOS: SQLITE_TMPDIR, then TMPDIR, then the first usable of /var/tmp, /usr/tmp and /tmp.
+            self.assertEqual(folder('linux', {'SQLITE_TMPDIR': first, 'TMPDIR': second}), first)
+            self.assertEqual(folder('darwin', {'TMPDIR': second}), second)
+            with (
+                patch.object(self.removal.os.path, 'isdir', return_value=True),
+                patch.object(self.removal.os, 'access', return_value=True),
+            ):
+                self.assertEqual(folder('linux', {}), '/var/tmp')
+            # Windows: TMP, then TEMP, then USERPROFILE, as GetTempPath reads them.
+            self.assertEqual(folder('win32', {'TEMP': second, 'TMP': first}), first)
+            self.assertEqual(folder('win32', {'TEMP': second, 'SQLITE_TMPDIR': first}), second)
 
     def test_a_cleanup_report_is_deleted_only_from_this_computer(self):
         cleanup = self.store.save_report('collection cleanup', [], {}, mixed_rows(5, False))['id']
