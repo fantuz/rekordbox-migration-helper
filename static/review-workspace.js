@@ -42,9 +42,11 @@ window.ReviewWorkspace=(()=>{
   }
   // At this width or less, the list and the comparison are stacked.
   const NARROW=930;
-  // Before a comparison mounts a workspace, its root only follows its own width: data-review-narrow stacks the
-  // empty list above the comparison panel, as data-review-compact does once mounted. Set before the frame is
-  // painted, it changes the columns but not the root's own size, whose height the workspace style fixes.
+  // refresh() mounts a workspace. Duplicate review calls it when it first draws the candidates of a loaded
+  // workspace: with a comparison, or with no candidate in scope. Until then the root follows its own width:
+  // data-review-narrow stacks the empty list above the comparison panel, as data-review-compact does once mounted.
+  // Set before the frame is painted, it changes the columns but not the root's own size, whose height the
+  // workspace style fixes.
   const unmounted=new ResizeObserver(records=>{
     for(const {target} of records){
       const width=target.getBoundingClientRect().width,narrow=String(width<=NARROW);
