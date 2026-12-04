@@ -3,6 +3,8 @@ from collections import Counter
 import math
 from xml.etree import ElementTree
 
+from report_limits import REPORT_ROW_LIMIT
+
 ROLES={'composer':'ComposerID','remixer':'RemixerID','original_artist':'OrgArtistID','lyricist':'Lyricist'}
 NATIVE_FIELDS=('ReleaseDate','DiscNo','TrackNo','HotCueAutoLoad','Analysed','AnalysisUpdated')
 PROPERTIES={'artist':'artist','album':'album','albumArtist':'album_artist','originalArtist':'original_artist',
@@ -69,12 +71,13 @@ def inspect_smartlist(xml,lookups=None):
                      'Rule contains unsupported or unresolved evidence; every condition is retained'}
 
 
-def source_insights(snapshot,progress=lambda *_:None,max_rows=10000):
-    rows=[];counts=Counter();total=0;flags=Counter()
+def source_insights(snapshot,progress=lambda *_:None,max_rows=REPORT_ROW_LIMIT):
+    rows=[];counts=Counter();total=0;flags=Counter();omitted=Counter()
     def add(row):
         nonlocal total
         total+=1
         if len(rows)<max_rows:rows.append(row)
+        else:omitted[row['section']]+=1
     tracks=snapshot.get('tracks',[])
     for index,track in enumerate(tracks):
         if index%250==0:progress(10+60*index/max(1,len(tracks)),'Inspecting captured native fields')
@@ -133,4 +136,5 @@ def source_insights(snapshot,progress=lambda *_:None,max_rows=10000):
             'smart_rules_corrupt':counts['smart_rules_corrupt'],'smart_rules_not_checked':counts['smart_rules_not_checked'],
             'cues_checked':counts['cues_checked'],'cue_anomalies':counts['cue_anomalies'],'active_loops':counts['active_loops'],
             'findings':total,'retained_findings':len(rows),'row_limit':max_rows,'findings_complete':total==len(rows),
+            'omitted_by_section':dict(sorted(omitted.items())),
             'native_stems_readiness':None,'source_writes':False},rows

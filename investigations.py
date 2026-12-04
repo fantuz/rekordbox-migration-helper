@@ -309,6 +309,7 @@ def register(owner):
                             rollback.callback(dst.rename, src)
                             writer.add('file', r['kind'], r['id'])
                     cleanup_previews = db.execute("SELECT 1 FROM sqlite_schema WHERE name='collection_cleanup_previews'").fetchone()
+                    report_facets = db.execute("SELECT 1 FROM sqlite_schema WHERE name='report_facets'").fetchone()
                     if fresh:
                         for table in ('overrides', 'override_history'):
                             writer.move_rows(table)
@@ -320,6 +321,10 @@ def register(owner):
                         if kind in TABLES:
                             for table, field in [TABLES[kind], *RELATED.get(kind, [])]:
                                 writer.move_rows(table, field, item)
+                        if kind == 'reports' and report_facets:
+                            # Facets are derived. They are not archived, so an earlier version can restore
+                            # this archive; the next reading of a restored report computes them again.
+                            db.execute('DELETE FROM report_facets WHERE report_id=?', (item,))
                         if kind == 'journeys':
                             writer.add('plan', item, plans.pop(item))
                         if kind in ('captures', 'snapshots'):

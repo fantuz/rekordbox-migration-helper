@@ -166,6 +166,16 @@ function labRecordboxSourceMatch(row) {
   }))+'</div>';
 }
 
+// Time-budget warnings have translations. Other warnings, such as file system errors, are shown as the server wrote them.
+function labScopeWarning(warning) {
+  const known={
+    'Time budget reached before every provider cache file and manifest entry was checked; results are partial. Choose narrower paths.':
+      ()=>I18n.t('Time budget reached before every provider cache file and manifest entry was checked; results are partial. Choose narrower paths.'),
+    'Time budget reached before every selected source file was checked; results are partial. Choose narrower paths.':
+      ()=>I18n.t('Time budget reached before every selected source file was checked; results are partial. Choose narrower paths.')};
+  return Object.hasOwn(known,warning)?known[warning]():warning;
+}
+
 async function labLoadReport() {
   const id=$('#lab-report-select').value;if(!id)return;
   const revision=++labReportRevision;
@@ -193,7 +203,7 @@ async function labLoadReport() {
   if(matches)$('#lab-report-summary').insertAdjacentHTML('beforeend',labRecordboxSourceSummary(matches));
   if(summary.format_inspection?.provider_cache)$('#lab-report-summary').insertAdjacentHTML('beforeend','<div class="stems-summary"><h3>'+esc(I18n.t('Provider cache evidence'))+'</h3>'+labSummary(summary.format_inspection.provider_cache)+'</div>');
   if(summary.stems_eligibility)$('#lab-report-summary').insertAdjacentHTML('beforeend','<div class="stems-summary"><h3>'+esc(I18n.t('STEMS session evidence'))+'</h3>'+labSummary(summary.stems_eligibility)+'<p>'+esc(I18n.t('Session settings are declared; cache consistency does not establish native preparation.'))+'</p><details><summary>'+esc(I18n.t('Show evidence'))+'</summary><pre>'+esc(JSON.stringify(summary.stems_eligibility.profile,null,2))+'</pre></details></div>');
-  if(summary.scope_warnings?.length)$('#lab-report-summary').insertAdjacentHTML('beforeend',summary.scope_warnings.map(w=>'<p class="subtle">'+esc(w)+'</p>').join(''));
+  if(summary.scope_warnings?.length)$('#lab-report-summary').insertAdjacentHTML('beforeend',summary.scope_warnings.map(w=>'<p class="subtle">'+esc(labScopeWarning(w))+'</p>').join(''));
   $('#lab-report-section').innerHTML=("<option value=\"\">"+esc(I18n.t("All findings"))+"</option>")+labReport.sections.map(r=>'<option value="'+esc(r.section)+'">'+esc(labFindingName(r.section))+' · '+num(r.count)+'</option>').join('');$('#lab-report-section').value=section;
   $('#lab-report-validation').innerHTML='<option value="">'+esc(I18n.t('All validation states'))+'</option>'+(labReport.validations || []).map(r=>'<option value="'+esc(r.validation)+'">'+esc(I18n.t(({recognized:'Recognized',corrupt:'Corrupt',unsupported:'Unsupported',not_checked:'Not checked'})[r.validation] || r.validation))+' · '+num(r.count)+'</option>').join('');$('#lab-report-validation').value=validation;
   for(const field of labStemsFields){const el=$('#lab-report-'+field);el.innerHTML='<option value="">'+esc(I18n.t(labStemsAll[field]))+'</option>'+(labReport.filter_facets?.[field]||[]).map(row=>'<option value="'+esc(row.value)+'">'+esc(I18n.t(labStemsLabels[field][row.value]||row.value))+' · '+num(row.count)+'</option>').join('');el.value=filters[field];}

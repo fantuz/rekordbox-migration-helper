@@ -36591,6 +36591,76 @@
       "ar": "سمات الملف",
       "pt-PT": "Atributos do ficheiro",
       "pt-BR": "Atributos do arquivo"
+    },
+    "findings": {
+      "de": "Befunde",
+      "fr": "résultats",
+      "it": "risultati",
+      "es": "hallazgos",
+      "el": "ευρήματα",
+      "pl": "wyniki",
+      "cs": "nálezy",
+      "ru": "результаты",
+      "ja": "検出結果",
+      "ar": "النتائج",
+      "pt-PT": "resultados",
+      "pt-BR": "resultados"
+    },
+    "row limit": {
+      "de": "Limit gespeicherter Befunde",
+      "fr": "limite de résultats conservés",
+      "it": "limite di risultati conservati",
+      "es": "límite de hallazgos conservados",
+      "el": "όριο διατηρημένων ευρημάτων",
+      "pl": "limit zachowanych wyników",
+      "cs": "limit uchovaných nálezů",
+      "ru": "предел сохранённых результатов",
+      "ja": "保持する検出結果の上限",
+      "ar": "حد النتائج المحتفظ بها",
+      "pt-PT": "limite de resultados retidos",
+      "pt-BR": "limite de resultados retidos"
+    },
+    "deadline reached": {
+      "de": "Zeitlimit erreicht",
+      "fr": "limite de temps atteinte",
+      "it": "limite di tempo raggiunto",
+      "es": "límite de tiempo alcanzado",
+      "el": "συμπληρώθηκε το χρονικό όριο",
+      "pl": "osiągnięto limit czasu",
+      "cs": "dosažen časový limit",
+      "ru": "достигнут лимит времени",
+      "ja": "時間制限に到達",
+      "ar": "تم بلوغ الحد الزمني",
+      "pt-PT": "limite de tempo atingido",
+      "pt-BR": "limite de tempo atingido"
+    },
+    "Time budget reached before every provider cache file and manifest entry was checked; results are partial. Choose narrower paths.": {
+      "de": "Zeitlimit erreicht, bevor jede Provider-Cache-Datei und jeder Manifesteintrag geprüft wurde; die Ergebnisse sind unvollständig. Engere Pfade wählen.",
+      "fr": "Limite de temps atteinte avant la vérification de chaque fichier de cache du fournisseur et de chaque entrée de manifeste ; les résultats sont partiels. Choisissez des chemins plus restreints.",
+      "it": "Limite di tempo raggiunto prima di controllare ogni file della cache del provider e ogni voce del manifesto; i risultati sono parziali. Scegli percorsi più ristretti.",
+      "es": "Se alcanzó el límite de tiempo antes de comprobar cada archivo de caché del proveedor y cada entrada del manifiesto; los resultados son parciales. Elige rutas más acotadas.",
+      "el": "Το χρονικό όριο συμπληρώθηκε πριν ελεγχθεί κάθε αρχείο κρυφής μνήμης του παρόχου και κάθε καταχώριση του manifest· τα αποτελέσματα είναι μερικά. Επιλέξτε πιο στενές διαδρομές.",
+      "pl": "Osiągnięto limit czasu, zanim sprawdzono każdy plik pamięci podręcznej dostawcy i każdy wpis manifestu; wyniki są częściowe. Wybierz węższe ścieżki.",
+      "cs": "Časový limit byl dosažen dříve, než byl zkontrolován každý soubor mezipaměti poskytovatele a každá položka manifestu; výsledky jsou částečné. Zvolte užší cesty.",
+      "ru": "Лимит времени исчерпан до проверки каждого файла кэша поставщика и каждой записи манифеста; результаты неполные. Выберите более узкие пути.",
+      "ja": "プロバイダーのキャッシュファイルとマニフェスト項目をすべて確認する前に時間制限に達しました。結果は一部のみです。範囲を絞ったパスを選択してください。",
+      "ar": "تم بلوغ الحد الزمني قبل فحص كل ملف في ذاكرة التخزين المؤقت للمزوّد وكل إدخال في البيان؛ النتائج جزئية. اختر مسارات أضيق.",
+      "pt-PT": "Limite de tempo atingido antes de verificar cada ficheiro da cache do fornecedor e cada entrada do manifesto; os resultados são parciais. Escolha caminhos mais restritos.",
+      "pt-BR": "Limite de tempo atingido antes de verificar cada arquivo do cache do provedor e cada entrada do manifesto; os resultados são parciais. Escolha caminhos mais restritos."
+    },
+    "Time budget reached before every selected source file was checked; results are partial. Choose narrower paths.": {
+      "de": "Zeitlimit erreicht, bevor jede ausgewählte Quelldatei geprüft wurde; die Ergebnisse sind unvollständig. Engere Pfade wählen.",
+      "fr": "Limite de temps atteinte avant la vérification de chaque fichier source sélectionné ; les résultats sont partiels. Choisissez des chemins plus restreints.",
+      "it": "Limite di tempo raggiunto prima di controllare ogni file sorgente selezionato; i risultati sono parziali. Scegli percorsi più ristretti.",
+      "es": "Se alcanzó el límite de tiempo antes de comprobar cada archivo de origen seleccionado; los resultados son parciales. Elige rutas más acotadas.",
+      "el": "Το χρονικό όριο συμπληρώθηκε πριν ελεγχθεί κάθε επιλεγμένο αρχείο πηγής· τα αποτελέσματα είναι μερικά. Επιλέξτε πιο στενές διαδρομές.",
+      "pl": "Osiągnięto limit czasu, zanim sprawdzono każdy wybrany plik źródłowy; wyniki są częściowe. Wybierz węższe ścieżki.",
+      "cs": "Časový limit byl dosažen dříve, než byl zkontrolován každý vybraný zdrojový soubor; výsledky jsou částečné. Zvolte užší cesty.",
+      "ru": "Лимит времени исчерпан до проверки каждого выбранного исходного файла; результаты неполные. Выберите более узкие пути.",
+      "ja": "選択したソースファイルをすべて確認する前に時間制限に達しました。結果は一部のみです。範囲を絞ったパスを選択してください。",
+      "ar": "تم بلوغ الحد الزمني قبل فحص كل ملف مصدر محدد؛ النتائج جزئية. اختر مسارات أضيق.",
+      "pt-PT": "Limite de tempo atingido antes de verificar cada ficheiro de origem selecionado; os resultados são parciais. Escolha caminhos mais restritos.",
+      "pt-BR": "Limite de tempo atingido antes de verificar cada arquivo de origem selecionado; os resultados são parciais. Escolha caminhos mais restritos."
     }
   }
 }
