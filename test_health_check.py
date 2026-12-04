@@ -1237,6 +1237,48 @@ sys.exit(health_check.main(sys.argv[1:]))
                     self.assertEqual((result.returncode, result.stdout), (2, ''))
                     self.assertFalse(self.report.exists() or self.data.exists())
 
+    @unittest.skipUnless(os.path.exists('/dev/full'), 'needs a device that refuses every write')
+    def test_an_internal_error_during_the_run_exits_two_also_when_standard_error_cannot_be_written(self):
+        # The run has started and captured the source when the defect is raised. Its traceback is lost on the
+        # full disk; Python would otherwise end with status 1, a finding, or 120.
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        running = (
+            'import runpy, sys\n'
+            'import journeys\n'
+            'def broken(*arguments, **options):\n'
+            "    raise RuntimeError('synthetic defect')\n"
+            'journeys.integrity = broken\n'
+            'sys.argv[0] = sys.argv.pop(1)\n'
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+        )
+        arguments = ('-c', running, ROOT / 'health_check.py', source, '--report', self.report, '--data-dir', self.data)
+        environment = {key: value for key, value in os.environ.items() if key != 'PYTHONUNBUFFERED'}
+        for buffering in ((), ('-u',)):
+            with self.subTest(unbuffered=bool(buffering)):
+                with open('/dev/full', 'w') as full:
+                    result = subprocess.run(
+                        [sys.executable, *buffering, *arguments],
+                        cwd=ROOT,
+                        env={**environment, 'PYTHONDONTWRITEBYTECODE': '1'},
+                        stdout=subprocess.PIPE,
+                        stderr=full,
+                        text=True,
+                    )
+                self.assertEqual((result.returncode, result.stdout), (2, ''))
+                self.assertFalse(self.report.exists())
+                self.assert_nothing_kept()
+                # The same run with standard error that can be written: the defect was reached and printed.
+                result = subprocess.run(
+                    [sys.executable, *buffering, *arguments],
+                    cwd=ROOT,
+                    env={**environment, 'PYTHONDONTWRITEBYTECODE': '1'},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual((result.returncode, result.stdout), (2, ''))
+                self.assertIn('RuntimeError: synthetic defect', result.stderr)
+                self.assert_nothing_kept()
+
     def test_a_line_for_a_closed_standard_error_goes_nowhere(self):
         # With descriptor 2 closed, Python sets sys.stderr to None, and print(file=None) writes on standard output.
         out = io.StringIO()
@@ -1430,6 +1472,23 @@ sys.exit(health_check.main(sys.argv[1:]))
         # A run that could not start leaves the process as it found it, too.
         self.assertEqual(self.run_check(self.root / 'absent')[0], 2)
         self.assertEqual({number: signal.getsignal(number) for number in before}, before)
+
+    def test_a_request_that_comes_while_the_report_is_written_leaves_requests_ignored(self):
+        # Here the command runs inside a process that goes on, not as __main__. A request that came too late to
+        # stop the run still asks the process to end, so the requests stay ignored after the run.
+        before = {signal.SIGINT: signal.default_int_handler, signal.SIGTERM: signal.SIG_DFL}
+        if hasattr(signal, 'SIGHUP'):
+            before[signal.SIGHUP] = signal.SIG_DFL
+        for number, handler in before.items():
+            self.addCleanup(signal.signal, number, signal.signal(number, handler))
+        with health_check.stop_requests() as settled:
+            settled()
+        self.assertEqual({number: signal.getsignal(number) for number in before}, before)
+        with health_check.stop_requests() as settled:
+            settled()
+            # The handler is called as Python calls it for a request; no request is sent to the process.
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        self.assertEqual({number: signal.getsignal(number) for number in before}, dict.fromkeys(before, signal.SIG_IGN))
 
     def test_the_command_runs_outside_the_main_thread_where_no_stop_request_can_be_answered(self):
         source = write_xml(self.root / 'collection.xml', [xml_track('1')])
