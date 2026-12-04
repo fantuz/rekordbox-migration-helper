@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 
 
 def check_metadata_sidecars_ui(browser, base, store, output):
@@ -32,7 +33,7 @@ def check_metadata_sidecars_ui(browser, base, store, output):
     context.route('**/api/playback/availability',lambda route:route.fulfill(json={
         'tracks':{identity:False for identity in route.request.post_data_json.get('track_ids',[])},
         'statuses':{identity:'unverified' for identity in route.request.post_data_json.get('track_ids',[])}}))
-    page=context.new_page();errors=[];requests=[]
+    page=context.new_page();errors=[];requests=[];watch=RequestWatch(page)
     page.on('pageerror',lambda error:errors.append(str(error)))
     page.on('request',lambda request:requests.append((request.method,request.url)))
     def navigate(view):page.locator('.nav[data-view="'+view+'"]').click()
@@ -89,7 +90,7 @@ def check_metadata_sidecars_ui(browser, base, store, output):
         health_toggle.scroll_into_view_if_needed()
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
         page.screenshot(path=str(output/'metadata-sidecar-file-health-narrow.png'))
-        page.reload(wait_until='networkidle')
+        watch.reload(wait_until='networkidle')
         expect(page.locator('#view-file-health [data-hide-metadata-sidecars]')).to_be_checked()
         assert store.snapshot(sid)==before
         blocked=('/api/file-health/scan','/api/dropbox/check','/api/google-drive/check',

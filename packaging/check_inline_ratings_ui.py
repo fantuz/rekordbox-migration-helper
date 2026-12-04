@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 
 
 def check_inline_ratings_ui(browser, base, store, output):
@@ -21,7 +22,7 @@ def check_inline_ratings_ui(browser, base, store, output):
     before = deepcopy(store.snapshot(sid))
     context = browser.new_context(locale='en-US', viewport={'width': 1440, 'height': 1000})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
-    page = context.new_page(); errors = []; writes = []
+    page = context.new_page(); errors = []; writes = []; watch = RequestWatch(page)
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('request', lambda request: writes.append(request.post_data_json)
             if request.method == 'POST' and request.url.split('?')[0].endswith('/api/ratings') else None)
@@ -159,7 +160,7 @@ def check_inline_ratings_ui(browser, base, store, output):
         playlist = widget('#intelligence-results')
         expect(playlist.locator('[data-inline-stars="3"]')).to_have_attribute('aria-pressed', 'true')
         choose(playlist, 5)
-        page.reload(wait_until='networkidle')
+        watch.reload(wait_until='networkidle')
         assert store.overrides(scope)['stars-one']['rating']['value'] == 5
         assert store.snapshot(sid) == before
         assert errors == [], errors

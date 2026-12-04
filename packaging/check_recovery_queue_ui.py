@@ -200,20 +200,10 @@ def check_recovery_queue_ui(browser,base,sid,output):
         expect(completed.locator('..')).to_contain_text('3 / 3')
         page.locator('[data-pilot-batch="synthetic-batch-3"]').click()
         page.wait_for_function('labBatch==="synthetic-batch-3" && labPilotStatus==="queued"')
-        # The selection finishes after its context refresh. Fetch resolving only
-        # proves headers arrived, so a pending-fetch counter cannot establish
-        # that the response body or background refresh has finished. Wait for
-        # the next scheduled poll and its full app promise before reloading;
-        # tick schedules its next poll four seconds after that promise settles.
+        # The selection finishes after its context refresh. Reload once its requests
+        # have finished, just after the next scheduled poll.
         page.wait_for_function('document.querySelector("#lab-pilot-batches").value==="synthetic-batch-3"')
-        background=page.wait_for_event('response',predicate=lambda response:
-            response.url==base+'/api/lab/musicbrainz/batches' and response.request.method=='GET')
-        assert background.ok,background.text()
-        assert background.finished() is None
-        page.evaluate('()=>BackgroundPilot.refresh()')
-        watch.settle()
-        page.evaluate('console.info("Recovery queue: background response and refresh complete before reload")')
-        page.reload(wait_until='networkidle')
+        watch.reload(wait_until='networkidle')
         page.locator('.nav[data-view="musicbrainz"]').click()
         page.wait_for_function('document.querySelectorAll("[data-pilot-batch]").length===3')
         assert page.locator('#lab-pilot-batches').input_value()=='synthetic-batch-3'

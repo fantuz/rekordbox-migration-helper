@@ -1,5 +1,6 @@
 """Exercise the OneTagger handoff/review using invented tags and silent WAV."""
 from ui_navigation import select_collection
+from ui_requests import RequestWatch
 import json
 from pathlib import Path
 import struct
@@ -168,7 +169,7 @@ def check_onetagger_ui(browser,base,store,root,output):
             capture_snapshot=store.save_snapshot(metadata,'OneTagger matching capture snapshot')['id']
     context=browser.new_context(locale='en-US',viewport={'width':1500,'height':1050})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
-    page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+    page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));watch=RequestWatch(page)
 
     def choose_context(source_id):
         page.wait_for_selector(f'#journey-context-source option[value="{source_id}"]',state='attached')
@@ -256,7 +257,7 @@ def check_onetagger_ui(browser,base,store,root,output):
         page.locator('.nav[data-view="onetagger"]').click()
         page.wait_for_selector('[data-onetagger-track="bridge-one"]:checked')
         assert page.locator('#onetagger-snapshot').input_value()==sid
-        page.reload(wait_until='networkidle')
+        watch.reload(wait_until='networkidle')
         page.wait_for_selector('#view-onetagger',state='visible')
         page.wait_for_selector('[data-onetagger-track="bridge-one"]')
         assert page.locator('#onetagger-snapshot').input_value()==sid

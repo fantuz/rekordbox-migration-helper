@@ -162,7 +162,7 @@ def check_xml_only_merge_notice(browser,base,status,output):
         assert resumed==list(saved),resumed
         # Native export is unavailable for an older library, so nothing would be refused and nothing is asked.
         session['metadata']['version']='6.7.7';found.update(count=2,keepers=2,titles=titles);before=len(reads)
-        page.reload(wait_until='networkidle');page.wait_for_selector('#detail-panel #stage-pair',state='attached')
+        watch.reload(wait_until='networkidle');page.wait_for_selector('#detail-panel #stage-pair',state='attached')
         page.locator('.nav[data-view="exports"]').click();page.wait_for_selector('#native-version-note',state='visible')
         assert len(reads)==before and notice.is_hidden(),reads
         assert len(undone)==1 and not unexpected_mutations,(undone,unexpected_mutations)
@@ -258,7 +258,7 @@ def review_key_scene(browser,base,status,count=45):
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.setItem('library-workbench.sidebar-size.v1','standard')")
     context.route('**/api/**',synthetic_api)
-    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
+    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
     read='''()=>({position:(node=>node && !node.hidden?node.textContent:null)(document.querySelector('#review-position')),
         row:document.querySelector('#pair-list .pair-row.selected')?.dataset.pair ?? null,
         title:document.querySelector('#detail-panel .detail-head h3')?.textContent ?? null})'''
@@ -363,7 +363,7 @@ def review_key_scene(browser,base,status,count=45):
     return SimpleNamespace(page=page,close=close,decisions=decisions,posted=posted,rejected=rejected,group_stages=group_stages,
         details=details,errors=errors,unexpected_mutations=unexpected_mutations,shown=shown,toast=toast,pairs_loaded=pairs_loaded,keys=keys,
         ignored=ignored,refused=refused,press=press,hold=hold,parked=parked,release=release,busy=busy,settle=settle,quiet=quiet,ready=ready,decide=decide,
-        asked=asked,title=title,reveal=reveal,on_screen=on_screen,focused=focused,placed=placed)
+        asked=asked,title=title,reveal=reveal,on_screen=on_screen,focused=focused,placed=placed,watch=watch)
 
 
 def check_review_keys(browser,base,output,status):
@@ -513,7 +513,7 @@ def check_review_keys(browser,base,output,status):
         assert page.locator('#stage-pair').get_attribute('aria-keyshortcuts') is None
         assert page.evaluate("localStorage.getItem('workbench-review-keys')")=='off'
         ignored('jkmsug',7,7)
-        page.reload(wait_until='networkidle')
+        scene.watch.reload(wait_until='networkidle')
         page.wait_for_selector('#view-review #detail-panel .sibling.chosen');shown(1,1)
         assert not page.locator('#review-keys').is_checked()
         assert page.locator('#stage-pair').get_attribute('aria-keyshortcuts') is None
@@ -919,11 +919,13 @@ def check_duplicate_review_ui(browser,base,output):
         if request.method!='GET':unexpected_mutations.append(path);route.abort();return
         route.continue_()
     context.route('**/api/**',synthetic_api)
-    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
+    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
     try:
         # Cover delayed and immediate responses. The existing comparison is
         # already visible before the click; its presence is not a readiness signal.
         for attempt in range(3):
+            # Opening the page again replaces the loaded one, as a reload does.
+            if attempt:watch.between_polls()
             page.goto(base,wait_until='networkidle')
             page.wait_for_selector('#detail-panel [data-keeper="synthetic-a"]',state='attached')
             page.locator('.nav[data-view="review"]').click()

@@ -116,10 +116,9 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
         apply_filters()
         expect_rows(['15'])
         expect(scope.locator('[data-key-badge]')).to_have_text(['1A', '1B', '12A', '2A'])
-        # Let the playback availability request for these rows finish before reloading. WebKit
-        # reports a fetch cancelled by document teardown as an access-control error.
-        watch.settle()
-        page.reload(wait_until='networkidle')
+        # Let the playback availability request for these rows finish, and reload just after a background
+        # poll. WebKit reports a fetch cancelled by document teardown as an access-control error.
+        watch.reload(wait_until='networkidle')
         expect_rows(['15'])
         expect(key).to_have_value('"key:8:minor"')
         expect(matching).to_have_value('nearby')
