@@ -7,7 +7,7 @@ capture, and the private folder is removed. See docs/HEALTH-CHECK.md.
 
 import argparse
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import json
 import os
@@ -19,12 +19,18 @@ import threading
 import traceback
 from uuid import uuid4
 
-from analyzer import analyze_folder
-from journeys import integrity
-from platform_paths import default_data_directory
-from report_files import save_json
-import stored_json
-from temporary_files import TemporaryWorkspace
+try:
+    from analyzer import analyze_folder
+    from journeys import integrity
+    from platform_paths import default_data_directory
+    from report_files import save_json
+    import stored_json
+    from temporary_files import TemporaryWorkspace
+except Exception as error:
+    # Reported by main(). Left to Python, it would end with status 1, which here means a finding.
+    UNAVAILABLE = error
+else:
+    UNAVAILABLE = None
 
 ROOT = Path(__file__).resolve().parent
 REPORT = 'Library Workbench health check'
@@ -79,8 +85,9 @@ def stop_requests():
     """Answer a stop request with ``Stopped`` instead of ending at once, so that the private copy is removed.
 
     Only the first request is answered: a repeated one would interrupt the removal that the first
-    began. A request that the job was started to ignore (``nohup``) stays ignored. Requests reach
-    the main thread only, so nothing is changed when the command runs in another thread.
+    began. After an answered request the process is ending, so the requests stay ignored until it
+    has ended. A request that the job was started to ignore (``nohup``) stays ignored. Requests
+    reach the main thread only, so nothing is changed when the command runs in another thread.
     """
     answered = []
 
@@ -100,7 +107,8 @@ def stop_requests():
         yield
     finally:
         for number, handler in previous.items():
-            signal.signal(number, handler)
+            # Ignored at the level of the system: the interpreter drops handlers of Python's own as it ends.
+            signal.signal(number, signal.SIG_IGN if answered else handler)
 
 
 def file_mode(path):
@@ -224,7 +232,27 @@ def unreadable(capture):
         )
     # The analyzer states the database reader's refusal before any warning about the folder inventory.
     warnings = [row['text'] for row in capture.get('messages', []) if row.get('level') == 'warning']
+    if capture.get('read_status') == 'unsupported':
+        # The reader's own words can quote a stored value, such as a title it could not decode.
+        if any('Could not decode to UTF-8' in text for text in warnings):
+            return 'The private database copy could not be read: a stored text value is not valid UTF-8.'
+        return (
+            'The private database copy could not be read with the available database reader ('
+            + capture.get('read_error', 'error')
+            + ').'
+        )
     return warnings[0] if warnings else 'The source could not be read as a rekordbox library.'
+
+
+def quiet_database_library():
+    """SQLCipher writes lines of its own to standard error when it refuses a database; one line gives the reason."""
+    try:
+        from sqlcipher3 import dbapi2
+    except ImportError:
+        return  # The database reader then gives the reason itself.
+    with closing(dbapi2.connect(':memory:')) as db:
+        # The level applies to the whole process, not to this connection only.
+        db.execute('PRAGMA cipher_log_level = NONE').fetchall()
 
 
 def findings(snapshot, rows, checks):
@@ -266,6 +294,7 @@ def examine(source, data, include_paths):
         workspace = TemporaryWorkspace(data)
     try:
         output = workspace.folder('analyzers', uuid4().hex)
+        quiet_database_library()
         with explained('The source could not be captured'):
             capture = analyze_folder(str(source), output, lambda *_: None)
         document = stored_json.find(output, 'comparison.json', 'metadata.json')
@@ -336,7 +365,8 @@ def run(options):
     with explained('The report location could not be used'):
         if S_ISDIR(file_mode(report_path) or 0):
             raise ValueError('Give a file name for the report, not a folder.')
-        report_inside = inside(report_path, protected)
+        # The report replaces the entry in its folder, also a link that leads out of the library folder.
+        report_inside = inside(report_path, protected) or inside(report_path.parent, protected)
     with explained('The data folder could not be used'):
         data_inside = kind == FOLDER and inside(data, protected)
     if kind == XML and report_inside:
@@ -373,8 +403,32 @@ def run(options):
         report['findings'] = details
     with explained('The report could not be written'):
         save_json(report_path, report)
-    print(summary(report))
+    try:
+        print(summary(report), flush=True)
+    except OSError as error:
+        # The report is written, so its status stands: a full disk or a closed pipe takes the output only.
+        discard(sys.stdout)
+        try:
+            print(
+                'health_check: The summary could not be printed: ' + reason(error) + '. The report was written.',
+                file=sys.stderr,
+                flush=True,
+            )
+        except OSError:
+            discard(sys.stderr)
     return status
+
+
+def discard(stream):
+    """Send what ``stream`` still holds to the null device, so that Python does not fail on it again and exit with 120."""
+    try:
+        null = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(null, stream.fileno())
+        finally:
+            os.close(null)
+    except (OSError, ValueError):
+        pass  # Not a file of the system, such as a captured stream: nothing is written at the end.
 
 
 def arguments():
@@ -408,6 +462,17 @@ def arguments():
 
 def main(argv=None):
     options = arguments().parse_args(argv)
+    if isinstance(UNAVAILABLE, ImportError):
+        print(
+            'health_check: The command could not start: '
+            + ('the module ' + UNAVAILABLE.name if UNAVAILABLE.name else 'a module')
+            + ' could not be imported. Install the packages in requirements.txt for this Python.',
+            file=sys.stderr,
+        )
+        return 2
+    if UNAVAILABLE is not None:
+        traceback.print_exception(UNAVAILABLE)
+        return 2
     try:
         with stop_requests():
             return run(options)
