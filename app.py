@@ -59,6 +59,8 @@ localization.register(app,ROOT/'static')
 documentation.register(app)
 TOKEN = secrets.token_urlsafe(32)
 executor = ThreadPoolExecutor(max_workers=1)
+# Unfinished jobs of each pool, in the order they were submitted.
+pool_jobs = {}
 lock = RLock()
 sessions, tasks = {}, {}
 task_controls = {}
@@ -144,17 +146,54 @@ def task_progress(job, amount, text):
             tasks[job].pop('cloud_progress', None)
 
 
+def waiting(job):
+    """What a job that has not started is waiting for: the jobs ahead of it on its pool, or None.
+
+    Most jobs share one worker, so a job submitted during another stays at 0%
+    for as long as the other takes. Its status says so and names that job.
+    """
+    with lock:
+        task=tasks.get(job)
+        line=pool_jobs.get(task.get('_pool'),()) if task else ()
+        if not task or not task.get('_waiting') or job not in line:return None
+        ahead=line.index(job)
+        if not ahead:return None
+        return {'queued':True,'ahead':ahead,'waiting_for':tasks[line[0]]['_title']}
+
+
+def conclude(job, on_finished):
+    """Settle a job that finished, failed, or was cancelled before it started."""
+    try:
+        # Also notify owners when cancellation happens before work starts.
+        if on_finished:on_finished(tasks[job]['status'])
+    finally:
+        with lock:
+            task_controls.pop(job,None)
+            tasks[job].pop('cloud_progress',None)
+            tasks[job].pop('_waiting',None);tasks[job].pop('_future',None);tasks[job].pop('_on_finished',None)
+            line=pool_jobs.get(tasks[job].get('_pool'))
+            if line and job in line:
+                line.remove(job)
+                if not line:pool_jobs.pop(tasks[job]['_pool'],None)
+            tasks[job]['_completed_at']=monotonic()
+            prune_tasks()
+
+
 def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False):
     job = uuid4().hex
+    chosen = pool or executor
     with lock:
         if shutdown.requested.is_set():raise ValueError('The application is stopping')
         prune_tasks()
-        tasks[job] = {"id":job,"status":"running","progress":0,"message":message}
+        tasks[job] = {"id":job,"status":"running","progress":0,"message":message,
+                      "_title":str(message),"_pool":id(chosen),"_waiting":True,"_on_finished":on_finished}
         if local_only:tasks[job]['_local_only']=True
         task_controls[job] = TaskControl()
         if cancel_event is not None:task_controls[job].event=cancel_event
+        pool_jobs.setdefault(id(chosen),[]).append(job)
     def run():
         try:
+            with lock:tasks[job].pop('_waiting',None)
             task_controls[job].checkpoint()
             with TEMPORARY.operation():result=work(lambda n,s:task_progress(job,n,s))
             with lock:
@@ -166,18 +205,19 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
             with lock:
                 tasks[job].update(status="error",message=str(error),progress=0)
         finally:
-            try:
-                # Also notify owners when cancellation happens before work starts.
-                if on_finished:on_finished(tasks[job]['status'])
-            finally:
-                with lock:
-                    task_controls.pop(job,None)
-                    tasks[job].pop('cloud_progress',None)
-                    tasks[job]['_completed_at']=monotonic()
-                    prune_tasks()
-    try:(pool or executor).submit(run)
+            conclude(job,on_finished)
+    try:
+        future=chosen.submit(run)
+        with lock:
+            # Lets a job that is still waiting be withdrawn from its pool.
+            if job in tasks and tasks[job].get('_waiting'):tasks[job]['_future']=future
     except Exception:
-        with lock:tasks.pop(job,None);task_controls.pop(job,None)
+        with lock:
+            tasks.pop(job,None);task_controls.pop(job,None)
+            line=pool_jobs.get(id(chosen))
+            if line and job in line:
+                line.remove(job)
+                if not line:pool_jobs.pop(id(chosen),None)
         raise
     return job
 
@@ -649,6 +689,8 @@ def task(job):
             from file_health import local_request
             if not local_request():return jsonify(error="Open this task on the computer running Library Workbench."),403
         value={k:v for k,v in tasks[job].items() if not k.startswith('_')}
+        held=waiting(job) if value.get('status')=='running' else None
+        if held:value.update(held,message='Waiting for: '+held['waiting_for'])
         if 'cloud_progress' in value:
             from file_health import local_request
             if not local_request():value.pop('cloud_progress')
@@ -666,11 +708,23 @@ def cancel_task(job):
             from file_health import local_request
             if not local_request():return jsonify(error="Open this task on the computer running Library Workbench."),403
         control=task_controls.get(job)
+        withdrawn=False
         if control and tasks[job]['status']=='running':
             control.cancel()
             tasks[job]['cancel_requested']=True
+            # A job that has not started is taken out of its pool, so it ends now and not
+            # when the job ahead of it finishes.
+            future=tasks[job].get('_future')
+            if tasks[job].get('_waiting') and future is not None and future.cancel():
+                withdrawn=True
+                tasks[job].update(status='cancelled',message='Operation cancelled before it started')
+                finished=tasks[job].get('_on_finished')
+    if withdrawn:conclude(job,finished)
+    with lock:
+        if job not in tasks:return jsonify(status='cancelled',cancel_requested=True,message='Operation cancelled before it started')
         return jsonify(status=tasks[job]['status'],cancel_requested=tasks[job].get('cancel_requested',False),
-                       message='Cancellation takes effect at the next safe checkpoint; completed outputs are kept')
+                       message='Operation cancelled before it started' if withdrawn else
+                               'Cancellation takes effect at the next safe checkpoint; completed outputs are kept')
 
 
 def media_evidence(session,row):

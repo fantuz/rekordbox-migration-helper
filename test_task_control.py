@@ -88,3 +88,85 @@ class TaskLifecycleTests(unittest.TestCase):
         job=application.launch(work,'Working',self.pool);self.pool.work()
         self.assertEqual(application.tasks[job]['status'],'error');self.assertNotIn(job,application.task_controls)
         self.assertIs(application.task_controls['other'],other);self.assertFalse(other.event.is_set())
+
+
+class WaitingJobTests(unittest.TestCase):
+    """Real single-worker pools: the first job holds the worker until the test releases it."""
+
+    def setUp(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import nullcontext
+        from threading import Event
+        for patcher in (patch.object(application,'tasks',{}),patch.object(application,'task_controls',{}),
+                        patch.object(application,'pool_jobs',{}),
+                        patch.object(application.TEMPORARY,'operation',side_effect=lambda:nullcontext())):
+            patcher.start();self.addCleanup(patcher.stop)
+        self.pool=ThreadPoolExecutor(max_workers=1);self.gate=Event();self.started=Event()
+        self.addCleanup(lambda:(self.gate.set(),self.pool.shutdown(wait=True)))
+        self.client=workspace_client(application);self.headers={'X-Workbench-Token':application.TOKEN}
+        def hold(progress):
+            self.started.set()
+            if not self.gate.wait(10):raise AssertionError('The test never released the first job')
+            return 'first result'
+        self.first=application.launch(hold,'Comparing media folders',self.pool)
+        self.assertTrue(self.started.wait(10))
+
+    def state(self,job):return self.client.get('/api/tasks/'+job).json
+    def finish(self):
+        self.gate.set();self.pool.shutdown(wait=True)
+
+    def test_a_job_behind_another_says_what_it_is_waiting_for(self):
+        second=application.launch(lambda progress:'second result','Preparing an offline summary',self.pool)
+        third=application.launch(lambda progress:'third result','Capturing a snapshot',self.pool)
+        running=self.state(self.first)
+        self.assertEqual((running['status'],running['message']),('running','Comparing media folders'))
+        self.assertNotIn('queued',running);self.assertNotIn('waiting_for',running)
+        waiting=self.state(second)
+        self.assertEqual((waiting['status'],waiting['queued'],waiting['ahead'],waiting['waiting_for']),
+                         ('running',True,1,'Comparing media folders'))
+        self.assertEqual(waiting['message'],'Waiting for: Comparing media folders')
+        self.assertEqual((self.state(third)['ahead'],self.state(third)['waiting_for']),(2,'Comparing media folders'))
+        self.finish()
+        for job,result in ((self.first,'first result'),(second,'second result'),(third,'third result')):
+            done=self.state(job)
+            self.assertEqual((done['status'],done['result']),('complete',result))
+            self.assertNotIn('queued',done);self.assertNotIn('waiting_for',done);self.assertNotIn('ahead',done)
+        self.assertEqual(application.pool_jobs,{})
+
+    def test_a_started_job_shows_its_own_message_again(self):
+        from threading import Event
+        began,release=Event(),Event()
+        def work(progress):
+            began.set();release.wait(10);return 'ok'
+        second=application.launch(work,'Preparing an offline summary',self.pool)
+        self.assertEqual(self.state(second)['message'],'Waiting for: Comparing media folders')
+        self.gate.set();self.assertTrue(began.wait(10))
+        started=self.state(second)
+        self.assertEqual((started['status'],started['message']),('running','Preparing an offline summary'))
+        self.assertNotIn('queued',started)
+        release.set()
+
+    def test_a_waiting_job_is_cancelled_at_once_and_never_starts(self):
+        from unittest.mock import Mock
+        work,finished=Mock(),Mock()
+        second=application.launch(work,'Preparing an offline summary',self.pool,on_finished=finished)
+        third=application.launch(lambda progress:'third result','Capturing a snapshot',self.pool)
+        response=self.client.post('/api/tasks/'+second+'/cancel',json={},headers=self.headers)
+        # The first job still holds the worker; the cancelled one is already settled.
+        self.assertFalse(self.gate.is_set())
+        self.assertEqual((response.status_code,response.json['status']),(200,'cancelled'))
+        self.assertEqual(self.state(second)['status'],'cancelled');self.assertNotIn('queued',self.state(second))
+        finished.assert_called_once_with('cancelled');self.assertNotIn(second,application.task_controls)
+        self.assertEqual(self.state(third)['ahead'],1)
+        self.finish()
+        work.assert_not_called();finished.assert_called_once_with('cancelled')
+        self.assertEqual(self.state(third)['status'],'complete');self.assertEqual(self.state(self.first)['status'],'complete')
+
+    def test_jobs_on_another_pool_do_not_wait(self):
+        from concurrent.futures import ThreadPoolExecutor
+        other=ThreadPoolExecutor(max_workers=1);self.addCleanup(lambda:other.shutdown(wait=True))
+        job=application.launch(lambda progress:'network result','Looking up public metadata',other)
+        other.shutdown(wait=True)
+        done=self.state(job)
+        self.assertEqual((done['status'],done['result']),('complete','network result'));self.assertNotIn('queued',done)
+
