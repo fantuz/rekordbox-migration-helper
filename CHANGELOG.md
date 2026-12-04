@@ -28,6 +28,7 @@
 - Collection statistics opens for a library loaded from a standalone collection XML.
 - An uploaded collection XML is listed by its file name in source and collection pickers, where it previously showed an internal temporary path.
 - On a narrow window or phone, choosing a page scrolls to its heading. The page previously stayed at the top of the stacked menu.
+- A page chosen while the Workbench is still starting keeps its scroll position when start-up ends. It previously jumped back to the top, for example after **J** or **K** in Duplicate review.
 - An error notice leaves when you choose another page. It previously followed you from page to page until dismissed.
 - An unexpected application error reports a short reference that matches the application log, in place of a generic server message.
 - The footer text meets the 4.5:1 contrast minimum in both themes. It measured 4.1:1 and 3.0:1 in the dark theme and 4.0:1 in the light theme.

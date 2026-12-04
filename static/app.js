@@ -597,7 +597,7 @@ $("#review-keys").onchange=event=>{
 // is on screen: with a comparison, or with no candidate in scope. Until then the empty review takes its narrow
 // layout from its own width.
 ReviewWorkspace.watch($("#view-review .review-layout"));
-function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false}={}) {
+function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false,keepPosition=false}={}) {
   const reads=[];
   const read=promise=>{if(promise)reads.push(promise);};
   if(chosen && $('#view-'+view)?.hidden)Activity.leavePage();
@@ -658,7 +658,8 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   const collection=window.NativeCollection;
   read(view==='review' && stalePaths ? collection?.openStalePaths(stalePaths) : collection?.update(view));
   Activity.loadView(document.getElementById('view-'+view),reads).catch(notifyError);
-  if(!ResultNavigation.restore(view)){
+  // keepPosition: the view is already on screen, and the person may have moved the window in it.
+  if(!keepPosition && !ResultNavigation.restore(view)){
     // A narrow layout stacks the navigation above the content. After a chosen
     // view change, show and focus its heading instead of returning to the menu.
     const heading=$('#page-title');
