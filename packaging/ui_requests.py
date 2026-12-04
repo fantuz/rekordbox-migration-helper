@@ -73,8 +73,11 @@ class RequestWatch:
 
     def _download(self, download):
         # So does a navigation that becomes a download. Chromium reports its request as failed, but
-        # Firefox reports it as finished. WebKit on Linux downloads no text, JSON, XML or HTML attachment:
-        # it shows the file as a new document, and _navigated ends that navigation.
+        # Firefox reports it as finished. WebKit 26.6 (Playwright 1.63) downloads no text, JSON, XML or HTML
+        # attachment: it shows the file as a new document, and _navigated ends that navigation. WebKit 27.2
+        # (Playwright 1.65.2, as requirements-browser.txt pins it) downloads such a file from a server, then
+        # reports the request as failed ("Frame load interrupted"); a fulfilled one it only reports as failed,
+        # and _fail ends that navigation.
         if self.navigation is not None and download.url == self.navigation.url:
             self.navigation = None
 
@@ -199,8 +202,10 @@ def check_request_settling(browser, base, settle=RequestWatch.settle, reload=Req
         since = began - max(at for at in polled if at <= began)
         assert since <= POLL_INTERVAL / 2000, 'The reload began %.1f s after the background poll' % since
         # Prepare export and other pages link to files that download. The document and its requests stay too.
-        # WebKit on Linux shows a text attachment such as this one as a new document instead of downloading
-        # it, so this step comes last and begins between two background polls.
+        # WebKit 26.6 (Playwright 1.63) shows a text attachment such as this one as a new document instead of
+        # downloading it, so this step comes last and begins between two background polls. WebKit 27.2
+        # (Playwright 1.65.2, as pinned) keeps the document and reports this fulfilled attachment as a failed
+        # request ("Frame load interrupted").
         attachment = probe + '&attachment'
         page.route(
             lambda url: url == attachment,
