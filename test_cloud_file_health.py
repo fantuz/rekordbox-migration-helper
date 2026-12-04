@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import app as application
+import cloud_file_status
 from cloud_file_status import lexical_path, path_providers, track_providers
 from file_status_cache import inspect as cached_inspect, fingerprint
 from test_support import workspace_client
@@ -20,6 +21,23 @@ from workbench_store import Store
 
 
 class CloudMetadataTests(unittest.TestCase):
+    def test_each_reference_is_parsed_once_and_other_values_bypass_the_cache(self):
+        cloud_file_status._parsed.cache_clear()
+        references=['D:/Music/Artist/'+str(n)+'.flac' for n in range(50)]+['file://localhost/C:/Music/%C3%A9t%C3%A9%20'+str(n)+'.mp3' for n in range(50)]
+        first=[lexical_path(value) for value in references]
+        for _ in range(3):self.assertEqual([lexical_path(value) for value in references],first)
+        info=cloud_file_status._parsed.cache_info()
+        self.assertEqual((info.misses,info.hits),(100,300))
+        self.assertEqual(str(first[50]),'C:\\Music\\été 0.mp3')
+        # Values that are not text, including unhashable ones, are answered without the cache.
+        for value in (None,'',0,b'D:/Music/a.flac',['D:/Music/a.flac'],{'path':'D:/Music/a.flac'}):
+            self.assertIsNone(lexical_path(value))
+        self.assertEqual(cloud_file_status._parsed.cache_info().misses,100)
+        # Control characters are refused as before; DEL and non-ASCII text are not control characters here.
+        for value in ('D:/Music/a\tb.flac','D:/Music/a\nb.flac','D:/Music/a\x1fb.flac','file://localhost/D:/Music/a%0Ab.flac'):
+            self.assertIsNone(lexical_path(value),value)
+        self.assertIsNotNone(lexical_path('D:/Music/a\x7fb.flac'));self.assertIsNotNone(lexical_path('/Musik/Größe.flac'))
+
     def test_provider_paths_are_component_bounded_cross_platform_and_never_filename_guesses(self):
         roots=[{'kind':'dropbox','root':r'C:\Users\tester\Shared team','provider_verified':True},
                {'kind':'google_drive','root':'G:/Custom volume','provider_verified':True},
