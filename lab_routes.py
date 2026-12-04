@@ -20,7 +20,7 @@ from migration_readiness import export_readiness,tempo_key_review
 from source_insights import source_insights
 from stems_report import stems_report
 from stems_eligibility import context as stems_context
-from report_limits import REPORT_ROW_LIMIT_SETTING,chosen_row_limit,offered_row_limit,row_limit_choices
+from report_limits import INVENTORY_FILE_LIMIT,REPORT_ROW_LIMIT_SETTING,chosen_row_limit,offered_row_limit,row_limit_choices
 from report_pages import report_download,report_page
 from report_removal import confirm as confirm_deletion,delete_report,deletion_preview
 from result_order import ordered,page_result,scan_statuses,TRACK_FIELDS
@@ -109,7 +109,8 @@ def register(owner):
         return jsonify(snapshots=snapshots,reports=saved.reports(exclude_kind=None if local_request() else 'collection cleanup'),sources=sources,
                        workspace=current['id'] if current else None,musicbrainz_enabled=enabled(),
                        musicbrainz_forced_off=os.environ.get('LIBRARY_WORKBENCH_MUSICBRAINZ')=='0',speeds=SPEEDS,fields=[f for f in FIELDS if f not in FREE_FIELDS],
-                       report_row_limit=chosen_row_limit(saved),report_row_limits=row_limit_choices())
+                       report_row_limit=chosen_row_limit(saved),report_row_limits=row_limit_choices(),
+                       inventory_file_limit=INVENTORY_FILE_LIMIT)
 
     @app.post('/api/lab/report-limit')
     def lab_report_limit():

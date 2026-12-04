@@ -111,15 +111,17 @@ def check_report_limits_ui(browser, base, store, output):
         texts = [labels.nth(i).inner_text() for i in range(4)]
         for text, count in zip(texts, ('50,000', '100,000', '250,000', '500,000')):
             assert text.startswith(count + ' findings'), texts
-            assert 'on disk per report. Saving takes up to' in text and 'sorting or searching up to' in text, text
+            assert 'Each list that reaches this limit takes ' in text and 'Sorting or searching that many findings' in text, text
         assert 'Default' in texts[0] and all('Default' not in text for text in texts[1:]), texts
-        assert '1 GiB' in texts[3] and '15 s' in texts[3], texts[3]
+        assert ' to 1 GiB on disk and about 13 s to save' in texts[3], texts[3]
+        scope = page.locator('#lab-report-limit-scope').inner_text()
+        assert scope.startswith('The limit applies to each list a check keeps:') and 'at most 300,000 files' in scope, scope
         # The keyboard moves the choice; the new limit is saved, announced and keeps focus.
         page.keyboard.press('ArrowDown')
         status = page.locator('#lab-report-status')
         page.wait_for_function('()=>document.querySelector("#lab-report-status").textContent.includes("100,000")')
         assert status.get_attribute('role') == 'status'
-        assert status.inner_text() == 'New reports keep up to 100,000 findings.'
+        assert status.inner_text() == 'New reports keep up to 100,000 findings in each list.'
         assert focused_value() == '100000'
         assert page.locator('#lab-report-limit-summary').inner_text() == 'Findings kept per report: 100,000'
         assert store.setting('report_row_limit') == 100_000

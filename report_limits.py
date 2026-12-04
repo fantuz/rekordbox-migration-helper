@@ -1,24 +1,28 @@
 """Limits shared by saved Library lab reports."""
 
-# Findings a report keeps unless the person chooses more. Checks still count every finding beyond the
-# limit and say how many were not kept.
+# Findings each capped list of a report keeps unless the person chooses more: Native source insights, STEMS
+# eligibility and provider cache evidence. Checks still count every finding beyond the limit and say how many
+# were not kept. Folder and ZIP checks also keep findings for the files and folders they inspect and for missing
+# analysis folders; no limit caps those, and the inventory reads at most INVENTORY_FILE_LIMIT files.
 REPORT_ROW_LIMIT = 50_000
+INVENTORY_FILE_LIMIT = 300_000
 
 # The limits a person can choose in Library lab. A choice applies to reports saved after it.
 REPORT_ROW_LIMITS = (50_000, 100_000, 250_000, 500_000)
 REPORT_ROW_LIMIT_SETTING = 'report_row_limit'
 
-# Measured on invented libraries of 100,000 to 300,000 tracks, three runs each on 4 cores with a 1-minute
-# load of 0.7 to 3.0: each kept finding took 1,482 bytes of database (source insights) to 2,177 bytes
-# (STEMS evidence). The seconds below are rounded up from the slowest run: saving the report, and the
-# slowest page view, which is a search sorted by title. First and last pages took under 0.05 s at every
-# size. Peak memory did not change with the limit; reading the library sets it.
+# The cost of one list that reaches a limit, measured on invented libraries of 100,000 to 300,000 tracks, three
+# runs each on 4 cores. Each kept finding took 1,482 bytes of database (source insights) to 2,177 bytes (STEMS
+# eligibility). The seconds are typical values ("about"): saving the list, and the slowest page view, a search
+# sorted by title or detail. At 50,000 findings saving took 1.0-1.3 s at a 1-minute load of 0.7-2.9 and
+# 1.3-1.9 s at 5-10, the slowest view 0.15-0.24 s; at 500,000, 11.3-13.6 s and 1.3-2.0 s. Peak memory did not
+# change with the limit; reading the library sets it.
 FINDING_BYTES = (1_482, 2_177)
 REPORT_ROW_LIMIT_COSTS = {
     50_000: {'save_seconds': 1.5, 'view_seconds': 0.2},
-    100_000: {'save_seconds': 3, 'view_seconds': 0.4},
-    250_000: {'save_seconds': 7, 'view_seconds': 1},
-    500_000: {'save_seconds': 15, 'view_seconds': 1.5},
+    100_000: {'save_seconds': 2.5, 'view_seconds': 0.3},
+    250_000: {'save_seconds': 6, 'view_seconds': 0.8},
+    500_000: {'save_seconds': 13, 'view_seconds': 1.5},
 }
 
 # Rows on one page of a saved report.

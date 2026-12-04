@@ -17,7 +17,7 @@ from task_control import OperationCancelled
 from stems_formats import stem_candidate,cache_candidate,CACHE_FOLDERS,ContainerLimit
 from stems_cache import provider_report,recordbox_inventory,recordbox_source_matches
 from stems_eligibility import context as stems_context
-from report_limits import REPORT_ROW_LIMIT
+from report_limits import INVENTORY_FILE_LIMIT,REPORT_ROW_LIMIT
 
 
 def asset_stamp(path,strong=False):
@@ -29,7 +29,7 @@ def asset_stamp(path,strong=False):
 
 
 def audit_assets(snapshot,source,progress,verify=False,max_hash_bytes=256*1024**2,
-                 max_directories=160000,max_files=300000,max_seconds=45,inspect=False,
+                 max_directories=160000,max_files=INVENTORY_FILE_LIMIT,max_seconds=45,inspect=False,
                  max_inspect_bytes=8*1024**2,profile=None,allow_empty=False,recordbox_sources=(),max_rows=REPORT_ROW_LIMIT):
     values=source if isinstance(source,list) else [source]
     if not 1<=len(values)<=20:raise ValueError('Choose between one and twenty analysis folders or backup ZIPs')
