@@ -449,7 +449,8 @@ def check_review_keys(browser,base,output,status):
         refused('#policy',[(key,'Key'+key.upper(),{}) for key in 'jkmsug'],4,4)
         # Modifier keys belong to the browser and to assistive software.
         refused('body',[('m','KeyM',{'ctrlKey':True}),('s','KeyS',{'altKey':True}),('u','KeyU',{'metaKey':True}),
-                        ('J','KeyJ',{'shiftKey':True}),('k','KeyK',{'altKey':True}),('j','KeyJ',{'ctrlKey':True})],4,4)
+                        ('J','KeyJ',{'shiftKey':True}),('k','KeyK',{'altKey':True}),('j','KeyJ',{'ctrlKey':True}),
+                        ('j','KeyJ',{'modifierAltGraph':True})],4,4)
         # A slider, and a button that keeps Enter and Space to itself, pass the letters on.
         assert page.evaluate(press,['#audition-volume','j','KeyJ',{}]) is False;shown(5,5)
         page.locator('#detail-panel [data-file-detail]').first.focus()
@@ -468,6 +469,11 @@ def check_review_keys(browser,base,output,status):
         assert page.evaluate(press,['body','о','KeyJ',{}]) is False;shown(6,6)
         assert page.evaluate(press,['body','j','KeyC',{}]) is False;shown(7,7)
         refused('body',[('q','KeyJ',{}),(',','KeyM',{}),('ü','KeyG',{})],7,7)
+        # Greek, Arabic and Thai; on a Thai keyboard J types a combining tone mark, not a letter.
+        for key,code,number in (('ξ','KeyJ',8),('ن','KeyK',7),('่','KeyJ',8),('า','KeyK',7)):
+            assert page.evaluate(press,['body',key,code,{}]) is False,(key,code);shown(number,number)
+        # A key that an input method is composing belongs to it, also when the browser does not say so.
+        refused('body',[('j','KeyJ',{'isComposing':True}),('j','KeyJ',{'keyCode':229}),('Process','KeyK',{'keyCode':229})],7,7)
 
         # A refused decision is reported, and the key typed behind it is dropped instead of leaving the candidate.
         keys('jj');shown(9,9)
