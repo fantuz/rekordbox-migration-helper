@@ -90,8 +90,13 @@ window.QualityUpgrades = (() => {
     const unchanged = result && state.result && JSON.stringify(result) === JSON.stringify(state.result);
     state.result = result;
     if (unchanged) return;
-    if (result) paint(result, focus);
-    else host.innerHTML = '<p role="status">' + label('Quality upgrade candidates could not be loaded.') + '</p>';
+    if (result) {
+      paint(result, focus);
+      return;
+    }
+    host.innerHTML = '<p role="status" tabindex="-1">' + label('Quality upgrade candidates could not be loaded.') + '</p>';
+    // The message replaces the pager button that had focus; keep the keyboard at the message.
+    if (focus && document.activeElement === document.body) host.firstChild.focus({preventScroll: true});
   }
 
   function frame(section) {

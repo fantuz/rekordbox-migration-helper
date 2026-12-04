@@ -51,6 +51,9 @@ main{padding:24px 28px 0}.topbar{margin-bottom:18px}.header-actions{gap:10px}.ey
 #stats-upgrades .native-table :is(th,td):first-child{min-inline-size:14rem}
 #stats-upgrades .native-table :is(th,td):not(:first-child){white-space:nowrap}
 #stats-upgrades .native-table:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* Cells take the direction of their text, so "start" would put numbers and Latin titles at the left edge,
+   away from their right-aligned headings. */
+html[dir=rtl] #stats-upgrades .native-table td{text-align:right}
 #stats-upgrades [data-upgrade-csv]{display:inline-block;margin-block-start:10px}
 
 /* Track text remains selectable and wraps independently of its controls and ID. */
