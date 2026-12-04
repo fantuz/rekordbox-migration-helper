@@ -241,6 +241,19 @@ class ProviderLimitTests(unittest.TestCase):
         self.assertFalse(summary['inventory_complete'])
         self.assertTrue(any('time' in warning.casefold() for warning in summary['scope_warnings']))
 
+    def test_an_inventory_stopped_by_the_time_budget_reports_the_deadline(self):
+        for inspected in (False, True):
+            summary, _ = audit_assets(
+                {}, [str(self.cache)], lambda *_: None, inspect=inspected, allow_empty=True, max_seconds=0
+            )
+            self.assertFalse(summary['inventory_complete'], inspected)
+            self.assertTrue(summary['deadline_reached'], inspected)
+            self.assertTrue(any('budget' in warning for warning in summary['scope_warnings']), inspected)
+        # The entry budget is not a deadline: the inventory is incomplete, and the deadline was not reached.
+        summary, _ = audit_assets({}, [str(self.cache)], lambda *_: None, allow_empty=True, max_files=1)
+        self.assertFalse(summary['inventory_complete'])
+        self.assertFalse(summary['deadline_reached'])
+
     def test_a_source_check_stopped_by_the_deadline_is_reported(self):
         snapshot = {'tracks': [{'id': 'a', 'current_path': str(self.audio / 'invented 0.wav')}]}
         original = stems_cache.recordbox_source_matches
