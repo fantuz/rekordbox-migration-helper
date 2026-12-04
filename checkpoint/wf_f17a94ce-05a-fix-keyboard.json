@@ -1,0 +1,92 @@
+{
+ "completed": true,
+ "branch": "wf4/keyboard-fix",
+ "commit": "523f5de88330ae6641bd9a6002c19d04c7e631b7",
+ "summary": "Keyboard review in Duplicate review now holds in Chromium, Firefox and WebKit. I found the WebKit window jump, fixed it, and checked it in each browser. The cause was the size container on #view-review (container: duplicate-review / inline-size). A decision replaces the evidence criteria, the workload and the list rows inside that container. WebKit then laid the page out once while it was shorter and clamped the window to the end of that shorter page. The window always landed at 863 px, whether it started at 1,234 or 1,320 px, so for that layout the page was 493 px shorter. In the probe of 40 decisions on page 2 with the window at 1,320 px, 6 of 14 runs jumped. With the container removed, 0 of 14 did. With the container kept and a 2,000 px block added at the page end, so no clamp could reach the window, 0 of 14 did. On the fixed code, 0 of 14 did. Ruled out by measurement: the text selection (None in all browsers), focus without preventScroll (none logged), the smooth scroll (a jump happened with no smooth scroll in that cycle) and scroll anchoring (the earlier investigation's overflow-anchor:none variant still jumped). #view-review is now display:flow-root. The only container rule could be dropped because data-review-compact already gives the narrow layout below 930 px. All 660 boxes of the review are unchanged in Chromium and Firefox at 5 window widths × 2 sidebar widths. In WebKit the boxes now match Chromium's heights; with the container they were up to 146 px off after a resize. The check: decide() and ready() press a decision key only once the review is no longer busy and the button is enabled and on screen, and decide() fails if the window moves (1 px tolerance). Every decision key the check expects to be taken now goes through them, and the keys that are meant to come too early still do. Stale-toast waits were replaced. A new flow, window_stays_in_place, takes 40 decisions and 4 moves. A structural assertion requires that #view-review is no size container. Step 3 found and fixed two further problems. First, focus fell to BODY when a decision emptied the list, or when focus was moved to a decision button while a step was pending from the list container; from a row it was pulled back to the row. The step now follows focus while it runs and falls back to the emptied list's message. Second, Thai layouts (and probably Devanagari InScript, from memory, not tested) type combining marks on J/U (S/G), so those keys were not read. Keys with keyCode 229 (input method) are now ignored too. Already correct: the position counter, modifiers and fields, dialogs, the off switch surviving a reload, and WCAG 2.1.4 (the keys can be turned off). Greek, Russian and Arabic letters were already read by physical key. The interface guide was updated. No new interface text, so no translations were needed. CHANGELOG is unchanged: no sentence became false.",
+ "fixed": [
+  "major: in WebKit a decision moved the window by itself (to 863 px from 1,234 or 1,320 px), leaving the decision button out of view, so the next M/S/U only scrolled. The duplicates check failed by chance in WebKit (1 of 3 here) for this reason. Cause: the size container on #view-review. Fix in static/review-readability.css.",
+  "major: the duplicates check could pass or fail by chance. Decision keys were pressed without waiting for a review that was not busy and a button on screen, and toast() could match stale text from an earlier decision. Fixed with decide()/ready() in packaging/check_duplicate_review_ui.py.",
+  "major: keyboard focus was lost to BODY when a decision emptied the filtered list (Chromium, Firefox, WebKit), and when focus was moved to a decision button while a step was pending from the list container. From a row, focus was pulled back to the row. Fixed in reviewFocus (static/app.js); the empty-list message now takes focus.",
+  "major (false guide sentence): 'On a keyboard layout without Latin letters ... the same physical keys are used' did not hold for Thai, where J and U type combining marks (U+0E48, U+0E35); probably the same for S and G on Devanagari InScript (from memory, not tested). Non-Latin combining marks are now read by physical key.",
+  "minor: keydown with keyCode 229 (input method) was not ignored when isComposing was false; now ignored. The guide also names AltGr and input methods."
+ ],
+ "not_fixed": [
+  "Firefox: after the check's reveal() following a filter click, the window settles 1 px (1,229 to 1,228) before any decision; decisions themselves move nothing (measured to the fraction of a pixel). Left alone: not a decision or move effect, and the check tolerates 1 px.",
+  "ignored()/refused()/quiet() still observe for 350 ms that nothing happens. These are bounded absence windows for negative assertions, not waits for a state, and a state-based replacement was not attempted."
+ ],
+ "files_changed": [
+  "static/review-readability.css",
+  "static/app.js",
+  "packaging/check_duplicate_review_ui.py",
+  "docs/INTERFACE.md"
+ ],
+ "tests_seen_failing_first": [
+  "window_stays_in_place on unfixed code, WebKit: 3 of 8 runs failed 'The window moved by itself after the S/U key: from 1320 to 863'; after the fix 8 of 8 passed (Chromium and Firefox 3 of 3 before and after)",
+  "check_review_keys structural assertion '#view-review is a size container (inline-size)': failed before in Chromium and Firefox (3 of 3 each), passes after",
+  "focus_after_keys new cases on unfixed code: focus ended on key-pair-05, BODY and BODY in Chromium, Firefox and WebKit (expected stage-pair, stage-pair, the empty-list message); pass after the fix in all three",
+  "check_review_keys Thai tone mark on KeyJ ('่','KeyJ') failed before, passes after",
+  "check_review_keys keydown 'j'/KeyJ with keyCode 229 was taken before (assertion failed), refused after"
+ ],
+ "checks": [
+  {
+   "name": "duplicates WebKit (run_checks.py, two at a time with Firefox)",
+   "result": "6 of 6 passed, 67-69 s each"
+  },
+  {
+   "name": "duplicates Firefox (two at a time with WebKit)",
+   "result": "6 of 6 passed, 69-75 s each"
+  },
+  {
+   "name": "duplicates Chromium (two at a time)",
+   "result": "4 of 4 passed, 55 s each"
+  },
+  {
+   "name": "native check (includes the captured-library review workspace) WebKit and Firefox",
+   "result": "passed 1 of 1 each"
+  },
+  {
+   "name": "unit suite PYTHONDONTWRITEBYTECODE=1 python -m unittest discover",
+   "result": "1450 tests OK, 6 skipped, 112 s"
+  },
+  {
+   "name": "python -m ruff check .",
+   "result": "All checks passed"
+  },
+  {
+   "name": "ruff format --check (formatted-python.txt)",
+   "result": "13 files already formatted"
+  },
+  {
+   "name": "python packaging/check_english.py",
+   "result": "passed (2609 UI messages, 55 documentation files)"
+  },
+  {
+   "name": "node --check static/app.js",
+   "result": "ok"
+  },
+  {
+   "name": "python packaging/prepare_release.py --check-notes",
+   "result": "Validated changelog section for 1.3.19"
+  },
+  {
+   "name": "whole Chromium suite check_browser_languages.py --browser chromium",
+   "result": "exit 0, report status passed, including keyboard_review and all 7 keyboard_review_timing flows"
+  }
+ ],
+ "runs": "Before, at a0f3f29 (frozen copy, duplicates via run_checks.py): WebKit 2 of 3 passed (run 1 'The S key saved no decision'), Firefox 3 of 3, Chromium 3 of 3. Jump probe at a0f3f29 (/tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/probe_container.py, 40 decisions per trial): plain 6 of 14 trials jumped to 863; with the container removed 0 of 14; with a 2,000 px block at the page end 0 of 14; fixed code 0 of 14. After, at 523f5de: WebKit 6 of 6, Firefox 6 of 6 (run in parallel), Chromium 4 of 4 (two at a time), whole Chromium suite passed. Logs and summaries are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-keyboard/ (base-*.summary, final-*.summary, finalA/finalB-chromium.summary, container-*.log, testfirst-*.log, fixed-window-webkit.log, suite-chromium.log).",
+ "root_causes": [
+  "#view-review was a CSS size container. A decision replaces content inside it (evidence criteria, workload, list rows). WebKit (Playwright WebKit 26.6, WPE) laid the page out once while it was shorter and clamped the window to the end of that page, always at 863 px, so for that layout the page was 493 px shorter. No script saw the shorter page. The cause was found by changing one thing at a time: removing the container, or adding a 2,000 px block at the page end, took the rate from 6 of 14 to 0 of 14.",
+  "The check pressed decision keys without waiting for the review to be idle and the button on screen, and could accept a stale toast text, so its result depended on speed and layout.",
+  "reviewFocus took the focused element at the start of a step and ignored focus moved during the step. Its only target for list focus was the selected row, so an emptied list left focus on BODY.",
+  "The non-Latin layout rule accepted only letters (\\p{L}); Thai keys J and U type combining marks (\\p{M}), and so, from memory, do S and G on Devanagari InScript."
+ ],
+ "unverified": [
+  "Only Playwright WebKit 26.6 (WPE, Linux) was tested, not Safari on macOS; whether Safari shows the same clamp is not known.",
+  "Which content was missing in WebKit's short layout was not observed directly. The 493 px is inferred from the clamp target, and a minimal page with a size container did not reproduce the jump.",
+  "The earlier investigation's claim that keeping the evidence criteria from being redrawn moved the target to 1,276 px was not reproduced (0 of 14 trials jumped in that variant) and is not used.",
+  "The second WebKit failure mode at a0f3f29~3 (a wait_for_function timeout) was not reproduced. The likely path is reasoning only: a jump made the second U only scroll, the stale 'Decision undone' toast matched, and the wait for the empty list timed out.",
+  "Input methods and non-Latin layouts were tested with dispatched KeyboardEvents, not real OS layouts or IMEs. The Devanagari InScript key characters (S and G type marks) are from memory.",
+  "Button focus on mouse click is a Linux behaviour of these browsers; on macOS a click does not focus buttons, and that path was not tested."
+ ],
+ "notes_text": "docs/INTERFACE.md, Keyboard shortcuts in Duplicate review:\n- Focus paragraph: \"Focus on a list row follows the selected candidate, through a move and through a decision that redraws the list; when a decision empties the list, focus goes to the message in its place.\" Also added: \"This also holds for focus moved to such a control while a move or a decision is still loading. Focus that was moved anywhere else in the meantime is left alone.\"\n- Ignored keys: \"The keys are ignored while Ctrl, Alt, AltGr, Meta or Shift is held, while an input method is composing text, while another dialog is open, ...\"\n- Layouts: \"On a keyboard layout without Latin letters, such as Greek, Russian, Arabic or Thai, the same physical keys are used, also where such a key types a combining mark rather than a letter. A layout with Latin letters, such as AZERTY or Dvorak, uses its letters wherever they are on the keyboard.\"\n\nCHANGELOG.md is unchanged: its keyboard review sentences are still true. docs/DUPLICATE-GROUPS.md is unchanged: it refers to the interface guide for limits."
+}

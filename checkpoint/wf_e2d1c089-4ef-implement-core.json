@@ -1,0 +1,122 @@
+{
+ "completed": true,
+ "branch": "wf5/large-reports",
+ "commit": "bf8f4122efaa924f34a493303f920733904a90ce",
+ "summary": "Library lab reports now keep up to 50,000 findings by default. The default lives in one place, report_limits.REPORT_ROW_LIMIT. The check route reads it once and passes it as a single value (max_rows) to each capped job: source insights, STEMS eligibility, the provider cache and the asset audit. The provider cache step keeps counting past the cap. Only the 45-second deadline stops it, and then the summary sets deadline_reached and shows a translated warning. Report pages, filters, sorts, search and the download now read only what they need from SQLite. Facets (counts) are stored at save time in the same transaction as the rows. A report saved by 480984a gets its facets once, on first open. The download is streamed and byte-identical to the earlier one. Every measured answer had the same SHA-256 on 480984a and on the new code, across three reports saved by 480984a and a 391,256-row STEMS folder report. Tests were written first and seen failing. All the requested checks pass, except one pre-existing WebKit download-event failure that also happens on 480984a. Committed on wf5/large-reports in the worktree /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf5/large-reports. Nothing was pushed. VERSION is unchanged. Logs and results are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf5/out-large-reports/results.",
+ "fixed": [
+  "New report_limits.py holds one shared default, REPORT_ROW_LIMIT = 50,000, plus the page size and the maximum offset (10,000,000). source_insights, stems_eligibility.eligibility, stems_cache.provider_report, analysis_audit.audit_assets and stems_report.stems_report all default to it and take max_rows. lab_routes.lab_check reads the limit once and passes it to each capped job, so step 2 can replace that one value with the user's setting.",
+  "Omitted counts and 'findings complete' stay truthful. The 50,000th finding is kept and the 50,001st is counted. Source insights adds omitted_by_section. Eligibility adds row_limit. The provider cache adds findings, retained_findings, row_limit, findings_complete and deadline_reached. Before, the provider cache stopped counting manifest entries once its rows hit the cap: with 60,000 invented chunk sets it reported 0 of 2,000 manifest associations. It now reports manifest_associations_unknown = 2,000, and the inventory is marked incomplete only when the deadline stops the check.",
+  "When the deadline stops the provider check or Recordbox source matching, audit_assets reports deadline_reached=true and adds a scope warning. lab.js translates the two warnings. 5 new interface strings in static/locales.json have all 12 translations, and the file is in canonical JSON form.",
+  "New report_pages.py:\n- A page reads only its own rows: an ordinal seek when there is no filter, otherwise LIMIT/OFFSET read from whichever end is nearer.\n- A sort runs in SQLite through a registered key function that gives the same order as result_order.ordered, including the casefold comparison, missing values last in both directions and stable ties.\n- Totals for no filter or one filter come from the stored facets. Two filters or a search use count(*).\n- Request validation keeps the earlier error messages. A non-numeric offset, or one over 10,000,000, is refused before SQLite sees it.",
+  "workbench_store.save_report counts the facets while it writes the rows and stores them in report_facets (473–1,206 bytes) in the same transaction. A failed save leaves no reports, report_rows or report_facets rows behind.",
+  "A report saved by 480984a gets its facets on first open: 0.05 s at 10,000 rows, 0.24–0.29 s at 50,000 and 2.0–2.2 s at 391,256. If another write holds the database, they are stored on a later open. Archiving a report deletes its facets and leaves them out of the archive, so an earlier version can still restore it.",
+  "The download is a streamed Flask response in pieces of about 64 KB (no Content-Length header) and byte-identical to the earlier document. Rows are parsed and written in groups of 16 KB, which brought the 391,256-row download from about 5.0–5.4 s to 2.75–3.08 s.",
+  "The sort SQL uses json_extract with the path twice instead of the -> operator (SQLite 3.38) and NULLS LAST/FIRST (3.30), because the Linux portable build links the build image's SQLite.",
+  "The CI benchmark (packaging/benchmark_library.py) now also times 7 views and the download of a 50,000-finding report, with budgets of 0.2–0.7 s and 3.2 s / 5 MB.",
+  "Docs: docs/FORMATS-AND-STEMS.md line 79 and docs/STEMS-WORKFLOWS.md line 109 state the new limit and behavior. CHANGELOG.md has one new line under 1.3.19."
+ ],
+ "not_fixed": [
+  "There is no user setting for a higher limit yet. That is step 2: lab_routes.lab_check has a single `limit=REPORT_ROW_LIMIT` line to replace.",
+  "Two limits stay at 10,000 because they are work budgets, not report-row caps. RECORDBOX_SOURCE_LIMIT is a stat-call budget for Recordbox source matching. stems_formats.py:125 caps preparation-manifest entries per file. Both are candidates for step 2 if users with very large libraries need more.",
+  "Sort and search still read every matching row. At 391,256 rows they take 0.77–1.07 s and 0.45–1.15 s, within the 1.5 s budget. At 50,000 rows, one search with a sort took 0.358 s at load average 11–16, just over the 0.35 s sort budget. Every plain sort took 0.08–0.23 s.",
+  "Job memory is unchanged, and most of it is the decoded snapshot: tracemalloc peaks at 1.04 GB for 100,000 tracks and 2.05 GB for 200,000 (RSS peak 1.13 / 2.21 GiB, the same on both versions). The kept findings add 23–34 MB per 50,000 rows and 90–106 MB per 200,000 rows. The save adds no extra peak, because rows are written from a generator. I did not batch further.",
+  "Database growth per report is unchanged: 70.1 MB per 50,000 source-insights rows and 103.0 MB per 50,000 STEMS rows (vacuumed). The 391,256-row folder report takes 884.8 MB. The only way to remove a report is still archive and then purge (step 2).",
+  "The first open of a report in the browser takes 2.7–3.0 s (480984a: 3.7–4.7 s). Most of that time goes to loading the snapshot for other views at the same moment, not to the report.",
+  "WebKit: the original stems_workflows check never fires the download event for the report link. The same failure happens on 480984a code, so it is not caused by this change. CI runs stems_workflows only in Chromium."
+ ],
+ "files_changed": [
+  "report_limits.py",
+  "report_pages.py",
+  "test_large_reports.py",
+  "workbench_store.py",
+  "lab_routes.py",
+  "investigations.py",
+  "source_insights.py",
+  "stems_eligibility.py",
+  "stems_report.py",
+  "stems_cache.py",
+  "analysis_audit.py",
+  "static/lab.js",
+  "static/locales.json",
+  "packaging/check_stems_workflows_ui.py",
+  "packaging/benchmark_library.py",
+  "packaging/formatted-python.txt",
+  "docs/FORMATS-AND-STEMS.md",
+  "docs/STEMS-WORKFLOWS.md",
+  "CHANGELOG.md"
+ ],
+ "tests_seen_failing_first": [
+  "test_large_reports.py run against 480984a: 16 of 19 tests failed (33 failures, 10 errors; log in out-large-reports/tests-before.log). The failing tests were:\n- test_every_findings_cap_defaults_to_the_shared_limit\n- test_source_insights_keeps_fifty_thousand_findings_and_counts_the_next\n- test_stems_eligibility_keeps_fifty_thousand_rows_and_counts_every_track\n- test_provider_cache_keeps_fifty_thousand_chunk_rows_and_counts_the_next\n- test_counters_continue_past_the_row_limit\n- test_a_deadline_is_reported_and_never_looks_like_an_empty_cache\n- test_a_source_check_stopped_by_the_deadline_is_reported\n- test_stems_report_passes_one_limit_to_every_capped_step\n- test_checks_pass_the_route_limit_to_their_jobs\n- test_download_is_streamed_and_equal_to_the_earlier_document\n- test_facets_are_stored_with_a_new_report_and_added_once_to_an_earlier_one\n- test_an_earlier_report_opens_while_another_write_holds_the_database\n- test_offsets_are_validated_before_sqlite_sees_them\n- test_a_failed_save_leaves_no_part_of_the_report\n- test_a_page_reads_only_its_rows_and_a_download_holds_one_piece_at_a_time\n- test_archive_leaves_no_facets_behind_and_restore_reads_the_report_again",
+  "The three equivalence tests pass on 480984a by design. They compare old and new pages, totals and facets: test_pages_totals_and_facets_match_the_earlier_reading_for_text_values, ..._for_mixed_values, and test_a_sidecar_from_an_earlier_version_gains_the_facets_table.",
+  "test_sorted_pages_and_downloads_need_no_newer_sqlite_than_the_app_already_uses failed against the branch's earlier sort SQL (payload -> ?, NULLS LAST) before I rewrote it (out-large-reports/tests-sql-before.log).",
+  "Browser: packaging/check_stems_workflows_ui.py, which adds a sort, a page-2 order check and the row limit, failed on 480984a code in Chromium. It stopped at the assertion that 'row limit' shows 50000 (out-large-reports/browser-chromium-base.log)."
+ ],
+ "checks": [
+  {
+   "name": "Unit suite: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover",
+   "result": "passed: 1481 tests in 102 s, OK (6 skipped)"
+  },
+  {
+   "name": "test_large_reports alone",
+   "result": "passed: 20 tests"
+  },
+  {
+   "name": "python -m ruff check .",
+   "result": "passed: All checks passed"
+  },
+  {
+   "name": "python -m ruff format --check $(grep -v '^#' packaging/formatted-python.txt)",
+   "result": "passed: 16 files already formatted"
+  },
+  {
+   "name": "python packaging/check_english.py",
+   "result": "passed (2614 interface messages, 55 docs)"
+  },
+  {
+   "name": "python packaging/prepare_release.py --check-notes",
+   "result": "passed: Validated changelog section for 1.3.19"
+  },
+  {
+   "name": "node --check static/lab.js",
+   "result": "passed"
+  },
+  {
+   "name": "static/locales.json canonical form (json.dumps indent=2, ensure_ascii=False, plus newline)",
+   "result": "passed"
+  },
+  {
+   "name": "Whole Chromium suite: python packaging/check_browser_languages.py --browser chromium",
+   "result": "passed (status passed, 0 errors, 0 unexpected network requests)"
+  },
+  {
+   "name": "Chromium: python packaging/check_workflow_integrity.py (includes stems_workflows and format_insights)",
+   "result": "passed"
+  },
+  {
+   "name": "Firefox: stems_workflows and format_insights",
+   "result": "passed (23 s and 9 s)"
+  },
+  {
+   "name": "WebKit: format_insights",
+   "result": "passed"
+  },
+  {
+   "name": "WebKit: stems_workflows",
+   "result": "Failed waiting for the download event at check_stems_workflows_ui.py:136. The same failure happens on 480984a code. In a scratch copy that fetches the download link directly instead, the rest of the check passed in WebKit, including the new sort, page-2 and row-limit assertions."
+  },
+  {
+   "name": "python packaging/benchmark_library.py (CI benchmark)",
+   "result": "passed. Report views: first page 0.006 s, last page 0.006 s, filters 0.002 s, two filters 0.034 s, sort 0.076 s, search 0.066 s; download 1.30 s under tracemalloc with a 0.36 MB peak"
+  }
+ ],
+ "measurements": "Measured on a 4-core machine with other agents running. Each version ran 3 times, alternating, each run in a new process. Load averages are in brackets. Reports were saved by 480984a code from invented libraries. Every timed answer matched 480984a by SHA-256, and every download was byte-identical (unsorted and sorted).\n\nReport pages, 50,000 rows (insights50k and stems50k) [load 11-16]:\n- First page, offset, section, one filter: new 0.001-0.012 s (base 0.75-2.33 s).\n- Absent value: 0.001-0.005 s.\n- Late section: 0.003 s.\n- Two filters: 0.036-0.079 s.\n- Sort: 0.075-0.229 s.\n- Search: 0.049-0.175 s. Search with a sort: 0.12-0.36 s.\n- Peak per page: at most 0.41 MB tracemalloc (base 125-142 MB).\n- First open with facet backfill: 0.52-0.81 s (base 1.12-1.87 s).\n\nReport pages, 10,000 rows: pages 0.002-0.005 s, sorts 0.02-0.03 s (base 0.12-0.45 s).\n\nDownload [load 1.3-1.6]:\n- 50,000 rows: 0.38-0.57 s, sorted 0.53-0.71 s; peak 0.41-0.71 MB (base 1.38-1.60 s, 208-320 MB).\n\nFolder STEMS report, 391,256 rows [load 1.7-2.6; download 1.2-2.0]:\n- Page, offset, last page: 0.027-0.039 s (base 8.0-9.5 s).\n- Sort: 0.77-1.07 s.\n- Eligibility filter: 0.50-0.51 s. Two filters: 0.35-0.41 s.\n- Search: 0.45-1.15 s.\n- Download: 2.75-3.08 s, sorted 4.1-4.4 s; peak 0.43 MB (base 10.0-10.4 s, 1.5 GB).\n\nFacet backfill [load 1-3]:\n- 10,000 rows: 0.052-0.057 s.\n- 50,000 rows: 0.24-0.29 s.\n- 391,256 rows: 2.0-2.15 s.\n- Facets size: 473-1,206 bytes.\n\nChromium, 50,000 rows [load 1.2-1.9]:\n- Open again: 0.043-0.059 s (base 1.13-1.35 s).\n- Page forward: 0.072-0.093 s (base 1.15-1.48 s).\n- Filter: 0.029-0.059 s (base 0.74-1.09 s).\n- Filter cleared: 0.039-0.066 s.\n- Search: 0.13-0.15 s (base 0.85-1.15 s).\n- No page errors. Server RSS the same on both versions.\n\nJobs [load 2-7]. Base ranges are in brackets after each version figure:\n- Source insights, 100k tracks, limit 50k: job 2.59-2.99 s [2.45-2.76]; analysis 1.43-1.73 s [1.37-1.58]; save with facets 1.14-1.32 s.\n- STEMS, 100k tracks, limit 50k: job 2.50-2.62 s [2.45-2.60]; save 1.31-1.37 s.\n- Source insights, 200k tracks, limit 200k: 9.2-10.0 s [9.2-9.6].\n- STEMS, 200k tracks, limit 200k: 7.5-8.2 s [7.7-8.4].\n- Provider cache: 50,001 chunk sets 0.76-1.06 s [1.01-1.03]; 200,001 sets 4.1-4.3 s [4.1-4.4].\n- STEMS over 60,000 invented chunk-set folders: 29.7-32.2 s [29.1-30.4].\n- Memory, identical on both versions:\n  - RSS peak: 1134 MiB at 100k tracks, 2208 MiB at 200k.\n  - tracemalloc peak: 0.81 GB at 100k, 1.67 GB at 200k.\n  - The snapshot decode accounts for most of it. Findings add 23-34 MB per 50k rows. The save adds no extra peak.\n\nDatabase growth per report (vacuumed): 70.1 MB per 50k source-insights rows, 103.0 MB per 50k STEMS rows, 280.8 / 412.3 MB per 200k, 884.8 MB for 391k folder rows. The facets table is one 4 KB page.\n\nArchive and restore at 50k rows [load 2.5-3.4]:\n- Archive: 1.79-2.42 s (base 1.91-2.46 s).\n- Restore: 1.27-1.66 s (base 1.47-1.77 s).\n- Opening after restore: 0.25-0.32 s (base 0.89-1.38 s).",
+ "notes_text": "CHANGELOG.md, new line under \"## 1.3.19\":\n- Library lab reports keep up to 50,000 findings, up from 10,000. The summary gives the number of findings, the number kept and the limit, and STEMS checks keep counting chunk sets and manifest entries past the limit. When the 45-second deadline stops a STEMS check, the summary says so and shows a warning. A page of a saved report reads only its own rows: for a synthetic 50,000-finding report, a page, a later page or one filter takes 0.012 s or less, where it took 0.8–2.3 s; two filters take 0.04–0.08 s, a sort 0.08–0.23 s and a search 0.05–0.18 s. The JSON download is sent in pieces and takes 0.4–0.6 s and under 1 MB of memory, where it took 1.4–1.6 s and 210–320 MB. Each 50,000-finding report adds about 70 MB (Native source insights) or 103 MB (STEMS) to the private database. A report saved by an earlier version counts its findings once, when it is first opened: about 0.3 s at 50,000 findings.\n\ndocs/FORMATS-AND-STEMS.md line 79 now begins:\n\"A report keeps at most 50,000 findings. The summary gives the number of findings, the number kept and the limit, and **findings complete** is No when some were not kept. Counters still describe all checked evidence. A saved report opens and pages in about the same time at any size; sorting and search read every matching finding.\"\n\ndocs/STEMS-WORKFLOWS.md line 109, new sentences:\n\"A report keeps at most 50,000 provider rows and 50,000 source-advisory rows. Chunk sets and manifest entries past that limit are still counted, and the summary gives the number of findings and the number kept. When the 45-second deadline stops the provider or source check, the summary shows **deadline reached** and a warning, and the inventory is marked incomplete. Recordbox source matching reads the metadata of at most 10,000 selected source files.\"",
+ "unverified": [
+  "Windows and macOS: neither the unit suite nor the browser checks were run there. The tests avoid platform paths, but that was not checked on those systems.",
+  "Old SQLite: the new SQL was not run on SQLite 3.26, which the AlmaLinux 8 sqlite-devel in the Linux portable build image may provide. Building a Python sqlite module against 3.26 was refused by the permission system, so I deleted the downloaded sources. The sort SQL now uses only json_extract (JSON1, including the two-path form) and no -> or NULLS LAST. However, the app already uses sqlite_schema (SQLite 3.33) and NULLS LAST in other modules, so the build's real SQLite version decides more than this change does.",
+  "Packaged builds: the streamed download was checked through the Flask test client and through desktop_launcher.py from source (Chromium and Firefox UI checks, Chromium timing). The packaged Windows, macOS and Linux applications were not run.",
+  "CI budgets: the new benchmark limits (2× the local budgets) have not yet been observed on GitHub runners.",
+  "Firefox and WebKit: only the affected report checks were run (stems_workflows, format_insights), not their whole suites. The WebKit stems_workflows download step fails on 480984a too.",
+  "Load: page timings for the 50,000-row reports were taken at load average 11-16 on 4 cores, because other agents were busy. They may be faster on an idle machine and slower on a slower computer."
+ ]
+}

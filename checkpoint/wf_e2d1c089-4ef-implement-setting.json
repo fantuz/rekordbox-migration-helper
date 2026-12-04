@@ -1,0 +1,109 @@
+{
+ "completed": true,
+ "branch": "wf5/large-reports",
+ "commit": "7df73dcc9a2a6c2455a90606be34efba8d15293c",
+ "summary": "I made three commits on top of step 1 (bf8f412) in the worktree /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf5/large-reports. Nothing was pushed.\n- 4b8ae8b: Recordbox source matching now checks up to 50,000 files, set by its own named constant RECORDBOX_SOURCE_LIMIT.\n- 23fe8ad: Library lab has a \"Findings kept per report\" setting with four choices: 50,000 (the default), 100,000, 250,000 or 500,000. Each choice shows its measured cost. The server accepts only these values and stores the choice in settings. It applies to new reports only. A report that hit its limit says how many findings it did not keep and has a button that opens the setting.\n- 7df73dc: \"Delete report…\" deletes one chosen report after a preview and a token-checked confirmation. The dialog names the report and gives its findings and estimated size. Only that report's rows are removed. The database file is then compacted when the disk has room, and the status message reports the sizes.\nBefore the commit I ran the whole unit suite (1,500 tests, 6 skipped), ruff, the format check, check_english, --check-notes, node --check and the locales.json canonical check; all passed. The affected browser checks passed in Chromium, Firefox and WebKit, and the whole check_browser_languages run passed in Chromium in 13 languages.",
+ "fixed": [
+  "Recordbox source check: the limit was 10,000 files. RECORDBOX_SOURCE_LIMIT = 50_000 in stems_cache.py is now the default for max_sources. On a 50k-track invented library, all 500 sampled files matched; with the old 10,000 budget only 208 did. The 45-second deadline is unchanged. A deadline stop sets deadline_reached and shows a warning (verified by forcing deadlines of 1.5 s and 3 s).",
+  "Findings limit: every report was fixed at 50,000 findings. report_limits.py now offers REPORT_ROW_LIMITS (50,000 / 100,000 / 250,000 / 500,000) with measured costs. offered_row_limit accepts only an offered whole number. POST /api/lab/report-limit stores report_row_limit in settings. chosen_row_limit is read once when a check starts and falls back to 50,000. lab_info returns the choices, and the UI is a radio fieldset with a legend in Library lab.",
+  "Over-limit reports: these showed the counts only in the summary tiles. They now show 'This report kept {limit} findings and did not keep {count} more.' with a button that opens the setting and moves focus to the current choice.",
+  "Report deletion: no report could be deleted. report_removal.py adds deletion_preview (kind, time, findings, estimated bytes, file size, disk space needed, users, an HMAC token), confirm and delete_report. The deletion is one BEGIN IMMEDIATE transaction that removes the report's rows, facets and record, plus its unconfirmed cleanup previews. Compaction then runs VACUUM, which can be stopped, and a TRUNCATE checkpoint, only when there is room, no lookups are running and no stop was asked for. Reasons are reported as compacted / reading / no_room / busy / stopped / failed. Routes: POST /api/lab/reports/<id>/delete-preview and /delete; cleanup reports can be deleted only from this computer.",
+  "Deletion is refused while saved work uses the report: a journey plan, or a snapshot cleaned from it. The preview names the user.",
+  "A non-ASCII delete token caused a 500 (TypeError in hmac.compare_digest). It is now a 400 refusal.",
+  "A malformed journey_plans setting crashed the users() lookup. Such entries are now skipped.",
+  "In the Arabic delete dialog, the report time ran into the kind ('2026/12/formats'). The kind and the time are now isolated with bdi elements.",
+  "Accessibility: labelled radios with arrow-key changes and focus kept on the choice. The new limit and the deletion result are announced in a role=status region. The dialog opens on Cancel; Escape or Cancel returns focus to Delete report…; after a deletion focus moves to the report list, which shows the next report. Checked at 1440 and 390 px, and in Arabic right to left.",
+  "Translations: 31 new messages in all twelve translations; static/locales.json is canonical.",
+  "Docs: guides (LIBRARY-LAB, FORMATS-AND-STEMS, STEMS-WORKFLOWS, WORKSPACE-MAINTENANCE), one README line and one 1.3.19 changelog line."
+ ],
+ "not_fixed": [
+  "The report list shows only the newest 50 reports (a limit that was already there), so an older report cannot be chosen for deletion in the UI. The delete API accepts any report id.",
+  "Job progress messages ('Deleting the chosen report', 'Giving the free space back to the disk') are shown untranslated. This is the app's existing behaviour for all job progress text; the final status message is translated.",
+  "This WebKit build never fires Playwright's download event for the report download link, already at base. The WebKit STEMS check ran on a copy that reads the download by request (out-large-reports-2/webkit-variant). The repository check is unchanged.",
+  "The report option labels in the select can still mix directions in Arabic. Options cannot contain bdi, and the label format was already there. Only the dialog was fixed.",
+  "The size estimate is the row text times 1.45, because SQLite has no per-report page count without the dbstat extension. It came out 11% high for the synthetic rows."
+ ],
+ "files_changed": [
+  "CHANGELOG.md",
+  "README.md",
+  "docs/FORMATS-AND-STEMS.md",
+  "docs/LIBRARY-LAB.md",
+  "docs/STEMS-WORKFLOWS.md",
+  "docs/WORKSPACE-MAINTENANCE.md",
+  "lab_routes.py",
+  "packaging/check_browser_languages.py",
+  "packaging/check_report_limits_ui.py",
+  "packaging/formatted-python.txt",
+  "report_limits.py",
+  "report_removal.py",
+  "static/index.html",
+  "static/lab.css",
+  "static/lab.js",
+  "static/locales.json",
+  "stems_cache.py",
+  "test_large_reports.py",
+  "test_report_size.py"
+ ],
+ "tests_seen_failing_first": [
+  "test_report_size: 19 tests failed or errored before the code (log at /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf5/out-large-reports-2/tests-before.log):",
+  "  - Source budget: test_the_source_check_reads_up_to_fifty_thousand_selected_files.",
+  "  - Limits: test_a_check_keeps_the_limit_it_started_with, test_a_new_limit_applies_to_new_reports_only, test_only_an_offered_limit_is_kept, test_the_chosen_limit_reaches_every_capped_job, test_a_stored_value_that_is_not_offered_reads_as_the_default, test_the_default_is_fifty_thousand_and_every_choice_states_its_cost.",
+  "  - Deletion: test_a_cleanup_report_is_deleted_only_from_this_computer, test_a_download_in_progress_ends_with_the_whole_report, test_a_report_being_written_is_never_deleted_in_part, test_a_report_that_other_saved_work_uses_is_kept, test_a_stop_during_compaction_keeps_the_deletion_and_the_file, test_compaction_waits_while_lookups_write_to_the_database (since renamed test_compaction_is_skipped_while_lookups_write_to_the_database), test_disk_space_is_given_back_when_the_disk_has_room, test_nothing_is_deleted_without_the_confirmed_preview, test_only_the_chosen_report_is_deleted, test_the_delete_is_kept_with_the_database_schema_an_earlier_version_reads, test_the_preview_names_the_report_its_findings_and_its_size, test_without_room_the_space_stays_free_inside_the_file.",
+  "Cases added later and seen failing before their fixes: a non-ASCII or uppercase token in test_nothing_is_deleted_without_the_confirmed_preview (it gave a 500), and malformed journey plans in test_a_report_that_other_saved_work_uses_is_kept (they hid the real user).",
+  "packaging/check_report_limits_ui.py failed against the code before commit B (no setting, no notice) and before commit C (no Delete report… button). Logs: results/browser-B-before.log and results/browser-C-before.log."
+ ],
+ "checks": [
+  {
+   "name": "Unit suite (PYTHONDONTWRITEBYTECODE=1 python -m unittest discover), final tree",
+   "result": "passed: 1,500 tests, 6 skipped (results/unit-commitC3.log). Earlier commits: 1,488 at B; A also passed."
+  },
+  {
+   "name": "python -m ruff check .",
+   "result": "passed"
+  },
+  {
+   "name": "ruff format --check on packaging/formatted-python.txt",
+   "result": "passed: 18 files formatted (report_removal.py and test_report_size.py added to the list)"
+  },
+  {
+   "name": "python packaging/check_english.py",
+   "result": "passed: 2,645 UI messages, 55 documentation files"
+  },
+  {
+   "name": "python packaging/prepare_release.py --check-notes",
+   "result": "passed: changelog section 1.3.19 validated"
+  },
+  {
+   "name": "node --check static/*.js",
+   "result": "passed"
+  },
+  {
+   "name": "static/locales.json canonical form",
+   "result": "passed"
+  },
+  {
+   "name": "Browser check report_limits (limits, over-limit notice, deletion, focus, refusal, 1440/390 px, Arabic RTL) on the final tree",
+   "result": "passed in Chromium (9 s), Firefox (11 s) and WebKit (10 s) (results/browser-C3)"
+  },
+  {
+   "name": "Browser checks report_limits, stems_workflows, format_insights at commits B and C",
+   "result": "passed in Chromium, Firefox and WebKit. WebKit's STEMS check reads the download by request."
+  },
+  {
+   "name": "Browser check at commit A (stems_workflows, format_insights)",
+   "result": "passed in all three browsers (results/browser-A)"
+  },
+  {
+   "name": "Whole check_browser_languages.py --browser chromium",
+   "result": "passed: status passed, no errors, 0 unexpected network requests, 13 languages; report_limits_ui reports the deletion and Arabic 390 px. It ran before the 2-line bdi change, which report_limits then covered in all three browsers."
+  }
+ ],
+ "unverified": [
+  "Windows and macOS were not run. The tests avoid /dev/full, signals, link readback and removing open files, and temporary_folder() handles Windows (SQLITE_TMPDIR is ignored there), but none of this was run on those systems.",
+  "Timings were taken with a warm file cache on a shared 4-core machine (1-minute load 0.7–5.0). Cold-disk, network-disk and slow-disk times were not measured.",
+  "The whole browser-language suites in Firefox and WebKit were not run; only the affected checks were (report_limits, stems_workflows, format_insights).",
+  "The size estimate factor 1.45 comes from invented reports only."
+ ],
+ "measurements": "All runs were on invented data only, at least 3 runs each in a new process, on a 4-core machine shared with other agents.\n\nFindings limits (step-1 code; 1-minute load 0.7–3.0):\n- Disk per kept finding: 1,482–1,487 B for source insights and 2,176–2,177 B for STEMS, the same at every size.\n- 50k: 74 MB; save 1.0–1.3 s; slowest view 0.15–0.16 s; download 0.5 s.\n- 100k: 148–218 MB; save 2.2–2.7 s; view 0.27–0.32 s; download 0.7–1.1 s.\n- 250k (200k for STEMS): 371–435 MB; save 4.9–6.0 s; view 0.52–0.81 s; download 1.4–2.9 s.\n- 500k: 743 MB; save 11.3–11.9 s; view (search sorted by title) 1.28–1.42 s; download 5.0–5.2 s.\n- First and last page 0.005–0.044 s and one filter 0.001 s, at every size.\n- Peak memory (RSS) 1,127 / 2,201 / 3,289 MiB for 100k / 200k / 300k tracks, the same at every limit. Reading the library sets the peak; the report does not grow it.\n- The UI shows the rounded-up upper ends: 50k up to 104 MiB / 1.5 s / 0.2 s; 500k up to 1 GiB / 15 s / 1.5 s.\n\nRecordbox source check (load 1.9–5.0):\n- 50k library (45,000 local files): 3.8–4.1 s, 500 of 500 sampled files matched. With the old 10,000 budget: 208 matched, 0.6–1.4 s.\n- 100k library: 3.9–5.0 s; 50,000 files checked, marked incomplete.\n- Whole check 5.0–7.9 s, or 24–26 s with the cache folder.\n- Forced deadlines of 1.5 s and 3 s stopped at 10,977 and 13,110 files, with deadline_reached and a warning.\n\nDelete (alternating sizes, load 1.8–2.7):\n- 50k next to 100k kept: preview 0.033–0.037 s; delete 0.45–0.46 s; compaction 1.04–1.06 s; file 223 MB to 148 MB.\n- 500k next to 200k kept: preview 0.31–0.32 s; delete 1.77–1.87 s; compaction 2.20–2.26 s; file 1,041–1,045 MB to 295 MB. The database plus WAL peaked at 1,338–1,342 MB; SQLite's temporary copy is not counted.\n- Size estimate: measured pages per text byte were 1.40 (source insights), 1.47 (STEMS) and 1.49 (folder checks). The 1.45 factor was 11% high for the synthetic rows.\n- In the browser check (small database): 836 KiB to 508 KiB.",
+ "notes_text": "CHANGELOG 1.3.19 (one added line): \"In Library lab you can choose to keep 100,000, 250,000 or 500,000 findings in new reports instead of 50,000. Each choice shows its measured disk use and time, up to about 1.1 GB and 15 s for 500,000. **Delete report…** removes one saved report after a confirmation and compacts the database file when the disk has room: about 1.5 s for a 50,000-finding report and 4.0–4.1 s for 500,000. Recordbox source matching checks up to 50,000 selected source files, up from 10,000: 3.8–5.0 s for 50,000 invented files on a 4-core test machine, inside the 45-second deadline.\"\n\nREADME (one changed line): \"Save bounded evidence reports for later inspection: 50,000 findings each, or up to 500,000 if you choose. Delete a report you no longer need.\"\n\ndocs/LIBRARY-LAB.md: two paragraphs.\n- The limit paragraph: the four choices, applies to reports saved afterwards, 1.5–2.2 KB per finding, up to about 1.1 GB, save 11–12 s and search 1.3–1.4 s at 500,000, pages under 0.05 s, peak memory set by the library (1.1 / 2.1 / 3.2 GiB), and the over-limit notice with its button.\n- The deletion paragraph: never automatic, a confirmation naming the report, only its rows removed, refused while a journey or cleaned snapshot uses it, a running download completes, a report still being saved is waited for, compaction only with room and no lookups, otherwise the space stays free inside the file, the measured times, and cancelling keeps the deletion.\n\ndocs/FORMATS-AND-STEMS.md: the source-insights limit sentence now names the setting.\n\ndocs/STEMS-WORKFLOWS.md: the provider and source-advisory limit is raised by the setting. Recordbox source matching reads at most 50,000 selected source files: 3.8–5.0 s on a 4-core test machine, inside the 45-second deadline; a deadline stop shows **deadline reached** and a warning.\n\ndocs/WORKSPACE-MAINTENANCE.md: \"To give one Library lab report's space back to the disk, use **Delete report…** in Library lab; it compacts the file when the disk has room.\""
+}

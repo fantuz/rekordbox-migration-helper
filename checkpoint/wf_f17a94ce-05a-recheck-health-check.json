@@ -1,0 +1,79 @@
+{
+ "approve": false,
+ "defects": [
+  {
+   "severity": "major",
+   "title": "New guide sentence is false: a non-UTF-8 value in some columns gives status 0 and a report, not status 2",
+   "file": "docs/HEALTH-CHECK.md",
+   "description": "The repair adds this to docs/HEALTH-CHECK.md (line 78): 'When the database reader cannot read the private copy, the line gives the kind of error only ... One stored text value that is not valid UTF-8 stops the whole check with status 2: The private database copy could not be read: a stored text value is not valid UTF-8.' That is true only for values that inspect_database or capture_database decode: tracks, artists, albums, genres, labels, keys, colours, playlist names and cue comments. research_capture.capture_private_database decodes other columns, such as djmdHistory.Name, djmdMyTag.Name and djmdContent.ISRC, and it runs only after metadata.json has been written. If one of those columns holds a non-UTF-8 value, analyze_folder sets read_status='unsupported' and read_error, but capture['database'] is already set and metadata.json exists. health_check.examine therefore never calls unreadable(). The run ends with status 0, writes a normal report and prints nothing on stderr. The behaviour was the same at a0f3f29, but the sentence is new in f965554. This is not a privacy leak: the marker text appears in no output.",
+   "evidence": "HC_TREE=<tree> python /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-recheck-health-check/probes/p02b_utf8_other_columns.py fix. Fixture: fx.fill(db, tracks=5); UPDATE <table> SET <column>=CAST(? AS TEXT) with b'ZQXSECRET... caf\\xe9'. Log /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-recheck-health-check/p02b-fix.log. History.Name, MyTag.Name and Content.ISRC, plain and encrypted (6 of 6): '[0] ... report True ... stderr: (empty)', checks database clear, tracks 5. Playlist.Name and Genre.Name, plain and encrypted (4 of 4): status 2 with the fixed line. p02b-base.log shows status 0 in the same 6 cases at a0f3f29.",
+   "suggested_fix": "Change the sentence to match the code. For example: 'A stored text value that is not valid UTF-8 in a track, artist, album, genre, label, key, colour, playlist name or cue comment stops the whole check with status 2: ... A value of that kind that only the application reads, such as a history name, a My Tag name or an ISRC, does not change the result.' Also qualify 'When the database reader cannot read the private copy': a failure of the second reader gives no line and does not change the status. Add a test with a non-UTF-8 djmdHistory.Name that pins whichever behaviour the guide states."
+  },
+  {
+   "severity": "minor",
+   "title": "Status 2 path still ends with status 1 or 120 when standard error cannot be written (pre-existing)",
+   "file": "health_check.py",
+   "description": "The repair keeps the report's status when the summary cannot be printed. A run that cannot start (main prints the reason to stderr and returns 2) is not covered. When stderr is on a full disk, the print inside the except handler raises OSError. With PYTHONUNBUFFERED=1 the process ends with status 1, which the guide says 'always means a finding'. With default buffering it ends with 120. The Windows command file sends stderr to the same log (>> health.log 2>&1), so a full disk hits both streams. The behaviour is identical at a0f3f29. It is rated minor because it needs both an unwritable stderr and a failed run.",
+   "evidence": "PYTHONUNBUFFERED=1 python health_check.py /absent-ZQX --report r.json --data-dir d 2>/dev/full -> status 1. Without PYTHONUNBUFFERED -> status 120. The same holds with >/dev/full 2>&1. Same results at a0f3f29 (recheck-base).",
+   "suggested_fix": "In main(), write each status-2 line through one helper that catches OSError and calls discard(sys.stderr), as run() now does for the summary. Then return 2."
+  },
+  {
+   "severity": "minor",
+   "title": "Reader refusal lines lost content-free detail, including the name of a missing package",
+   "file": "health_check.py",
+   "description": "unreadable() now gives only the exception class for every reader failure other than a UTF-8 decode error. Messages that never contain library text are lost too. 'file is not a database' and 'database disk image is malformed' both become '(DatabaseError)'. For an encrypted library without sqlcipher3, pyrekordbox or numpy, 'No module named sqlcipher3' becomes '(ModuleNotFoundError)'. The guide's status-2 row says a missing package gets a one-line reason, but this line does not name the package.",
+   "evidence": "work/p22: random bytes, text and truncated master.db. a0f3f29 prints '...: file is not a database' (4 lines) and '...: database disk image is malformed'. f965554 prints '...database reader (DatabaseError).' for all three. With sqlcipher3 hidden and an encrypted library: a0f3f29 prints '...: import of sqlcipher3 halted; None in sys.modules'; f965554 prints '...(ModuleNotFoundError).' (p06b-fix.log).",
+   "suggested_fix": "For ImportError, give the module name (error.name). For sqlite3.DatabaseError, print a fixed list of known content-free messages ('file is not a database', 'database disk image is malformed') and the class for anything else."
+  },
+  {
+   "severity": "minor",
+   "title": "Start-up line advises installing packages for a half-updated checkout",
+   "file": "health_check.py",
+   "description": "Every ImportError at start-up prints 'the module X could not be imported. Install the packages in requirements.txt for this Python.' That includes a project module that is missing or lacks a name, as in a half-updated checkout, where installing packages does not help. The status (2) is correct.",
+   "evidence": "Scratch copy /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-recheck-health-check/reverts/half-checkout with save_json renamed in report_files.py, then with stored_json.py removed. Both print 'health_check: The command could not start: the module report_files could not be imported. Install the packages in requirements.txt for this Python.' and end with status 2.",
+   "suggested_fix": "When the missing module is a file next to health_check.py (ROOT / (name + '.py') exists, or error.name is one of the project modules), say that the checkout is incomplete instead of pointing to requirements.txt."
+  },
+  {
+   "severity": "minor",
+   "title": "Commit 583eed4 misstates the order in which sorted file systems list the marks",
+   "file": "temporary_files.py",
+   "description": "The commit body says 'ext4 on the test machine, APFS and NTFS list .lock and owner.json before the copy.' The new unit test emulates a sorted listing with sorted(..., key=entry.name), which gives ['.lock', 'analyzers', 'owner.json']. In that order, owner.json comes after the copy. The conclusion still holds, because .lock goes first, but the sentence is wrong for a name-sorted listing such as NTFS.",
+   "evidence": "test_temporary_files.py by_name(): sorted(found, key=lambda entry: entry.name) with entries .lock, analyzers, owner.json. The kill after the 2nd file in that test leaves owner.json and master.db (reverts/remove-marked.log: {'master.db','owner.json'}).",
+   "suggested_fix": "If the commit is reworded: 'list .lock before the copy'."
+  },
+  {
+   "severity": "minor",
+   "title": "'No report is written' is false when a stop lands after the report is replaced (pre-existing, documented as not fixed)",
+   "file": "docs/HEALTH-CHECK.md",
+   "description": "The status-2 row says 'No report is written, and an earlier report at that location is left as it was.' A stop request between save_json and the end of the stop_requests block ends with status 2, the stop line and a newly written report. f965554 now flushes the summary inside that block, so the window also covers the time the summary write takes. The author found this and listed it under not_fixed, but left the guide sentence unqualified.",
+   "evidence": "python /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-recheck-health-check/probes/p20_stop_after_report.py <recheck tree> <out>: 3 of 3 'status 2, report written True, stderr health_check: The check was stopped before it finished.' (p20-fix.log). The author's p20.log shows the same at a0f3f29.",
+   "suggested_fix": "Block the stop handlers (set answered, or mask the signals) from just before save_json until run returns, or qualify the guide sentence."
+  }
+ ],
+ "verified": [
+  "Diff a0f3f29..f965554 read in full: analyzer.py (1 line), health_check.py, temporary_files.py, docs/HEALTH-CHECK.md, test_health_check.py, test_temporary_files.py. Nothing under static/ or packaging/ changed. Every code change maps to a review finding; the five minor fixes go beyond the two listed majors but come from the same review.",
+  "Major 1 (privacy) repaired: the reviewer's p02_utf8_leak.py against f965554 gives 0 of 10 leaks (Title, FolderPath, Commnt, Artist.Name and Cue.Comment, plain and encrypted). Each gives one line 'The private database copy could not be read: a stored text value is not valid UTF-8.', status 2, no report, nothing left in the data folder, source unchanged (p02-fix.log).",
+  "Major 1 variations: Playlist.Name and Genre.Name give 0 of 4 leaks, against 4 of 4 at a0f3f29 (p02b). The guide's cron line, run against the non-UTF-8-title library, mails the fixed line; at a0f3f29 it mails 'ZQXSECRETTITLE caf�'. An XML with an undefined entity or with invalid UTF-8 gives line and column only, with no text.",
+  "Major 2 repaired: /usr/bin/python3.13, 3.12 and 3.11 and /usr/local/bin/python3 give status 2 with one line naming werkzeug; a0f3f29 gives status 1 with a traceback, 4 of 4 (p06-fix.log, p06-base.log).",
+  "Major 2 variations: werkzeug hidden through sys.modules gives status 2 and one line (a0f3f29: 1). werkzeug raising AttributeError on import gives a traceback and status 2 (a0f3f29: 1). Hidden lazy imports (sqlcipher3, pyrekordbox or numpy with an encrypted library; flask with XML) give status 2. A half-updated checkout gives status 2.",
+  "Every new or changed test fails when its code change alone is undone in a scratch copy (/tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-recheck-health-check/reverts.log): unreadable (3 failures), UTF-8 branch only (2), imports (2), SIG_IGN (3: -15, -1, -2), summary print (2: 120, 2), quiet SQLCipher (damaged subtest), report parent (2), remove_marked (killed after the 1st and 2nd file).",
+  "Unit suite on f965554: 1,458 tests OK, 6 skipped, 98.9 s.",
+  "ruff check: all checks passed. ruff format --check: 13 files already formatted. check_english.py: pass (2,609 UI messages, 55 documentation files). prepare_release.py --check-notes: validated changelog section for 1.3.19. node --check: 55 static files, 0 failures.",
+  "Both commit messages end with exactly the two required trailer lines.",
+  "Repeated stop (p09, 60,000 invented tracks), fix then a0f3f29: fix gives status 2 in 12 of 12 runs (6 with a second request); a0f3f29 gives -15 in 3 of 3 for SIGTERM twice and 1 in 3 of 3 for SIGINT twice. The process lived 147-267 ms after the line.",
+  "Kill at removal start (p08b, alternating trees, 2 rounds): a0f3f29 left 4-5 library files without marks, which survived the next run; the fix kept both marks, and the next run removed everything. The reviewer's p08 on the fix: 8 of 8 kills at the first mark removal left 0 files.",
+  "Summary output failure (reviewer's p07 and p07b): closed pipe, /dev/full, both streams on /dev/full and 2>&1, buffered and unbuffered, clean library and library with an issue. The status always equals the report's exit_status (0 or 1) and is never 120 or 2.",
+  "Report link in the library folder (reviewer's p17 and p17b): a link in the library folder, a dangling link and a link in a library subfolder (folder and master.db sources) all give status 2, with the link and its target unchanged. A report through a linked subfolder that leads out is still accepted, and nothing in the library changes. a0f3f29 replaced the link in a library subfolder with the report.",
+  "Damaged or non-database master.db: 1 stderr line on the fix, against 4 lines at a0f3f29."
+ ],
+ "not_verified": [
+  "Windows: remove_marked with junctions, os.dup2 in discard() on a console, Task Scheduler result codes, Ctrl+C.",
+  "macOS/APFS and NTFS directory listing order (only reasoned from the test's sorted emulation).",
+  "cipher_log_level on SQLCipher builds other than the installed sqlcipher3-wheels 0.5.7.",
+  "The start-up window figure '(in tests, up to 0.15 s after the start)': not re-measured; p13b was not re-run while other probes loaded the 4-core machine.",
+  "Browser suites: not run, because nothing under static/ or packaging/check_* changed.",
+  "Real rekordbox databases: only invented data was used."
+ ],
+ "notes": "Both majors under review are repaired, and their tests fail without the repair. Approval is withheld for one new major: the guide sentence that f965554 adds, 'One stored text value that is not valid UTF-8 stops the whole check with status 2', is false. With such a value in djmdHistory.Name, djmdMyTag.Name or djmdContent.ISRC, the run ends with status 0, writes a report and prints nothing (6 of 6 runs, plain and encrypted). Only the second reader (research_capture) decodes those columns, and it runs after metadata.json exists. No library text leaks in those runs, so changing the guide text is enough. The other findings are minor; two are pre-existing (status 1 or 120 when stderr is unwritable on a status-2 path, and the stop-after-report window). Worktrees: /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/recheck-health-check (f965554) and /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/recheck-base (a0f3f29, for comparison). Probes are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-recheck-health-check/probes (fx.py there reads HC_TREE and defaults to the repaired tree). Logs: p02-fix.log, p02b-fix.log, p02b-base.log, p06-fix.log, p06-base.log, p06b-fix.log, p07-fix.log, p07b-fix.log, p08-recheck.log, p08b-recheck.log, p09-recheck.log, p17-fix.log, p17b-fix.log, p17b-base.log, p20-fix.log, reverts.log, unit-suite.log, all in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-recheck-health-check/.",
+ "measurements": "Unit suite 1,458 tests, 6 skipped, 98.9 s. UTF-8 leak: 0 of 10 (fix) vs 10 of 10 (a0f3f29); extra columns: 0 of 4 vs 4 of 4. Non-UTF-8 in a column only the second reader decodes: status 0 with a report, 6 of 6 (both trees). Missing packages: status 2 in 4 of 4 interpreters (fix) vs 1 in 4 of 4 (a0f3f29). Repeated stop at 60,000 tracks: fix 12 of 12 status 2; a0f3f29 SIGTERM twice -15 (3 of 3), SIGINT twice 1 (3 of 3); process lifetime after the stop line 147-267 ms (fix), 157-274 ms (a0f3f29, single requests). Kill at removal start: a0f3f29 left 4-5 library files without marks in 2 of 2 rounds; fix kept the marks in 2 of 2, and the next run removed everything. Damaged database: 1 stderr line (fix) vs 4 (a0f3f29). Status-2 path with stderr on /dev/full: 120 (buffered), 1 (PYTHONUNBUFFERED=1), same in both trees."
+}

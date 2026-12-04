@@ -1,0 +1,84 @@
+{
+ "completed": true,
+ "branch": "wf5/health-check",
+ "commit": "8d955fa59a225a35ecc29d288ca4da0c72368eb3",
+ "summary": "The 5 items that needed work are fixed test first, in one commit on wf5/health-check (base 480984a). Item 6 needed no action.\n\nItem 1 (major), the guide:\n- docs/HEALTH-CHECK.md has a new section, \"How the database copy is read\". It states which columns the first pass decodes, including the smaller set after a failed integrity check (checked with probe q07), and which columns only the second pass decodes.\n- It states what a failure of each pass does. A first-pass failure ends with status 2 and a content-free line. A second-pass failure, including a non-UTF-8 djmdHistory.Name, prints nothing, writes the report and takes its status from the checks. The metadata count then leaves out values the first pass sets aside: on an invented library, rating 7 counted 1, then 0.\n- A test pins this, plain and encrypted. Stored text is decoded as before.\n\nItem 2, status-2 lines:\n- Every status-2 line goes through one helper that catches OSError and redirects the stream to the null device.\n- With stderr on /dev/full, the base ended with 120 or 1 (absent source), 120 or 2 (no arguments) and 120 (no packages). Now every case ends with 2, buffered and with -u.\n\nItem 3, reader refusal lines:\n- ImportError names the module.\n- A database error repeats the message only when the whole message is one of 7 SQLite constant texts. These were checked in SQLite 3.53.1 and SQLCipher 3.51.1.\n- Anything else gives the class name only.\n- A test puts a marker in every text field and ID. The marker appears in no line.\n\nItem 4, a missing project module:\n- It now gives \"The checkout is incomplete: update it or download it again.\"\n- A test keeps the module list equal to what a run imports (34 modules).\n\nItem 5, stop requests after the report:\n- Once the report is about to be written, a stop request is ignored.\n- When health_check runs as the command, requests stay ignored until the process ends.\n- p20_stop_after_report.py, alternating base and fix over 22 rounds each: base gave status 2 with the report written in 22 of 22; the fix gave status 0 with the report and empty stderr in 22 of 22.\n- End-of-process window (the process lives 33–45 ms after the summary on 60,000 tracks): base gave -15 for SIGTERM in 5 of 5, and 2, 1, 0, -2 or -2 for SIGINT; the fix gave 0 in 6 of 6.\n\nNot part of this step: the user asked whether reports can retain 50,000 findings instead of 10,000. The parent tracks this as task #28.",
+ "fixed": [
+  "MAJOR: docs/HEALTH-CHECK.md now states which pass decodes which columns, the smaller set after a failed integrity check, and what a failure of each pass does. The sentence 'When the database reader cannot read the private copy' became 'When the first pass cannot read the copy'. A unit test with a non-UTF-8 djmdHistory.Name (plain and SQLCipher) pins status 0, empty stderr, a written report and the rating-7 count changing from 1 to 0. Stored-text decoding is unchanged.",
+  "Every status-2 line goes through complain()/to_standard_error(), which catch OSError and redirect the stream to the null device. This covers argparse usage, start-up ImportError and traceback, ValueError, OSError, stop, the run-time ImportError, internal errors and the cleanup warning. With stderr on /dev/full all cases end with 2, buffered and with -u (base: 120, 1 or 2).",
+  "Reader refusal lines: ImportError gives the module name (analyzer.py now records read_error_module). sqlite3 errors give the message only when it exactly matches one of 7 constant SQLite texts. Anything else gives the class name. A test puts a marker string in every text field and ID, covering truncated, foreign-header, schema and hidden-sqlcipher3 cases and 7 patched refusals.",
+  "A missing project module (in OWN_MODULES or a .py file in the checkout) now says the checkout is incomplete and asks to update or download it again. A missing package still points to requirements.txt. Tested with a copied checkout: stored_json removed, a renamed save_json, xml_analysis removed, native_export removed, and flask hidden. A further test keeps OWN_MODULES complete.",
+  "Once the report is about to be written, a stop request no longer changes the outcome, so 'No report is written' for status 2 is true in code. When health_check runs as __main__, requests stay ignored until the process ends. p20_stop_after_report.py: 22 of 22 runs give status 0 with the report and empty stderr (base: status 2 in 22 of 22). End window: 6 of 6 give 0 (base: SIGTERM -15 in 5 of 5; SIGINT 2, 1, 0 or -2).",
+  "Item 6 (commit message of 583eed4): no action needed, as stated in the task."
+ ],
+ "not_fixed": [
+  "The request to retain 50,000 findings instead of 10,000 is outside this step and tracked by the parent as task #28. Not investigated here. The limit appears in docs/FORMATS-AND-STEMS.md line 79, max_rows=10000 in source_insights.py:72 and stems_eligibility.py:82, and stems_cache.py:155 and :234."
+ ],
+ "files_changed": [
+  "health_check.py",
+  "analyzer.py",
+  "docs/HEALTH-CHECK.md",
+  "test_health_check.py"
+ ],
+ "tests_seen_failing_first": [
+  "test_a_refusal_of_the_database_reader_names_nothing_that_the_library_holds",
+  "test_a_module_missing_from_the_checkout_is_not_reported_as_a_missing_package",
+  "test_every_module_of_the_checkout_that_a_run_imports_is_known_as_one",
+  "test_a_run_that_cannot_start_exits_two_also_when_standard_error_cannot_be_written",
+  "test_a_stop_request_once_the_report_is_written_does_not_change_the_result",
+  "test_a_stop_request_while_the_process_ends_does_not_change_its_status (failed 6 of 6 on the base tree plus the new tests)",
+  "On unchanged code the new tests gave 24 failures and 1 error (out-health-check/tests-before.log). test_a_value_that_only_the_second_database_pass_reads_leaves_the_result_to_the_first_pass passed on the base because it pins the existing behaviour the guide now documents."
+ ],
+ "checks": [
+  {
+   "name": "Unit suite (python -m unittest discover)",
+   "result": "1,467 passed, 6 skipped in 118 s (base: 1,461 passed, 6 skipped)"
+  },
+  {
+   "name": "test_health_check + test_temporary_files after ruff format",
+   "result": "57 tests OK, 1 skipped"
+  },
+  {
+   "name": "ruff check .",
+   "result": "All checks passed"
+  },
+  {
+   "name": "ruff format --check (packaging/formatted-python.txt)",
+   "result": "13 files already formatted"
+  },
+  {
+   "name": "packaging/check_english.py",
+   "result": "exit 0 (2,609 UI messages, 55 documentation files)"
+  },
+  {
+   "name": "packaging/prepare_release.py --check-notes",
+   "result": "Validated changelog section for 1.3.19"
+  },
+  {
+   "name": "node --check",
+   "result": "not applicable: no script changed"
+  },
+  {
+   "name": "Chromium suite and run_checks.py in Firefox/WebKit",
+   "result": "not run: nothing under static/, packaging/check_* or packaging/ui_* changed"
+  },
+  {
+   "name": "p20_stop_after_report.py, 22 rounds alternating base and fix",
+   "result": "base: status 2 with the report written in 22 of 22; fix: status 0 with the report and empty stderr in 22 of 22"
+  },
+  {
+   "name": "q06 end-of-process window on 60,000 tracks",
+   "result": "process lives 33-45 ms after the summary; base: SIGTERM -15 in 5 of 5, SIGINT 2, 1, 0, -2 or -2; fix: 0 in 6 of 6"
+  },
+  {
+   "name": "Worktree clean",
+   "result": "git status clean after the commit; the ignored .data folder came from an existing test outside test_health_check and was removed"
+  }
+ ],
+ "unverified": [
+  "Windows and macOS were not run. On Windows the end-of-process SIG_IGN only applies to Ctrl+C.",
+  "The 7 SQLite constant texts were checked only in the installed builds (system SQLite 3.53.1, SQLCipher 3.51.1). Other builds could word them differently; the line would then fall back to the class name.",
+  "The browser suites were not run because no UI or check script changed."
+ ],
+ "notes_text": "docs/HEALTH-CHECK.md changes:\n- Stop paragraph: \"Once the report is being written, a request no longer stops the run: the run ends with the status of its report. A repeated request while the folder is being removed, and any request while the process ends after the run, is ignored.\"\n- Status-2 row: adds \"a module of the checkout is missing\" and \"The status stays 2 when standard error cannot be written, for example to a log on a full disk.\"\n- New paragraph: a missing package names the module and asks for requirements.txt; a missing or outdated module of the checkout says the checkout is incomplete.\n- New section \"### How the database copy is read\":\n  - The first-pass columns, and the smaller set after a failed integrity check.\n  - The content-free status-2 line: module name, SQLite's own text such as \"file is not a database\", or the kind of error.\n  - The second-pass columns (histories, My Tags, ISRC, UUIDs, cue positions, playlist tree, smart rules). A failure there prints nothing, writes the report and keeps the status of the checks. The metadata count then leaves out set-aside values (year outside 1000 to 2999, rating outside 0 to 5, BPM or duration below 0, non-numeric or infinite), for example a rating of 7.\n- No changelog or README change. Probes and logs are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf5/out-health-check/."
+}

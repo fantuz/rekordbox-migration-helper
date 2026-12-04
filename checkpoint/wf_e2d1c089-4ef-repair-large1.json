@@ -1,0 +1,119 @@
+{
+ "completed": true,
+ "branch": "wf5/large-reports",
+ "commit": "d44ea5d6d00819aea25712c05a4d72343db59ef9",
+ "summary": "Repair round 1 is done in 5 commits on wf5/large-reports, on top of 8484564: d7de2b2, adeffeb, 5be87e1, da87cbe and d44ea5d. The reviews listed 18 findings. I reproduced all four majors. Three of them were real and are fixed. The fourth, the Windows CRLF manifest test, was already fixed by 2d67c5c before this round, so I changed nothing for it. 13 of the 14 minors are fixed or documented. For the large-save lock and disk need, the docs and the setting now state the cost; the optional chunked save was not built.\n\nWhat changed:\n- The over-limit notice now counts what the report kept from its stored rows. It names each list that stopped at its limit, including the nested provider-cache and STEMS eligibility lists, and reports saved in the 1.3.18 format.\n- The setting, README, changelog and guides now say the limit applies to each capped list. Rows for files and folders in folder and ZIP checks are not capped; the inventory bounds them at 300,000 files. Costs are given per list, as typical values, together with the disk and write-lock cost of a save.\n- A stop by the inventory time budget now sets \"deadline reached\".\n- Chart export checks the report kind before it reads any rows.\n- The delete dialog:\n  - names journeys translated and cleaned snapshots by their label;\n  - includes the disk-space line and the blocked reason in its accessible description;\n  - returns focus to Delete report after a refused confirmation.\n- The compaction room check looks in SQLite's own temporary folder.\n- The French and Russian names of the setting are fixed.\n\nChecks:\n- Before each commit: the unit suite (1,500 to 1,504 tests, all OK, 6 skipped), ruff check, ruff format, check_english, --check-notes, node --check and canonical locales all passed.\n- The browser checks report_limits, stems_workflows and format_insights pass in Chromium and Firefox. In WebKit, report_limits and format_insights pass. stems_workflows fails in WebKit at the download event it already had. That failure also happens on 480984a. A variant that reads that one download by request passes.",
+ "fixed": [
+  "MAJOR, reproduced, fixed in d7de2b2 (both reviews: wrong numbers in the over-limit notice). Before: the notice showed the per-list limit as the number kept and added up the omissions. An invented 44-row STEMS report with both lists capped at 4 said 'This report kept 4 findings and did not keep 12 more.' A report in the 1.3.18 format showed no notice at all (out-large-reports-fix1/before-notice.txt). Now labOmitted returns one entry per list: the top level, format_inspection.provider_cache and stems_eligibility. 'Kept' is the sum of the stored section counts. Example: 'This report kept 44 findings. Some lists stopped at their limit and counted the rest:' followed by 'Provider cache evidence: 4 of 11 kept, 7 not kept (limit 4).' and 'STEMS eligibility: 4 of 9 kept, 5 not kept (limit 4).' The 1.3.18-format report now shows 'STEMS eligibility: 10 of 25 kept, 15 not kept (limit 10).' I added 3 messages in 13 languages, removed the old one, and added CSS for the list at 390 px.",
+  "MAJOR, reproduced, fixed in da87cbe and the docs in adeffeb/da87cbe (both reviews: the limit and its cost were presented as a bound on each report, which is false for STEMS and Formats reports). I chose to state the true scope instead of capping the per-file rows, because a cap would drop rows that 1.3.18 kept. The setting now says 'The limit applies to each list a check keeps: Native source insights, STEMS eligibility and provider cache evidence. Checks of folders and ZIPs also keep findings for the files and folders they inspect and for missing analysis folders, whatever the limit; they read at most 300,000 files.' Each choice reads 'Each list that reaches this limit takes {low} to {high} on disk and about {save} s to save. Sorting or searching that many findings takes about {view} s.' A new paragraph states that a save needs about the report's size again on disk, that other changes wait until it ends, and that the limit does not change peak memory. The status reads 'New reports keep up to {count} findings in each list.' /api/lab returns inventory_file_limit, and analysis_audit uses the new INVENTORY_FILE_LIMIT = 300,000. README, CHANGELOG, LIBRARY-LAB, FORMATS-AND-STEMS and STEMS-WORKFLOWS say the same and give a measured folder report: 391,256 findings, 291,256 of them for files and folders, 933 MB.",
+  "MAJOR 'New unit test fails on Windows (CRLF manifest)': not changed in this round. 2d67c5c, committed before this round, already writes the manifest as bytes. A run that emulates Windows newlines on the current code passes 43 tests (out-large-reports-fix1/windows-newlines.log).",
+  "minor, adeffeb: when the 45 s time budget stopped the folder walk, the summary said 'deadline reached' No. exceeded() now sets the deadline flag for the time budget only. The directory and entry budgets still stop the walk without it. New test test_an_inventory_stopped_by_the_time_budget_reports_the_deadline. DISCOVERY-ASSETS-HISTORY.md now says so.",
+  "minor, 5be87e1: chart export loaded every row of a report before it checked the kind. It now reads the kind from one row of the reports table, refuses anything that is not a 'ListenBrainz chart draft', and only then reads rows. At 50,000 rows a refusal took 2.7–2.9 s and traced 91.27 MB with the old order; the route now takes 0.017–0.021 s and 0.33 MB.",
+  "minor, adeffeb/da87cbe docs: the changelog sizes were MiB values labelled MB. They are now 74 MB and 109 MB per 50,000-finding list, which matches 1.5 KB and 2.2 KB per finding. The old download peaks are stated as 218–335 MB, traced with tracemalloc.",
+  "minor, docs: the changelog tied compaction time to the size of the deleted report. Both docs now say compaction time follows what the file keeps: 1.0–1.1 s for a file that keeps 148 MB, 3.0–3.1 s for one that keeps 927 MB. The guide's sentence about deleting during a save now reads: a report appears in the list only once it is completely saved, and a deletion that starts during another save waits for that save to end.",
+  "minor, docs and setting: the 'up to' costs were exceeded under load. Costs are now 'about' values, and the guide gives ranges with the load: saving 500,000 took 11.3–11.9 s at a 1-minute load of 1.6–2.9 and 13.1–13.6 s at 5–10; a search sorted by title took 1.3–1.4 s and 1.5–1.6 s; the first and last page took 0.06 s or less. 'Memory use' now reads 'peak memory'.",
+  "minor, large save holds the write lock and needs extra disk: documented, not re-engineered. The setting paragraph and LIBRARY-LAB now say that a save needs about the report's size again on disk and that other changes wait. The guide adds that a settings change waited up to 4.3 s during a 300,000-finding save and that page reads are not slowed.",
+  "minor, da87cbe: setting names. French is now 'Résultats conservés dans chaque rapport' (and '… : {count}'). Russian is now 'Сохраняемых результатов в отчёте' (and '…: {count}').",
+  "minor, d44ea5d: after a deletion was refused at the confirmation (saved work started using the report after its preview), dismissing the error left focus on the page body. Reproduced in Chromium (delete-before-focus.log). The submit handler now focuses Delete report after closing the dialog, catches errors itself, and gives that button to the notification as the place to return to. If the button is hidden, it uses the report list.",
+  "minor, d44ea5d: the dialog named the work using a report in English only, such as 'migration journey', and its aria-describedby left out the disk-space line and the reason. The preview now returns {journey, title} using the template title, or 'Migrate a library' / 'Check library health' for the two built-in journeys, and {snapshot: label} for cleaned snapshots. The page shows 'Used by these journeys: {names}' or 'Used by these cleaned snapshots: {names}', with translated names joined by Intl.ListFormat; there are 2 new messages with 12 translations each, and 'Used by: {names}' is removed. aria-describedby is 'lab-delete-report lab-delete-scope lab-delete-space', plus 'lab-delete-blocked' when the report is blocked. The static default in index.html is updated.",
+  "minor, d44ea5d: the room check used tempfile.gettempdir(). On this Linux machine without TMPDIR that gives /tmp, while SQLite uses /var/tmp. temporary_folder(platform, environ) now follows SQLite's order. Unix and macOS: SQLITE_TMPDIR, TMPDIR, then the first writable of /var/tmp, /usr/tmp and /tmp, else the working folder. Windows: TMP, TEMP, USERPROFILE. LIBRARY-LAB states which folder is used and that each of two disks needs about the size of what the file keeps."
+ ],
+ "not_fixed": [
+  "Windows CRLF manifest major: no change in this round. 2d67c5c had already fixed it before this round, and the emulated Windows newline run passes 43 tests on the current code.",
+  "The optional 'commit in chunks into a hidden staging id' for large saves was not built. The reviewer found no data loss: two saves at once, kill -9 during a save, and deletes during a save all left consistent reports. A staged save would add a new state to every reader. Instead, the temporary disk need and the wait for other writers are stated in the setting and the guide.",
+  "WebKit stems_workflows fails at its existing download event (packaging/check_stems_workflows_ui.py line 136), waiting for the 'download' event until the 30 s timeout. The same failure happens on 480984a, before this change. A variant that reads that one download by request passes the whole check (out-large-reports-fix1/webkit-variant). The check itself is not changed in this round."
+ ],
+ "files_changed": [
+  "static/lab.js",
+  "static/lab.css",
+  "static/index.html",
+  "static/locales.json",
+  "packaging/check_report_limits_ui.py",
+  "analysis_audit.py",
+  "intelligence_routes.py",
+  "report_limits.py",
+  "lab_routes.py",
+  "report_removal.py",
+  "test_large_reports.py",
+  "test_report_size.py",
+  "CHANGELOG.md",
+  "README.md",
+  "docs/LIBRARY-LAB.md",
+  "docs/FORMATS-AND-STEMS.md",
+  "docs/STEMS-WORKFLOWS.md",
+  "docs/DISCOVERY-ASSETS-HISTORY.md"
+ ],
+ "tests_seen_failing_first": [
+  "packaging/check_report_limits_ui.py check_list_notices (Chromium, before d7de2b2): the over-limit notice text for the current STEMS report and for the 1.3.18-format report did not match",
+  "test_large_reports.test_an_inventory_stopped_by_the_time_budget_reports_the_deadline (before adeffeb): deadline reached was False when max_seconds=0",
+  "test_report_size.ChartExportTests.test_a_report_that_is_not_a_chart_draft_is_refused_before_its_rows_are_read (on 8484564: 500 != 400, rows read before the kind check)",
+  "packaging/check_report_limits_ui.py cost, scope and status assertions (da87cbe), run on a git archive of 5be87e1: AssertionError on the old '50,000 findings Default' text",
+  "test_report_size.ReportDeletionTests.test_guided_journeys_are_named_by_their_template (on 8484564: ['guide-rb-serato journey'] != [{'journey': 'guide-rb-serato', 'title': 'Rekordbox → Serato'}])",
+  "test_report_size.ReportDeletionTests.test_the_room_check_looks_where_sqlite_writes_its_temporary_copy (on 8484564: TypeError, temporary_folder took no platform or environment)",
+  "packaging/check_report_limits_ui.py check_deletion aria-describedby (Chromium, before d44ea5d): ['lab-delete-report', 'lab-delete-scope'] (out-large-reports-fix1/delete-before-describedby.log)",
+  "packaging/check_report_limits_ui.py check_deletion focus after dismissing a refused confirmation (Chromium, before d44ea5d): active element was the body, not lab-report-delete (out-large-reports-fix1/delete-before-focus.log)"
+ ],
+ "checks": [
+  {
+   "name": "Unit suite before each commit (PYTHONDONTWRITEBYTECODE=1 python -m unittest discover)",
+   "result": "OK every time, 6 skipped: 1,500 tests in 115.7 s, 1,501 in 116.4 s, 1,502 in 118.3 s and 126.5 s, 1,504 in 117.4 s (load 0.44–0.70 for the last run)"
+  },
+  {
+   "name": "python -m ruff check .",
+   "result": "All checks passed (last run after d44ea5d formatting)"
+  },
+  {
+   "name": "python -m ruff format --check (packaging/formatted-python.txt)",
+   "result": "18 files already formatted. One formatter change to test_report_size.py, parenthesized with-items, was applied before the commit"
+  },
+  {
+   "name": "python packaging/check_english.py",
+   "result": "passed: 2,649 English UI messages, 55 documentation files"
+  },
+  {
+   "name": "python packaging/prepare_release.py --check-notes",
+   "result": "Validated changelog section for 1.3.19"
+  },
+  {
+   "name": "node --check static/*.js",
+   "result": "passed for every file"
+  },
+  {
+   "name": "static/locales.json canonical, 13 languages",
+   "result": "canonical; set_strings.py checks that every message has all 12 translations with the same placeholders"
+  },
+  {
+   "name": "Chromium: report_limits, stems_workflows, format_insights (d44ea5d)",
+   "result": "PASSED in 9 s, 22 s and 8 s (load 0.64)"
+  },
+  {
+   "name": "Firefox 155: report_limits, stems_workflows, format_insights (d44ea5d)",
+   "result": "PASSED in 12 s, 27 s and 10 s"
+  },
+  {
+   "name": "WebKit 26.6: report_limits, format_insights (d44ea5d)",
+   "result": "PASSED in 12 s and 11 s"
+  },
+  {
+   "name": "WebKit 26.6: stems_workflows",
+   "result": "FAILED at the existing download event (line 136), as on 480984a. The variant that reads that download by request PASSED in 26 s"
+  },
+  {
+   "name": "Earlier commits' browser checks (d7de2b2 notice, da87cbe costs)",
+   "result": "report_limits passed in Chromium, Firefox and WebKit; stems_workflows and format_insights passed in Chromium and Firefox and in WebKit with the same download caveat"
+  },
+  {
+   "name": "Emulated Windows newlines (major 3)",
+   "result": "43 tests OK on the current code"
+  }
+ ],
+ "unverified": [
+  "No run on real Windows or macOS. The temporary-folder logic for those systems is checked with injected platform and environment values only. CI runs the unit suite there.",
+  "No screen reader run. aria-describedby contents and focus are checked through the DOM in three browsers.",
+  "The whole Chromium, Firefox and WebKit browser suites were not run locally (the owner allows this; CI runs them). Only the affected Library lab checks ran.",
+  "Compaction times for the 927 MB file and the folder STEMS report figures were measured on tmpfs, a memory-backed file system. Times on a real disk will be longer.",
+  "Intl.ListFormat joins in the Arabic and Japanese pages were not looked at in screenshots. The German name check passes."
+ ],
+ "measurements": "Machine: 4 cores, shared with other agents. Each run used a new process. Loads are 1-minute averages.\n\nFolder STEMS report, invented 50,000-track library plus a provider cache of 60,000 chunk sets, default limit, 3 runs on tmpfs, load 0.4–1.1:\n- 391,256 rows kept. Sections: stems_related_asset 120,503; asset_missing 50,000; provider_cache_metadata 120,003; stems_cache 500; stems_cache_chunk 50,000; recordbox_stems_pair 250; stems_eligibility 50,000.\n- Analysis 20.8–21.1 s. Save 6.37–6.95 s, adding 933,134,336 B to the database.\n- Download 343 MB in 2.59–3.05 s.\n- Page times: first and last page 0.030–0.036 s; one filter 0.11–0.46 s; two filters 0.76–0.88 s; sort 0.63–0.92 s; search 0.53–0.58 s; search with sort 0.95–1.21 s.\n- RSS peak 872 MiB.\n\nChart export refusal of a 50,000-row Library lab report, 3 runs, load 0.92–1.09:\n- Old order (read every row first): 2.725–2.887 s and 91.27 MB traced.\n- Route now: 0.017–0.021 s and 0.33 MB traced, HTTP 400 'Choose a chart draft'.\n\nOver-limit notice on an invented STEMS report (44 rows stored, both lists capped at 4):\n- Before: 'kept 4 … did not keep 12 more'.\n- After: kept 44, with each list named (4 of 11 and 4 of 9).\n- 1.3.18-format report: before, no notice; after, '10 of 25 kept, 15 not kept (limit 10)'.\n\nTemporary folder on this Linux machine without TMPDIR or SQLITE_TMPDIR: Python's tempfile gives /tmp; SQLite's order, now used, gives /var/tmp.\n\nTaken from the reviewers' measurements and stated in the docs: 500,000-finding save 11.3–11.9 s at load 1.6–2.9 and 13.1–13.6 s at load 5–10; a settings write waited up to 4.34 s during a 300,000-row save.",
+ "notes_text": "CHANGELOG.md:\n- 'Each list in a Library lab report keeps up to 50,000 findings, up from 10,000: Native source insights, STEMS eligibility and provider cache evidence. … Checks of folders and ZIPs still keep findings for the files and folders they inspect and for missing analysis folders, whatever the limit, so such a report can hold several times the limit: a STEMS check of an invented 50,000-track library with a 60,000-set provider cache kept 391,256 findings, 291,256 of them for files and folders, and added 933 MB to the database.'\n- '… where it took 1.4–1.6 s and 218–335 MB (peaks traced by Python's tracemalloc). Each list of 50,000 findings adds about 74 MB (Native source insights) or 109 MB (STEMS eligibility) to the private database.'\n- 'In Library lab you can choose to keep 100,000, 250,000 or 500,000 findings in each list of new reports instead of 50,000. Each choice shows the measured disk use and typical time of one list that reaches it: 74–109 MB and about 1.5 s to save at 50,000, 0.74–1.09 GB and about 13 s at 500,000. While a report is saved, it needs about as much disk space again, and other changes wait until the save ends: a settings change waited up to 4.3 s during a 300,000-finding save. Delete report… removes one saved report after a confirmation and compacts the database file when the disk has room for about twice what the file keeps. Compaction rewrites the file, so its time follows what the file keeps, not the size of the deleted report: 1.0–1.1 s for a file that kept 148 MB and 3.0–3.1 s for one that kept 927 MB on the 4-core test machine.'\n\nREADME.md:\n- 'Save bounded evidence reports for later inspection. Each list in a report keeps up to 50,000 findings, or up to 500,000 if you choose; checks of folders also keep findings for every file and folder they inspect. Delete a report you no longer need.'\n\ndocs/LIBRARY-LAB.md:\n- The limit applies per list. The cost per list is given with measured ranges and loads.\n- A new paragraph covers uncapped folder and ZIP rows (inventory at most 300,000 files), the measured 391,256-finding example, the disk need and wait during a save, and peak memory (folder check 872 MiB).\n- The notice names each list.\n- 'A report appears in the list only once it is completely saved, and a deletion that starts while another report is being saved waits until that save ends.'\n- Compaction time follows what the file keeps (3.0–3.1 s for 927 MB).\n- 'SQLite writes the temporary copy to its temporary folder: SQLITE_TMPDIR, TMPDIR or /var/tmp on Linux and macOS, TMP or TEMP on Windows. When that folder is on another disk, each of the two disks needs about the size of what the file keeps.'\n\ndocs/FORMATS-AND-STEMS.md:\n- 'A Native source insights report keeps at most 50,000 findings unless you choose a larger limit, up to 500,000, …'\n\ndocs/STEMS-WORKFLOWS.md:\n- 'The limit does not cap the rows for inspected files and folders or for missing analysis folders; the inventory bounds those, so a STEMS report can hold several times the limit (see Library lab).'\n\ndocs/DISCOVERY-ASSETS-HISTORY.md:\n- 'When the 45 seconds run out, the summary shows deadline reached.'"
+}

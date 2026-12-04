@@ -1,0 +1,102 @@
+{
+ "completed": true,
+ "branch": "wf4/health-check-fix",
+ "commit": "f965554db89b7575355eeb55a424f656f2743610",
+ "summary": "I reproduced all seven findings in the worktree at a0f3f29 (/tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/health-check-fix) and fixed them in two commits on wf4/health-check-fix. 583eed4 changes the removal order in temporary_files.py. f965554 changes health_check.py, analyzer.py (one line) and docs/HEALTH-CHECK.md. All tests are in test_health_check.py and test_temporary_files.py. Each new or changed test failed on the unchanged code first: 14 failures in test_health_check plus 2 in test_temporary_files. The unit suite then passed: 1,458 tests, 6 skipped. Nothing under static/ or packaging/ changed, so I ran no browser suite. Evidence logs are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-health-check-fix/. While working I also found a window the review did not list. A stop request that lands after the report is replaced still ends with status 2 and a new report. It is reproduced in p20.log and listed under not fixed.",
+ "fixed": [
+  "MAJOR, stored text that is not valid UTF-8 reached standard error: the line now says only that a stored text value is not valid UTF-8, and any other database reader failure gives its error class only (the analyzer records it as read_error). Before: 10 of 10 cases leaked the value (5 columns, plain and encrypted). After: 0 of 10, one line, status 2 (repro_major-before.log, repro_major-after.log).",
+  "MAJOR, status 1 when the modules cannot be imported: the project imports sit in a module-level try. A missing package now gives status 2 and one line ('The command could not start: the module werkzeug could not be imported. Install the packages in requirements.txt for this Python.'). Any other error while the command starts prints a traceback and gives status 2. Before: status 1 with the system Python 3, 3.13 and 3.12 and with werkzeug hidden. After: status 2, one line, in all four cases.",
+  "MINOR, a second stop request after the removal: after an answered request, SIGINT, SIGTERM and SIGHUP stay SIG_IGN until the process ends. Without an answered request the earlier handlers come back as before. On the invented 60,000-track library, before: SIGTERM twice gave -15 (3 of 3) and SIGINT twice gave 1 (3 of 3). After: 12 of 12 repeated requests gave status 2, one line, nothing left (p09.log).",
+  "MINOR, a forced kill during the removal left the copy without its marks: the new remove_marked() deletes everything except .lock and owner.json first and the marks last. cleanup and recover_stale both use it. With SIGKILL as soon as the removal had removed its first file, before: 4 of 4 runs left 285.0 MB that also survived the next run. After: 4 of 4 runs kept both marks, and the next run removed everything (p08b.log).",
+  "MINOR, a summary that cannot be printed changed the status: the summary is printed with flush inside a try. On OSError, stdout is pointed at the null device so Python cannot fail on it again at exit, one stderr line is written when possible, and the status of the report stands. Before: 120 with buffered output, 2 unbuffered, both after a new report was written; with stdout and stderr both on /dev/full and unbuffered, status 1. After: status 0 or 1, matching the report's exit_status (both-full.log, unit test).",
+  "MINOR, status 2 printed four lines: SQLCipher's own logging is switched off for the command's process only (PRAGMA cipher_log_level = NONE on a throwaway connection; the level applies to the whole process). A file that is not a database, or random bytes, now prints 1 line instead of 4. The unit test that counts lines now runs each case in its own process, so it sees what the database library writes to standard error (fd 2). The guide now says that argument errors print the usage.",
+  "MINOR, a report path through a link inside the library folder was accepted: the folder that receives the report is now checked as well (inside(report_path.parent, protected)). Both a link and a dangling link now end with status 2; the link stays, and the target outside is unchanged (repro_minor-after.log)."
+ ],
+ "not_fixed": [
+  "Part of the UTF-8 finding: one stored value that is not valid UTF-8 still stops the whole check with status 2 and no counts. This is the analyzer's database reader, which Source analyzer shares, and changing it would change how stored text is decoded, which is beyond this repair. The guide now states it.",
+  "Argument errors still print argparse's four-line usage, which repeats extra arguments such as a second path the user typed. The guide now says so instead of promising one line.",
+  "Start-up window: a stop request while Python is still loading the command ends the process with the signal's own status and without the stop line. Measured 3 rounds: -15 at 0.05 s (3 of 3), at 0.10 s (2 of 3), status 2 from 0.15 s on; the data folder stays empty (p13b.log). Documented in the guide, not changed.",
+  "After the reorder, a kill between the last two unlinks of the removal, or before the final directory removal, can leave a folder with at most one marker file. It holds no library data and is not removed later. Recognising such folders would let one start delete another start's new folder, so I documented it instead.",
+  "Not in the review, reproduced: a stop request that lands after save_json has replaced the report and before the run returns ends with status 2 and a newly written report, in both a0f3f29 and the fix (probes/p20_stop_after_report.py, p20.log). The guide's 'No report is written' is false for that window of a few milliseconds. Closing it needs the signals blocked around publishing the report; I left it out of this repair."
+ ],
+ "files_changed": [
+  "health_check.py",
+  "analyzer.py",
+  "temporary_files.py",
+  "docs/HEALTH-CHECK.md",
+  "test_health_check.py",
+  "test_temporary_files.py"
+ ],
+ "tests_seen_failing_first": [
+  "test_health_check.HealthCheckTests.test_a_stored_text_value_that_is_not_utf8_is_not_repeated_on_standard_error (plain and encrypted: the stderr line quoted the title)",
+  "test_health_check.HealthCheckTests.test_a_database_the_reader_refuses_is_named_by_the_kind_of_error_only (the reader's free text was printed)",
+  "test_health_check.HealthCheckTests.test_a_python_without_the_required_packages_exits_two_with_one_line (status 1)",
+  "test_health_check.HealthCheckTests.test_an_internal_error_while_the_command_starts_prints_a_traceback_and_exits_two (status 1)",
+  "test_health_check.HealthCheckTests.test_a_stop_request_repeated_while_the_process_ends_does_not_change_its_status (SIGTERM -15, SIGHUP -1, SIGINT -2)",
+  "test_health_check.HealthCheckTests.test_a_summary_that_cannot_be_printed_keeps_the_status_of_the_written_report (buffered 120, unbuffered 2)",
+  "test_health_check.HealthCheckTests.test_a_source_that_is_missing_unsupported_or_unreadable_exits_two_without_a_traceback, subtest damaged (now in its own process: the stderr line began with SQLCipher's ERROR CORE)",
+  "test_health_check.HealthCheckTests.test_a_report_named_through_a_link_in_the_library_folder_is_refused (link and dangling link: status 0)",
+  "test_temporary_files.TemporaryFilesTests.test_a_forced_kill_during_the_removal_leaves_no_copy_that_the_next_start_keeps (kills after the 1st and 2nd file left master.db)"
+ ],
+ "checks": [
+  {
+   "name": "PYTHONDONTWRITEBYTECODE=1 python -m unittest discover",
+   "result": "OK: 1,458 tests, 6 skipped, 114.8 s"
+  },
+  {
+   "name": "test_health_check + test_temporary_files repeated",
+   "result": "OK 3 of 3 (51 tests, 11.9-12.7 s, 1 skipped as root)"
+  },
+  {
+   "name": "mode-000 test under setpriv without dac_override/dac_read_search",
+   "result": "OK (ran, not skipped)"
+  },
+  {
+   "name": "python -m ruff check .",
+   "result": "All checks passed"
+  },
+  {
+   "name": "ruff format --check (formatted-python.txt)",
+   "result": "13 files already formatted"
+  },
+  {
+   "name": "python packaging/check_english.py",
+   "result": "pass (2,609 UI messages, 55 documentation files)"
+  },
+  {
+   "name": "python packaging/prepare_release.py --check-notes",
+   "result": "Validated changelog section for 1.3.19"
+  },
+  {
+   "name": "node --check",
+   "result": "not applicable: no JavaScript changed"
+  },
+  {
+   "name": "Chromium suite / run_checks.py Firefox, WebKit",
+   "result": "not run: nothing under static/, packaging/check_* or packaging/ui_* changed"
+  },
+  {
+   "name": "real-process probes (a0f3f29 vs fix)",
+   "result": "repro_major, repro_minor, both-full, p08b (4 rounds alternating), p09 (fix, a0f3f29, fix), p13b (3 rounds), p20; logs in out-health-check-fix"
+  }
+ ],
+ "runs": "No browser runs: the change touches no interface, static file or browser check. The real-process runs use the invented 60,000-track library and alternate trees. p08b kill at the start of the removal: a0f3f29 left 285.0 MB that survived the next run in 4 of 4; the fix kept the marks, and the next run left nothing, 4 of 4. p09 repeated stop, run in the order fix, a0f3f29, fix: 12 of 12 repeated requests gave status 2 with the fix; a0f3f29 gave -15 (3 of 3) for SIGTERM and 1 (3 of 3) for SIGINT. Single requests: the process lived 142-263 ms after the stop line in both trees.",
+ "notes_text": "docs/HEALTH-CHECK.md: (1) 'A request that is repeated while the folder is being removed does not interrupt the removal.' is now 'A repeated request, while the folder is being removed or while the process ends, is ignored.' Added: 'A request that arrives while Python is still loading the command (in tests, up to 0.15 s after the start) ends the process at once, without the line and before anything is created.' (2) After the forced-kill sentence: 'The working folder keeps its two marker files, .lock and owner.json, until everything else in it is removed. A kill in the last moment of the removal can therefore leave a folder with at most one marker file and no library data, which is not removed later.' (3) The status 2 row now adds 'the packages in requirements.txt are not installed for this Python' and 'One line on standard error gives the reason; a wrong or missing argument prints the usage instead.' (4) New paragraph: 'The report is written before the summary is printed. When the summary cannot be printed, for example to a log on a full disk or to a closed pipe, the status stays that of the report, 0 or 1. One line on standard error says so, if standard error can still be written.' (5) New paragraph: 'When the database reader cannot read the private copy, the line gives the kind of error only, because the reader's own message can quote a stored title, path or comment. One stored text value that is not valid UTF-8 stops the whole check with status 2: The private database copy could not be read: a stored text value is not valid UTF-8.' CHANGELOG and README unchanged: their sentence on statuses 0, 1 and 2 is now true.",
+ "root_causes": [
+  "unreadable() passed the analyzer's warning through unchanged. That warning is 'could not be read with the available database reader: ' + str(error), and sqlite3 and sqlcipher3 put the undecodable text into their decode errors.",
+  "The project modules were imported at module level, before main()'s try, so an ImportError ended Python with a traceback and status 1.",
+  "stop_requests() put the earlier handlers back as soon as the with block ended, even after a request had been answered, and the interpreter then needed about 150-260 ms to end.",
+  "TemporaryWorkspace removed its folder with a single shutil.rmtree, which removes entries in listing order. .lock and owner.json come first, and recover_stale only recognises folders that still have both.",
+  "The summary was printed after os.replace published the report, so an output failure either raised inside main (status 2) or happened at interpreter shutdown (status 120).",
+  "SQLCipher's default log level (WARN) writes ERROR CORE lines straight to the process's standard error (fd 2), which redirect_stderr in the in-process test cannot see.",
+  "inside() resolves the final link component, so only the target of a report link was checked, not the folder whose entry os.replace changes."
+ ],
+ "unverified": [
+  "Windows: remove_marked's junction branch, os.dup2 onto a console or a redirected stdout, Task Scheduler result codes, and Ctrl+C. Reasoned from the code only.",
+  "macOS (APFS listing order, ~/Library paths). The unit test emulates sorted listing by sorting what os.scandir returns.",
+  "cipher_log_level on SQLCipher builds other than 4.12.0 (sqlcipher3-wheels 0.5.7). SQLite ignores an unknown pragma, so older builds would only keep their lines.",
+  "The start-up window on a cold start or a slow disk. 0.10-0.15 s was measured warm on this 4-core machine.",
+  "Real rekordbox databases: only invented data was used.",
+  "repro_minor-before.log labels one row 'buffered', but my shell had PYTHONUNBUFFERED=1, so that row was unbuffered (status 2). The buffered case (status 120) comes from the unit test with PYTHONUNBUFFERED empty and from both-full.log."
+ ]
+}

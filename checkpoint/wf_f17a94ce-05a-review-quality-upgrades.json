@@ -1,0 +1,82 @@
+{
+ "approve": false,
+ "defects": [
+  {
+   "severity": "major",
+   "title": "Changelog says lossless tracks are never listed, but Apple Lossless at or below 512 kbps can be",
+   "file": "CHANGELOG.md",
+   "description": "CHANGELOG.md line 11 says: \"Lossless tracks and tracks without a recorded bitrate are counted and never listed.\" The code cannot say that. quality_upgrades.py lines 83-87 count an M4A or MP4 record as lossless only above AAC_CEILING (512 kbps). A record at or below 512 kbps is judged by its bitrate, so an Apple Lossless file in .m4a is listed, and is not counted as lossless, once Bitrate maximum is at or above its rate. The guide says this itself (docs/NATIVE-COLLECTION-VIEWS.md: \"An Apple Lossless file with an unusually low bitrate can therefore appear once Bitrate maximum is raised that far.\"). So the changelog contradicts the guide and the code. A capture's format comes from the path suffix (metadata_export.track line 69), so real ALAC files arrive as \"M4A\", not \"ALAC\". The default 256 kbps limit makes this rare, but the sentence is false as written.",
+   "evidence": "probe_server.py, apple_lossless_rule: upgrade_candidates([{'id':'x','format':'M4A','bitrate':500,'play_count':20,...}], max_bitrate=2000, min_plays=0) gives 'listed' (M4A@500 and M4A@512 listed, M4A@513 counted as lossless). Output in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-quality-upgrades/probe_server.json.",
+   "suggested_fix": "Change the sentence to state the limit, for example: \"FLAC, WAV and AIFF tracks and tracks without a recorded bitrate are counted and not listed. An M4A or MP4 record above 512 kbps is counted as Apple Lossless; one at or below 512 kbps is judged by its bitrate.\""
+  },
+  {
+   "severity": "minor",
+   "title": "Playlists column shows 0 where the capture has no playlist membership",
+   "file": "quality_upgrades.py",
+   "description": "_playlist_count (lines 52-56) returns None only when 'playlists' is not a list. A master.db capture without playlist tables records playlists=[] for every track and capabilities.playlist_membership=False (research_capture.py line 97). Collection statistics treats that as unknown (collection_views.py line 97: total_playlists and playlists are null). The upgrade table shows \"0\" in Playlists for every row and the CSV writes 0, so the same page says both \"unknown\" and \"0 playlists\". The ranking order does not change, because every track ties on this key. This needs a database without djmdPlaylist/djmdSongPlaylist. The capture code models that case, but current rekordbox 6 and 7 databases have both tables.",
+   "evidence": "probe_membership.py builds an invented native_fixture master.db with BitRate=128, DJPlayCount=40, Rating=3 and no playlist tables, and runs analyze_folder. GET /api/collection/statistics returns counters total_playlists=null and playlists=null. GET /api/collection/quality-upgrades returns rows a and b with playlists=0. The CSV rows end in \"0\".",
+   "suggested_fix": "Pass whether membership is known, using the same rule as collection_views.py line 97 and duplicate_keeper.py line 38 (capabilities.playlist_membership, falling back to playlist_order). Set 'playlists' to None when it is not known, so the table shows Unknown, the CSV cell is empty and these tracks rank as unknown. Add a unit test with a capture whose capabilities lack membership."
+  },
+  {
+   "severity": "minor",
+   "title": "Ranking lock is held during a library decode, so already-ranked pages and cache clearing wait",
+   "file": "quality_upgrades.py",
+   "description": "selection() (lines 183-195) holds the module RLock 'guard' while it calls shared(owner, source) and upgrade_candidates. For a cold 100,000-track snapshot that takes about a second here. Meanwhile any other quality upgrade request waits, even a page or CSV of a list that is already held, which alone takes 2 ms. POST /api/investigations/cache/clear also waits, because clear_quality_upgrade_cache takes the same lock. No wrong result follows. shared_library.Recent.fetch already serializes loads of the same library.",
+   "evidence": "probe_lock.py, 100,000 invented tracks, 5 rounds. The worker signals with an Event once it is inside shared(); no sleeps. A held page alone took 0.0014-0.0019 s. The same held page while another list was decoded and ranked took 1.046-1.134 s. The other list took 1.046-1.360 s. Cache clear during a ranking took 0.927-1.277 s over 3 rounds.",
+   "suggested_fix": "Take the lock only to read and store rankings. Rank outside it, with a per-key in-flight marker (for example a threading.Event per key) so two requests for the same list still rank once. probe_threads.py shows that today two requests at once rank once (one miss, one hit); keep that."
+  },
+  {
+   "severity": "minor",
+   "title": "Keyboard focus falls to BODY when a page request fails",
+   "file": "static/quality-upgrades.js",
+   "description": "After Next or Previous, a successful load restores focus in the pager (paint, lines 67-70). The failure branch (line 94) replaces the whole results host, including the button that had focus, with the error message and restores nothing. Focus goes to the document body, and the next Tab lands on the first control of the page header. This happens only when the request fails, such as a server error or a stopped application.",
+   "evidence": "probe_focus.py, Chromium and WebKit: focus Previous, route the list request to a 500, press Enter. After success, focus was on SPAN.native-page-range. After the failure, activeElement was BODY, the message read \"Quality upgrade candidates could not be loaded.\", and Tab went to \"BUTTON.text-button Stop and clean up\".",
+   "suggested_fix": "In the failure branch, when focus was requested and document.activeElement === document.body, give the status paragraph tabindex=\"-1\" and focus it with preventScroll, or focus the Apply button."
+  },
+  {
+   "severity": "minor",
+   "title": "In Arabic, table cells are left-aligned under right-aligned headings",
+   "file": "static/collection-views.css",
+   "description": "The upgrade table inherits .native-table table{text-align:left} (collection-views.css line 6). With dir=rtl, the th cells compute text-align:start (right), but the td cells compute left. Every column's values sit at the opposite edge from its heading. This style is older and shared by the other native tables, but the new table repeats the problem.",
+   "evidence": "probe_ui.py in Chromium, Firefox and WebKit with language ar: th text-align 'start', td 'left', html dir 'rtl'. Screenshot: /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-quality-upgrades/ui-chromium/dark-ar-1440.png (Plays and Rating values on the left of right-aligned headings).",
+   "suggested_fix": "Use text-align:start in .native-table table. That fixes all native tables. For the upgrade section alone, add #stats-upgrades .native-table table{text-align:start} in readability.css."
+  },
+  {
+   "severity": "minor",
+   "title": "Test comment names the wrong cache",
+   "file": "test_quality_upgrades.py",
+   "description": "Line 299 says \"A repeated read of an unchanged snapshot comes from the collection result cache.\" Since 523956e, the hit comes from the in-memory ranking. Line 375 of the same file asserts that the collection result cache stays empty.",
+   "evidence": "test_quality_upgrades.py lines 299-301 and 374-376.",
+   "suggested_fix": "Change it to: \"A repeated read of an unchanged snapshot is cut from the ranking kept in memory.\""
+  }
+ ],
+ "verified": [
+  "Worktree /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/quality-upgrades at a0f3f29; output in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-quality-upgrades/.",
+  "run_checks.py native: 9 of 9 passed (Chromium 28, 28, 35 s; Firefox 37, 44, 44 s; WebKit 32, 47, 40 s). Logs in native-runs/.",
+  "Bitrate units: XML captures read BitRate (xml_analysis.py line 33) and master.db captures read djmdContent.BitRate (metadata_export.py line 130, engine.py line 566). Both are stored as kbps numbers through metadata_export.number. A zero, negative, blank or NaN bitrate becomes unknown; '128.5' stays 128.5; 256.4 is excluded at the 256 limit.",
+  "Format comes from the current path suffix and is upper-cased. .flac, .Flac, .aif, .aiff, .wav, .alac, file:// URLs and C:\\ paths are counted as lossless. MP3, M4A and OGG are judged by bitrate. A path without an extension gives an unknown format, judged by bitrate.",
+  "Ranking: plays, then rating, then distinct playlist names, then title, artist and ID. Unknown values rank last. Both limits are inclusive. min_plays=0 includes unknown plays. min_rating is ORed with plays and the bitrate limit still applies. 54 unit tests in test_quality_upgrades and test_shared_views pass.",
+  "Kept rankings: the key holds the resolved data directory, the source, the evidence signature and the limits. A changed capture document is ranked again. Two requests at once for one list rank once (one miss, one hit). An exception while ranking returns 500, releases the lock, and the next request ranks again.",
+  "CSV: BOM present; text/csv; attachment name quality-upgrades.csv. Formula guard covers =, +, -, @, tab, CR and LF, also after spaces, NBSP, U+3000, ZWSP, BOM and NUL. Leading double or single quotes are not formulas. Newlines in titles stay inside quoted fields: 21 hostile rows round-trip.",
+  "Browsers (Chromium, Firefox, WebKit) at 1440, 768 and 390 px, in en, de, el, ja and ar, dark and light: no page or section overflow, no clipped heading, label, button or page range. Section heights 822-977 px.",
+  "Contrast: dark theme at least 8.17:1, light theme at least 6.64:1 for intro, counts, labels, artist line and page range. Headings 11.86-12.25:1.",
+  "Keyboard in all three browsers at all three widths: Tab from Apply reaches the scrolling group named 'Quality upgrade candidates'. ArrowDown scrolls it down, and ArrowRight scrolls it sideways when it is wider than the window. A table that fits leaves the tab order.",
+  "HTML in a title or artist is shown as text: no img element, no script run. An empty title shows Untitled. One-row and empty lists render correctly; the empty list has no table and no CSV link.",
+  "Limits: 12.5, -5, 0 and 2001 are refused by the form with no request. 1e2 is sent as 100. Letters are refused (Firefox badInput; Chromium empty value) with no request.",
+  "No source (fresh data folder): the section is hidden and empty in Chromium and Firefox. Workspace selected: hidden by code (app.js line 841, NativeCollection.active).",
+  "First paint: holding the list response showed no movement of the cards or charts when the list arrived. Only the section grew (220 to 822 px), and it is last in the view. Chromium recorded no layout-shift entries.",
+  "Failed list request (500 or aborted): the message replaces the list. 20 cards and 4 charts stay. No page error. A later Apply loads the list again.",
+  "Translations: all 12 languages have every string of the section. Placeholders match and there are no straight apostrophes. locales.json is in canonical form. check_english.py, prepare_release.py --check-notes, ruff check and the format check pass; node --check passes.",
+  "Guide section matches the behaviour, apart from the changelog contradiction above; the button names it cites exist."
+ ],
+ "not_verified": [
+  "What real rekordbox libraries store as BitRate for Apple Lossless or high-rate AAC: no real data may be used. ffmpeg's built-in AAC encoder could not produce more than about 285 kbps, so the guide's 'AAC is not stored above 512 kbps' was neither confirmed nor refuted.",
+  "The workspace-selected state in a browser; it was checked from the code only.",
+  "The whole browser suite (check_browser_languages.py); only run_checks.py native and my own probes were run.",
+  "Screen reader output.",
+  "The full unit suite; only test_quality_upgrades and test_shared_views were run.",
+  "The 100,000-track route timings are single runs per row, not repeated three times. The lock waits were repeated 5 and 3 times."
+ ],
+ "measurements": "100,000 invented tracks, one run each, Python test client. Cold decode and rank: 1.16-1.69 s. Ranking from the shared library: 0.40-0.45 s. Page of a held ranking: 0.0016-0.0017 s. CSV: 0.41-0.45 s for 4.9-6.1 MB. Memory for one worst-case ranking (every track a candidate): 31 MB on top of the shared library, 47 MB once the library is freed, because the ranking keeps the title, artist and ID strings alive. Two kept rankings can hold about 94 MB beyond the libraries. Lock: a held page waits 1.046-1.134 s behind another list's cold decode (5 rounds) against 0.0014-0.0019 s alone; cache clear waits 0.927-1.277 s (3 rounds). Browser checks: native 9 of 9 passed.",
+ "notes": "The task named no evidence from the interrupted first round, so everything here was reproduced in this run. Probe scripts and results are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-quality-upgrades/:\n- probe_server.py and probe_server.json: ranking, formats, bitrates, CSV, offsets, timings\n- probe_lock.py, probe_threads.py, probe_memory.py, probe_membership.py\n- probe_ui.py, probe_ui2.py and probe_focus.py, with results in ui-<browser>/, ui2-<browser>/ and focus-<browser>/ (screenshots in ui-<browser>/)\n- native-runs/\n\nWorking edits: star edits do not reach the ranking. This matches the rest of Collection statistics, whose 'Starred songs' card uses saved ratings, and the guide says so. I do not count it as a defect.\n\nAn offset past the end makes the API return an empty page with the true total. The page would then show '0–50 of N'. Reaching that needs a capture document rewritten in place, which the application never does, so I do not count it.\n\nLossless files whose extensions rekordbox does not support (.wv, .ape, .dsf) are judged by bitrate. Such files are not expected in a rekordbox capture."
+}

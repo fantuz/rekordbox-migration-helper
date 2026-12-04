@@ -1,0 +1,113 @@
+{
+ "completed": true,
+ "branch": "wf6/minors",
+ "commit": "10a55ca7a3f809006f079ab058c7d9ed375dd6ba",
+ "summary": "I fixed all eight minor findings in 6 commits on wf6/minors, on top of 018c48e. The worktree is /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf6/minors. I reproduced each finding before changing anything. Every new or changed check fails against a copy of the code with that part undone, and passes on the fix.\n\n1. Health check (464a875): two new tests. One raises a RuntimeError from journeys.integrity while the run is going and sends standard error to /dev/full. It expects status 2 both buffered and with -u. With the to_standard_error call undone, it fails with status 120 (buffered) and 1 (-u). The other test covers the \"late\" term in stop_requests. It calls the installed handler directly (no signal is sent) and fails when that term is removed.\n2. XML-only notice check (6048ada): each resume step now holds both the count read and the candidate list. While the count is held, the notice must be hidden. The old check passed 2 of 2 with forgetXmlOnlyMerges() removed. The new one fails without the hide, and also when the count is read after the other views, in Chromium, Firefox and WebKit.\n3. Empty review check (18accf0): the review is now opened directly at 1,180 px, then the window is resized while it is shown, then only the sidebar changes at a fixed 1,280 px, then the window is resized while another view is shown. I first confirmed the old check passes 2 of 2 in all three browsers when the width watcher is replaced by a window-resize listener. The new check fails on that variant. Each of the two new paths fails on it alone, in all three browsers.\n4. Mount comments (same commit): the old comments said the first comparison mounts the review workspace. A probe showed it is mounted when the candidates of a loaded workspace are first drawn, with a comparison or with no candidate. This happens during start-up too, while another view is on screen. The comments in app.js, review-workspace.js, review-readability.css and the check now say that.\n5. WebKit comments in ui_requests.py (8064743): measured with all responses sent as attachments. WebKit 26.6 downloads octet-stream and zip files, and shows text/plain, text/csv, JSON, XML and HTML as a new document. Chromium and Firefox download all seven types. Only the comments changed.\n6. Start-up fault (0cf51be): when start-up ends, browse-state.js now notices that the view in the address is the one the person already opened. It passes keepPosition to showView(), which then skips the scroll to the top. The view is still shown again, so it still reads what start-up loaded. Pages opened without such a choice, and Back/Forward, scroll as before. wait_started stays. A new check flow, window_kept_when_startup_ends, holds start-up at /api/journeys, chooses Duplicate review, focuses the first row and presses J. It then lets start-up end and requires the position, the Stage merge button on screen and the focus all kept. Before the fix it failed 3 of 3 in each browser (the window went from about 1,310 px to 0); after, it passed 3 of 3. I added a changelog line for this fix.\n7. PERFORMANCE.md (10a55ca): I re-read the raw logs of five series. The median run before the grouping change and the median run with it differ by 1.17–1.33 s, so the text now says \"about 1.2 s\" (1.2–1.3 s over five series) and keeps 5.8–6.0 s for this series.\n8. CHANGELOG (10a55ca): I re-measured the offline export with 40 invented records, at this branch and at v1.3.18. The standalone page is about 0.2 MB (down from 3.0 MB). The minisite is about 0.3 MB unpacked (down from 3.1 MB), and its ZIP is 0.08–0.09 MB (down from 0.93–0.94 MB).\n\nLocal results: 1,470 unit tests pass (6 skipped); ruff, the format check, check_english, prepare_release --check-notes and node --check of every static script all pass. The duplicates and settling checks pass in Chromium, Firefox and WebKit. The full interface suite passes in Chromium (469 s). Evidence, tools and logs are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf6/out-minors/. The main checkout was not touched.",
+ "items": [
+  {
+   "title": "The run-time traceback branch of to_standard_error is not covered by any test",
+   "outcome": "fixed",
+   "detail": "Added test_an_internal_error_during_the_run_exits_two_also_when_standard_error_cannot_be_written to test_health_check.py. It raises RuntimeError from journeys.integrity after the source is captured and runs the command as __main__ with standard error on /dev/full. It expects status 2 buffered and with -u, no report, and only the empty .temporary folder left. A second run with readable standard error confirms the defect is reached. It is skipped where /dev/full does not exist. With the call reverted to traceback.print_exc() in a copy of the tree, it fails with status 120 (buffered) and 1 (-u). I also added test_a_request_that_comes_while_the_report_is_written_leaves_requests_ignored for the unpinned 'late' term. It calls the installed handler directly after settled(), so no signal is sent, and restores all handlers afterwards. It fails when 'late' is removed from 'ending'. Commit 464a875."
+  },
+  {
+   "title": "The new notice check does not test the 'hide at once' half of the item-3 repair",
+   "outcome": "fixed",
+   "detail": "Reproduced: the old check passes 2 of 2 in Chromium against a copy without the forgetXmlOnlyMerges() call. Each resume step now holds both /api/merges/xml-only-cues and /api/pairs. While the count is held, the card must name the resumed workspace and the notice and its Unstage button must be hidden. The count is then answered while the candidate list is still held, and the notice must show the new count and titles. The new check passes on the fix. It fails without the hide ('Keeper in workspace B' still shown during the read of workspace C), and fails when the count is read after the other views (the count is not asked for while the candidate list is held). Both failures reproduce in Chromium, Firefox and WebKit. The line-164 comment now names both mechanisms. Commit 6048ada."
+  },
+  {
+   "title": "The new comments explain WebKit's handling of attachment links with the wrong cause",
+   "outcome": "fixed",
+   "detail": "Measured with tools/attachment_probe.py, every response sent as an attachment. WebKit 26.6 fires a download for octet-stream and zip, and shows text/plain, text/csv, JSON, XML and HTML as a new document. Chromium 158 and Firefox 155 download all seven types. Both comments in packaging/ui_requests.py now say that WebKit on Linux shows a text, JSON, XML or HTML attachment as a new document instead of downloading it. No code changed. Commit 8064743."
+  },
+  {
+   "title": "The new empty-review check only tests the band after a window resize, not the finding's own path",
+   "outcome": "fixed",
+   "detail": "Reproduced: the old check passes 2 of 2 in each browser against a copy where watch() is a window-resize listener. check_empty_review_columns now: opens the review directly at 1,180 px; resizes while the review is shown; changes only the sidebar at a fixed 1,280 px (compact gives a 1,024 px review in two columns, wide gives 924 px in one column); and resizes to 1,180 px while the start view is shown, then shows the review again. On the resize-listener variant the new check fails at the first step, and each new path alone gives two columns (283.75/624.25 px and 280/588 px) in all three browsers. The shipped ResizeObserver gives one column. Commit 18accf0."
+  },
+  {
+   "title": "Pre-existing: a view chosen during start-up is shown again when start-up ends, which scrolls the window to the top",
+   "outcome": "fixed",
+   "detail": "Fixed in the application. In static/browse-state.js, start() now calls showLocation(..., startup=true). If the view in the address is the one the person already opened (active), showLocation passes keepPosition to showView(). In static/app.js, showView then skips ResultNavigation.restore and scrollTo(0,0). The view is still shown again, so it reads what start-up loaded; only the scroll changed. Pages opened without such a choice, and Back/Forward, are unchanged. wait_started is kept, with a corrected docstring. New check flow window_kept_when_startup_ends (in REVIEW_KEY_FLOWS): review_key_scene(startup=True) holds /api/journeys, which start-up reads last. An init script marks when BrowseState.start has returned. The flow chooses Duplicate review, focuses row 1 and presses J. It then lets start-up end and requires the workspace position, Stage merge on screen and the focus on row 2 to be kept, also after the page is quiet, and finally stages a merge with M. Before the fix it failed 3 of 3 in Chromium, Firefox and WebKit (window 1,310/1,307/1,320 px to 0). After the fix it passed 3 of 3 in each. I added a changelog line. Commit 0cf51be."
+  },
+  {
+   "title": "New comments say the workspace is mounted by the first comparison; a workspace with no candidates is mounted without one",
+   "outcome": "fixed",
+   "detail": "tools/mount_probe.py showed the review workspace is mounted during start-up while the start view is on screen, both with 3 candidates and with none. The comments in static/app.js, static/review-workspace.js, static/review-readability.css (both places) and in the check's docstring and comment now say: it is mounted when the candidates of a loaded workspace are first drawn, with a comparison or with no candidate in scope, also while another view is on screen. The messages of commits 86ddf98/ea9b55b keep the old wording, because commits are not rewritten. Commit 18accf0."
+  },
+  {
+   "title": "PERFORMANCE.md: 'made the first duplicate facets 1.0–2.1 s faster' – the 2.1 s comes from one outlier run",
+   "outcome": "fixed",
+   "detail": "Re-read the raw logs with tools/facets_gain.py. Medians before the grouping change (e7c4d37) minus medians with it (f0068cb), per series: 1.22, 1.24, 1.33, 1.18 and 1.17 s, at load 0.7–3.2. The series cited in the text has 7.021, 6.817 and 8.151 s against 5.829, 5.836 and 6.008 s. The sentence now says about 1.2 s faster ('in five series, the median run before it and the median run with it differed by 1.2–1.3 s') and keeps 5.8–6.0 s, marked as from this series. Commit 10a55ca."
+  },
+  {
+   "title": "CHANGELOG 1.3.19: the offline export size fits the standalone page, not the minisite",
+   "outcome": "fixed",
+   "detail": "Re-measured with tools/export_size.py (40 invented records, private and public presets) at this branch and in the v1.3.18 worktree, which was left clean. Standalone page: 194,738/195,554 B, against 3,003,230/2,999,992 B at 1.3.18. Minisite ZIP: 87,304/77,329 B, against 942,494/931,625 B. Minisite unpacked: 297,049/266,447 B, against 3,105,541/3,070,885 B. The entry now reads: standalone page about 0.2 MB (down from 3.0 MB); minisite about 0.3 MB unpacked (down from 3.1 MB), with a ZIP of 0.08–0.09 MB (down from 0.93–0.94 MB). Commit 10a55ca."
+  }
+ ],
+ "tests_seen_failing_first": [
+  "test_health_check.HealthCheckTests.test_an_internal_error_during_the_run_exits_two_also_when_standard_error_cannot_be_written (with to_standard_error reverted: status 120 buffered, 1 with -u)",
+  "test_health_check.HealthCheckTests.test_a_request_that_comes_while_the_report_is_written_leaves_requests_ignored (with the 'late' term removed)",
+  "check_duplicate_review_ui.window_kept_when_startup_ends on the unfixed app: 3/3 failures in Chromium, Firefox and WebKit",
+  "check_duplicate_review_ui.check_xml_only_merge_notice on a copy without forgetXmlOnlyMerges() (and on one that reads the count after the other views), all three browsers",
+  "check_duplicate_review_ui.check_empty_review_columns on a copy whose watch() is a window-resize listener, all three browsers (the old check passed 2/2 on it in each)"
+ ],
+ "checks": [
+  {
+   "name": "PYTHONDONTWRITEBYTECODE=1 python -m unittest discover",
+   "result": "OK: 1470 tests, 6 skipped, 110 s"
+  },
+  {
+   "name": "python -m ruff check .",
+   "result": "All checks passed"
+  },
+  {
+   "name": "python -m ruff format --check (formatted-python.txt)",
+   "result": "13 files already formatted"
+  },
+  {
+   "name": "python packaging/check_english.py --output",
+   "result": "pass (2609 UI messages, 55 documentation files)"
+  },
+  {
+   "name": "python packaging/prepare_release.py --check-notes",
+   "result": "Validated changelog section for 1.3.19"
+  },
+  {
+   "name": "node --check static/*.js",
+   "result": "all pass"
+  },
+  {
+   "name": "run_checks.py duplicates + settling, chromium",
+   "result": "PASSED (65 s, 17 s)"
+  },
+  {
+   "name": "run_checks.py duplicates + settling, firefox",
+   "result": "PASSED (82 s, 17 s)"
+  },
+  {
+   "name": "run_checks.py duplicates + settling, webkit",
+   "result": "PASSED (75 s, 17 s)"
+  },
+  {
+   "name": "check_browser_languages.py full interface suite, chromium",
+   "result": "exit 0 after 469 s (same Playwright 'Target closed' teardown noise as the earlier baseline run)"
+  },
+  {
+   "name": "window_kept_when_startup_ends, 3 runs per browser",
+   "result": "unfixed app: 3/3 fail in each browser; fixed: 3/3 pass in each"
+  },
+  {
+   "name": "new notice and empty-review checks against mutations, 3 browsers",
+   "result": "fail on every mutation, pass on the fix"
+  }
+ ],
+ "unverified": [
+  "Neither new health check test ran on macOS or Windows. The /dev/full test skips there by design; the late-request test only swaps Python handlers and sends no signal. CI will run both.",
+  "The full interface suite ran locally only in Chromium. In Firefox and WebKit I ran only the duplicates and settling checks, which include every changed check. The CI matrix will cover the rest.",
+  "After start-up, the chosen view is still shown again: its loaders run once more and stored input values of that view are restored. Only the scroll to the top was removed. No other check that opens a view during start-up was found or run.",
+  "The WebKit attachment behaviour was measured on Linux only (WebKit 26.6). That is why the comments say 'on Linux'.",
+  "Commit messages 86ddf98 and ea9b55b still say the first comparison mounts the review. They were not rewritten.",
+  "In the performance figure, 1.17 and 1.33 s are rounded to the stated 1.2–1.3 s range. No new timing series was run; the figure comes from re-reading the raw logs of five earlier series."
+ ]
+}

@@ -1,0 +1,87 @@
+{
+ "completed": true,
+ "branch": "wf4/release-fix",
+ "commit": "e057205d3df661203f8375eb883c8e022d7522ee",
+ "summary": "I reproduced all four major findings and fixed them in three commits on wf4/release-fix, starting from a0f3f29. The worktree is /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/release-fix. Probes and logs are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-release-fix/.\n\n(1) 665aafc: RequestWatch now clears its pending requests only after the main frame has sent a navigation request, so history.pushState and fragment changes keep requests that are in flight. check_request_settling gets a pushState step.\n\n(2) a9ed3b9: refresh() reads the XML-only cue count again while Prepare export is shown, so the notice follows a resumed workspace. check_xml_only_merge_notice resumes two synthetic workspaces, one with an affected merge and one without, and waits for the page's requests (RequestWatch.settle) after each resume. The duplicated statistics stub is replaced by synthetic_statistics(2).\n\n(3) e057205: three corrections in the CHANGELOG. The health check sentence now says the packaged applications have no launcher, and that the Windows package contains the script but running it from there is untested. The coverage figure reads \"about 90%\" instead of the stale 90.1%. The guide link is now an absolute blob/v1.3.19 address.\n\nGap (2) of the settle() finding (the 4-second MusicBrainz poll) is not fixed: in 16 WebKit runs and 2 Firefox runs, a poll cancelled by a reload raised no page error. The WebKit keyboard step fails by chance (\"The S key saved no decision\") at a0f3f29 as well; that is pre-existing and outside these changes.",
+ "fixed": [
+  "major: XML-only cue notice kept the previous workspace's count and keeper titles (or stayed hidden) after a saved workspace was resumed on Prepare export. The reviewer's probe at a0f3f29 in Chromium: with A=2/B=0 the notice still showed 'Staged merges with XML-only cues: 2' and 'Keeper of A' beside the 'Workspace B' card; with A=0/B=2 it stayed hidden, and the count was read only once. Fix in static/app.js refresh(): the count is read again when #view-exports is visible. After the fix: A=2/B=0 hidden, A=0/B=2 shows 2 and 'Keeper of B', and the count is read once per workspace.",
+  "major: RequestWatch.settle() returned while a request was in flight after a same-document navigation (gap 1). Probe at a0f3f29 (request held 1.5 s, pushState after 0.1 s): settle returned after 0.63 s in Chromium, 0.66 s in Firefox 155 and 0.58 s in WebKit 26.6, while the request finished at 1.52-1.57 s. Fix in packaging/ui_requests.py: pending requests are cleared only when a main-frame navigation request preceded framenavigated, and a failed navigation request resets that marker. After the fix settle returns at 2.02-2.09 s, after the request finished at 1.52-1.59 s (3 runs in each of the three browsers). probe_navigation.py shows that goto, reload and a goto that drops the fragment each still clear once, while pushState and history.back over a hash do not, in all three browsers.",
+  "major: the CHANGELOG said the packaged applications do not include health_check.py. packaging/build_windows.py lines 125-126 copy every top-level *.py except tests into app/. Corrected text: 'The command runs from a source checkout. The packaged applications have no launcher for it. The Windows package contains the script, but running it from there is not tested.' No CI job runs health_check.py from the Windows package, so the last sentence is accurate.",
+  "major: stale coverage figure. The CI log for job 144981104358 (head_sha a0f3f29, confirmed with gh api) prints 90.4; the e7c4d37 log prints 90.1. Changed '90.1%' to 'about 90%', because wf4/health-check-fix and wf4/quality-upgrades-fix change application modules and tests, so the exact total will move again.",
+  "minor: relative link in the 1.3.19 section, which becomes the release body. It now points to https://github.com/fantuz/rekordbox-migration-helper/blob/v1.3.19/docs/HEALTH-CHECK.md, like the blob/vX.Y.Z links in earlier sections.",
+  "minor: duplicated statistics stub in check_xml_only_merge_notice replaced by synthetic_statistics(2). The two responses were checked to be equal (prints True).",
+  "Found during this work: the new resume step first failed 1 of 3 WebKit runs with '/api/journeys due to access control checks.' The reload came while the resume's refresh() was still running Journeys.load. The check now calls RequestWatch.settle() after each resume: 8/8 WebKit runs passed afterwards; without the settle, 0 of the next 8 runs failed, so about 1 failure in 11 runs."
+ ],
+ "not_fixed": [
+  "Gap (2) of the settle() finding (0.5 s quiet time against the 4-second /api/lab/musicbrainz/batches poll) is not reproduced and nothing was changed for it. out-release-fix/probe_poll_reload.py starts BackgroundPilot.refresh() with its rejection caught, as tick() does, then reloads while the batches request is in flight. With the request held by a forwarding proxy (0, 10, 25 and 50 ms; 16 runs) or by a Playwright route (200 ms; 3 runs), WebKit 26.6 raised no page error; neither did Firefox 155 (2 runs). The request was reported as failed every time. A page error ('The application could not be reached.') appeared only when the rejection was left uncaught, which tick() does not do. The 2026-11-19 CI observation in check_onetagger_results_ui.py may come from another WebKit build. The existing hand-written poll waits in the delivery, recovery_queue and onetagger_results checks are unchanged.",
+  "The reviewer's suggestion to use RequestWatch at the other new reload in check_duplicate_review_ui.py (the keyboard scene, line 463 at a0f3f29) is not applied. No failure from it was shown, and wf4/keyboard-fix rewrites that region, so an edit there would conflict. The XML-only notice reload now follows a settle().",
+  "Not a regression from this branch: 'run_checks.py webkit duplicates' fails by chance in the keyboard step with 'AssertionError: The S key saved no decision'. Alternating runs gave 2/4 failures at a0f3f29 and 1/4 on this branch (plus 1 earlier failure on this branch), with the same assertion. That step has its own settle() helper and does not use RequestWatch or the exports view; it belongs to the keyboard review area (wf4/keyboard-fix)."
+ ],
+ "files_changed": [
+  "static/app.js",
+  "packaging/check_duplicate_review_ui.py",
+  "packaging/ui_requests.py",
+  "CHANGELOG.md"
+ ],
+ "tests_seen_failing_first": [
+  "check_xml_only_merge_notice with the new resume step, before the app.js change, Chromium: 'AssertionError: The notice did not follow the resumed workspace: expected visible, count 1, titles [Keeper in workspace B]; shown: workspace ... synthetic-workspace-b, visible false, count Staged merges with XML-only cues: 2'",
+  "check_request_settling with the new pushState step and the a0f3f29 RequestWatch class: 'AssertionError: The wait returned while a request was in flight across a change of address within the page' in Chromium (run_checks settling) and again with run_selfcheck_old.py in Chromium, Firefox 155 and WebKit 26.6"
+ ],
+ "checks": [
+  {
+   "name": "PYTHONDONTWRITEBYTECODE=1 python -m unittest discover (final tree)",
+   "result": "Ran 1450 tests in 96.9 s, OK (skipped=6)"
+  },
+  {
+   "name": "python -m ruff check .",
+   "result": "All checks passed"
+  },
+  {
+   "name": "python -m ruff format --check (formatted-python.txt)",
+   "result": "13 files already formatted (ui_requests.py was reformatted with ruff format)"
+  },
+  {
+   "name": "python packaging/check_english.py",
+   "result": "passed: 2609 English UI messages, 55 documentation files"
+  },
+  {
+   "name": "python packaging/prepare_release.py --check-notes",
+   "result": "Validated changelog section for 1.3.19"
+  },
+  {
+   "name": "node --check static/app.js",
+   "result": "passed"
+  },
+  {
+   "name": "check_browser_languages.py --browser chromium (final tree)",
+   "result": "exit 0 in 380 s; report status passed, errors []; request_settling includes request_kept_across_address_change; follows_resumed_workspace true. An earlier full run before the last check edit also passed."
+  },
+  {
+   "name": "run_checks.py duplicates + settling, final tree",
+   "result": "Chromium: duplicates 43 s PASSED, settling 5 s PASSED. Firefox 155: duplicates 50 s PASSED, settling 6 s PASSED. WebKit 26.6: settling 5 s PASSED; duplicates PASSED in 4 of 6 runs, failing twice on the pre-existing keyboard step 'The S key saved no decision', which also fails 2/4 at a0f3f29"
+  },
+  {
+   "name": "check_xml_only_merge_notice alone (run_notice.py), final tree",
+   "result": "Chromium 3/3 (5.0-5.4 s), Firefox 3/3 (5.9-6.8 s), WebKit 8/8 (5.3-6.6 s)"
+  },
+  {
+   "name": "Locale catalogue",
+   "result": "no interface text added or changed, so no translations were needed"
+  }
+ ],
+ "unverified": [
+  "Whether the Windows package can actually run health_check.py with its embedded Python (no Windows machine here). The changelog now says it is not tested.",
+  "How GitHub renders the absolute blob/v1.3.19 link before the v1.3.19 tag exists. It resolves once the tag is created, as for earlier releases.",
+  "The exact coverage total after this branch is merged with wf4/health-check-fix and wf4/quality-upgrades-fix, which change application modules. The changelog says 'about 90%'; the CI total at a0f3f29 is 90.4.",
+  "The notice fix was watched failing only in Chromium. The resume probe ran in Chromium only. Firefox and WebKit were run only after the fix, where they pass.",
+  "Whether the absence of page errors from a cancelled batches poll also holds for the WebKit build in GitHub CI, which in November recorded such an error in the onetagger check."
+ ],
+ "root_causes": [
+  "static/app.js: loadXmlOnlyMerges() ran only from showView('exports') and after its own unstage action. The Saved sessions resume handler calls refresh() and stays on the current page, and refresh() never read the count again.",
+  "packaging/ui_requests.py: _navigated() cleared every pending request on any main-frame framenavigated event. Playwright fires that event for same-document history.pushState and fragment changes too, and Workbench writes the view into the hash on every page change.",
+  "CHANGELOG.md: the health check sentence was written for the PyInstaller builds and missed that build_windows.py copies every top-level module. The coverage figure was taken at e7c4d37 and not updated after later commits added modules and tests. The guide link was written relative, like README links, although this section becomes the release body.",
+  "packaging/check_duplicate_review_ui.py: the keyboard commit added synthetic_statistics() while the earlier XML-only notice region kept its own copy."
+ ],
+ "runs": "Settle probe (request held 1.5 s, pushState after 0.1 s). Before the fix: Chromium returned at 0.630-0.633 s (2 runs), Firefox at 0.656 s, WebKit at 0.577 s, while the request finished at 1.518-1.571 s. Chromium control without pushState returned at 2.077 s. After the fix: Chromium 2.073-2.089 s, Firefox 2.026-2.042 s, WebKit 2.019-2.037 s (3 runs each), after the request finished at 1.516-1.593 s.\n\nResume probe (Chromium). Before the fix: A=2/B=0 left the notice visible with 'Staged merges with XML-only cues: 2' and 'Keeper of A'; A=0/B=2 left it hidden. After the fix: A=2/B=0 hidden; A=0/B=2 visible with count 2 and 'Keeper of B'.\n\nNotice check. Before the fix, Chromium FAILED (13.1 s). After the fix: Chromium 3/3 at 4.3-4.5 s and 3/3 at 5.0-5.4 s on the final tree; Firefox 3/3 at 5.0-5.9 s and 3/3 at 5.9-6.8 s on the final tree. WebKit failed 1 of 3 before the settle after each resume was added, then passed 8/8 at 5.3-6.6 s; a run of 8 without the settle passed 0 of 8 failures.\n\nNavigation probe in Chromium, Firefox and WebKit: goto, reload and a goto that drops the fragment each cleared once; pushState and history.back cleared none.\n\nPoll probe: 16 WebKit runs through a proxy, 3 WebKit runs through a route and 2 Firefox runs, all with the poll's rejection caught: no page error.\n\nWebKit duplicates check, alternating trees: a0f3f29 PASSED, FAILED, PASSED, FAILED (38-49 s); this branch FAILED, PASSED, PASSED, PASSED (42-50 s). Every failure was 'The S key saved no decision'.\n\nFull Chromium suite: passed twice, the final run in 380 s.",
+ "notes_text": "CHANGELOG.md, 1.3.19, health check entry. Was: \"The command runs from a source checkout; the packaged applications do not include it. See the [scheduled health check guide](docs/HEALTH-CHECK.md).\" Now: \"The command runs from a source checkout. The packaged applications have no launcher for it. The Windows package contains the script, but running it from there is not tested. See the [scheduled health check guide](https://github.com/fantuz/rekordbox-migration-helper/blob/v1.3.19/docs/HEALTH-CHECK.md).\"\n\nCHANGELOG.md, 1.3.19, checks entry. Was: \"(90.1% of the application modules)\". Now: \"(about 90% of the application modules)\".\n\nREADME.md and docs/HEALTH-CHECK.md were already accurate (\"runs from a source checkout\", \"have no launcher for this command\") and are unchanged."
+}

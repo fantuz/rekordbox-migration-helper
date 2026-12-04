@@ -1,0 +1,63 @@
+{
+ "completed": true,
+ "branch": "wf5/perf-claims",
+ "commit": "57fd4b18432863004aa9bd98ff76bf17951ce034",
+ "summary": "I corrected the 1.3.19 performance text in docs/PERFORMANCE.md and two sentences in CHANGELOG.md, and committed the change on wf5/perf-claims (57fd4b1). The memory sentence is fixed (major). The tally over 26 runs of e7c4d37 with random seeds: 13 runs held 592.6–592.9 MB and 13 held 520.7–536.6 MB, with a peak of 698.8–705.8 MB. The current code held 564.4–566.3 MB in all 28 runs, and that is also its peak. The text now gives both levels, how often each occurs, the peak, and the range of the difference: from 29 MB less to 46 MB more, with a peak 130–140 MB lower. It also says that the hash seed decides the level, which a fixed PYTHONHASHSEED confirms. Both columns of every comparison now come from one new series: e7c4d37 and head alternating, each run in a new process, three runs of each, every run started below load 3. The text says that series run at other times gave values up to about 50% higher for both versions. I also checked the other figures against the logs and corrected those that did not hold: header requests, the cached request, the benchmark first views, DJ insights on a library from a collection XML, collector passes, decompression, and the changelog ranges. No code, limit or VERSION changed. prepare_release.py --check-notes, check_english.py and test_release.py/test_auto_release.py pass. The relayed request to check support for 50,000 findings instead of 10,000 was not part of this step. It belongs to task #28 (worktree scratchpad/wf5/findings-measure). Running it here would also have disturbed the timing runs on the shared machine. Logs and tools are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf5/out-perf-claims/.",
+ "fixed": [
+  "MAJOR: the memory sentence 'about 27 MB less in most runs' mixed runs of several commits. It now counts only e7c4d37: 593 MB in 13 runs and 521–537 MB in 13 (26 runs, random seeds), peak 699–706 MB, against 564–566 MB in all 28 runs of head. The difference is from 29 MB less to 46 MB more, and the peak is 130–140 MB lower. The hash-seed dependence is stated.",
+  "minor: the views sent at the same moment: before 5.4–5.9, 6.8–8.0 and 8.4–9.4 s, now 3.1–3.2, 3.8–4.3 and 3.5–4.0 s, from one series. 'in two runs' is removed.",
+  "minor: DJ insights after the header request: before 5.8–6.3 s, now 3.0–3.1 s (first table, same series).",
+  "minor: duplicate facets after other views: before 5.8–6.4 s, now 1.6–1.7 s (same series).",
+  "minor: the before figures against 'about 1.2 s' for relative path grouping: now 1.0–2.1 s faster, 5.8–6.0 s with that change alone, from paired runs in the same series.",
+  "Both columns of the first table, the very-first-request figures, the 33,000-track figures and the second table now come from one alternating series. The text says other series gave values up to about 50% higher for both versions.",
+  "Header status requests on a 1.3.18 XML-read library: 0.35–0.49 s at 30,000 tracks and 1.1–1.8 s at 100,000 (was 0.37 s and 1.2 s). Both now take 2–5 ms after the first (was 'about 3 ms'). Changed in PERFORMANCE.md and CHANGELOG.md.",
+  "Cached collection request: about 0.006 s (0.004–0.019 s in 18 requests), before 0.06–0.09 s and 0.19–0.22 s. Changed in PERFORMANCE.md and CHANGELOG.md.",
+  "CI paragraph: in seven local benchmark runs the first views took 2.3–2.8, 2.8–3.4 and 2.9–3.2 s at 100,000 tracks.",
+  "DJ insights on a library from a collection XML: 6.9–8.0 s in twelve runs (was 7.1–7.7 s in six). Parsing 100,000 recorded paths took 0.7–0.9 s. Changed in PERFORMANCE.md and CHANGELOG.md.",
+  "Library lab: the median page took 0.20–0.25 s. Two of five pages took 0.67–0.97 s because of full collector passes (before 0.9–1.9 s). With two libraries in use a full pass took 1.2–2.0 s (0.3–0.4 s before), from a separate series. The slowest stars request took 0.020 s.",
+  "Decompression adds 0.10–0.16 s at 30,000 tracks and 0.38–0.50 s at 100,000 tracks. Unpacking and decoding the 100,000-track snapshot took 1.3–1.9 s, against 1.0–1.2 s for plain JSON (was '1.2 s to 1.45 s').",
+  "CHANGELOG 1.3.19 first views: File references 2.0–2.6 s, DJ insights 3.0–3.7 s, duplicate counts 2.8–3.5 s. These are the ranges of head over every series at load below 3 (was 2.5–2.8, 3.4–3.9 and 3.0–3.7 s)."
+ ],
+ "not_fixed": [
+  "The relayed user request to check support for up to 50,000 findings instead of the 10,000 kept now (docs/FORMATS-AND-STEMS.md) was not done in this step. It is a code and limit change, which this task forbids, and it is covered by task #28 in worktree scratchpad/wf5/findings-measure. Measuring it here would also have disturbed the timing runs on the shared machine."
+ ],
+ "files_changed": [
+  "docs/PERFORMANCE.md",
+  "CHANGELOG.md"
+ ],
+ "tests_seen_failing_first": [],
+ "checks": [
+  {
+   "name": "PYTHONDONTWRITEBYTECODE=1 python packaging/prepare_release.py --check-notes",
+   "result": "passed: Validated changelog section for 1.3.19"
+  },
+  {
+   "name": "python packaging/check_english.py --output (outside the worktree)",
+   "result": "passed: 2609 English UI messages, 55 documentation files, exit 0"
+  },
+  {
+   "name": "pytest test_release.py test_auto_release.py",
+   "result": "49 passed, 46 subtests passed"
+  },
+  {
+   "name": "memory tally (all sequence logs, random seeds)",
+   "result": "e7c4d37: 13 runs at 592.6–592.9 MB, 13 at 520.7–536.6 MB, peak 698.8–705.8 MB; head: 28 runs at 564.4–566.3 MB"
+  },
+  {
+   "name": "new alternating series, load gate below 3",
+   "result": "every run started with gate=ok, load 2.1–3.0, three runs each of e7c4d37, f0068cb (duplicate facets) and 480984a"
+  },
+  {
+   "name": "git status after commit",
+   "result": "clean; only CHANGELOG.md and docs/PERFORMANCE.md in the commit"
+  }
+ ],
+ "unverified": [
+  "docs/PERFORMANCE.md line 19, intermediate figures: 75 MB and 17 MB caches, 4.0–4.8 to 1.1–2.7 s, 4–11 s, 1.2 s and 4.2 s. Not measured again; left unchanged.",
+  "'one local run gave 4.7 s for the duplicate facets' and the three hosted runs (2.4, 3.7, 4.6 s): no log of these was found; left unchanged.",
+  "79 KB warm reload, and 3 ms against 55 ms for the script; left unchanged.",
+  "Offline export sizes, the native ZIP database step, and coverage of about 90%; left unchanged.",
+  "The absolute timings depend on machine load (2–3 on four cores). Series run at other times gave values up to about 1.5 times higher for both versions, as the text now says."
+ ],
+ "notes_text": "CHANGELOG 1.3.19: \"For a library read from a synthetic collection XML, the header's two status requests took 0.4–0.5 s each at 30,000 tracks and 1.1–1.8 s each at 100,000; both now take a few milliseconds after the first. A view that is already cached returns in about 0.006 s.\" and \"...the first File references page takes 2.0–2.6 s, DJ insights 3.0–3.7 s and the Duplicate review candidate counts 2.8–3.5 s. ... DJ insights took 6.9–8.0 s at that size.\" PERFORMANCE.md memory: \"After the whole sequence of the second table, the code before held one of two amounts. Which one depends on the hash seed of the process: with a fixed seed (`PYTHONHASHSEED`) the amount repeats. Over 26 runs with random seeds, in this and earlier series, it held 593 MB in 13 runs and 521–537 MB in the other 13, with a peak of 699–706 MB. It holds 564–566 MB now in all 28 runs, which is also its peak. So about as much stays resident after a session with one library as before: between 29 MB less and 46 MB more, depending on the process. The peak is about 130–140 MB lower...\" PERFORMANCE.md method: \"The versions alternated, each request sequence in a new process, three runs of each. Unless a sentence says otherwise, the figures from here to the end of the second table come from that one series of runs. Series run at other times on the same machine gave some of them up to about 50% higher, for both versions.\" Other sentences changed are listed under fixed."
+}

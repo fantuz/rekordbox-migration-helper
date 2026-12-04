@@ -1,0 +1,120 @@
+{
+ "completed": true,
+ "branch": "wf5/release",
+ "commit": "385cafeb6bf6c62eb578a35ddd962e1116a8cc0a",
+ "summary": "All four recheck findings are fixed in two commits on wf5/release, worktree /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf5/release. Commit 8c078408120fbbacf47a5ed3c7404bc23437c3c1 covers items 1 and 2 (the request helper and the checks). Commit 385cafeb6bf6c62eb578a35ddd962e1116a8cc0a covers items 3 and 4 (the app and the notice check).\n\nItem 1 (MAJOR): RequestWatch in packaging/ui_requests.py has a new between_polls() wait. It waits for quiet, then for the next request, which must be the background poll, then for quiet again. It returns only if that poll ended at most 2 s ago, with five tries. reload() reloads after this wait.\n- Every reload in a check that collects page errors now uses it. That includes both sites in check_duplicate_review_ui.py and a third site found there: a three-attempt page.goto loop.\n- The language suite calls between_polls() before it opens the offline export.\n- Hand-written waits in four checks were replaced.\n\nEvidence for item 1, all in WebKit:\n- Before: 0 failures in 100 of my runs. The next poll was 11 to 3487 ms away when the reload began (median 334). The recheck's own files show 1 failure in 70 traced runs; the recheck reported 2 in 83.\n- Forcing the reload to start 3 ms before the poll timer was due failed 6 of 8 runs with the batches page error.\n- After: 65 of 65 runs passed (run_notice.py 35, run_notice_traced.py 30). In 20 further runs the reload began 3312 to 3508 ms before the next poll.\n\nSelf-check decision: I added a helper-contract step and did not add a step that only provokes WebKit. A request ends 2.2 s into the poll interval, the page reloads, and the step requires the reload to begin at most 2 s after the poll.\n- New wait: the reload began 0.52 to 0.61 s after the poll.\n- A reload that only settles fails, at 2.7 to 2.9 s, in all three browsers.\n\nItem 2: RequestWatch now clears its navigation marker on the download event. The comment no longer says Firefox reports such a download as failed.\n- probe_download_marker before, in Firefox: the marker stayed set, and settle() returned after 0.58 to 0.64 s while a 1.5 s request was still in flight (4 of 4 runs).\n- After: the marker is cleared, and settle() returns after 1.99 to 2.03 s, once the request has ended.\n- Chromium is unchanged. WebKit on this machine fires no download event; it shows the file as a document. The marker is clear in both before and after.\n- The self-check now runs a download link before a pushState step. With the download handler disabled it fails in Firefox.\n\nItem 3: renderSession() hides the notice and drops any count still in flight when the workspace changes. refresh() reads the count before the other views.\n- probe_resume_variants plus a click record, with the candidate list held, all three browsers. Before: the card named Workspace B, the notice showed \"Keeper of A\", and a click sent /api/merges/undo. After: the notice is hidden at once and shows B's count and keeper while B's list is still held; the click sees \"Keeper of B\".\n- check_xml_only_merge_notice now holds the resumed workspace's /api/pairs and checks the notice both while the list loads and after. It fails against the unchanged app (2 of 2 runs in Chromium).\n\nItem 4: the stale comment about when the count is read is corrected.\n\nNot covered by this step: the relayed user question about supporting 50,000 retained findings instead of 10,000 (parent task #28) was not part of this workflow step and was not examined.",
+ "fixed": [
+  "MAJOR: a reload could meet the background poll timer, and WebKit then reported the cancelled /api/lab/musicbrainz/batches fetch as a page error. RequestWatch.between_polls()/reload() now reload just after a poll. Used at both reloads and the repeated page.goto loop in check_duplicate_review_ui.py, at the reloads of 16 other checks, and before the suite opens the offline export. WebKit after the change: 65/65 runs of run_notice.py and run_notice_traced.py passed; the reload began 3312-3508 ms before the next poll (20 runs).",
+  "Settling self-check: new step requiring the reload to begin at most 2 s after a poll even when a request ends 2.2 s into the interval. It fails with a settle-only reload in Chromium, Firefox and WebKit (2/2 each, 2.7-2.9 s). No WebKit-only step was added.",
+  "minor: Firefox left the RequestWatch navigation marker set after a link that downloads. The download event now clears it and the comment is corrected. probe_download_marker in Firefox: before, settle() returned at 0.58-0.64 s with a 1.5 s request still in flight; after, at 1.99-2.03 s, once it had ended (4/4 each). Chromium and WebKit are unchanged.",
+  "minor: after a resume, the XML-only cue notice showed the previous workspace and its button unstaged the new workspace's merges. The notice is now hidden on a workspace change and the count is read first. The probe shows the fix in all three browsers, and the new check step fails against the unchanged app.",
+  "minor: corrected the comment in check_duplicate_review_ui.py about when the count is read."
+ ],
+ "not_fixed": [
+  "Not changed: check_bookmark_ui.py:63 and check_native_collection_ui.py:173 (check_duplicate_advice_ui). These pages collect no page errors.",
+  "Not changed: the page.goto calls after a server restart in check_workflow_integrity.py. CI runs that check only in Chromium, which does not report the cancelled fetch; it passed here in Chromium (194 s).",
+  "Pre-existing, not fixed (outside this step): check_inline_ratings_ui.py:105 fails intermittently under load ('Staged metadata changed' expected, 'Staged working edits' shown). After a rejected save, inline-rating.js re-reads /api/ratings in its finally block; if that read lands after the check's direct store.save_override, the page has the fresh revision and the next click is not stale. Reproduced on the unchanged tree in WebKit (1 of 8 runs; 2 more of those 8 failed a focus assertion at about line 82). Seen on this branch once in Firefox and once in WebKit, both before the changed reload. Six extra runs on this branch (3 Firefox, 3 WebKit) all passed and reached the reload.",
+  "The 50,000-findings question (parent task #28) was not part of this workflow step and was not examined."
+ ],
+ "files_changed": [
+  "packaging/ui_requests.py",
+  "packaging/check_duplicate_review_ui.py",
+  "static/app.js",
+  "packaging/check_browser_languages.py",
+  "packaging/check_delivery_ui.py",
+  "packaging/check_format_insights_ui.py",
+  "packaging/check_inline_ratings_ui.py",
+  "packaging/check_journeys_ui.py",
+  "packaging/check_metadata_sidecars_ui.py",
+  "packaging/check_nearby_keys_ui.py",
+  "packaging/check_onetagger_results_ui.py",
+  "packaging/check_onetagger_ui.py",
+  "packaging/check_preparation_inventory_ui.py",
+  "packaging/check_recovery_queue_ui.py",
+  "packaging/check_reference_flags_ui.py",
+  "packaging/check_regional_languages_ui.py",
+  "packaging/check_results_sort_file_health_ui.py",
+  "packaging/check_snapshot_integrity_ui.py",
+  "packaging/check_stems_workflows_ui.py",
+  "packaging/check_workspace_ui.py"
+ ],
+ "tests_seen_failing_first": [
+  "check_request_settling, new reload step, settle-only reload (run_selfcheck_variants.py old-reload / old-class): failed 'The reload began 2.7-2.9 s after the background poll' in Chromium, Firefox and WebKit, 2/2 each. With the new helper: 6/6 passed, 0.52-0.61 s.",
+  "check_request_settling, download step, download handler disabled (no-download): failed 'The wait returned while a request was in flight across a change of address after a download' in Firefox 2/2. Passes with the handler.",
+  "check_xml_only_merge_notice, new 'while it loads' step, run against the unchanged app (run_notice_app.py, Chromium): 2/2 failed 'The notice did not follow the resumed workspace while it loads'. It passes with the fix in Chromium (suite), Firefox and WebKit.",
+  "Forced mechanism demonstration (run_notice_phase.py, base tree, WebKit, reload started 3 ms before the poll timer was due): 6/8 failed with the batches page error 'due to access control checks'."
+ ],
+ "checks": [
+  {
+   "name": "Unit suite (PYTHONDONTWRITEBYTECODE=1 python -m unittest discover), committed tree",
+   "result": "1461 run, OK, 6 skipped (135 s)"
+  },
+  {
+   "name": "python -m ruff check . and ruff format --check on formatted-python.txt (final tree and first-commit tree)",
+   "result": "passed; 13 files already formatted"
+  },
+  {
+   "name": "python packaging/check_english.py",
+   "result": "passed (2609 UI messages, 55 documentation files)"
+  },
+  {
+   "name": "python packaging/prepare_release.py --check-notes",
+   "result": "passed (changelog section for 1.3.19)"
+  },
+  {
+   "name": "node --check static/app.js",
+   "result": "passed"
+  },
+  {
+   "name": "Whole Chromium suite (check_browser_languages.py --browser chromium), committed tree",
+   "result": "passed in 549 s; status passed, no page errors; seconds_from_poll_to_reload 0.53"
+  },
+  {
+   "name": "check_workflow_integrity.py, Chromium (format insights, snapshot integrity, stems workflows, OneTagger results)",
+   "result": "passed in 194 s"
+  },
+  {
+   "name": "run_checks.py duplicates settling, Firefox x3",
+   "result": "6/6 passed (duplicates 95-117 s, settling 18-23 s)"
+  },
+  {
+   "name": "run_checks.py duplicates settling, WebKit x3",
+   "result": "6/6 passed (duplicates 107-132 s, settling 18-23 s)"
+  },
+  {
+   "name": "run_more_checks.py, 16 affected checks with the suite fixture, Firefox x3",
+   "result": "47/48 passed; 1 failure: ratings at check_inline_ratings_ui.py:105 (pre-existing race, before the reload). 3 extra ratings runs: 3/3 passed"
+  },
+  {
+   "name": "run_more_checks.py, same 16 checks, WebKit x3",
+   "result": "onetagger and snapshot failed 3/3 at expect_download, the same on the unchanged tree (this WebKit build fires no download event). Ratings: 1 pre-existing failure at line 105, 3/3 extra runs passed. Duplicates: 1 failure at check_duplicate_review_ui.py:828 under heavy load. All other checks passed 3/3"
+  },
+  {
+   "name": "WebKit notice check after the change: run_notice.py 35 + run_notice_traced.py 30",
+   "result": "65/65 passed, no page error"
+  },
+  {
+   "name": "run_notice_phase.py, WebKit, before vs after",
+   "result": "before: 100 runs, reload 11-3487 ms before the poll (median 334); after: 20 runs, 3312-3508 ms (median 3448), 0 failures"
+  },
+  {
+   "name": "probe_download_marker (recheck's + all-browser copy), base vs branch, 3 browsers",
+   "result": "Firefox marker left set before (4/4), cleared after (4/4); Chromium and WebKit marker clear both times"
+  },
+  {
+   "name": "probe_resume_variants with click record, base vs branch, 3 browsers",
+   "result": "before: stale A notice and an enabled click while B loads, in all 3 browsers; after: notice hidden or showing B in all 3"
+  },
+  {
+   "name": "decision_while_the_list_reloads key flow, WebKit, base and branch alternated",
+   "result": "48/48 passed (24 per tree)"
+  }
+ ],
+ "unverified": [
+  "In WebKit, the changed reloads at check_onetagger_results_ui.py:138 and check_snapshot_integrity_ui.py:71 were never reached: both checks first wait for a download (expect_download), and this machine's WebKit fires none, on the unchanged tree too. They passed in Chromium and Firefox; CI's WebKit can download.",
+  "One WebKit failure at check_duplicate_review_ui.py:828 (decision_while_the_list_reloads: comparison title or merge button not on screen while /api/pairs was held), in run_more_checks run 2 with four browser jobs running. It did not recur in 48 isolated runs (24 base, 24 branch) or in the other 5 WebKit runs of the full duplicates check. The flow touches nothing changed here except the RequestWatch listeners added to its scene. Not proven pre-existing.",
+  "Firefox and WebKit were run through run_checks.py (duplicates, settling) and run_more_checks.py (suite fixture, single checks), not through the full language suite. The CI-style headed and xvfb suite was not run here.",
+  "CI has not run this branch; nothing was pushed."
+ ],
+ "notes_text": "No changelog, guide or README text was changed. Only the code comments and docstrings in packaging/ui_requests.py, packaging/check_duplicate_review_ui.py and static/app.js changed. Evidence logs are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf5/out-release/:\n- notice-after-webkit-1.log and traced-after-webkit-1.jsonl\n- phase-before-webkit.jsonl, phase-after-webkit.jsonl and phase-forced-webkit.jsonl\n- download-marker.log\n- resume-variants-all.log\n- notice-newcheck-baseapp.log\n- selfcheck-variants.log\n- more-{firefox,webkit}-{1,2,3}.log and runchecks-{firefox,webkit}-{1,2,3}.log\n- ratings-base-webkit-*.log and keyflow-webkit.log\n- suite-chromium-2.log and suite-chromium-2/report.json, integrity-chromium-1.log and unit-2.log"
+}

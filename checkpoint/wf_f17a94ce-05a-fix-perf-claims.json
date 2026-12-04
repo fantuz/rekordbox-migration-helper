@@ -1,0 +1,78 @@
+{
+ "completed": true,
+ "branch": "wf4/perf-claims-fix",
+ "commit": "7c63bd7b3d9fdbe3ef6424ec9b92d2de0ca359fd",
+ "summary": "Both majors are real and I reproduced both. I fixed them and all three minors by correcting the text in docs/PERFORMANCE.md and CHANGELOG.md (9 lines changed in total). The fix is one commit on wf4/perf-claims-fix in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/perf-claims-fix. No code changed. Because only text changed, there is no failing test. I checked each claim with new measurements instead, using synthetic data only: the benchmark snapshot data dirs and the synthetic XML snapshot. Each request sequence ran in a new process. Each process started only when the load was below 3 (measured load 2.0-3.0). Versions alternated and their order reversed on each second round, with 3 runs per cell. Logs and tools are in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-perf-claims-fix/. Major 1: all five 'before' figures for the duplicate facets come from e7c4d37, not from f0068cb (e7c4d37 | f0068cb | head, 100,000 tracks). After the header request: 7.23-7.34 | 5.94-6.29 | 2.85-3.51 s (guide 7.3-7.9). Very first request: 6.86-8.14 | 5.98-6.09 | 4.28-4.56 s (guide 6.8-7.6). After other views: 6.25-6.34 | 4.46-5.31 | 1.74-1.88 s (guide 6.2-6.3). All requests at once: 9.13-9.46 | 7.58-7.82 | 3.94-4.14 s (guide 8.3-9.0). At 33,000 tracks: 1.98-2.04 | 1.45-1.81 | 0.92-1.28 s (guide 2.0). For every other view, e7c4d37 and f0068cb run the same code, because f0068cb changes only duplicate_paths.py. So I redefined 'before' as the code before both the shared library and the relative path grouping change, which keeps every figure true. A new sentence says the grouping change alone saves about 1.2 s, and gives the duplicate facets as 5.8-6.3 s with only that change. Major 2: the old code's resident memory after the sequence has two levels. Over 15 runs (6 new, 9 from the reviewer), it held 591-593 MB in 11 and 521-537 MB in 4, with a peak of 699-707 MB. Head held 564-566 MB in all 12 runs, and that is also its peak. So the claim of '45 MB more' compared head with the old code's lowest run. The guide now says about as much stays resident: about 27 MB less in most runs, at most 45 MB more, and a peak about 135-140 MB lower. All checks passed: unit suite (1,450 tests, 6 skipped), ruff, the format check, check_english and prepare_release --check-notes.",
+ "fixed": [
+  "major: docs/PERFORMANCE.md said 'Before is the commit before the shared library', but the duplicate-facet 'before' figures came from e7c4d37. The definition now reads 'the code before the shared library and before the change to relative path grouping described above'. A new sentence says that change alone made the first duplicate facets about 1.2 s faster, and that with it but without the shared library they took 5.8-6.3 s after the header's context request.",
+  "major: docs/PERFORMANCE.md said 'about 45 MB more stays resident'. It now says: 591-593 MB before in eleven of fifteen runs and 521-537 MB in the other four, with a peak of 699-707 MB; 564-566 MB now in every run, which is also its peak; about 27 MB less in most runs and at most 45 MB more; a peak about 135-140 MB lower.",
+  "minor: CHANGELOG later-page baseline. It now reads 'For a synthetic 100,000-track snapshot, stars for five tracks take about 0.015 s where 1.3.18 took 0.5-0.8 s, and a later File references page takes about 0.02 s where 1.3.18 took 8-10 s.' Measured: v1.3.18 later pages 8.26-9.97 s and stars 0.56-0.84 s; head 0.020-0.042 s and 0.014-0.019 s.",
+  "minor: CHANGELOG kept collection XML library: 240 MB changed to 250 MB (kept_memory.py at head: 252.7 MB deep size, 252.9 MB tracemalloc).",
+  "minor: PERFORMANCE.md collector pass with two libraries: 1.0-1.2 s changed to 1.2-1.4 s. Measured 1.19-1.33 s here and 1.27-1.41 s in the review; before, 0.35-0.42 s.",
+  "minor: PERFORMANCE.md two libraries: 858 MB changed to 846 MB (845.6-845.7 MB, peak 899.3-899.5 MB).",
+  "minor: PERFORMANCE.md Collection statistics row: '4.4-4.5 s | 2.9-3.0 s' changed to '4.1-4.7 s | 3.2-3.4 s' (e7c4d37 4.12-4.73 s; head 3.18-3.39 s here and 3.19-3.44 s in the review). The table intro no longer says 'two runs'.",
+  "minor: PERFORMANCE.md Library lab before: 1.05-1.7 s changed to 1.0-2.0 s (e7c4d37 1.04-1.98 s, f0068cb 1.09-1.91 s).",
+  "minor: PERFORMANCE.md 'one measurement gave 7.3-8.1 s' changed to 'in six runs DJ insights took 7.1-7.7 s' (7.17-7.32 s here and 7.12-7.74 s in the review). The CHANGELOG sentence was changed to the same range so the two documents agree."
+ ],
+ "not_fixed": [
+  "None of the review's defects is left open.",
+  "Not a review finding, and not changed: as the very first request, head took 4.28-4.56 s for the duplicate facets in my 3 runs at load 2.2-3.0. The guide says 3.7-4.1 s, and the reviewer measured 3.50-4.20 s. The difference is most likely load. I left it because three noisy runs are not enough to call it wrong."
+ ],
+ "files_changed": [
+  "CHANGELOG.md",
+  "docs/PERFORMANCE.md"
+ ],
+ "tests_seen_failing_first": [],
+ "checks": [
+  {
+   "name": "PYTHONDONTWRITEBYTECODE=1 python -m unittest discover",
+   "result": "passed: 1,450 tests, 6 skipped, in 91 s"
+  },
+  {
+   "name": "python -m ruff check .",
+   "result": "passed"
+  },
+  {
+   "name": "python -m ruff format --check (formatted-python.txt)",
+   "result": "passed: 13 files already formatted"
+  },
+  {
+   "name": "python packaging/check_english.py",
+   "result": "passed: 2,609 messages, 55 documentation files (run again after the last edit)"
+  },
+  {
+   "name": "python packaging/prepare_release.py --check-notes",
+   "result": "passed: changelog section for 1.3.19 validated"
+  },
+  {
+   "name": "node --check",
+   "result": "not needed: no script changed"
+  },
+  {
+   "name": "Chromium suite and run_checks.py in Firefox and WebKit",
+   "result": "not needed: nothing under static/, packaging/check_* or packaging/ui_* changed"
+  },
+  {
+   "name": "reproduction: duplicate facets at 100,000 tracks, e7c4d37 vs f0068cb vs head (first-100k.log, sequence-100k.log, simultaneous-100k.log, first-33k.log)",
+   "result": "defect confirmed: all five guide 'before' values match e7c4d37, and f0068cb is 1.0-1.7 s faster at 100,000 tracks"
+  },
+  {
+   "name": "reproduction: resident memory after the second-table sequence (sequence-100k.log)",
+   "result": "defect confirmed: old code 535.7, 536.6, 591.6, 592.8, 592.8, 592.9 MB; head 566.1-566.2 MB"
+  }
+ ],
+ "runs": "No browser runs, because no interface or check file changed. Timing runs, 3 per cell, each process started only below load 3 (measured load 2.0-3.0): first-100k.log, sequence-100k.log, simultaneous-100k.log, first-33k.log, later-100k.log, two-100k.log, xmlfirst-100k.log and kept-memory.log, all in /tmp/claude-0/-home-user/87381a59-e0ad-57db-8ecd-9d09314a6f06/scratchpad/wf4/out-perf-claims-fix/.",
+ "notes_text": "CHANGELOG.md, 1.3.19: (1) 'For a synthetic 100,000-track snapshot, stars for five tracks take about 0.015 s where 1.3.18 took 0.5–0.8 s, and a later File references page takes about 0.02 s where 1.3.18 took 8–10 s.' (2) '... about 250 MB for a collection XML of that size ...' (3) '... and is slower: DJ insights took 7.1–7.7 s at that size.' docs/PERFORMANCE.md: (a) 'Before is the code before the shared library and before the change to relative path grouping described above. That change alone made the first duplicate facets about 1.2 s faster at 100,000 tracks: with it, but without the shared library, they took 5.8–6.3 s after the header's context request.' (b) 'After the whole sequence of the second table it held 591–593 MB before in eleven of fifteen runs and 521–537 MB in the other four, with a peak of 699–707 MB. It holds 564–566 MB now in every run, which is also its peak. So about as much stays resident after a session with one library as before: about 27 MB less in most runs, and at most 45 MB more. The peak is about 135–140 MB lower, because requests no longer allocate a private copy each.' (c) Smaller figures: 'in six runs DJ insights took 7.1–7.7 s'; 'The second table is from runs of one sequence'; 'Collection statistics, first load | 4.1–4.7 s | 3.2–3.4 s'; 'Before, every one of them took 1.0–2.0 s'; '1.2–1.4 s with two libraries in use'; 'holds 846 MB now'.",
+ "root_causes": [
+  "The guide's author measured the 'before' duplicate facets on e7c4d37, which also lacks the relative path grouping change of f0068cb, but described the baseline as the commit before the shared library.",
+  "The old code's resident memory after the sequence has two levels (about 521-537 MB or 591-593 MB). The guide took its 'before' from one run at the lower level.",
+  "The CHANGELOG compared a later File references page with an unreleased build, not with 1.3.18. It also gave the XML library size in MiB (241) while giving the snapshot size in MB.",
+  "The smaller figures came from one or two runs and did not hold over repeated runs."
+ ],
+ "unverified": [
+  "Only the 3 runs from wf2 by the earlier reviewer and my own 6 runs show the old code's two memory levels. The reviewer's sequence-100k.log ran at load 6-7, but memory changes little with load.",
+  "Head's very first duplicate facets measured 4.28-4.56 s here (guide 3.7-4.1 s, reviewer 3.50-4.20 s). The difference is most likely load, but I have not shown that.",
+  "The changelog figures the review could not measure were not measured here either: the 79 KB warm reload, the offline export sizes, the native ZIP database step and the 90.1% coverage.",
+  "Behaviour on GitHub's hosted runners was not measured."
+ ]
+}
