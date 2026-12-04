@@ -1,7 +1,10 @@
-"""A findings limit people choose and the Recordbox source budget. Invented data only."""
+"""A findings limit people choose, the Recordbox source budget, and deleting one saved report. Invented data only."""
 
+from contextlib import closing
 from pathlib import Path
+import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -11,7 +14,9 @@ import lab_routes
 import report_limits
 import stems_cache
 from report_limits import REPORT_ROW_LIMIT
+from report_pages import report_download
 from stems_cache import RECORDBOX_SOURCE_LIMIT, recordbox_source_matches
+from test_large_reports import expected_download, mixed_rows
 from test_support import workspace_client
 from workbench_store import Store
 
@@ -170,6 +175,266 @@ class ReportLimitSettingTests(AppTestCase):
         self.post('/api/lab/report-limit', {'limit': 500_000})
         saved = jobs[0](lambda *_: None)
         self.assertEqual(saved['summary']['row_limit'], 50_000)
+
+
+class ReportDeletionTests(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        import report_removal
+
+        self.removal = report_removal
+        self.keep = self.store.save_report('stems', ['invented-a'], {'name': 'kept'}, mixed_rows(300, True))['id']
+        self.victim = self.store.save_report(
+            'source_insights', ['invented-b'], {'name': 'deleted'}, mixed_rows(2_000, False)
+        )['id']
+        self.other = self.store.save_report('formats', ['invented-c'], {'name': 'kept too'}, mixed_rows(40, False))[
+            'id'
+        ]
+
+    def tables(self):
+        with closing(sqlite3.connect(self.store.path)) as db:
+            return {
+                table: dict(db.execute(f'SELECT {column},count(*) FROM {table} GROUP BY {column}').fetchall())
+                for table, column in (('reports', 'id'), ('report_rows', 'report_id'), ('report_facets', 'report_id'))
+            }
+
+    def preview(self, identity=None):
+        return self.post(f'/api/lab/reports/{identity or self.victim}/delete-preview', {})
+
+    def delete(self, identity=None, status=200, **body):
+        """Delete through the route; the job runs at once in this thread and its result is returned."""
+        result = {}
+
+        def launch(work, _message, *args, cancel_event=None, **_kwargs):
+            result.update(work(lambda *_: None))
+            return 'invented-job'
+
+        with patch.object(application, 'launch', side_effect=launch):
+            answer = self.post(f'/api/lab/reports/{identity or self.victim}/delete', body, status=status)
+        return answer, result
+
+    def test_the_preview_names_the_report_its_findings_and_its_size(self):
+        preview = self.preview()
+        self.assertEqual(
+            {key: preview[key] for key in ('id', 'kind', 'rows')},
+            {'id': self.victim, 'kind': 'source_insights', 'rows': 2_000},
+        )
+        with self.store.connection() as db:
+            created = db.execute('SELECT created FROM reports WHERE id=?', (self.victim,)).fetchone()[0]
+            text = db.execute(
+                'SELECT sum(length(CAST(payload AS BLOB))+length(CAST(search_text AS BLOB))) FROM report_rows WHERE report_id=?',
+                (self.victim,),
+            ).fetchone()[0]
+        self.assertEqual(preview['created'], created)
+        self.assertGreaterEqual(preview['bytes'], text)
+        self.assertEqual(len(preview['token']), 64)
+        self.assertEqual(preview['file_bytes'], self.removal.database_bytes(self.store.path))
+        self.assertGreater(preview['needed_bytes'], 0)
+        self.assertIsInstance(preview['room'], bool)
+        self.assertEqual(
+            self.post('/api/lab/reports/' + 'f' * 32 + '/delete-preview', {}, status=400)['error'], 'Report not found'
+        )
+
+    def test_only_the_chosen_report_is_deleted(self):
+        before = self.tables()
+        kept_pages = {
+            identity: expected_download(self.store, identity, {'sort': 'title'}) for identity in (self.keep, self.other)
+        }
+        snapshot = self.store.save_snapshot({'scope_key': 'invented:delete', 'tracks': [], 'playlists': []}, 'Kept')[
+            'id'
+        ]
+        self.store.set_setting('report_row_limit', 100_000)
+        answer, result = self.delete(token=self.preview()['token'], confirmed=True)
+        self.assertEqual(answer, {'job': 'invented-job'})
+        self.assertTrue(result['deleted'])
+        self.assertEqual(result['rows'], 2_000)
+        after = self.tables()
+        for table in before:
+            expected = {identity: count for identity, count in before[table].items() if identity != self.victim}
+            self.assertEqual(after[table], expected, table)
+        for identity, document in kept_pages.items():
+            self.assertEqual(expected_download(self.store, identity, {'sort': 'title'}), document)
+        self.assertEqual(self.store.snapshot(snapshot)['scope_key'], 'invented:delete')
+        self.assertEqual(self.store.setting('report_row_limit'), 100_000)
+        self.assertEqual(self.client.get('/api/lab/reports/' + self.victim).status_code, 400)
+        self.assertNotIn(self.victim, [report['id'] for report in self.client.get('/api/lab').json['reports']])
+
+    def test_nothing_is_deleted_without_the_confirmed_preview(self):
+        before = self.tables()
+        token = self.preview()['token']
+        for body in (
+            {},
+            {'token': token},
+            {'token': token, 'confirmed': 'yes'},
+            {'token': 'é' * 64, 'confirmed': True},
+            {'token': token.upper(), 'confirmed': True},
+            {'token': [token], 'confirmed': True},
+            {'token': 'f' * 64, 'confirmed': True},
+            {'confirmed': True},
+        ):
+            with self.subTest(body=body):
+                self.delete(status=400, **body)
+                self.assertEqual(self.tables(), before)
+        # A preview names one report; it does not delete another.
+        self.delete(self.other, status=400, token=token, confirmed=True)
+        self.delete('f' * 32, status=400, token=token, confirmed=True)
+        self.assertEqual(self.tables(), before)
+
+    def test_a_report_that_other_saved_work_uses_is_kept(self):
+        before = self.tables()
+        token = self.preview()['token']
+        plans = {'p' * 32: {'kind': 'migration', 'updated': '2026-12-01', 'report': {'id': self.victim}}}
+        # Plans that are not what a journey saves do not hide the one that uses this report.
+        plans.update({'q' * 32: 'not a plan', 'r' * 32: {'kind': 'migration', 'report': 'x'}})
+        self.store.set_setting('journey_plans', plans)
+        answer, _ = self.delete(status=400, token=token, confirmed=True)
+        self.assertIn('Saved investigations', answer['error'])
+        self.assertEqual(self.preview()['used_by'], ['migration journey'])
+        self.assertEqual(self.tables(), before)
+        self.store.set_setting('journey_plans', {})
+        lineage = {
+            'scope_key': 'cleanup:invented',
+            'tracks': [],
+            'playlists': [],
+            'cleanup_lineage': {'parent_snapshot_id': 'x', 'report_id': self.victim},
+        }
+        self.store.save_snapshot(lineage, 'Invented cleanup')
+        preview = self.preview()
+        self.assertEqual(preview['used_by'], ['Invented cleanup'])
+        self.assertIn('Saved investigations', preview['blocked'])
+        self.delete(status=400, token=token, confirmed=True)
+        self.assertEqual(self.tables(), before)
+
+    def test_a_cleanup_report_is_deleted_only_from_this_computer(self):
+        cleanup = self.store.save_report('collection cleanup', [], {}, mixed_rows(5, False))['id']
+        remote = {'REMOTE_ADDR': '192.0.2.10'}
+        response = self.client.post(
+            f'/api/lab/reports/{cleanup}/delete-preview', json={}, headers=TOKEN, environ_base=remote
+        )
+        self.assertEqual(response.status_code, 403)
+        token = self.preview(cleanup)['token']
+        response = self.client.post(
+            f'/api/lab/reports/{cleanup}/delete',
+            json={'token': token, 'confirmed': True},
+            headers=TOKEN,
+            environ_base=remote,
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn(cleanup, self.tables()['reports'])
+
+    def test_a_download_in_progress_ends_with_the_whole_report(self):
+        expected = expected_download(self.store, self.victim, {})
+        connection, pieces = report_download(self.store.path, self.victim, {})
+        first = next(pieces)
+        self.delete(token=self.preview()['token'], confirmed=True)
+        self.assertNotIn(self.victim, self.tables()['reports'])
+        self.assertEqual(first + b''.join(pieces), expected)
+
+    def test_a_report_being_written_is_never_deleted_in_part(self):
+        writing = threading.Event()
+        go_on = threading.Event()
+
+        class Rows(list):
+            """Findings that pause halfway through being saved."""
+
+            def __iter__(self):
+                for n, row in enumerate(list.__iter__(self)):
+                    if n == 250:
+                        writing.set()
+                        go_on.wait(10)
+                    yield row
+
+        saved = {}
+        rows = Rows(mixed_rows(500, False))
+        writer = threading.Thread(target=lambda: saved.update(self.store.save_report('stems', [], {}, rows)))
+        identity = 'e' * 32
+        with patch('workbench_store.uuid4') as new_id:
+            new_id.return_value.hex = identity
+            writer.start()
+            self.assertTrue(writing.wait(10))
+            # The report being written is not visible yet, so it cannot be named for deletion.
+            self.post(f'/api/lab/reports/{identity}/delete-preview', {}, status=400)
+            token = self.preview()['token']
+            deleting = threading.Thread(target=lambda: self.delete(token=token, confirmed=True))
+            deleting.start()
+            time.sleep(0.2)
+            self.assertTrue(deleting.is_alive())
+            go_on.set()
+            writer.join(10)
+            deleting.join(30)
+        self.assertEqual(saved['rows'], 500)
+        tables = self.tables()
+        self.assertEqual((tables['report_rows'][identity], identity in tables['report_facets']), (500, True))
+        self.assertNotIn(self.victim, tables['reports'])
+
+    def test_disk_space_is_given_back_when_the_disk_has_room(self):
+        big = self.store.save_report('stems', [], {}, mixed_rows(20_000, False))['id']
+        with closing(sqlite3.connect(self.store.path)) as db:
+            db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        before = self.removal.database_bytes(self.store.path)
+        _, result = self.delete(big, token=self.preview(big)['token'], confirmed=True)
+        self.assertEqual((result['compacted'], result['reason']), (True, 'compacted'))
+        self.assertEqual(result['file_bytes_before'], before)
+        self.assertEqual(result['file_bytes_after'], self.removal.database_bytes(self.store.path))
+        self.assertLess(result['file_bytes_after'], before - 10_000_000)
+        self.assertGreater(result['freed_bytes'], 10_000_000)
+
+    def test_without_room_the_space_stays_free_inside_the_file(self):
+        big = self.store.save_report('stems', [], {}, mixed_rows(20_000, False))['id']
+        with closing(sqlite3.connect(self.store.path)) as db:
+            db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        before = self.removal.database_bytes(self.store.path)
+        tiny = type('usage', (), {'free': 1024})()
+        with patch.object(self.removal.shutil, 'disk_usage', return_value=tiny):
+            _, result = self.delete(big, token=self.preview(big)['token'], confirmed=True)
+        self.assertEqual((result['deleted'], result['compacted'], result['reason']), (True, False, 'no_room'))
+        self.assertGreater(result['freed_bytes'], 10_000_000)
+        self.assertGreaterEqual(self.removal.database_bytes(self.store.path), before - 1_000_000)
+        with self.store.connection() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM reports WHERE id=?', (big,)).fetchone())
+
+    def test_a_stop_during_compaction_keeps_the_deletion_and_the_file(self):
+        big = self.store.save_report('stems', [], {}, mixed_rows(20_000, False))['id']
+        token = self.preview(big)['token']
+        with closing(sqlite3.connect(self.store.path)) as db:
+            db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        before = self.removal.database_bytes(self.store.path)
+
+        class LateStop:
+            """Asked to stop after the compaction has started."""
+
+            calls = 0
+
+            def is_set(self):
+                self.calls += 1
+                return self.calls > 3
+
+        stop = LateStop()
+        with patch.object(self.removal, "COMPACT_CHECK_STEPS", 1):
+            result = self.removal.delete_report(self.store.path, big, token, lambda *_: None, stop, lambda: False)
+        self.assertEqual((result['deleted'], result['compacted'], result['reason']), (True, False, 'stopped'))
+        self.assertGreater(stop.calls, 3)
+        self.assertGreaterEqual(self.removal.database_bytes(self.store.path), before - 1_000_000)
+        with closing(sqlite3.connect(self.store.path)) as db:
+            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+            self.assertIsNone(db.execute('SELECT 1 FROM reports WHERE id=?', (big,)).fetchone())
+            self.assertEqual(
+                db.execute('SELECT count(*) FROM report_rows WHERE report_id=?', (self.keep,)).fetchone()[0], 300
+            )
+
+    def test_compaction_is_skipped_while_lookups_write_to_the_database(self):
+        big = self.store.save_report('stems', [], {}, mixed_rows(5_000, False))['id']
+        token = self.preview(big)['token']
+        with patch.object(application, 'lab_jobs_active', return_value=True, create=True):
+            _, result = self.delete(big, token=token, confirmed=True)
+        self.assertEqual((result['deleted'], result['compacted'], result['reason']), (True, False, 'busy'))
+
+    def test_the_delete_is_kept_with_the_database_schema_an_earlier_version_reads(self):
+        self.delete(token=self.preview()['token'], confirmed=True)
+        with closing(sqlite3.connect(self.store.path)) as db:
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.assertEqual(db.execute('PRAGMA auto_vacuum').fetchone()[0], 0)
+        self.assertLessEqual({'reports', 'report_rows', 'report_facets', 'settings', 'snapshots'}, tables)
 
 
 if __name__ == '__main__':

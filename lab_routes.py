@@ -22,6 +22,7 @@ from stems_report import stems_report
 from stems_eligibility import context as stems_context
 from report_limits import REPORT_ROW_LIMIT_SETTING,chosen_row_limit,offered_row_limit,row_limit_choices
 from report_pages import report_download,report_page
+from report_removal import confirm as confirm_deletion,delete_report,deletion_preview
 from result_order import ordered,page_result,scan_statuses,TRACK_FIELDS
 from history_browser import list_history,history_session
 from audio_paths import mappings_for
@@ -183,14 +184,17 @@ def register(owner):
             return store().save_report(kind,[s['id']],summary,rows)
         return jsonify(job=owner.launch(work,'Checking '+str(kind)))
 
-    @app.get('/api/lab/reports/<identity>')
-    @app.get('/api/lab/reports/<identity>/download')
-    def lab_report(identity):
-        saved=store()
+    def local_cleanup_report(saved,identity):
         if not local_request():
             with saved.connection() as db:
                 if db.execute('SELECT 1 FROM reports WHERE id=? AND kind=?',(identity,'collection cleanup')).fetchone():
                     abort(403,'Open this cleanup report on the computer running Library Workbench.')
+
+    @app.get('/api/lab/reports/<identity>')
+    @app.get('/api/lab/reports/<identity>/download')
+    def lab_report(identity):
+        saved=store()
+        local_cleanup_report(saved,identity)
         # A page reads only its own rows; a download is streamed one piece at a time.
         if request.path.endswith('/download'):
             db,pieces=report_download(saved.path,identity,request.args)
@@ -199,6 +203,24 @@ def register(owner):
             response.call_on_close(db.close)
             return response
         return jsonify(report_page(saved.path,identity,request.args))
+
+    @app.post('/api/lab/reports/<identity>/delete-preview')
+    def lab_report_delete_preview(identity):
+        saved=store();local_cleanup_report(saved,identity)
+        return jsonify(deletion_preview(saved.path,identity))
+
+    @app.post('/api/lab/reports/<identity>/delete')
+    def lab_report_delete(identity):
+        # Only a person's confirmed choice deletes a report; nothing deletes one on its own.
+        saved=store();local_cleanup_report(saved,identity)
+        kind=confirm_deletion(saved.path,identity,body());token=body()['token'];stop=Event()
+        shutdown=getattr(owner,'shutdown',None)
+        class Stop:
+            def is_set(self):return stop.is_set() or bool(shutdown and shutdown.requested.is_set())
+        def work(progress):
+            return delete_report(saved.path,identity,token,progress,Stop(),lambda:owner.lab_jobs_active())
+        return jsonify(job=owner.launch(work,'Deleting a saved Library lab report',cancel_event=stop,
+                                        local_only=kind=='collection cleanup'))
 
     @app.get('/api/lab/tracks')
     def lab_tracks():
