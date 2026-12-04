@@ -1,4 +1,5 @@
 """Journey orchestration over existing captures, inventories and sidecar reports."""
+from collections import OrderedDict
 from copy import deepcopy
 import json
 import re
@@ -7,7 +8,7 @@ from threading import RLock
 from flask import jsonify, request
 
 from analysis_audit import audit_assets
-from collection_sources import capture_label
+from collection_sources import capture_files, capture_label
 from journeys import STEPS, context, integrity, new_plan, update_plan
 from journey_templates import TEMPLATES
 from journey_integrity import backup_confirmation, captured_counts, file_evidence, latest_report
@@ -15,13 +16,19 @@ from library_preparation import latest_snapshot
 from library_checks import compare_snapshots
 from research_capture import capture_workspace
 from workbench_store import Store, now
-from result_cache import cached_collection
+from result_cache import cached_collection, file_stamp
 from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
+
+
+# Contexts kept per process; each is a few hundred bytes.
+CONTEXTS = 32
 
 
 def register(owner):
     app = owner.app
     mutation_lock = RLock()
+    contexts = OrderedDict()
+    context_lock = RLock()
     def store():
         return Store(owner.DATA / 'workbench-sidecar.sqlite3')
     def plans():
@@ -40,6 +47,46 @@ def register(owner):
     def resolve(source):
         from collection_sources import resolve as resolve_collection
         return resolve_collection(owner, source)
+    def stamp(source, saved):
+        """Identify the saved evidence behind a source cheaply; None when it cannot be identified."""
+        try:
+            if isinstance(source, str) and source.startswith('snapshot:'):
+                with saved.connection() as db:
+                    row = db.execute('SELECT digest FROM snapshots WHERE id=?', (source[9:],)).fetchone()
+                return ('snapshot', row['digest']) if row and row['digest'] else None
+            if isinstance(source, str) and re.fullmatch(r'capture:[a-f0-9]{32}', source):
+                files = capture_files(owner, source)
+                marks = tuple(file_stamp(path) for path in files) if files else ()
+                return ('capture',) + marks if marks and all(marks) else None
+        except (OSError, ValueError):
+            # Let the normal source reader report unavailable or changing evidence.
+            pass
+        return None
+    def summary(source, saved):
+        """The context of saved evidence, decoded once for as long as that evidence is unchanged.
+
+        The header asks for this on most view changes, and decoding a snapshot
+        costs time in proportion to the library. A snapshot is identified by
+        its content digest and a capture by the size, time and identity of
+        its two files.
+        """
+        key = (str(owner.DATA), source)
+        mark = stamp(source, saved)
+        if mark is not None:
+            with context_lock:
+                kept = contexts.get(key)
+                if kept and kept[0] == mark:
+                    contexts.move_to_end(key)
+                    return deepcopy(kept[1])
+        result = context(resolve(source), source=source)
+        # Keep the result only if the evidence was the same before and after the read.
+        if mark is not None and stamp(source, saved) == mark:
+            with context_lock:
+                contexts[key] = (mark, deepcopy(result))
+                contexts.move_to_end(key)
+                while len(contexts) > CONTEXTS:
+                    contexts.popitem(last=False)
+        return result
     def describe(source, saved):
         if source == 'workspace':
             # The global header must not rebuild every cue/track row per refresh.
@@ -47,12 +94,14 @@ def register(owner):
             snapshot = {'tracks': session['catalog'].tracks, 'scope_key': 'session:' + session['id'],
                         'label': session['name'], 'scope': 'all', 'source_kind': 'Loaded XML + ZIP',
                         'capabilities': {'cue_positions': True}}
+            result = context(snapshot, source=source)
         else:
-            snapshot = resolve(source)
+            result = summary(source, saved)
+        # Working edits change without the evidence changing, so they are counted each time.
         with saved.connection() as db:
-            overrides = db.execute('SELECT count(*) FROM overrides WHERE scope_key=?',
-                                   (snapshot['scope_key'],)).fetchone()[0]
-        return context(snapshot, source=source, overrides=overrides)
+            result['working_override_fields'] = db.execute(
+                'SELECT count(*) FROM overrides WHERE scope_key=?', (result['scope_key'],)).fetchone()[0]
+        return result
     def evidence(snapshot):
         capture = str(snapshot.get('source_capture') or '')
         scope = snapshot.get('scope_key', '')

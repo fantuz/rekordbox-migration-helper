@@ -96,6 +96,23 @@ class PreparationTests(unittest.TestCase):
         other = self.client.get('/api/library-preparation', query_string={'source': source})
         self.assertEqual(other.json['file_health']['state'], 'not_started')
 
+    def test_status_reads_no_tracks_and_names_the_same_scope_and_label(self):
+        from collection_sources import resolve
+        source, folder = self.capture()
+        prepared = self.prepare(source)
+        chosen = (source, 'snapshot:' + prepared['id'])
+        expected = [resolve(self.owner, value) for value in chosen]
+        with patch('library_preparation.resolve', side_effect=AssertionError('Status decoded the library')):
+            for value, payload in zip(chosen, expected):
+                response = self.client.get('/api/library-preparation', query_string={'source': value})
+                self.assertEqual(response.status_code, 200, response.json)
+                self.assertEqual((response.json['scope'], response.json['label']), (payload['scope_key'], payload['label']))
+                self.assertEqual(response.json['snapshot']['id'], prepared['id'])
+            for value in ('snapshot:' + 'f' * 32, 'capture:' + 'c' * 32):
+                self.assertEqual(self.client.get('/api/library-preparation', query_string={'source': value}).status_code, 400)
+            (folder / 'report.json').unlink()
+            self.assertEqual(self.client.get('/api/library-preparation', query_string={'source': source}).status_code, 400)
+
     def test_stale_or_malformed_selection_cannot_prepare_another_library(self):
         for body in ({'source': 'workspace'}, {'source': 'workspace', 'workspace': 'c' * 32},
                      {'source': []}, {'source': 'capture:../wrong'}, {'source': 'snapshot:' + 'd' * 32}):

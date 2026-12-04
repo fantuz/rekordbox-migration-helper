@@ -18,12 +18,35 @@ def file_stamp(path):
     return (path.name,s.st_size,s.st_mtime_ns,s.st_ino)
 
 
+# Capture named by each snapshot payload, keyed by the payload's digest.
+_captures={}
+
+
+def snapshot_capture(saved,identity):
+    """Return (digest, source capture) of a snapshot, or None.
+
+    Reading one key makes SQLite parse the whole payload, which costs time in
+    proportion to the library on every cached request. The digest is the
+    hash of the payload, so the answer for a digest never changes.
+    """
+    with saved.connection() as db:
+        row=db.execute('SELECT digest FROM snapshots WHERE id=?',(identity,)).fetchone()
+        if row is None:return None
+        key=(str(saved.path),identity,row[0])
+        if row[0] and key in _captures:return row[0],_captures[key]
+        row=db.execute("SELECT digest,json_extract(payload,'$.source_capture') FROM snapshots WHERE id=?",(identity,)).fetchone()
+    if row is None:return None
+    if row[0]:
+        if len(_captures)>=256:_captures.clear()
+        _captures[(str(saved.path),identity,row[0])]=row[1]
+    return row[0],row[1]
+
+
 def signature(owner,source):
     try:
         saved=Store(owner.DATA/'workbench-sidecar.sqlite3')
         if source.startswith('snapshot:'):
-            with saved.connection() as db:
-                row=db.execute("SELECT digest,json_extract(payload,'$.source_capture') FROM snapshots WHERE id=?",(source[9:],)).fetchone()
+            row=snapshot_capture(saved,source[9:])
             if row is None:return None
             report=file_stamp(owner.DATA/'analyzers'/row[1]/'report.json') if isinstance(row[1],str) and re.fullmatch('[a-f0-9]{32}',row[1]) else None
             return [row[0],report]

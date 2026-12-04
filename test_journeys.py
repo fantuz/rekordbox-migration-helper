@@ -123,6 +123,43 @@ class JourneyRoutesTests(unittest.TestCase):
         self.assertEqual(state['plans'][0]['notes'], 'continue later')
         self.assertEqual(Store(self.store.path).setting('journey_plans')[p['id']]['notes'], 'continue later')
 
+    def test_context_of_unchanged_evidence_is_decoded_once_and_edits_are_counted_each_time(self):
+        import collection_sources
+        source = 'snapshot:' + self.saved['id']
+        self.store.set_setting('collection_context', source)
+        with patch('collection_sources.resolve', wraps=collection_sources.resolve) as decode:
+            first = self.client.get('/api/journeys').json['context']
+            with self.store.connection() as db:
+                db.execute('INSERT INTO overrides VALUES (?,?,?,?,?,?,?)', ('scope', '1', 'genre', 'Techno', 'House', 'user', 'now'))
+            second = self.client.get('/api/journeys').json['context']
+            chosen = self.client.post('/api/journeys/context', json={'source': source}).json
+            self.assertEqual(decode.call_count, 1)
+            # A missing snapshot is still refused by the ordinary reader.
+            missing = self.client.post('/api/journeys/context', json={'source': 'snapshot:' + 'f' * 32})
+            self.assertEqual(missing.status_code, 400)
+        self.assertEqual((first['tracks'], first['label'], first['scope_key']), (1, 'My source', 'scope'))
+        self.assertEqual((first['working_override_fields'], second['working_override_fields']), (0, 1))
+        self.assertEqual({**second, 'working_override_fields': 0}, first)
+        self.assertEqual(chosen, second)
+        self.assertEqual(first, {**context(self.store.snapshot(self.saved['id']), source=source)})
+
+    def test_context_of_a_capture_follows_its_files(self):
+        import collection_sources
+        folder = self.root / 'analyzers' / ('c' * 32)
+        folder.mkdir(parents=True)
+        (folder / 'metadata.json').write_text(json.dumps(snapshot()), encoding='utf-8')
+        (folder / 'report.json').write_text(json.dumps({'format': 'rekordbox XML', 'created': '2026-01-02'}), encoding='utf-8')
+        source = 'capture:' + 'c' * 32
+        with patch('collection_sources.resolve', wraps=collection_sources.resolve) as decode:
+            labels = [self.client.post('/api/journeys/context', json={'source': source}).json['label'] for _ in range(2)]
+            self.assertEqual(decode.call_count, 1)
+            (folder / 'report.json').write_text(json.dumps({'format': 'rekordbox XML', 'name': 'summer.xml', 'created': '2026-01-02'}), encoding='utf-8')
+            labels.append(self.client.post('/api/journeys/context', json={'source': source}).json['label'])
+            self.assertEqual(decode.call_count, 2)
+            (folder / 'report.json').unlink()
+            self.assertEqual(self.client.post('/api/journeys/context', json={'source': source}).status_code, 400)
+        self.assertEqual(labels, ['rekordbox XML', 'rekordbox XML', 'summer.xml · rekordbox XML'])
+
     def test_old_plan_snapshots_remain_selectable_outside_recent_list(self):
         p = self.create()
         with patch.object(Store, 'snapshots', return_value=[]):
