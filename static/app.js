@@ -593,7 +593,9 @@ $("#review-keys").onchange=event=>{
   if (reviewKeysEnabled) preferences.remove("workbench-review-keys");else preferences.set("workbench-review-keys","off");
   markReviewKeys();
 };
-// The first comparison mounts the review workspace. Before it, the empty review still takes its narrow layout.
+// The review workspace is mounted when the candidates of a loaded workspace are first drawn, also while another view
+// is on screen: with a comparison, or with no candidate in scope. Until then the empty review takes its narrow
+// layout from its own width.
 ReviewWorkspace.watch($("#view-review .review-layout"));
 function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false}={}) {
   const reads=[];

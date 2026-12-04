@@ -220,15 +220,17 @@ def check_xml_only_merge_notice(browser,base,status,output):
 
 
 def check_empty_review_columns(browser,base,status):
-    """Before a first comparison mounts the review workspace, the empty review still takes the narrow layout from
-    its own width: at 930 px or less the list is above the comparison panel, in one column. Every window here is
-    wider than 1,100 px, where the media query for narrow windows no longer applies."""
-    context=browser.new_context(locale='en-US',viewport={'width':1440,'height':900})
+    """Until the candidates of a loaded workspace are drawn, which mounts the review workspace, the empty review
+    takes the narrow layout from its own width: at 930 px or less the list is above the comparison panel, in one
+    column. Every window here is wider than 1,100 px, where the media query for narrow windows no longer applies.
+    The review width changes in four ways: the review is opened at that width, the window is resized while the
+    review is shown, only the sidebar changes, and the window is resized while another view is shown."""
+    context=browser.new_context(locale='en-US',viewport={'width':1180,'height':900})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.setItem('library-workbench.sidebar-size.v1','standard')")
     errors=[];unexpected_mutations=[]
     def synthetic_api(route):
         request=route.request;path=urlsplit(request.url).path
-        # No workspace is loaded, so no comparison mounts the review workspace. A captured library selected by an
+        # No workspace is loaded, so nothing mounts the review workspace. A captured library selected by an
         # earlier check would replace this review with its own.
         if path=='/api/journeys':
             route.fulfill(json={'sources':[], 'selected':'workspace', 'context':{'source':'workspace','tracks':0}, 'plans':[], 'steps':[]});return
@@ -242,24 +244,36 @@ def check_empty_review_columns(browser,base,status):
         return {window:innerWidth,review:layout.getBoundingClientRect().width,columns:getComputedStyle(layout).gridTemplateColumns,
             stacked:panel.top>=list.bottom,mounted:Boolean(layout.querySelector('.review-list-heading')),
             empty:Boolean(document.querySelector('#pair-list .empty-state'))};}'''
+    layouts=[]
+    def columns(how,sidebar,width,narrow):
+        expected='now=>now.review>0 && now.stacked===%s && now.columns.trim().split(/\\s+/).length===%d'%('true' if narrow else 'false',1 if narrow else 2)
+        try:
+            page.wait_for_function('()=>('+expected+')(('+shown+')())',polling='raf',timeout=5000)
+        except PlaywrightTimeoutError:
+            raise AssertionError('The empty review has the wrong number of columns: '+json.dumps(
+                {'how':how,'sidebar':sidebar,'window':width,'one_column_expected':narrow,'shown':page.evaluate(shown)})) from None
+        now=page.evaluate(shown)
+        # The width falls in the band this case is about, and the workspace is still not mounted.
+        assert now['window']==width>1100 and (now['review']<=930)==narrow and now['empty'] and not now['mounted'],(how,now)
+        layouts.append('%s: %s sidebar, %d px window: review %d px, %s'%(how,sidebar,width,now['review'],now['columns']))
+    def review():
+        page.locator('.nav[data-view="review"]').click();page.wait_for_selector('#view-review',state='visible')
     try:
         page.goto(base,wait_until='networkidle');wait_started(page)
-        page.locator('.nav[data-view="review"]').click();page.wait_for_selector('#view-review',state='visible')
-        layouts=[]
         # The review is 884 px wide at 1,180 px with the standard sidebar, 924 px at 1,180 px with the compact one and
-        # at 1,280 px with the wide one, and 1,144 px at 1,440 px with the standard sidebar.
-        for sidebar,width,narrow in (('standard',1180,True),('standard',1440,False),('compact',1180,True),('wide',1280,True),('standard',1180,True)):
+        # at 1,280 px with the wide one, 1,024 px at 1,280 px with the compact one, and 1,144 px at 1,440 px with the
+        # standard sidebar.
+        review();columns('opened at this width','standard',1180,True)
+        for sidebar,width,narrow in (('standard',1440,False),('compact',1180,True),('wide',1280,True),('standard',1180,True),('compact',1280,False)):
             page.select_option('#sidebar-size',sidebar);page.set_viewport_size({'width':width,'height':900})
-            expected='now=>now.review>0 && now.stacked===%s && now.columns.trim().split(/\\s+/).length===%d'%('true' if narrow else 'false',1 if narrow else 2)
-            try:
-                page.wait_for_function('()=>('+expected+')(('+shown+')())',polling='raf',timeout=5000)
-            except PlaywrightTimeoutError:
-                raise AssertionError('The empty review has the wrong number of columns: '+json.dumps(
-                    {'sidebar':sidebar,'window':width,'one_column_expected':narrow,'shown':page.evaluate(shown)})) from None
-            now=page.evaluate(shown)
-            # The width falls in the band this case is about, and the workspace is still not mounted.
-            assert now['window']>1100 and (now['review']<=930)==narrow and now['empty'] and not now['mounted'],now
-            layouts.append('%s sidebar, %d px window: review %d px, %s'%(sidebar,width,now['review'],now['columns']))
+            columns('window resized while shown',sidebar,width,narrow)
+        page.select_option('#sidebar-size','wide');columns('only the sidebar changed','wide',1280,True)
+        page.select_option('#sidebar-size','compact');columns('only the sidebar changed','compact',1280,False)
+        page.select_option('#sidebar-size','standard');page.set_viewport_size({'width':1440,'height':900})
+        columns('window resized while shown','standard',1440,False)
+        page.locator('.nav[data-view="start"]').click();page.wait_for_selector('#view-review',state='hidden')
+        page.set_viewport_size({'width':1180,'height':900});review()
+        columns('window resized while another view was shown','standard',1180,True)
         assert not errors,errors
         assert not unexpected_mutations,unexpected_mutations
         return layouts
