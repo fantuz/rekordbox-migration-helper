@@ -50,6 +50,16 @@ def check_review_workspace_ui(browser,base,source,output):
             detailHidden:e.querySelector('.native-detail').hidden,selection:e.dataset.reviewSelection,
             clipped:[...e.querySelectorAll('.native-table thead .native-sort-label')].filter(l=>l.getClientRects().length && l.scrollWidth>l.clientWidth+1).map(l=>l.textContent)})''')
         assert resting['detailHidden'] and resting['selection']=='false' and resting['list']>=resting['root']-2 and not resting['clipped'],resting
+        # A wider font or a longer translation cuts headings off; each then takes the missing width from the Track column.
+        stretched=page.add_style_tag(content='.native-review-workspace .native-sort-label{letter-spacing:.12em}')
+        size=page.viewport_size;page.set_viewport_size({'width':size['width']-20,'height':size['height']})
+        fit='''()=>{const e=document.querySelector('.native-review-workspace'),table=e.querySelector('.review-candidates>.native-table'),heads=[...table.querySelectorAll('thead th')];
+            const cut=heads.filter(h=>{const l=h.querySelector('.native-sort-label');return l && l.getClientRects().length && l.scrollWidth>l.clientWidth+1;});
+            return !cut.length && {fitted:heads.filter(h=>h.style.width).length,track:heads[0].getBoundingClientRect().width,overflow:table.scrollWidth-table.clientWidth};}'''
+        fitted=page.wait_for_function(fit).json_value()
+        assert fitted['fitted']>=1 and fitted['track']>=220 and fitted['overflow']<=1,fitted
+        stretched.evaluate('node=>node.remove()');page.set_viewport_size(size)
+        page.wait_for_function(fit)
         assert page.locator('.native-review-note').get_attribute('open') is None
         page.locator('[data-native-group="g0"]').click();page.wait_for_selector('.native-compare-record')
         assert page.locator('.native-compare-record').count()==50

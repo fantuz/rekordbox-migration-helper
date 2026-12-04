@@ -12,7 +12,7 @@
 - Moving between pages no longer slows down with the size of the selected library. The header's two status requests took 0.4 s each at 30,000 tracks and 1.2 s each at 100,000; both now take a few milliseconds after the first. A view that is already cached returns in under 0.01 s.
 - File references, DJ insights, Collection statistics and captured Duplicate review open two to three times faster on large libraries. Each track reference is now parsed once and reused.
 - Offline exports are much smaller. The standalone page and the minisite carry only the interface text the explorer uses, in every language: about 0.2 MB for a 40-record library, down from 3 MB.
-- Duplicate review for a captured library uses the whole workspace for the candidate list until you open a group. **Close** in the comparison returns to the wide list. The wide list shows whole column headings, and the Track column stays readable beside an open comparison.
+- Duplicate review for a captured library uses the whole workspace for the candidate list until you open a group. **Close** in the comparison returns to the wide list. The wide list shows whole column headings in any font or language for as long as the Track column can spare the width, and the Track column stays readable beside an open comparison.
 
 - Collection statistics opens for a library loaded from a standalone collection XML.
 - An uploaded collection XML is listed by its file name in source and collection pickers, where it previously showed an internal temporary path.
