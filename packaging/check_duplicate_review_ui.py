@@ -10,6 +10,13 @@ from playwright.sync_api import Error as PlaywrightError, TimeoutError as Playwr
 from ui_requests import RequestWatch
 
 
+def wait_started(page):
+    """Wait until a Workbench opened at an address without a fragment has started: it has shown the view of its
+    address and written that view into the address. A click on the menu before that is followed by the start-up's
+    own change of view, which shows the clicked view again and scrolls the window to the top."""
+    page.wait_for_function('location.hash!==""')
+
+
 def assert_readable_review_controls(page,output,attempt):
     """Wait for rendered geometry, keeping every size/readability requirement."""
     measure='''()=>[...document.querySelectorAll('#view-review input[type="checkbox"]')].map(el=>{
@@ -107,7 +114,7 @@ def check_xml_only_merge_notice(browser,base,status,output):
     context.route('**/api/**',synthetic_api)
     page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
     try:
-        page.goto(base,wait_until='networkidle')
+        page.goto(base,wait_until='networkidle');wait_started(page)
         page.wait_for_selector('#detail-panel #undo-pair',state='attached')
         notice=page.locator('#xml-only-merges')
         # The count is read on Prepare export only: when it opens, and with a workspace refresh while it is shown.
@@ -219,7 +226,7 @@ def check_empty_review_columns(browser,base,status):
             stacked:panel.top>=list.bottom,mounted:Boolean(layout.querySelector('.review-list-heading')),
             empty:Boolean(document.querySelector('#pair-list .empty-state'))};}'''
     try:
-        page.goto(base,wait_until='networkidle')
+        page.goto(base,wait_until='networkidle');wait_started(page)
         page.locator('.nav[data-view="review"]').click();page.wait_for_selector('#view-review',state='visible')
         layouts=[]
         # The review is 884 px wide at 1,180 px with the standard sidebar, 924 px at 1,180 px with the compact one and
@@ -423,7 +430,7 @@ def review_key_scene(browser,base,status,count=45):
         """The focused element: the candidate of a row, or the id of a control."""
         return page.evaluate('(node=>node.dataset.pair || node.id || node.tagName)(document.activeElement)')
     try:
-        page.goto(base,wait_until='networkidle')
+        page.goto(base,wait_until='networkidle');wait_started(page)
         page.locator('.nav[data-view="review"]').click()
         page.wait_for_selector('#detail-panel .sibling.chosen')
         shown(1,1)
@@ -995,7 +1002,7 @@ def check_duplicate_review_ui(browser,base,output):
         for attempt in range(3):
             # Opening the page again replaces the loaded one, as a reload does.
             if attempt:watch.between_polls()
-            page.goto(base,wait_until='networkidle')
+            page.goto(base,wait_until='networkidle');wait_started(page)
             page.wait_for_selector('#detail-panel [data-keeper="synthetic-a"]',state='attached')
             page.locator('.nav[data-view="review"]').click()
             page.wait_for_selector('#detail-panel .sibling.chosen')
