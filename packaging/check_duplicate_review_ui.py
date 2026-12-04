@@ -12,8 +12,8 @@ from ui_requests import RequestWatch
 
 def wait_started(page):
     """Wait until a Workbench opened at an address without a fragment has started: it has shown the view of its
-    address and written that view into the address. A click on the menu before that is followed by the start-up's
-    own change of view, which shows the clicked view again and scrolls the window to the top."""
+    address and written that view into the address. Most checks begin there. A view chosen before that is shown
+    again when start-up ends; window_kept_when_startup_ends checks that the window stays in place then."""
     page.wait_for_function('location.hash!==""')
 
 
@@ -300,11 +300,19 @@ def keyboard_fixture(count=45):
     return session,pairs
 
 
-def review_key_scene(browser,base,status,count=45):
+# Start-up ends when BrowseState.start, its last step, returns. This marks that moment on the page.
+STARTUP_ENDED_MARK='''(()=>{let state;Object.defineProperty(window,'BrowseState',{configurable:true,get(){return state;},set(value){
+    const start=value.start;value.start=function(...args){try{return start.apply(this,args);}finally{window.workbenchStartupEnded=true;}};
+    state=value;}});})()'''
+
+
+def review_key_scene(browser,base,status,count=45,startup=False):
     """The workspace review with synthetic candidates, opened at the first one; every decision stays inside the browser.
 
     A check can hold the review between a key and its answer: hold() names request paths to park,
     parked() waits for such requests and release() answers them in the order they arrived.
+    With ``startup`` the review is chosen while the Workbench is still starting: start-up is held at its list
+    of journeys until the check calls release(), and window.workbenchStartupEnded is set when it has ended.
     """
     session,pairs=keyboard_fixture(count);by_id={pair['id']:pair for pair in pairs}
     decisions={};posted=[];rejected=[];group_stages=[];details=[];errors=[];unexpected_mutations=[];holding=[];waiting=[]
@@ -364,6 +372,7 @@ def review_key_scene(browser,base,status,count=45):
         route.continue_()
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.setItem('library-workbench.sidebar-size.v1','standard')")
+    if startup:context.add_init_script(STARTUP_ENDED_MARK)
     context.route('**/api/**',synthetic_api)
     page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
     read='''()=>({position:(node=>node && !node.hidden?node.textContent:null)(document.querySelector('#review-position')),
@@ -400,8 +409,8 @@ def review_key_scene(browser,base,status,count=45):
         assert (len(posted),len(group_stages),len(details))==before,(selector,events,posted[before[0]:],group_stages[before[1]:],details[before[2]:])
         shown(position,number)
     def hold(*prefixes):holding.extend(prefixes)
-    def parked(number):
-        deadline=time.monotonic()+5
+    def parked(number,limit=5):
+        deadline=time.monotonic()+limit
         while len(waiting)<number:
             assert time.monotonic()<deadline,'Expected %d parked requests, found %s'%(number,[urlsplit(route.request.url).path for route in waiting])
             page.wait_for_timeout(20)
@@ -461,7 +470,11 @@ def review_key_scene(browser,base,status,count=45):
         """The focused element: the candidate of a row, or the id of a control."""
         return page.evaluate('(node=>node.dataset.pair || node.id || node.tagName)(document.activeElement)')
     try:
-        page.goto(base,wait_until='networkidle');wait_started(page)
+        if startup:
+            # Start-up reads the journeys last. Held there, it cannot end before the check lets it.
+            hold('/api/journeys');page.goto(base,wait_until='domcontentloaded');parked(1,limit=30)
+        else:
+            page.goto(base,wait_until='networkidle');wait_started(page)
         page.locator('.nav[data-view="review"]').click()
         page.wait_for_selector('#detail-panel .sibling.chosen')
         shown(1,1)
@@ -732,11 +745,11 @@ def check_review_keys(browser,base,output,status):
         scene.close()
 
 
-def review_key_flow(count=45):
+def review_key_flow(count=45,startup=False):
     """Give a flow a review of its own and require that the page raised no script error."""
     def bind(flow):
         def run(browser,base,status):
-            scene=review_key_scene(browser,base,status,count)
+            scene=review_key_scene(browser,base,status,count,startup)
             try:
                 flow(scene);scene.quiet()
                 assert not scene.errors,scene.errors
@@ -957,8 +970,34 @@ def window_stays_in_place(scene):
         assert abs(page.evaluate(scene.placed)-where)<=1,(key,position,where,page.evaluate('scrollY'))
 
 
+@review_key_flow(startup=True)
+def window_kept_when_startup_ends(scene):
+    """The review is chosen and used while the Workbench starts. When start-up ends, it shows the view of the
+    address again, which is the review, so that the view reads what start-up loaded. The window and the focus
+    stay where the person moved them."""
+    page,shown,focused=scene.page,scene.shown,scene.focused
+    assert page.evaluate('window.workbenchStartupEnded') is None,'Start-up ended before the review was used'
+    page.locator('[data-pair="key-pair-01"]').focus()
+    # J brings the review workspace into view, below the evidence criteria and the workload.
+    page.keyboard.press('j');shown(2,2);scene.settle()
+    where=page.evaluate('['+scene.placed+',scrollY]')
+    assert where[1]>0 and scene.on_screen('#stage-pair') and focused()=='key-pair-02',(where,focused())
+    assert page.evaluate('window.workbenchStartupEnded') is None,'Start-up ended before the review was used'
+    scene.release();page.wait_for_function('window.workbenchStartupEnded===true')
+    page.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))')
+    def kept(moment):
+        now=page.evaluate('['+scene.placed+',scrollY]')
+        assert abs(now[0]-where[0])<=1 and scene.on_screen('#stage-pair'),\
+            'The window moved %s: the review workspace was at %s px with the window at %s px, now at %s px with the window at %s px'%(
+                moment,round(where[0]),round(where[1]),round(now[0]),round(now[1]))
+        assert focused()=='key-pair-02',(moment,focused())
+    kept('when start-up ended');scene.quiet();kept('after start-up')
+    shown(2,2);scene.decide('m')
+    assert scene.asked()==['key-pair-02 merge'],scene.posted
+
+
 REVIEW_KEY_FLOWS=(decision_behind_a_move,second_decision_before_the_first_has_answered,focus_after_keys,last_page_emptied_by_decisions,
-                  decision_while_the_list_reloads,move_while_a_page_loads,window_stays_in_place)
+                  decision_while_the_list_reloads,move_while_a_page_loads,window_stays_in_place,window_kept_when_startup_ends)
 
 
 def check_review_key_timing(browser,base,status):
