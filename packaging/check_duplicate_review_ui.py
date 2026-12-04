@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 import urllib.request
 from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError
+from ui_requests import RequestWatch
 
 
 def assert_readable_review_controls(page,output,attempt):
@@ -63,7 +64,8 @@ def check_xml_only_merge_notice(browser,base,status,output):
     messages=catalogues(Path(__file__).resolve().parents[1]/'static')
     session,pair=review_fixture();session['staged']=3;pair['decision']={'action':'merge','keeper':'synthetic-a'}
     titles=[pair['title'],'Second keeper <img src=x onerror="window.duplicateMetadataExecuted=1">']
-    found={'count':2,'keepers':2,'titles':titles};reads=[];undone=[];errors=[];unexpected_mutations=[]
+    found={'count':2,'keepers':2,'titles':titles};reads=[];undone=[];errors=[];unexpected_mutations=[];resumed=[]
+    saved={'synthetic-workspace-b':['Keeper in workspace B'],'synthetic-workspace-c':[]}
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.setItem('library-workbench.sidebar-size.v1','standard')")
     def synthetic_api(route):
@@ -76,11 +78,7 @@ def check_xml_only_merge_notice(browser,base,status,output):
             row.update(category='review',cue_a={'total':2},cue_b={'total':2},decision=pair.get('decision'))
             route.fulfill(json={'rows':[row],'total':1,'groups':1,'tracks':2,'pair_count':1,'review_groups':1,'potential_reduction':1,'facets':{}});return
         if path=='/api/pair/synthetic-pair':route.fulfill(json=deepcopy(pair));return
-        if path=='/api/statistics':
-            from chart_views import collection_charts
-            additions={'years':[{'year':2026,'tracks':2}],'unknown':0}
-            route.fulfill(json={'counters':{'total':2,'rated':2,'analysed':2},'histogram':[],'addition_dates':additions,
-                                'charts':collection_charts([{'duration':360}]*2,[{'label':'5–10 min','count':2}],additions)});return
+        if path=='/api/statistics':route.fulfill(json=synthetic_statistics(2));return
         if path=='/api/playback/availability':
             route.fulfill(json={'tracks':{tid:False for tid in request.post_data_json['track_ids']}});return
         if path=='/api/merges/xml-only-cues':
@@ -91,11 +89,19 @@ def check_xml_only_merge_notice(browser,base,status,output):
             undone.append(request.post_data_json);count=found['count']
             session['staged']-=count;found.update(count=0,keepers=0,titles=[]);pair.pop('decision')
             route.fulfill(json={'session':deepcopy(session),'count':count,'not_staged':0});return
+        if path=='/api/sessions':
+            route.fulfill(json={'sessions':[{'id':workspace,'name':workspace,'staged':4,'updated':1764800000,'available':True} for workspace in saved]});return
+        if path.startswith('/api/sessions/') and path.endswith('/resume'):
+            assert request.method=='POST'
+            workspace=path.split('/')[3];resumed.append(workspace)
+            session.update(id=workspace,name=workspace,staged=4);found.update(count=len(saved[workspace]),keepers=len(saved[workspace]),titles=saved[workspace])
+            route.fulfill(json={'job':'synthetic-resume'});return
+        if path=='/api/tasks/synthetic-resume':route.fulfill(json={'status':'complete','progress':100,'message':'Done','result':{}});return
         # A regression must never send a synthetic decision to the real application.
         if request.method!='GET':unexpected_mutations.append(path);route.abort();return
         route.continue_()
     context.route('**/api/**',synthetic_api)
-    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
+    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
     try:
         page.goto(base,wait_until='networkidle')
         page.wait_for_selector('#detail-panel #undo-pair',state='attached')
@@ -136,6 +142,24 @@ def check_xml_only_merge_notice(browser,base,status,output):
         with page.expect_response(lambda response:urlsplit(response.url).path=='/api/merges/xml-only-cues'):
             page.locator('.nav[data-view="exports"]').click()
         assert reads[before:]==[0] and notice.is_hidden()
+        # A saved workspace resumed while Prepare export is open brings its own count and keeper titles.
+        shown='''()=>({workspace:document.querySelector('#paired-export-summary').textContent,
+            visible:!document.querySelector('#xml-only-merges').hidden,count:document.querySelector('#xml-only-merges-count').textContent,
+            titles:[...document.querySelectorAll('#xml-only-merges-titles bdi')].map(node=>node.textContent)})'''
+        for workspace,keepers in saved.items():
+            before=len(reads);page.locator('#open-sessions').click()
+            page.locator('#sessions-dialog[open] [data-resume="'+workspace+'"]').click()
+            expected={'visible':bool(keepers),'count':'Staged merges with XML-only cues: %d'%len(keepers) if keepers else None,'titles':keepers}
+            try:
+                page.wait_for_function('([name,expected])=>{const now=('+shown+')();return now.workspace.endsWith(name) && now.visible===expected.visible'
+                                       ' && (!expected.visible || now.count===expected.count && now.titles.join("|")===expected.titles.join("|"))}',
+                                       arg=[workspace,expected],timeout=10000)
+            except PlaywrightTimeoutError:
+                raise AssertionError('The notice did not follow the resumed workspace: '+json.dumps({'expected':expected,'shown':page.evaluate(shown)},ensure_ascii=False)) from None
+            assert reads[before:]==[len(keepers)],reads
+            # The resumed workspace refresh still reads other views; let it finish before the next step or the reload.
+            watch.settle()
+        assert resumed==list(saved),resumed
         # Native export is unavailable for an older library, so nothing would be refused and nothing is asked.
         session['metadata']['version']='6.7.7';found.update(count=2,keepers=2,titles=titles);before=len(reads)
         page.reload(wait_until='networkidle');page.wait_for_selector('#detail-panel #stage-pair',state='attached')
@@ -144,7 +168,7 @@ def check_xml_only_merge_notice(browser,base,status,output):
         assert len(undone)==1 and not unexpected_mutations,(undone,unexpected_mutations)
         assert not errors,errors
         return {'count_and_keeper_titles':True,'escaped_titles':True,'beside_paired_export':True,'translated_count':True,
-                'one_undo_request':True,'counters_refreshed':True,'hidden_at_zero':True,'not_asked_without_native_export':True,
+                'one_undo_request':True,'counters_refreshed':True,'hidden_at_zero':True,'follows_resumed_workspace':True,'not_asked_without_native_export':True,
                 'transport':'synthetic browser responses; no source files or real decisions'}
     finally:
         context.close()
