@@ -261,6 +261,15 @@ def bad(error):
     return jsonify(error=str(error)),400
 
 
+@app.errorhandler(Exception)
+def unexpected(error):
+    """Log an unplanned failure under a short reference. The reply names no path, value or exception text."""
+    reference=secrets.token_hex(4)
+    app.logger.error('Unexpected error %s on %s %s',reference,request.method,request.path,exc_info=error)
+    return jsonify(error='Library Workbench could not complete this request because of an unexpected error. '
+                         'Quote reference '+reference+' when reporting it.',reference=reference),500
+
+
 from dropbox_http import DropboxError
 @app.errorhandler(DropboxError)
 def dropbox_error(error):
@@ -300,7 +309,7 @@ def analyzer_info():
     for path in (DATA/"analyzers").glob("*/report.json"):
         try:
             record=json.loads(path.read_text(encoding="utf-8"))
-            reports.append({**{key:record.get(key) for key in ("id","created","source","format","read_status")},
+            reports.append({**{key:record.get(key) for key in ("id","created","source","name","format","read_status")},
                             "track_paths_available":(path.parent/"track-paths.json").is_file(),
                             "metadata_available":(path.parent/"metadata.json").is_file()})
         except (OSError,ValueError):continue
@@ -465,9 +474,21 @@ def preview_quick_export():
                               allow_empty_selection=True,**sharing_options(body)))
 
 
+def upload_name(value):
+    """Clean the file name a browser sends with an upload. It labels the source and is never used as a path."""
+    import ntpath
+    from urllib.parse import unquote
+    try:name=unquote(value or '',errors='strict')
+    except UnicodeDecodeError:return None
+    name=ntpath.basename(name.replace('/','\\'))
+    name=''.join(c for c in name if c.isprintable()).strip()[:255]
+    return name or None
+
+
 @app.put('/api/quick-export/xml')
 def quick_xml_upload():
     """XML-only metadata entry; no native backup is needed for a summary."""
+    name=upload_name(request.headers.get('X-Workbench-Filename')) or 'Uploaded collection XML'
     limit=4*1024**3
     if request.content_length and request.content_length>limit:raise ValueError('XML exceeds the 4 GB analysis limit')
     identity=uuid4().hex;folder=TEMPORARY.folder('xml-summaries',identity)
@@ -484,7 +505,7 @@ def quick_xml_upload():
     except Exception:
         partial.unlink(missing_ok=True);raise
     from xml_analysis import analyze_xml
-    return jsonify(job=launch(lambda p:analyze_xml(final,DATA/'analyzers'/identity,p),'Reading XML metadata for an offline summary'),source=identity)
+    return jsonify(job=launch(lambda p:analyze_xml(final,DATA/'analyzers'/identity,p,name),'Reading XML metadata for an offline summary'),source=identity)
 
 
 @app.post("/api/quick-export")

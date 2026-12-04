@@ -14,7 +14,7 @@ $('#quick-xml-form').onsubmit=wrap(async event=>{
   const file=$('#quick-xml-input').files[0];if(!file)return;
   busy=true;
   try{
-    const started=await uploadFile(file,'/api/quick-export/xml');await poll(started.job);
+    const started=await uploadFile(file,'/api/quick-export/xml',{'X-Workbench-Filename':encodeURIComponent(file.name)});await poll(started.job);
     await loadQuickExports();$('#quick-source').value=started.source;updateQuickSource();
     await loadAnalyzer();await loadLab();await Journeys.load();await Journeys.selectContext('capture:'+started.source);updateQuickSource();
     notify(I18n.t('XML metadata is ready for sharing'));await LibraryPreparation.loaded('capture:'+started.source);

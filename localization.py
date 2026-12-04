@@ -1,4 +1,5 @@
 """Interface catalogues only. Library metadata and machine-readable keys stay raw."""
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -23,7 +24,22 @@ def browser_catalogues(assets):
 
 
 def register(app, assets):
-    from flask import Response
+    from flask import Response,request
+    built=[]
+
+    def script():
+        """Return the catalogue script and its validator, rebuilt only when locales.json changes."""
+        state=(Path(assets)/'locales.json').stat();stamp=(state.st_mtime_ns,state.st_size)
+        entry=built[0] if built else None
+        if entry is None or entry[0]!=stamp:
+            body=browser_catalogues(assets).encode('utf-8')
+            entry=(stamp,body,sha256(body).hexdigest()[:32]);built[:]=[entry]
+        return entry[1],entry[2]
+
     @app.get('/api/i18n.js')
     def interface_catalogues():
-        return Response(browser_catalogues(assets),mimetype='text/javascript',headers={'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'})
+        # The browser still asks on every load, but an unchanged catalogue answers 304 with no body.
+        body,validator=script()
+        response=Response(body,mimetype='text/javascript',headers={'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'})
+        response.set_etag(validator)
+        return response.make_conditional(request)

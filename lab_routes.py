@@ -89,7 +89,7 @@ def register(owner):
         for p in (owner.DATA/'analyzers').glob('*/report.json'):
             if not (p.parent/'comparison.json').is_file() and not (p.parent/'snapshot/master.db').is_file():continue
             try:
-                r=json.loads(p.read_text(encoding='utf-8'));sources.append({'id':r['id'],'created':r['created'],'label':str(r.get('source','Source capture'))})
+                r=json.loads(p.read_text(encoding='utf-8'));sources.append({'id':r['id'],'created':r['created'],'label':str(r.get('name') or r.get('source','Source capture'))})
             except (OSError,ValueError,KeyError):continue
         current=owner.sessions.get(owner.active)
         saved=store();snapshots=saved.snapshots()

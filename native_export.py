@@ -17,6 +17,12 @@ from engine import decision_map, open_master, position
 from hot_cue_banks import check_bank_merges
 from metadata_overrides import plan as override_plan,apply_native,change_summary
 
+# Rekordbox indexes rb_local_deleted on its own and stores no planner statistics.
+# Given "ContentID=? AND rb_local_deleted=0", SQLite can choose that index and
+# visit nearly every row of a table for each merged track. The unary plus keeps
+# the flag out of index selection, so the track's own index drives each lookup.
+ACTIVE="+rb_local_deleted=0"
+
 
 def mutable_copy(path):
     from sqlcipher3 import dbapi2 as cipher
@@ -200,11 +206,11 @@ def export_native(catalog,decisions,relocations,destination,progress):
                     if table in ("contentFile","contentCue","djmdMixerParam"):
                         if "rb_local_deleted" not in columns:
                             raise ValueError("Unsupported relation "+table)
-                        update(table,"ContentID=? AND rb_local_deleted=0",(donor,),{"rb_local_deleted":1})
+                        update(table,"ContentID=? AND "+ACTIVE,(donor,),{"rb_local_deleted":1})
                     else:
                         values={"ContentID":keeper}
                         if "ContentUUID" in columns:values["ContentUUID"]=keep_uuid
-                        update(table,"ContentID=?"+(" AND rb_local_deleted=0" if "rb_local_deleted" in columns else ""),(donor,),values)
+                        update(table,"ContentID=?"+(" AND "+ACTIVE if "rb_local_deleted" in columns else ""),(donor,),values)
                 for table,columns in tables.items():
                     for field in ("ContentID1","ContentID2"):
                         if field in columns:
@@ -218,7 +224,7 @@ def export_native(catalog,decisions,relocations,destination,progress):
                 selected_ids={c.get("ID") for c in result["cues"]}
                 group_ids=[keeper,*donors]
                 placeholders=",".join("?" for _ in group_ids)
-                existing=list(db.execute("SELECT * FROM djmdCue WHERE ContentID IN ("+placeholders+") AND rb_local_deleted=0",group_ids))
+                existing=list(db.execute("SELECT * FROM djmdCue WHERE ContentID IN ("+placeholders+") AND "+ACTIVE,group_ids))
                 for c in existing:
                     if c["ID"] not in selected_ids:
                         update("djmdCue","ID=?",(c["ID"],),{"rb_local_deleted":1})
@@ -246,10 +252,10 @@ def export_native(catalog,decisions,relocations,destination,progress):
                     values={k:v for k,v in cue.items() if k in tables["djmdCue"] and k not in ("ID","ContentUUID","UUID","ContentID","created_at","rb_local_usn","usn")}
                     values.update(ContentID=keeper,ContentUUID=keep_uuid,rb_local_deleted=0)
                     update("djmdCue","ID=?",(cue["ID"],),values)
-                rows=[dict(c) for c in db.execute("SELECT * FROM djmdCue WHERE ContentID=? AND rb_local_deleted=0 ORDER BY Kind,InMsec",(keeper,))]
+                rows=[dict(c) for c in db.execute("SELECT * FROM djmdCue WHERE ContentID=? AND "+ACTIVE+" ORDER BY Kind,InMsec",(keeper,))]
                 final_cues[keeper]=rows
                 mirrored=json.dumps(rows,ensure_ascii=False,separators=(",",":"))
-                existing_cache=db.execute("SELECT ID FROM contentCue WHERE ContentID=? AND rb_local_deleted=0",(keeper,)).fetchone()
+                existing_cache=db.execute("SELECT ID FROM contentCue WHERE ContentID=? AND "+ACTIVE,(keeper,)).fetchone()
                 if existing_cache:
                     update("contentCue","ID=?",(existing_cache[0],),{"Cues":mirrored,"rb_cue_count":len(rows)})
                 else:

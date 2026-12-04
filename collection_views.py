@@ -98,7 +98,8 @@ def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, p
                     playlists=sum(bool(ids.intersection(p['tracks'])) for p in playlists) if known_playlists else None,
                     broken_xml_targets=None, broken_database_links=None, orphan_analysis_folders=None,
                     missing_media=None, orphan_media=None)
-    health = (report or {}).get('database', {}).get('health', {})
+    # An XML-only report records its database as None; it has no link health.
+    health = ((report or {}).get('database') or {}).get('health') or {}
     counters['broken_database_links'] = health.get('broken_track_links')
     counters['orphan_analysis_folders'] = health.get('unlinked_analysis_folders')
     bins = [(30, '< 30 sec'), (60, '30–60 sec'), (180, '1–3 min'), (300, '3–5 min'),

@@ -140,7 +140,8 @@ html[dir=rtl] .review-drawer{border-radius:0 14px 14px 0}
 .native-unlinked-table code{overflow-wrap:anywhere}
 .native-unlinked-table td{white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}
 .native-unlinked-content .native-pagination{margin-block-start:4px}
-@container(max-width:580px){.native-review-workspace .native-spread{display:none}.native-review-workspace .review-candidates .native-table th.native-review-state{width:82px}.native-review-workspace .review-candidates .native-table th:last-child{width:65px}.native-review-workspace .review-candidates .native-table td,.native-review-workspace .review-candidates .native-table th{padding:6px}}
+/* Between 581 and 700 px the Duration spread column left the Track column narrower than in a smaller pane. */
+@container(max-width:700px){.native-review-workspace .native-spread{display:none}.native-review-workspace .review-candidates .native-table th.native-review-state{width:82px}.native-review-workspace .review-candidates .native-table th:last-child{width:65px}.native-review-workspace .review-candidates .native-table td,.native-review-workspace .review-candidates .native-table th{padding:6px}}
 @container(max-width:580px){
   .native-review-workspace .native-roots{display:none}
   .native-review-workspace .review-candidates .native-table .native-roots-inline{display:block;margin-block-start:2px}

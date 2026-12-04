@@ -207,7 +207,12 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
             'nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1)'
         )
         other.screenshot(path=str(output/('narrow-'+locale+'.png')))
+        # The stacked navigation fills the first screen: a chosen view is brought into sight and its heading takes focus.
+        assert other.evaluate('window.scrollY')==0
+        other.locator('button.nav[data-view="docs"]').click()
+        other.wait_for_function('(()=>{const box=document.querySelector("#page-title").getBoundingClientRect();return document.activeElement?.id==="page-title" && box.top>=0 && box.bottom<=innerHeight})()')
+        assert not other.locator('#view-docs').is_hidden()
         if not blocked:other.reload(wait_until='networkidle');assert other.locator('html').get_attribute('lang')=='de'
         assert not errors,errors
         context.close()
-    return {'grouped_navigation':True,'sidebar_preference':True,'loaded_workspace_capture_ui':True,'centered_modal_progress':True,'colour_cloud_and_drilldown':True,'stable_horizontal_inspector':True,'summary_card_readability':True,'locale_fallback_and_blocked_storage':True,'narrow_layout':True,'capture_transport':'synthetic stub; no personal input files','duplicate_review':duplicate_review,'quick_edits':quick_edits}
+    return {'grouped_navigation':True,'narrow_navigation_reveals_view':True,'sidebar_preference':True,'loaded_workspace_capture_ui':True,'centered_modal_progress':True,'colour_cloud_and_drilldown':True,'stable_horizontal_inspector':True,'summary_card_readability':True,'locale_fallback_and_blocked_storage':True,'narrow_layout':True,'capture_transport':'synthetic stub; no personal input files','duplicate_review':duplicate_review,'quick_edits':quick_edits}

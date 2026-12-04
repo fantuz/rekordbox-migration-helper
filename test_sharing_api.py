@@ -10,6 +10,7 @@ from unittest.mock import patch
 import zipfile
 
 import app as application
+from collection_sources import capture_label
 from metadata_export import FIELDS,capture_catalog
 from temporary_files import TemporaryWorkspace
 from test_metadata_export import example_catalog
@@ -134,6 +135,26 @@ class SharingApiTests(unittest.TestCase):
         self.assertEqual(sha256(original.read_bytes()).hexdigest(),before)
         self.assertTrue((Path(record['directory'])/'library.html').is_file())
         self.assertTrue((self.data/'analyzers'/identity/'report.json').is_file())
+
+    def test_uploaded_xml_is_labelled_by_its_file_name_and_not_by_the_temporary_copy(self):
+        def upload(headers):
+            response=self.client.put('/api/quick-export/xml',data=XML,headers={**self.headers,**headers})
+            self.assertEqual(self.jobs[response.json['job']]['status'],'complete');return response.json['source']
+        # A Windows path, an accent, a right-to-left override and a line break arrive percent-encoded.
+        named=upload({'X-Workbench-Filename':'C%3A%5CUsers%5Cdj%5CS%C3%A9t%20%E2%80%AE2026%0A.xml'})
+        unnamed=upload({});undecodable=upload({'X-Workbench-Filename':'%FF.xml'})
+        report=json.loads((self.data/'analyzers'/named/'report.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['name'],'Sét 2026.xml')
+        labels={row['id']:row['label'] for row in self.client.get('/api/lab').json['sources']}
+        self.assertEqual(labels,{named:'Sét 2026.xml',unnamed:'Uploaded collection XML',undecodable:'Uploaded collection XML'})
+        listed={row['id']:row['name'] for row in self.client.get('/api/analyzer').json['reports']}
+        self.assertEqual(listed[named],'Sét 2026.xml')
+        # Collection pickers name the file ahead of the format; other captures keep the format alone.
+        self.assertEqual(capture_label(report),'Sét 2026.xml · '+report['format'])
+        self.assertEqual(capture_label({'format':report['format']}),report['format'])
+        self.assertNotIn('.temporary',json.dumps([labels,listed],ensure_ascii=False))
+        # The name is a label only: the stored copy keeps its fixed file name.
+        self.assertEqual([p.name for p in (self.temporary.path/'xml-summaries'/named).iterdir()],['collection.xml'])
 
     def test_empty_malformed_and_entity_xml_do_not_create_usable_metadata(self):
         self.assertEqual(self.client.put('/api/quick-export/xml',data=XML,headers={}).status_code,403)

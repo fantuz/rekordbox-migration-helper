@@ -4,19 +4,28 @@ from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase,mock
 import json
+import re
+import sqlite3
 import zipfile
 
 from lxml import etree
 
 from engine import Catalog,export_xml
+from export_verification import StoredValues
 from file_workflow import prepare_export,list_exports
 from native_export import mutable_copy,export_native,rewrite_archive
 from test_asset_formats import anlz_file,pqtz_section
 
 
-class IndependentExportTests(TestCase):
+class ExportFixture(TestCase):
+    # Compact declarations for most checks. RekordboxDeclarationTests repeats
+    # the column types, defaults and indexes of a rekordbox 7 master.db.
+    CUE_UPDATED='INTEGER'
+    CUE_COLUMNS=''
+    SCHEMA=''
+
     def setUp(self):
         tmp=TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
         self.master=self.root/'original.db';self.backup=self.root/'source.zip';self.xml=self.root/'source.xml'
@@ -24,7 +33,7 @@ class IndependentExportTests(TestCase):
             db.executescript('''
               CREATE TABLE djmdContent(ID TEXT PRIMARY KEY,UUID TEXT,Title TEXT,ArtistID TEXT,AlbumID TEXT,GenreID TEXT,KeyID TEXT,
                 FileSize INTEGER,Length INTEGER,BPM INTEGER,Rating INTEGER,StockDate TEXT,Commnt TEXT,DJPlayCount INTEGER,
-                SampleRate INTEGER,BitRate INTEGER,FolderPath TEXT,OrgFolderPath TEXT,ServiceID INTEGER,CueUpdated INTEGER,
+                SampleRate INTEGER,BitRate INTEGER,FolderPath TEXT,OrgFolderPath TEXT,ServiceID INTEGER,CueUpdated '''+self.CUE_UPDATED+''',
                 rb_local_deleted INTEGER,rb_local_usn INTEGER,rb_local_synced INTEGER,updated_at TEXT,ReleaseYear INTEGER);
               CREATE TABLE agentRegistry(registry_id TEXT,int_1 INTEGER,updated_at TEXT);
               INSERT INTO agentRegistry VALUES('localUpdateCount',0,'old');
@@ -37,21 +46,22 @@ class IndependentExportTests(TestCase):
               INSERT INTO djmdGenre VALUES('genre','House','genre-uuid',0,0,'old');
               INSERT INTO djmdKey VALUES('key','Am');
               CREATE TABLE djmdCue(ID TEXT,ContentID TEXT,ContentUUID TEXT,UUID TEXT,Kind INTEGER,InMsec INTEGER,OutMsec INTEGER,
-                Comment TEXT,Color INTEGER,rb_local_deleted INTEGER,rb_local_usn INTEGER,rb_local_synced INTEGER,updated_at TEXT,created_at TEXT);
+                Comment TEXT,Color INTEGER,rb_local_deleted INTEGER,rb_local_usn INTEGER,rb_local_synced INTEGER,updated_at TEXT,created_at TEXT'''+self.CUE_COLUMNS+''');
               CREATE TABLE contentCue(ID TEXT,ContentID TEXT,Cues TEXT,rb_cue_count INTEGER,UUID TEXT,rb_local_deleted INTEGER,
                 rb_local_usn INTEGER,updated_at TEXT,created_at TEXT);
               CREATE TABLE djmdPlaylist(ID TEXT,Name TEXT,ParentID TEXT,Seq INTEGER,rb_local_deleted INTEGER);
               INSERT INTO djmdPlaylist VALUES('mix','Night set','root',1,0);
               CREATE TABLE djmdSongPlaylist(ID TEXT,ContentID TEXT,ContentUUID TEXT,PlaylistID TEXT,TrackNo INTEGER,
                 rb_local_deleted INTEGER,rb_local_usn INTEGER,rb_local_synced INTEGER,updated_at TEXT);
-            ''')
+            '''+self.SCHEMA)
             cues={}
             for identity,n in (('a',1),('b',2)):
                 path='D:/Music/'+identity+'.wav'
                 db.execute('INSERT INTO djmdContent VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     (identity,identity+'-uuid','Song '+identity,'artist','album','genre','key',100,180,12800,4,'2026-01-01','Private '+identity,
                      5,44100,320,path,path,0,0,0,0,1,'old',2000))
-                db.execute('INSERT INTO djmdCue VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                db.execute('''INSERT INTO djmdCue (ID,ContentID,ContentUUID,UUID,Kind,InMsec,OutMsec,Comment,Color,rb_local_deleted,
+                    rb_local_usn,rb_local_synced,updated_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                     ('cue-'+identity,identity,identity+'-uuid','cue-uuid-'+identity,n,n*1000,-1,'Label '+identity,0xFF0000,0,0,1,'old','old'))
                 cursor=db.execute('SELECT * FROM djmdCue WHERE ContentID=?',(identity,));cue=dict(zip([c[0] for c in cursor.description],cursor.fetchone()))
                 cues[identity]=[cue]
@@ -59,8 +69,7 @@ class IndependentExportTests(TestCase):
             for n,identity in enumerate(('b','a','b'),1):
                 db.execute('INSERT INTO djmdSongPlaylist VALUES (?,?,?,?,?,?,?,?,?)',(str(n),identity,identity+'-uuid','mix',n,0,0,1,'old'))
             db.commit()
-        with zipfile.ZipFile(self.backup,'w') as archive:
-            archive.write(self.master,'master.db');archive.writestr('contents.xml','<ROOT><VALUE name="CONTENT_NUM" val="2"/></ROOT>');archive.writestr('artwork/a.jpg',b'original asset')
+        self.write_backup()
         self.xml.write_text('''<DJ_PLAYLISTS><PRODUCT Version="7.0"/><COLLECTION Entries="2">
           <TRACK TrackID="a" Name="Song a" Artist="DJ" Genre="House" Year="2000" Rating="204" Location="file://localhost/D:/Music/a.wav">
             <TEMPO Inizio="0.000" Bpm="128.00" Metro="4/4" Battito="1"/><POSITION_MARK Name="Label a" Type="0" Start="1.000" Num="0"/>
@@ -76,9 +85,15 @@ class IndependentExportTests(TestCase):
                     'field_overrides':{'a':{'title':'Reviewed title','genre':'Techno','year':2020}}}
         self.catalog=c;self.originals=(self.backup.read_bytes(),self.xml.read_bytes())
 
+    def write_backup(self):
+        with zipfile.ZipFile(self.backup,'w') as archive:
+            archive.write(self.master,'master.db');archive.writestr('contents.xml','<ROOT><VALUE name="CONTENT_NUM" val="2"/></ROOT>');archive.writestr('artwork/a.jpg',b'original asset')
+
     def prepare(self,kind='pair',decisions=None,relocations=None,**kwargs):
         return prepare_export(self.catalog,decisions or {},relocations or {},{'id':'synthetic'},self.root/'exports','a'*32,kind,lambda *_:None,**kwargs)
 
+
+class IndependentExportTests(ExportFixture):
     def test_both_written_formats_pass_for_real_metadata_and_relocations(self):
         result=self.prepare(relocations={'a':'file://localhost/E:/DJ/a.wav'})
         self.assertEqual(set(result['validation']),{'xml','zip'})
@@ -189,3 +204,93 @@ class IndependentExportTests(TestCase):
                     self.prepare('zip',native_writer=writer)
                 self.assertEqual(list_exports(self.root/'exports'),[])
 
+
+
+class RekordboxDeclarationTests(ExportFixture):
+    """Merges against the column types, defaults and indexes of a rekordbox 7 master.db."""
+    CUE_UPDATED='VARCHAR(255) DEFAULT NULL'
+    CUE_COLUMNS=''',InPointSeekInfo VARCHAR(255) DEFAULT NULL,OutPointSeekInfo VARCHAR(255) DEFAULT NULL,
+                rb_data_status INTEGER DEFAULT 0,rb_local_data_status INTEGER DEFAULT 0'''
+    SCHEMA='''
+              CREATE TABLE contentFile(ID VARCHAR(255) PRIMARY KEY,ContentID VARCHAR(255) DEFAULT NULL,Path VARCHAR(255) DEFAULT NULL,
+                rb_local_deleted TINYINT(1) DEFAULT 0,rb_local_synced TINYINT(1) DEFAULT 0,rb_local_usn BIGINT DEFAULT NULL,updated_at DATETIME);
+              INSERT INTO contentFile VALUES('file-a','a','a.DAT',0,1,0,'old'),('file-b','b','b.DAT',0,1,0,'old');
+              CREATE INDEX content_file__content_i_d ON contentFile(ContentID);
+              CREATE INDEX content_file_rb_local_deleted ON contentFile(rb_local_deleted);
+              CREATE INDEX content_cue__content_i_d ON contentCue(ContentID);
+              CREATE INDEX content_cue_rb_local_deleted ON contentCue(rb_local_deleted);
+            '''
+    MERGE={'a~b':{'action':'merge','keeper':'a'}}
+    STATUS=('InPointSeekInfo','OutPointSeekInfo','rb_data_status','rb_local_data_status')
+
+    def keep_cue_only_in_cache(self):
+        """Leave b's cue in contentCue alone, without a djmdCue row or the status fields."""
+        cue={k:v for k,v in self.catalog.cues['b'][0].items() if k not in self.STATUS}
+        with closing(mutable_copy(self.master)) as db:
+            db.execute("DELETE FROM djmdCue WHERE ID='cue-b'")
+            db.execute("UPDATE contentCue SET Cues=? WHERE ContentID='b'",(json.dumps([cue]),));db.commit()
+        self.write_backup()
+        self.catalog.cues['b']=[{**cue,'representation':'serialized_only'}]
+        self.originals=(self.backup.read_bytes(),self.xml.read_bytes())
+
+    def exported(self,result,sql):
+        target=self.root/'exported.db'
+        with zipfile.ZipFile(Path(result['directory'])/'edited-library.zip') as archive:target.write_bytes(archive.read('master.db'))
+        with closing(mutable_copy(target)) as db:return [tuple(row) for row in db.execute(sql)]
+
+    def assert_both_formats_pass(self,result):
+        self.assertEqual(set(result['validation']),{'xml','zip'})
+        for value in result['validation'].values():
+            self.assertEqual(value['independent_verification']['status'],'passed')
+        self.assertEqual((self.backup.read_bytes(),self.xml.read_bytes()),self.originals)
+
+    def test_merge_passes_when_the_cue_counter_is_declared_as_text(self):
+        result=self.prepare(decisions=self.MERGE)
+        self.assert_both_formats_pass(result)
+        self.assertEqual(self.exported(result,"SELECT typeof(CueUpdated),CueUpdated FROM djmdContent WHERE ID='a'"),[('text','1')])
+
+    def test_cue_restored_from_the_serialized_cache_takes_declared_defaults(self):
+        self.keep_cue_only_in_cache()
+        result=self.prepare(decisions=self.MERGE)
+        self.assert_both_formats_pass(result)
+        self.assertEqual(self.exported(result,"SELECT ContentID,"+','.join(self.STATUS)+" FROM djmdCue WHERE ID='cue-b'"),[('a',None,None,0,0)])
+
+    def test_changes_to_typed_and_defaulted_columns_are_still_blocked(self):
+        self.keep_cue_only_in_cache()
+        for sql in ("UPDATE djmdContent SET CueUpdated='7' WHERE ID='a'",
+                    "UPDATE djmdCue SET rb_data_status=5 WHERE ID='cue-b'",
+                    "UPDATE djmdCue SET InPointSeekInfo='moved' WHERE ID='cue-b'"):
+            with self.subTest(sql=sql):
+                def writer(c,d,r,path,p):
+                    result=export_native(c,d,r,path,p);changed=self.root/'mutated.db'
+                    with zipfile.ZipFile(path) as archive:changed.write_bytes(archive.read('master.db'))
+                    with closing(mutable_copy(changed)) as db:db.execute(sql);db.commit()
+                    rewritten=self.root/'rewritten.zip';rewrite_archive(path,rewritten,{'master.db':changed},lambda *_:None);rewritten.replace(path)
+                    return result
+                with self.assertRaisesRegex(ValueError,'Independent ZIP verification'):
+                    self.prepare('zip',decisions=self.MERGE,native_writer=writer)
+                self.assertEqual(list_exports(self.root/'exports'),[])
+
+    def test_merge_lookups_are_driven_by_the_track_index(self):
+        """Per-track statements must not search through the low-selectivity deleted flag."""
+        statements=[]
+        def traced(path):
+            db=mutable_copy(path);db.set_trace_callback(statements.append);return db
+        with mock.patch('native_export.mutable_copy',traced):
+            self.prepare('zip',decisions=self.MERGE)
+        lookups=[sql for sql in statements if re.search(r"\bContentID(='| IN \()",sql)]
+        self.assertTrue(any('contentFile' in sql for sql in lookups) and any('contentCue' in sql for sql in lookups))
+        with closing(mutable_copy(self.master)) as db:
+            for sql in lookups:
+                plan=' '.join(row[3] for row in db.execute('EXPLAIN QUERY PLAN '+sql))
+                self.assertNotIn('(rb_local_deleted=?',plan,sql)
+
+
+class StoredValuesTests(TestCase):
+    def test_planned_rows_take_declared_types_and_defaults(self):
+        with closing(sqlite3.connect(':memory:')) as db,closing(StoredValues(db)) as stored:
+            db.execute("CREATE TABLE cue(ID VARCHAR(255) PRIMARY KEY,Flag VARCHAR(255) DEFAULT NULL,Status INTEGER DEFAULT 0,Label TEXT DEFAULT 'none',Size INTEGER)")
+            self.assertEqual(stored.row('cue',{'ID':'c','Flag':1,'Size':'12','NotAColumn':True}),
+                             {'ID':'c','Flag':'1','Status':0,'Label':'none','Size':12})
+            self.assertEqual(stored.row('cue',{}),{'ID':None,'Flag':None,'Status':0,'Label':'none','Size':None})
+            self.assertEqual(stored.row('absent',{'ID':'c'}),{'ID':'c'})

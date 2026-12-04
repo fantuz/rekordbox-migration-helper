@@ -7,6 +7,7 @@ from threading import RLock
 from flask import jsonify, request
 
 from analysis_audit import audit_assets
+from collection_sources import capture_label
 from journeys import STEPS, context, integrity, new_plan, update_plan
 from journey_templates import TEMPLATES
 from journey_integrity import backup_confirmation, captured_counts, file_evidence, latest_report
@@ -78,7 +79,7 @@ def register(owner):
                 continue
             try:
                 r = json.loads(path.read_text(encoding='utf-8'))
-                captures.append({'id': 'capture:' + path.parent.name, 'label': r.get('format', 'Saved source capture'),
+                captures.append({'id': 'capture:' + path.parent.name, 'label': capture_label(r),
                                  'created': r.get('created'), 'source_kind': 'Source analyzer capture'})
             except (OSError, ValueError):
                 continue

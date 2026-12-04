@@ -14,7 +14,8 @@ from track_playback import xml_playback_cue_times
 from track_tags import xml_colour,xml_colour_support
 
 
-def analyze_xml(source,output,progress):
+def analyze_xml(source,output,progress,display_name=None):
+    """Read one collection XML. ``display_name`` labels an uploaded copy and is never used as a path."""
     source,output=Path(source),Path(output);before=file_record(source)
     if before['cloud_only']:raise ValueError('Make this XML available locally before reading it')
     if before['size']>4*1024**3:raise ValueError('XML exceeds the 4 GB analysis limit')
@@ -85,6 +86,7 @@ def analyze_xml(source,output,progress):
             'read_status':'checked','source_writes':False,'database':None,'xml':{'counters':counters,'sha256':digest},'metadata_available':True,'track_paths_available':False,
             'messages':[{'level':'info','text':'Read-only XML metadata statistics. No native v5 .edb records were decoded. Missing fields remain unknown; XML may cover only part of the library. Generate an offline explorer for genre, BPM, duration and artist tables.'}],
             'footprint':{'bytes':before['size'],'files':1,'cloud_placeholders':0,'extensions':[{'extension':'.xml','files':1,'bytes':before['size']}]}}
+    if display_name:report['name']=display_name
     if unresolved:
         report['messages'].append({'level':'warning','text':str(unresolved)+' playlist references could not be resolved. Their membership is incomplete; no track identity was guessed.'})
     if unsupported_keys:
