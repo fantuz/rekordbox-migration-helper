@@ -12,6 +12,7 @@ test_cloud_classifier.py
 test_health_check.py
 test_large_reports.py
 test_quality_upgrades.py
+test_report_size.py
 test_shared_library.py
 test_shared_views.py
 test_stored_json.py

@@ -153,8 +153,9 @@ def recordbox_source_keys(path, size, mtime_ns):
     return {'legacy': legacy, 'rekordbox': digest.hexdigest()[:24]}
 
 
-# A work budget of stat calls on selected source files, not a limit on report rows.
-RECORDBOX_SOURCE_LIMIT = 10_000
+# A work budget of stat calls on selected source files, not a limit on report rows. The audit's
+# 45-second deadline still applies, and a check it stops says so.
+RECORDBOX_SOURCE_LIMIT = 50_000
 
 
 def recordbox_source_matches(snapshot, rows, folders, progress, deadline, max_sources=RECORDBOX_SOURCE_LIMIT):
