@@ -4,9 +4,11 @@ window.ReviewWorkspace=(()=>{
   const label=(tag,key,className='')=>{
     const node=document.createElement(tag);node.className=className;I18n.text(node,key);return node;
   };
+  // A captured-library list uses the whole workspace until a group is opened for comparison.
+  const resting=entry=>entry.compact || (entry.full && !entry.ready);
   function restore(entry,focus=true){
     if(entry.panel.parentElement===entry.drawer)entry.home.after(entry.panel);
-    entry.panel.hidden=entry.compact;
+    entry.panel.hidden=resting(entry);
     if(focus && entry.root.isConnected && !entry.root.closest('[hidden]')){
       const target=entry.opener?.isConnected?entry.opener:entry.openButton;
       target?.focus({preventScroll:true});
@@ -15,8 +17,17 @@ window.ReviewWorkspace=(()=>{
   function layout(entry){
     const width=entry.root.getBoundingClientRect().width;if(!width)return;
     entry.compact=width<=930;entry.root.dataset.reviewCompact=String(entry.compact);
+    entry.root.dataset.reviewSelection=String(entry.ready);
     if(!entry.compact && entry.drawer.open)closeDrawer(entry,false);
-    if(!entry.drawer.open)entry.panel.hidden=entry.compact;
+    if(!entry.drawer.open)entry.panel.hidden=resting(entry);
+  }
+  function closeComparison(entry){
+    // Desktop: give the list its full width back and return focus to the opened row.
+    entry.ready=false;entry.openButton.disabled=true;
+    for(const node of entry.root.querySelectorAll('[aria-current="true"]'))node.setAttribute('aria-current','false');
+    layout(entry);
+    const target=entry.opener?.isConnected?entry.opener:entry.root.querySelector('.review-candidates [data-native-group]');
+    target?.focus({preventScroll:true});
   }
   function closeDrawer(entry,focus=true){
     entry.returnFocus=focus;
@@ -33,7 +44,8 @@ window.ReviewWorkspace=(()=>{
     const bar=document.createElement('div');bar.className='review-list-heading';
     const candidates=root.querySelector('.review-candidates');
     bar.append(candidates.querySelector(':scope>h2') || label('strong','Review'),openButton);candidates.prepend(bar);
-    const entry={root,panel,home,drawer,openButton,compact:false,opener:null,ready:false};entries.set(root,entry);
+    const entry={root,panel,home,drawer,openButton,compact:false,opener:null,ready:false,
+      full:root.classList.contains('native-review-workspace')};entries.set(root,entry);
     panel.classList.add('review-inspector');panel.tabIndex=-1;
     openButton.onclick=()=>present(root,openButton);
     drawer.addEventListener('close',()=>{if(!drawer.open)restore(entry,entry.returnFocus!==false);});
@@ -70,7 +82,7 @@ window.ReviewWorkspace=(()=>{
     const toolbar=document.createElement('div');toolbar.className='review-panel-heading';
     const native=root.classList.contains('native-review-workspace');
     const heading=label('h3',native?'Compare captured records':'Review');heading.tabIndex=-1;
-    const close=label('button','Close','button secondary review-close');close.type='button';close.onclick=()=>entry.drawer.close();
+    const close=label('button','Close','button secondary review-close');close.type='button';close.onclick=()=>entry.drawer.open?entry.drawer.close():closeComparison(entry);
     toolbar.append(heading,close);panel.append(toolbar);
     if(native && dock.childElementCount)panel.append(dock);
     panel.append(body);if(!native && dock.childElementCount)panel.append(dock);
@@ -81,7 +93,11 @@ window.ReviewWorkspace=(()=>{
     entry.opener=opener || entry.openButton;entry.returnFocus=true;layout(entry);entry.panel.hidden=false;
     if(entry.compact){
       entry.drawer.append(entry.panel);if(!entry.drawer.open)entry.drawer.showModal();
-    }else root.scrollIntoView({block:'start',behavior:'instant'});
+    }else{
+      root.scrollIntoView({block:'start',behavior:'instant'});
+      // Opening the comparison narrows the list and can move rows: keep the opened one in sight.
+      if(entry.full && opener?.isConnected)(opener.closest('tr') || opener).scrollIntoView({block:'nearest',behavior:'instant'});
+    }
     entry.panel.querySelector('.review-inspector-body').scrollTop=0;
     entry.panel.querySelector('.review-panel-heading h3').focus({preventScroll:true});
   }

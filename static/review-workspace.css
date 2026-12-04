@@ -54,6 +54,9 @@ html[dir=rtl] .review-drawer{border-radius:0 14px 14px 0}
 @media print{.review-workspace,.review-workspace>.review-candidates,.review-inspector-body{height:auto!important;overflow:visible}.review-action-dock,.review-open-selected,.result-actions{display:none}}
 /* Captured records need a compact inspector, leaving more room for candidates. */
 #view-review .native-review-workspace[data-review-compact=false]{grid-template-columns:minmax(0,1.25fr) minmax(360px,1fr)}
+/* Until a group is opened for comparison, the candidate list uses the whole workspace. Close returns to it. */
+#view-review .native-review-workspace[data-review-compact=false][data-review-selection=false]{grid-template-columns:minmax(0,1fr)}
+.native-review-workspace[data-review-compact=false] .review-panel-heading .review-close{display:inline-block}
 .native-review-workspace>.review-candidates{padding:0;container-type:inline-size}
 .native-review-workspace .review-list-heading{padding:10px 12px}
 .native-review-workspace .review-list-heading h2{font-size:17px;line-height:1.4;margin:0}
@@ -151,4 +154,14 @@ html[dir=rtl] .review-drawer{border-radius:0 14px 14px 0}
   .native-review-workspace .review-candidates .native-table .native-confidence-inline{display:block;margin-block-start:2px}
   .native-confidence-inline .native-confidence-label{white-space:normal}
   .native-review-workspace .review-candidates .native-table th.native-size-delta{width:auto}
+}
+/* Beside an open comparison, Duration spread returns only when the Track column keeps about 200 px. */
+@container(max-width:820px){.native-review-workspace .native-spread{display:none}}
+/* A wide list has room for whole headings and still leaves the Track column at least 250 px. */
+@container(min-width:1080px){
+  .native-review-workspace .review-candidates .native-table th.native-roots{width:6.25em}
+  .native-review-workspace .review-candidates .native-table th.native-confidence{width:9.25em}
+  .native-review-workspace .review-candidates .native-table th.native-spread{width:11.5em}
+  .native-review-workspace .review-candidates .native-table th.native-size-delta{width:17em}
+  .native-review-workspace .review-candidates .native-table th.native-review-state{width:124px}
 }
