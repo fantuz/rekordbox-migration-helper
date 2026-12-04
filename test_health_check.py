@@ -59,10 +59,10 @@ def write_xml(path, tracks, playlist=('1',)):
     return path
 
 
-def library_folder(root, *, broken=False, title_column=True, untagged=0, repeated=False):
-    """A synthetic desktop library folder with an unencrypted ``master.db``."""
+def library_folder(root, *, broken=False, title_column=True, untagged=0, repeated=False, connect=sqlite3.connect):
+    """A synthetic desktop library folder with an unencrypted ``master.db``, or an encrypted one with ``mutable_copy``."""
     root.mkdir()
-    with closing(sqlite3.connect(root / 'master.db')) as db:
+    with closing(connect(root / 'master.db')) as db:
         db.executescript(
             'CREATE TABLE djmdContent(ID TEXT,'
             + ('Title TEXT,' if title_column else '')
@@ -90,6 +90,91 @@ def library_folder(root, *, broken=False, title_column=True, untagged=0, repeate
             db.executemany("INSERT INTO djmdContent VALUES(?,?,?,'artist','album',?,2020,12400,300,3,0)", rows)
         if broken:
             db.execute("INSERT INTO djmdCue VALUES('cue','not-a-track','Fixture cue',0)")
+        db.commit()
+    return root
+
+
+# Every stored text of this library, identifiers included, carries the marker QZX, which no message of the command has.
+MARKED = '''
+CREATE TABLE djmdContent(ID TEXT,UUID TEXT,Title TEXT,FolderPath TEXT,OrgFolderPath TEXT,ArtistID TEXT,AlbumID TEXT,
+    GenreID TEXT,LabelID TEXT,KeyID TEXT,ColorID TEXT,ReleaseYear INTEGER,BPM INTEGER,Length INTEGER,Rating INTEGER,
+    Commnt TEXT,ISRC TEXT,StockDate TEXT,AnalysisDataPath TEXT,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdArtist(ID TEXT,Name TEXT,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdAlbum(ID TEXT,Name TEXT,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdGenre(ID TEXT,Name TEXT,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdLabel(ID TEXT,Name TEXT,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdKey(ID TEXT,ScaleName TEXT,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdColor(ID TEXT,ColorCode INTEGER,SortKey INTEGER,Commnt TEXT,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdPlaylist(ID TEXT,UUID TEXT,Name TEXT,ParentID TEXT,Attribute INTEGER,SmartList TEXT,
+    rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdSongPlaylist(ID TEXT,PlaylistID TEXT,ContentID TEXT,TrackNo INTEGER,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdCue(ID TEXT,UUID TEXT,ContentID TEXT,Kind INTEGER,InMsec INTEGER,Comment TEXT,
+    rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdHistory(ID TEXT,UUID TEXT,Name TEXT,DateCreated TEXT,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdSongHistory(ID TEXT,HistoryID TEXT,ContentID TEXT,TrackNo INTEGER,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE djmdMyTag(ID TEXT,Name TEXT,ParentID TEXT,rb_local_deleted INTEGER DEFAULT 0);
+CREATE TABLE contentFile(ID TEXT,ContentID TEXT,Path TEXT,rb_local_deleted INTEGER DEFAULT 0);
+INSERT INTO djmdArtist VALUES('QZXID-artist','QZXARTIST One',0);
+INSERT INTO djmdAlbum VALUES('QZXID-album','QZXALBUM Long Player',0);
+INSERT INTO djmdGenre VALUES('QZXID-genre','QZXGENRE House',0);
+INSERT INTO djmdLabel VALUES('QZXID-label','QZXLABEL Records',0);
+INSERT INTO djmdKey VALUES('QZXID-key','QZXKEY 8A',0);
+INSERT INTO djmdColor VALUES('QZXID-colour',16711680,1,'QZXCOLOUR Red',0);
+INSERT INTO djmdPlaylist VALUES('QZXID-playlist','QZXUUID-playlist','QZXPLAYLIST Friday','QZXID-root',0,
+    '<NODE QZXSMART/>',0);
+INSERT INTO djmdHistory VALUES('QZXID-history','QZXUUID-history','QZXHISTORY Saturday','2026-11-01 QZX',0);
+INSERT INTO djmdMyTag VALUES('QZXID-mytag','QZXMYTAG Peak','QZXID-root',0);
+'''
+
+
+def marked_library(root, connect=sqlite3.connect, *, rating=3):
+    """A desktop library of two tracks whose every stored text holds the marker QZX. The second has ``rating`` stars."""
+    root.mkdir()
+    with closing(connect(root / 'master.db')) as db:
+        db.executescript(MARKED)
+        for number, stars in enumerate((3, rating)):
+            track = 'QZXID-track' + str(number)
+            db.execute(
+                'INSERT INTO djmdContent VALUES(' + ','.join('?' * 20) + ')',
+                (
+                    track,
+                    'QZXUUID-track' + str(number),
+                    'QZXTITLE number ' + str(number),
+                    'C:/QZXPATH Music/QZXFILE-' + str(number) + '.mp3',
+                    'D:/QZXORIGINAL/QZXFILE-' + str(number) + '.mp3',
+                    'QZXID-artist',
+                    'QZXID-album',
+                    'QZXID-genre',
+                    'QZXID-label',
+                    'QZXID-key',
+                    'QZXID-colour',
+                    2020,
+                    12400,
+                    300,
+                    stars,
+                    'QZXCOMMENT text',
+                    'QZXISRC' + str(number),
+                    '2024-01-01 QZX',
+                    '/PIONEER/USBANLZ/QZXANLZ/' + str(number) + '/ANLZ0000.DAT',
+                    0,
+                ),
+            )
+            db.execute(
+                'INSERT INTO djmdSongPlaylist VALUES(?,?,?,?,0)',
+                ('QZXID-entry' + str(number), 'QZXID-playlist', track, number),
+            )
+            db.execute(
+                'INSERT INTO djmdCue VALUES(?,?,?,0,1000,?,0)',
+                ('QZXID-cue' + str(number), 'QZXUUID-cue', track, 'QZXCUE drop'),
+            )
+            db.execute(
+                'INSERT INTO djmdSongHistory VALUES(?,?,?,?,0)',
+                ('QZXID-played' + str(number), 'QZXID-history', track, number),
+            )
+            db.execute(
+                'INSERT INTO contentFile VALUES(?,?,?,0)',
+                ('QZXID-file' + str(number), track, '/PIONEER/USBANLZ/QZXANLZ/' + str(number) + '/ANLZ0000.EXT'),
+            )
         db.commit()
     return root
 
@@ -152,6 +237,51 @@ sys.exit(status)
 '''
 
 
+# A run that asks itself to stop while its report is written ("writing") or right after the report has replaced
+# the earlier one ("written"), as a request from outside can arrive at any moment.
+PUBLISHING = '''
+import os, signal, sys
+import health_check
+
+when, number = sys.argv.pop(1), getattr(signal, sys.argv.pop(1))
+signal.signal(signal.SIGINT, signal.default_int_handler)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
+save = health_check.save_json
+
+
+def saving(*arguments, **options):
+    if when == 'writing':
+        os.kill(os.getpid(), number)
+    save(*arguments, **options)
+    if when == 'written':
+        os.kill(os.getpid(), number)
+
+
+health_check.save_json = saving
+sys.exit(health_check.main(sys.argv[1:]))
+'''
+
+# The command run as a script, as a scheduler runs it. After the command has returned, the process waits, as Python
+# takes a moment to end after a large library, until the test has sent its stop request.
+ENDING = '''
+import pathlib, runpy, signal, sys, time
+
+marks = pathlib.Path(sys.argv.pop(1))
+sys.argv[0] = sys.argv.pop(1)
+signal.signal(signal.SIGINT, signal.default_int_handler)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
+try:
+    runpy.run_path(sys.argv[0], run_name='__main__')
+finally:
+    (marks / 'ending').touch()
+    deadline = time.monotonic() + 30
+    while not (marks / 'sent').exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+'''
+
+
 def refusing_stat(closed):
     """``os.stat`` as the system answers for everything in a folder that the account may not enter."""
     real = os.stat
@@ -185,17 +315,17 @@ class HealthCheckTests(unittest.TestCase):
     def run_check(self, source, *options, report=None):
         return self.run_command(source, '--report', report or self.report, '--data-dir', self.data, *options)
 
-    def run_process(self, *arguments, interpreter=(), **options):
+    def run_process(self, *arguments, interpreter=(), script=ROOT / 'health_check.py', **options):
         """Run the command as a scheduler does, in its own process: what any library writes to standard error counts."""
         result = subprocess.run(
-            [sys.executable, *interpreter, ROOT / 'health_check.py', *arguments],
+            [sys.executable, *interpreter, script, *arguments],
             cwd=self.root,
             env=options.pop('env', {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}),
             stdout=options.pop('stdout', subprocess.PIPE),
-            stderr=subprocess.PIPE,
+            stderr=options.pop('stderr', subprocess.PIPE),
             text=True,
         )
-        return result.returncode, result.stdout or '', result.stderr
+        return result.returncode, result.stdout or '', result.stderr or ''
 
     def saved(self, path=None):
         return json.loads((path or self.report).read_text(encoding='utf-8'))
@@ -670,18 +800,107 @@ class HealthCheckTests(unittest.TestCase):
                 self.assert_nothing_kept()
                 self.assertEqual(fingerprint(source), before)
 
-    def test_a_database_the_reader_refuses_is_named_by_the_kind_of_error_only(self):
-        source = library_folder(self.root / 'rekordbox')
-        refusal = sqlite3.OperationalError("could not convert 'Synthetic opener' at C:/Fixture Music/opener.mp3")
-        with patch('analyzer.inspect_database', side_effect=refusal):
-            status, out, err = self.run_check(source)
+    def test_a_value_that_only_the_second_database_pass_reads_leaves_the_result_to_the_first_pass(self):
+        # History names are read by the second pass only, after the track metadata is saved. When that pass fails,
+        # the run says nothing about it and the checks use the first pass: its rating of 7 stars is not kept.
+        for connect in (sqlite3.connect, mutable_copy):
+            with self.subTest(source=connect.__name__):
+                source = marked_library(self.root / connect.__name__, connect, rating=7)
+                status, _, err = self.run_process(source, '--report', self.report, '--data-dir', self.data)
+                self.assertEqual((status, err), (0, ''))
+                readable = self.checks()
+                self.assertEqual(readable['metadata'], ('review', 1))
+                with closing(connect(source / 'master.db')) as db:
+                    db.execute('UPDATE djmdHistory SET Name=CAST(? AS TEXT)', (b'QZXHISTORY caf\xe9',))
+                    db.commit()
+                before = fingerprint(source)
+                status, out, err = self.run_process(source, '--report', self.report, '--data-dir', self.data)
+                self.assertEqual((status, err), (0, ''))
+                self.assertIn('library folder, 2 tracks', out)
+                self.assertNotIn('QZX', out)
+                self.assertEqual(self.checks(), {**readable, 'metadata': ('clear', 0)})
+                self.assertEqual(self.saved()['source']['tracks'], 2)
+                self.assert_nothing_kept()
+                self.assertEqual(fingerprint(source), before)
+
+    def run_hiding(self, modules, *arguments, script=ROOT / 'health_check.py'):
+        """Run the command as a script in a Python where ``modules`` cannot be imported, as without their packages."""
+        probe = (
+            'import runpy, sys\n'
+            'for name in filter(None, sys.argv.pop(1).split(",")):\n'
+            '    sys.modules[name] = None\n'
+            'sys.argv[0] = sys.argv.pop(1)\n'
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+        )
+        result = subprocess.run(
+            [sys.executable, '-c', probe, ','.join(modules), script, *arguments],
+            cwd=Path(script).parent,
+            env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+            capture_output=True,
+            text=True,
+        )
+        return result.returncode, result.stdout, result.stderr
+
+    def test_a_refusal_of_the_database_reader_names_nothing_that_the_library_holds(self):
+        reader = 'health_check: The private database copy could not be read with the available database reader'
+        plain = marked_library(self.root / 'plain')
+        content = (plain / 'master.db').read_bytes()
+        schema = marked_library(self.root / 'schema')
+        with closing(sqlite3.connect(schema / 'master.db')) as db:
+            db.execute('PRAGMA writable_schema=ON')
+            db.execute(
+                "UPDATE sqlite_schema SET name='QZXSCHEMA', sql='CREATE TABLE QZXSCHEMA(' WHERE name='djmdHistory'"
+            )
+            db.commit()
+        cases = [
+            # SQLite's own text for a result code is a constant of the library: it is given in full.
+            ('truncated', content[: len(content) // 2], reader + ': database disk image is malformed.\n'),
+            ('header', b'QZX not SQLite!!' + content[16:], reader + ': file is not a database.\n'),
+            # Any other text of the reader can quote the library, here the name of a table: the kind of error only.
+            ('schema', (schema / 'master.db').read_bytes(), reader + ' (DatabaseError).\n'),
+        ]
+        for name, data, line in cases:
+            with self.subTest(source=name):
+                source = self.root / name
+                source.mkdir(exist_ok=True)
+                (source / 'master.db').write_bytes(data)
+                before = fingerprint(source)
+                status, out, err = self.run_process(source, '--report', self.report, '--data-dir', self.data)
+                self.assertEqual((status, out, err), (2, '', line))
+                self.assertFalse(self.report.exists())
+                self.assert_nothing_kept()
+                self.assertEqual(fingerprint(source), before)
+
+        encrypted = marked_library(self.root / 'encrypted', mutable_copy)
+        before = fingerprint(encrypted)
+        status, out, err = self.run_hiding(['sqlcipher3'], encrypted, '--report', self.report, '--data-dir', self.data)
         self.assertEqual((status, out), (2, ''))
         self.assertEqual(
             err,
-            'health_check: The private database copy could not be read with the available database reader '
-            '(OperationalError).\n',
+            'health_check: The private database copy could not be read: the module sqlcipher3 could not be imported. '
+            'Install the packages in requirements.txt for this Python.\n',
         )
+        self.assertFalse(self.report.exists())
         self.assert_nothing_kept()
+        self.assertEqual(fingerprint(encrypted), before)
+
+        refusals = [
+            (sqlite3.DatabaseError('file is not a database'), reader + ': file is not a database.\n'),
+            (sqlite3.OperationalError('database is locked'), reader + ': database is locked.\n'),
+            # Only a whole message is compared with SQLite's texts, and only for a database error.
+            (sqlite3.DatabaseError('file is not a database: QZXTITLE'), reader + ' (DatabaseError).\n'),
+            (sqlite3.OperationalError('no such column: QZXCOLUMN'), reader + ' (OperationalError).\n'),
+            (ValueError('database disk image is malformed'), reader + ' (ValueError).\n'),
+            (RuntimeError('QZXTITLE at C:/QZXPATH'), reader + ' (RuntimeError).\n'),
+            (ModuleNotFoundError("No module named 'QZXMODULE'"), reader + ' (ModuleNotFoundError).\n'),
+        ]
+        for refusal, line in refusals:
+            with self.subTest(refusal=repr(refusal)):
+                with patch('analyzer.inspect_database', side_effect=refusal):
+                    status, out, err = self.run_check(plain)
+                self.assertEqual((status, out, err), (2, '', line))
+                self.assertFalse(self.report.exists())
+                self.assert_nothing_kept()
 
     def test_a_python_without_the_required_packages_exits_two_with_one_line(self):
         # Without site-packages, as a system Python without requirements.txt or a half-installed virtual environment.
@@ -696,6 +915,94 @@ class HealthCheckTests(unittest.TestCase):
             r'Install the packages in requirements\.txt for this Python\.\n\Z',
         )
         self.assertFalse(self.report.exists() or self.data.exists())
+
+    def test_a_module_missing_from_the_checkout_is_not_reported_as_a_missing_package(self):
+        # A half-updated checkout: a module of the project is missing or lacks a name. Packages do not help there.
+        checkout = self.root / 'checkout'
+        checkout.mkdir()
+        for path in (*ROOT.glob('*.py'), ROOT / 'VERSION'):
+            shutil.copy2(path, checkout)
+        xml = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        encrypted = library_folder(self.root / 'encrypted', connect=mutable_copy)
+        report_files = (checkout / 'report_files.py').read_text(encoding='utf-8')
+        incomplete = (
+            ' of this checkout could not be imported. The checkout is incomplete: update it or download it again.\n'
+        )
+        cases = [
+            ('stored_json.py', None, xml, 'The command could not start: the module stored_json'),
+            (
+                'report_files.py',
+                report_files.replace('def save_json(', 'def save_report('),
+                xml,
+                'The command could not start: the module report_files',
+            ),
+            # Imported only when the run reaches them.
+            ('xml_analysis.py', None, xml, 'The check could not run: the module xml_analysis'),
+            (
+                'native_export.py',
+                None,
+                encrypted,
+                'The private database copy could not be read: the module native_export',
+            ),
+        ]
+        for name, changed, source, reason in cases:
+            with self.subTest(module=name):
+                kept = (checkout / name).read_bytes()
+                if changed is None:
+                    (checkout / name).unlink()
+                else:
+                    (checkout / name).write_text(changed, encoding='utf-8')
+                try:
+                    status, out, err = self.run_process(
+                        source, '--report', self.report, '--data-dir', self.data, script=checkout / 'health_check.py'
+                    )
+                finally:
+                    (checkout / name).write_bytes(kept)
+                self.assertEqual((status, out, err), (2, '', 'health_check: ' + reason + incomplete))
+                self.assertFalse(self.report.exists())
+                if self.data.exists():
+                    self.assert_nothing_kept()
+        # A package that only the run imports is still named as a package.
+        status, out, err = self.run_hiding(['flask'], xml, '--report', self.report, '--data-dir', self.data)
+        self.assertEqual((status, out), (2, ''))
+        self.assertEqual(
+            err,
+            'health_check: The check could not run: the module flask could not be imported. '
+            'Install the packages in requirements.txt for this Python.\n',
+        )
+        self.assertFalse(self.report.exists())
+
+    def test_every_module_of_the_checkout_that_a_run_imports_is_known_as_one(self):
+        # A module missing from the checkout is told from a missing package by this list.
+        probe = (
+            'import json, sys\n'
+            'from pathlib import Path\n'
+            'import health_check\n'
+            'status = health_check.main(sys.argv[1:])\n'
+            'own = [name for name, module in list(sys.modules.items())\n'
+            "       if Path(getattr(module, '__file__', None) or '/').resolve().parent == health_check.ROOT]\n"
+            'print(json.dumps(own))\n'
+            'sys.exit(status)\n'
+        )
+        sources = (
+            library_folder(self.root / 'plain'),
+            library_folder(self.root / 'encrypted', connect=mutable_copy),
+            write_xml(self.root / 'collection.xml', [xml_track('1')]),
+        )
+        imported = set()
+        for source in sources:
+            result = subprocess.run(
+                [sys.executable, '-c', probe, source, '--report', self.report, '--data-dir', self.data],
+                cwd=ROOT,
+                env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual((result.returncode, result.stderr), (0, ''))
+            imported.update(json.loads(result.stdout.splitlines()[-1]))
+        imported.discard('health_check')
+        self.assertEqual(sorted(imported - health_check.OWN_MODULES), [], 'add these to health_check.OWN_MODULES')
+        self.assertEqual(sorted(name for name in health_check.OWN_MODULES if not (ROOT / (name + '.py')).is_file()), [])
 
     def test_an_internal_error_while_the_command_starts_prints_a_traceback_and_exits_two(self):
         # A module of the checkout that fails as it is imported, as in a half-updated checkout.
@@ -889,6 +1196,44 @@ sys.exit(health_check.main(sys.argv[1:]))
                 )
                 self.assert_nothing_kept()
 
+    @unittest.skipUnless(os.path.exists('/dev/full'), 'needs a device that refuses every write')
+    def test_a_run_that_cannot_start_exits_two_also_when_standard_error_cannot_be_written(self):
+        # A job log on a full disk takes standard error too (2>&1): the line is lost, the status must stay 2.
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        starting = (
+            'import runpy, sys\n'
+            'class Broken:\n'
+            '    def find_spec(self, name, path=None, target=None):\n'
+            "        if name == 'analyzer':\n"
+            "            raise RuntimeError('synthetic defect')\n"
+            'sys.meta_path.insert(0, Broken())\n'
+            'sys.argv[0] = sys.argv.pop(1)\n'
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+        )
+        script = ROOT / 'health_check.py'
+        cases = {
+            'missing source': ((), (script, self.root / 'absent', '--report', self.report, '--data-dir', self.data)),
+            'wrong arguments': ((), (script, '--no-such-option')),
+            'no packages': (('-E', '-S'), (script, source, '--report', self.report, '--data-dir', self.data)),
+            'internal error': ((), ('-c', starting, script, source, '--report', self.report, '--data-dir', self.data)),
+        }
+        for name, (options, arguments) in cases.items():
+            for buffering in ((), ('-u',)):
+                with self.subTest(case=name, unbuffered=bool(buffering)), open('/dev/full', 'w') as full:
+                    result = subprocess.run(
+                        [sys.executable, *options, *buffering, *arguments],
+                        cwd=ROOT,
+                        env={
+                            **{key: value for key, value in os.environ.items() if key != 'PYTHONUNBUFFERED'},
+                            'PYTHONDONTWRITEBYTECODE': '1',
+                        },
+                        stdout=subprocess.PIPE,
+                        stderr=full,
+                        text=True,
+                    )
+                    self.assertEqual((result.returncode, result.stdout), (2, ''))
+                    self.assertFalse(self.report.exists() or self.data.exists())
+
     def test_a_private_copy_left_by_a_killed_run_is_removed_by_the_next_run(self):
         stale = self.data / '.temporary' / ('0' * 32)
         (stale / 'analyzers' / 'run' / 'snapshot').mkdir(parents=True)
@@ -976,6 +1321,74 @@ sys.exit(health_check.main(sys.argv[1:]))
                 self.assertEqual((status, out), (2, ''))
                 self.assertEqual(err, 'health_check: The check was stopped before it finished.\n')
                 self.assert_nothing_kept()
+
+    @unittest.skipIf(os.name == 'nt', 'Windows ends a process without a request that the process could answer')
+    def test_a_stop_request_once_the_report_is_written_does_not_change_the_result(self):
+        # The guide: status 2 means that no report was written. Once the report is being written, the run ends
+        # with the status of its report.
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')], playlist=('1', '404'))
+        for name in ('SIGTERM', 'SIGHUP', 'SIGINT'):
+            for when in ('writing', 'written'):
+                with self.subTest(request=name, when=when):
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            '-c',
+                            PUBLISHING,
+                            when,
+                            name,
+                            source,
+                            '--report',
+                            self.report,
+                            '--data-dir',
+                            self.data,
+                        ],
+                        cwd=ROOT,
+                        env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual((result.returncode, result.stderr), (1, ''))
+                    self.assertIn('Result: 1 check reports an issue.', result.stdout)
+                    self.assertEqual(self.saved()['exit_status'], 1)
+                    self.report.unlink()
+
+    @unittest.skipIf(os.name == 'nt', 'Windows ends a process without a request that the process could answer')
+    def test_a_stop_request_while_the_process_ends_does_not_change_its_status(self):
+        # Run as the command, the process ends after the run. A first request in that moment is ignored too.
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')], playlist=('1', '404'))
+        absent = 'health_check: The source was not found. Give a rekordbox library folder or a collection XML export.\n'
+        for name in ('SIGTERM', 'SIGHUP', 'SIGINT'):
+            for path, status, line in ((source, 1, ''), (self.root / 'absent', 2, absent)):
+                with self.subTest(request=name, status=status):
+                    marks = Path(tempfile.mkdtemp(dir=self.root, prefix='marks-'))
+                    process = subprocess.Popen(
+                        [sys.executable, '-c', ENDING, marks, ROOT / 'health_check.py', path]
+                        + ['--report', self.report, '--data-dir', self.data],
+                        cwd=ROOT,
+                        env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                    try:
+                        deadline = time.monotonic() + 30
+                        while not (marks / 'ending').exists() and process.poll() is None:
+                            self.assertLess(time.monotonic(), deadline, 'the command did not return in 30 seconds')
+                            time.sleep(0.01)
+                        process.send_signal(getattr(signal, name))
+                        (marks / 'sent').touch()
+                        out, err = process.communicate(timeout=30)
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                            process.communicate()
+                    self.assertEqual((process.returncode, err), (status, line))
+                    self.assertEqual(self.report.exists(), status == 1)
+                    if status == 1:
+                        self.assertIn('Result: 1 check reports an issue.', out)
+                        self.assertEqual(self.saved()['exit_status'], 1)
+                        self.report.unlink()
 
     def test_stop_requests_are_answered_during_a_run_only_and_an_ignored_request_stays_ignored(self):
         source = write_xml(self.root / 'collection.xml', [xml_track('1')])

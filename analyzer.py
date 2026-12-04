@@ -299,6 +299,7 @@ def analyze_folder(source,output,progress,version_hint="",snapshot_root=None,rec
             if db["missing_core_columns"]:result["messages"].append({"level":"warning","text":"The schema differs from the recognized desktop format. Detailed library counters are unavailable."})
         except Exception as error:
             result["read_status"]="unsupported";result["read_error"]=type(error).__name__
+            if isinstance(error,ImportError) and error.name:result["read_error_module"]=error.name
             result["messages"].append({"level":"warning","text":"The private database copy could not be read with the available database reader: "+str(error)})
         if version_hint.startswith("6"):
             result["messages"].append({"level":"info","text":"Version 6 was supplied by the user. This tool has not yet been validated against a genuine v6 library sample."})

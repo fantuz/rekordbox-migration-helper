@@ -37,6 +37,32 @@ REPORT = 'Library Workbench health check'
 SCHEMA = 1
 XML, FOLDER = 'collection XML', 'library folder'
 DATABASES = ('master.db', 'datafile.edb', 'extdata.edb')
+# The modules of this checkout that a run imports, also through other modules. When one of them cannot be
+# imported, the checkout is incomplete and installing packages does not help. test_health_check keeps it complete.
+OWN_MODULES = frozenset(
+    '''
+    analyzer asset_formats cleanup_capture cloud_file_status database_journals duplicate_evidence engine hot_cue_banks
+    journey_templates journeys library_checks localization media metadata_concurrency metadata_export
+    metadata_overrides migration_readiness native_embedding native_export native_grid platform_paths playback_preview
+    report_files research_capture source_insights stems_formats storage_sizes stored_json temporary_files
+    track_playback track_tags workbench_store xml_analysis
+    '''.split()
+)
+READER = 'The private database copy could not be read with the available database reader'
+# The classes of the database reader's own errors, in sqlite3 and in SQLCipher.
+DATABASE_ERRORS = frozenset(
+    'DatabaseError DataError IntegrityError InternalError NotSupportedError OperationalError ProgrammingError'.split()
+)
+# SQLite's text for these result codes is a constant of the library (sqlite3_errstr): it never quotes a stored value.
+READER_MESSAGES = (
+    'file is not a database',
+    'database disk image is malformed',
+    'unable to open database file',
+    'disk I/O error',
+    'database or disk is full',
+    'database is locked',
+    'out of memory',
+)
 
 
 def tool_version():
@@ -85,14 +111,19 @@ def stop_requests():
     """Answer a stop request with ``Stopped`` instead of ending at once, so that the private copy is removed.
 
     Only the first request is answered: a repeated one would interrupt the removal that the first
-    began. After an answered request the process is ending, so the requests stay ignored until it
-    has ended. A request that the job was started to ignore (``nohup``) stays ignored. Requests
-    reach the main thread only, so nothing is changed when the command runs in another thread.
+    began. Once the report is being written (the yielded function was called), a request no longer
+    stops the run: its result stands. After an answered request, or a request that came too late,
+    the process is ending, so the requests stay ignored until it has ended. So do they after any
+    run when this module runs as the command, whose process ends with the run. A request that the
+    job was started to ignore (``nohup``) stays ignored. Requests reach the main thread only, so
+    nothing is changed when the command runs in another thread.
     """
-    answered = []
+    answered, late, settled = [], [], []
 
     def stop(number, frame):
-        if not answered:
+        if settled:
+            late.append(number)
+        elif not answered:
             answered.append(number)
             raise Stopped
 
@@ -104,11 +135,13 @@ def stop_requests():
             if number is not None and signal.getsignal(number) not in (signal.SIG_IGN, None):
                 previous[number] = signal.signal(number, stop)
     try:
-        yield
+        yield lambda: settled.append(True)
     finally:
+        # Python takes a moment to end after a large library; a request then must not change the status.
+        ending = answered or late or __name__ == '__main__'
         for number, handler in previous.items():
             # Ignored at the level of the system: the interpreter drops handlers of Python's own as it ends.
-            signal.signal(number, signal.SIG_IGN if answered else handler)
+            signal.signal(number, signal.SIG_IGN if ending else handler)
 
 
 def file_mode(path):
@@ -223,6 +256,18 @@ def regressions(checks, tracks, baseline):
     return worse
 
 
+def unimportable(name):
+    """Why a module could not be imported, with what to do: a module of this checkout, or a package."""
+    if name and (name.partition('.')[0] in OWN_MODULES or (ROOT / (name.partition('.')[0] + '.py')).is_file()):
+        return (
+            'the module ' + name + ' of this checkout could not be imported. '
+            'The checkout is incomplete: update it or download it again.'
+        )
+    return (
+        'the module ' + name if name else 'a module'
+    ) + ' could not be imported. Install the packages in requirements.txt for this Python.'
+
+
 def unreadable(capture):
     """Why a capture without a database result and without track metadata cannot be checked."""
     if capture.get('read_status') == 'inventory_only':
@@ -233,14 +278,18 @@ def unreadable(capture):
     # The analyzer states the database reader's refusal before any warning about the folder inventory.
     warnings = [row['text'] for row in capture.get('messages', []) if row.get('level') == 'warning']
     if capture.get('read_status') == 'unsupported':
-        # The reader's own words can quote a stored value, such as a title it could not decode.
+        # The reader's own words can quote a stored value, such as a title it could not decode or the name of a
+        # table. Only a module name, or a whole message that is one of SQLite's constant texts, is repeated.
+        error = capture.get('read_error', 'error')
         if any('Could not decode to UTF-8' in text for text in warnings):
             return 'The private database copy could not be read: a stored text value is not valid UTF-8.'
-        return (
-            'The private database copy could not be read with the available database reader ('
-            + capture.get('read_error', 'error')
-            + ').'
-        )
+        if error in ('ImportError', 'ModuleNotFoundError') and capture.get('read_error_module'):
+            return 'The private database copy could not be read: ' + unimportable(capture['read_error_module'])
+        if error in DATABASE_ERRORS:
+            for message in READER_MESSAGES:
+                if READER + ': ' + message in warnings:
+                    return READER + ': ' + message + '.'
+        return READER + ' (' + error + ').'
     return warnings[0] if warnings else 'The source could not be read as a rekordbox library.'
 
 
@@ -310,10 +359,9 @@ def examine(source, data, include_paths):
         try:
             workspace.cleanup()
         except OSError:
-            print(
-                'health_check: The private working copy could not be removed from the data folder. '
-                'The next run, or the next start of the application, removes it.',
-                file=sys.stderr,
+            complain(
+                'The private working copy could not be removed from the data folder. '
+                'The next run, or the next start of the application, removes it.'
             )
     checks = [
         {'id': row['section'], 'title': row['title'], 'status': row['status'], 'count': row['count']}
@@ -355,7 +403,8 @@ def summary(report):
     return '\n'.join(lines)
 
 
-def run(options):
+def run(options, settled=lambda: None):
+    """Check the source and write the report. ``settled`` is called when the report is about to be written."""
     # Every path is looked at before anything is created. A folder that the account may not
     # enter refuses these looks, and that is a reason to give, not an error of the command.
     with explained('The source could not be read'):
@@ -401,22 +450,34 @@ def run(options):
     if options.include_paths:
         report['source']['path'] = str(source)
         report['findings'] = details
+    text = summary(report)
+    # From here on the result is that of the report: a stop request no longer ends the run with status 2,
+    # which would say that no report was written.
+    settled()
     with explained('The report could not be written'):
         save_json(report_path, report)
     try:
-        print(summary(report), flush=True)
+        print(text, flush=True)
     except OSError as error:
         # The report is written, so its status stands: a full disk or a closed pipe takes the output only.
         discard(sys.stdout)
-        try:
-            print(
-                'health_check: The summary could not be printed: ' + reason(error) + '. The report was written.',
-                file=sys.stderr,
-                flush=True,
-            )
-        except OSError:
-            discard(sys.stderr)
+        complain('The summary could not be printed: ' + reason(error) + '. The report was written.')
     return status
+
+
+def complain(text):
+    """Write one line on standard error, if it can be written: a full disk there must not change the exit status."""
+    to_standard_error(lambda: print('health_check: ' + text, file=sys.stderr))
+
+
+def to_standard_error(write):
+    """Call ``write``, which writes to standard error, and flush it. What cannot be written goes to the null device."""
+    try:
+        write()
+        if sys.stderr is not None:
+            sys.stderr.flush()
+    except OSError:
+        discard(sys.stderr)
 
 
 def discard(stream):
@@ -461,31 +522,35 @@ def arguments():
 
 
 def main(argv=None):
-    options = arguments().parse_args(argv)
+    # Every line of a run that ends with status 2 goes through complain() or to_standard_error(): standard
+    # error on a full disk would otherwise end the process with status 1 or 120.
+    try:
+        options = arguments().parse_args(argv)
+    except SystemExit:
+        to_standard_error(lambda: None)  # The usage that argparse could not write.
+        raise
     if isinstance(UNAVAILABLE, ImportError):
-        print(
-            'health_check: The command could not start: '
-            + ('the module ' + UNAVAILABLE.name if UNAVAILABLE.name else 'a module')
-            + ' could not be imported. Install the packages in requirements.txt for this Python.',
-            file=sys.stderr,
-        )
+        complain('The command could not start: ' + unimportable(UNAVAILABLE.name))
         return 2
     if UNAVAILABLE is not None:
-        traceback.print_exception(UNAVAILABLE)
+        to_standard_error(lambda: traceback.print_exception(UNAVAILABLE))
         return 2
     try:
-        with stop_requests():
-            return run(options)
+        with stop_requests() as settled:
+            return run(options, settled)
     except ValueError as error:
-        print('health_check: ' + str(error), file=sys.stderr)
+        complain(str(error))
     except OSError as error:
         # The system refused a file operation outside the explained steps: a reason, not a defect.
-        print('health_check: The check could not run: ' + reason(error), file=sys.stderr)
+        complain('The check could not run: ' + reason(error))
     except KeyboardInterrupt:
-        print('health_check: The check was stopped before it finished.', file=sys.stderr)
+        complain('The check was stopped before it finished.')
+    except ImportError as error:
+        # A module that only the run imports, such as the reader of a collection XML.
+        complain('The check could not run: ' + unimportable(error.name))
     except Exception:
         # Python ends with status 1 after a traceback, which here means that a check found something.
-        traceback.print_exc()
+        to_standard_error(traceback.print_exc)
     return 2
 
 
