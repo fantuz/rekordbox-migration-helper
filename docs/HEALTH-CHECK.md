@@ -1,0 +1,193 @@
+# Scheduled library health check
+
+`health_check.py` runs the quick integrity checklist on a rekordbox library from a scheduled job. It opens no browser and starts no web server. It reads the source, writes one JSON report, prints a short summary and ends with an exit status that a scheduler can act on.
+
+```text
+python health_check.py SOURCE --report FILE [--baseline FILE] [--data-dir DIR] [--include-paths]
+```
+
+`SOURCE` is a rekordbox library folder (the folder that holds `master.db`), that `master.db` file, or a collection XML export. The [discovery guide](DISCOVERY-ASSETS-HISTORY.md) lists the usual folders.
+
+## What a run does
+
+1. It captures the source with the same read-only reader as **Source analyzer**. For a library folder it copies `master.db` and its journal files into a private working folder and opens only that copy. A collection XML is read in place.
+2. It runs the **Quick** scope of the [integrity checker](JOURNEYS.md#integrity-checker) on the capture.
+3. It removes the private working folder, writes the report and prints the summary.
+
+Nothing is written into the source. The command refuses a report location or a data folder inside the library folder, and a report that would replace the collection XML. No capture or snapshot is saved for the application: the run does not appear in Source analyzer or Library lab.
+
+Close rekordbox and pause library sync before a scheduled run. If the database changes while it is copied, or the database file is online-only, the run ends with status 2 and says so.
+
+## Run it from a source checkout
+
+The command is a script in the source tree and needs Python 3.13 or newer with the packages in `requirements.txt`. The packaged applications for Windows, macOS and Linux start the desktop application only and have no launcher for this command.
+
+Linux and macOS:
+
+```bash
+cd /path/to/rekordbox-migration-helper
+python3 -m venv .venv        # not needed when ./start.sh has already created it
+./.venv/bin/python -m pip install -r requirements.txt
+./.venv/bin/python health_check.py "$HOME/Library/Pioneer/rekordbox" --report "$HOME/library-health/health.json"
+```
+
+`$HOME/Library/Pioneer/rekordbox` is the usual folder on macOS. On Linux, give the folder of a copied or mounted library, or a collection XML.
+
+Windows:
+
+```bat
+cd C:\Tools\rekordbox-migration-helper
+py -3.13 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python health_check.py "%APPDATA%\Pioneer\rekordbox" --report "%USERPROFILE%\library-health\health.json"
+```
+
+A scheduler starts jobs in its own working directory, so give every path in full.
+
+## Options
+
+| Option | Meaning |
+| --- | --- |
+| `--report FILE` | Required. Where the JSON report is written. Missing parent folders are created. The file appears only when it is complete. |
+| `--baseline FILE` | An earlier report of the same kind of source. A count above the count in that report gives exit status 1. See **Compare with a baseline** below. |
+| `--data-dir DIR` | The folder in which the private working copy is made. The default is the application's data folder: `LIBRARY_WORKBENCH_DATA_DIR` when it is set, otherwise `%LOCALAPPDATA%\LibraryWorkbench` on Windows, `~/Library/Application Support/LibraryWorkbench` on macOS and `.data` in the checkout on Linux. |
+| `--include-paths` | Adds the source path and the titles, artists and recorded paths behind the counts to the report. |
+
+### What stays in the data folder
+
+The working copy is a marked folder under `DIR/.temporary`, created for your account only on Linux and macOS. It is removed before the command ends, also when the check fails. `DIR` is created when it is missing. After a run, `DIR` holds an empty `.temporary` folder from this command and nothing else from it.
+
+A run that is killed cannot remove its working folder. The next run, or the next start of the application with the same data folder, removes it, as described in [temporary copies and shutdown](TEMPORARY-FILES.md). The command can run while the application is open: each uses its own working folder.
+
+## Exit status
+
+| Status | Meaning |
+| --- | --- |
+| 0 | No check reports an issue. With `--baseline`, no count is above its baseline count. |
+| 1 | At least one check has the status `issue`, or at least one count is above its baseline count. |
+| 2 | The check could not run: the source is missing, unreadable or of an unsupported kind, the baseline cannot be used, or the report cannot be written. One line on standard error gives the reason. No report is written, and an earlier report at that location is left as it was. An internal error prints a traceback and also ends with status 2, so status 1 always means a finding. |
+
+An issue gives status 1 on every run until it is resolved, also when the baseline already recorded it. A `review` status alone does not change the exit status.
+
+## The report
+
+By default the report holds statuses and counts only. It contains no title, artist, playlist name, file path or source location.
+
+```json
+{
+  "report": "Library Workbench health check",
+  "schema": 1,
+  "tool_version": "1.3.19",
+  "created": "2026-12-04T05:15:53+00:00",
+  "depth": "quick",
+  "source": {"kind": "library folder", "tracks": 6},
+  "checks": [
+    {"id": "database", "title": "Database integrity", "status": "clear", "count": null},
+    {"id": "schema", "title": "Required database fields", "status": "clear", "count": 0},
+    {"id": "relationships", "title": "Broken record references", "status": "issue", "count": 1},
+    {"id": "duplicate_paths", "title": "Repeated recorded paths", "status": "review", "count": 1},
+    {"id": "metadata", "title": "Metadata consistency", "status": "review", "count": 3},
+    {"id": "audio", "title": "Audio availability", "status": "not_checked", "count": null},
+    {"id": "assets", "title": "Analysis assets", "status": "not_checked", "count": null},
+    {"id": "cloud", "title": "Cloud copy or move setting", "status": "unknown", "count": null}
+  ],
+  "issues": 1,
+  "baseline": null,
+  "exit_status": 1
+}
+```
+
+| Field | Content |
+| --- | --- |
+| `tool_version` | The Library Workbench version, from the `VERSION` file. |
+| `created` | When the report was made, in UTC. |
+| `source.kind` | `library folder` or `collection XML`. |
+| `source.tracks` | The number of tracks read, or `null` when the database could not supply track records. |
+| `checks` | Each check of the quick scope with its status and count. `count` is `null` when the check has no count or was not made. |
+| `issues` | The number of checks with the status `issue`. |
+| `baseline` | `null`, or the time and version of the baseline report and the list of counts that rose. |
+| `exit_status` | The exit status of the run: 0 or 1. |
+
+The statuses are those of the integrity checker: `clear` (no finding in the captured scope), `issue`, `review` (a candidate or quality gap to look at), `unknown` (the evidence is insufficient) and `not_checked`.
+
+The printed summary repeats the check titles, statuses and counts, and the result. It never shows library content or a path.
+
+### With `--include-paths`
+
+The report then also holds `source.path` and a `findings` list:
+
+- one entry for each metadata consistency finding (`"check": "metadata"`), with its `section` (`missing`, `implausible` or `variant`), the fields or values concerned and, where the finding concerns one track, its `track_id`, `title`, `artist` and recorded `path`;
+- for a library folder, one entry for each group of tracks recorded with the same path (`"check": "duplicate_paths"`), with the `track_id`, `title`, `artist` and `path` of each track.
+
+A path is given as the library records it; a collection XML records a file URL. The capture holds only a count for broken record references, so they are not listed. When a database fails its integrity or required-fields check, no track records are read and `findings` is empty.
+
+Such a report contains private library data. Keep it where only you can read it.
+
+## Compare with a baseline
+
+Create the baseline with a first run without `--baseline`, then pass that file on later runs:
+
+```bash
+./.venv/bin/python health_check.py /mnt/library/rekordbox --report /home/dj/library-health/baseline.json
+./.venv/bin/python health_check.py /mnt/library/rekordbox --report /home/dj/library-health/health.json --baseline /home/dj/library-health/baseline.json
+```
+
+These counts are compared. A count is worse when it is higher than in the baseline.
+
+| Check | What the count is |
+| --- | --- |
+| `schema` | Required track fields that the database lacks. Library folder only. |
+| `relationships` | Library folder: rows that refer to a track that is absent or deleted. Collection XML: playlist entries that match no single track. |
+| `duplicate_paths` | Groups of tracks recorded with the same path, ignoring letter case and the direction of slashes. Library folder only. |
+| `metadata` | Tracks without a title, artist, album, genre, year or BPM, plus year, BPM, rating and duration values outside the review thresholds, plus groups of artist, genre or album names that differ only in case, spacing or Unicode form. |
+
+A count that is `null` in either report is not compared. Database integrity has no count: a failed integrity check is an issue and gives status 1 by itself. The number of tracks is recorded and not compared.
+
+The baseline must be a report of this command for the same kind of source. A missing or unreadable baseline, a file of another kind, or a baseline for a collection XML when the source is a library folder (or the reverse) ends the run with status 2 before the source is read.
+
+`--baseline` and `--report` may name the same file: the baseline is read first. Each run then compares with the run before it, so a count that rose once is accepted on the next run. Keep a separate baseline file and replace it deliberately to keep a fixed reference. After an upgrade of Library Workbench, create a new baseline, because a later version can count differently.
+
+## Schedule it
+
+### cron
+
+```cron
+# Every day at 07:30. The summary is mailed only when the status is not 0.
+30 7 * * * /home/dj/rekordbox-migration-helper/.venv/bin/python /home/dj/rekordbox-migration-helper/health_check.py /mnt/library/rekordbox --report /home/dj/library-health/health.json --baseline /home/dj/library-health/baseline.json > /home/dj/library-health/last-run.txt 2>&1 || cat /home/dj/library-health/last-run.txt
+```
+
+cron mails whatever a job prints, when mail is set up for the account. The line above keeps the output of every run in `last-run.txt` and prints it only after status 1 or 2.
+
+### Windows Task Scheduler
+
+Save a small command file, for example `C:\Tools\library-health\health-check.cmd`:
+
+```bat
+@echo off
+"C:\Tools\rekordbox-migration-helper\.venv\Scripts\python.exe" "C:\Tools\rekordbox-migration-helper\health_check.py" ^
+  "%APPDATA%\Pioneer\rekordbox" ^
+  --report "C:\Tools\library-health\health.json" ^
+  --baseline "C:\Tools\library-health\baseline.json" ^
+  >> "C:\Tools\library-health\health.log" 2>&1
+exit /b %ERRORLEVEL%
+```
+
+Register it once, as the Windows account that owns the library:
+
+```bat
+schtasks /Create /TN "Library Workbench health check" /SC DAILY /ST 07:30 /TR "C:\Tools\library-health\health-check.cmd"
+```
+
+Task Scheduler shows the exit status in **Last Run Result**: `0x0`, `0x1` or `0x2`. `health.log` collects the summaries.
+
+## What it does not check
+
+- **Audio files.** No audio file is looked for or opened. Audio availability is always `not_checked`. Use **File health** or **Media inventory** in the application.
+- **Analysis files.** Waveform and beat grid files are not inventoried. Analysis assets are always `not_checked`. The **Deep** scope of the integrity checker in the application covers the folders you select there.
+- **The live database.** The integrity result describes the private copy made at that moment, not the database rekordbox has open.
+- **A collection XML beyond its own content.** XML cannot establish database integrity, required fields or repeated recorded paths. These three checks are `not_checked` for an XML source.
+- **The cloud Copy or Move setting.** It is always `unknown`: paths and database rows cannot prove it.
+- **Duplicate audio, cues, beat grids, ratings or exports.** The command does not compare audio or two snapshots and does not verify a backup or an export.
+- **Legacy and device libraries.** A v5 `.edb` database and a USB or device export are not decoded. The run ends with status 2. Export the collection as XML in rekordbox and check that file.
+
+There is no overall health score, and the command repairs nothing.

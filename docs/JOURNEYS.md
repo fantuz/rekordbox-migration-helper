@@ -41,6 +41,8 @@ Results distinguish:
 | Not checked | This check was not performed or its required saved report is absent. |
 | No finding in scope | The available check found no issue in its stated captured/selected scope. |
 
+The Quick scope can also run from a scheduled job, without the browser or the local web server. See the [scheduled health check](HEALTH-CHECK.md).
+
 There is no overall health score. XML cannot establish native database integrity. A path absent from selected roots can exist elsewhere; unreferenced analysis assets may belong to another library. Cloud-only placeholders are not locally playable audio. Asset filename hints do not prove STEMS readiness. No journey deletes source files or writes a live rekordbox library.
 
 ## Validation boundaries
