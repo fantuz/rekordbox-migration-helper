@@ -565,10 +565,12 @@ function pressReviewButton(button) {
 // Heard at the window, before the page's own key handlers: a play button and the File view button keep every key
 // from spreading, and focus rests on them after a click.
 window.addEventListener("keydown",event=>{
-  if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.getModifierState?.("AltGraph")) return;
-  // A layout without Latin letters, such as Greek, Russian or Arabic, uses the same physical keys.
+  // Key code 229 marks a key that an input method takes, also where the browser does not set isComposing.
+  if (event.isComposing || event.keyCode===229 || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.getModifierState?.("AltGraph")) return;
+  // A layout without Latin letters, such as Greek, Russian, Arabic or Thai, uses the same physical keys. Such a key
+  // can type a letter or a combining mark: on a Thai keyboard J and U type tone and vowel marks.
   const key=/^[a-z]$/i.test(event.key)?event.key.toLowerCase():
-    /^(?!\p{Script=Latin})\p{L}$/u.test(event.key) && /^Key[A-Z]$/.test(event.code)?event.code.slice(3).toLowerCase():"";
+    /^(?!\p{Script=Latin})[\p{L}\p{M}]$/u.test(event.key) && /^Key[A-Z]$/.test(event.code)?event.code.slice(3).toLowerCase():"";
   const move=Object.hasOwn(reviewKeyMoves,key);
   if (!(move || Object.hasOwn(reviewKeyButtons,key)) || !reviewKeysReady()) return;
   // Text fields and selects use letters themselves. A checkbox, a slider, a button or a row does not.
