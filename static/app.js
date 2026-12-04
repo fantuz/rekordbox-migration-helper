@@ -210,6 +210,7 @@ async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=nul
 }
 function renderSession() {
   $('#report-download').href='/api/report?'+new URLSearchParams({workspace:session?.id||''});
+  forgetXmlOnlyMerges();
   if (!session) return;
   const c=session.counts;
   $("#dataset-name").textContent=session.name || session.metadata.name;
@@ -231,6 +232,9 @@ async function refresh() {
   const state=await api("/api/status"); token=state.token;session=state.session;
   $(".version").textContent=I18n.t('Version')+' · '+(state.version || 'development');
   renderSession();
+  // A saved workspace can be resumed while Prepare export is open. Its notice is read before the other views.
+  const xmlOnlyMerges=$("#view-exports").hidden?null:loadXmlOnlyMerges();
+  xmlOnlyMerges?.catch(()=>{});
   $("#stop-desktop").hidden=!state.desktop;$("#progress-stop").hidden=!state.desktop;
   $("#load-example").hidden=!state.example_available;
   if ($("#empty-example")) $("#empty-example").hidden=!state.example_available;
@@ -244,8 +248,7 @@ async function refresh() {
     loadWorkspace(),
     loadAnalyzer().then(loadStorageInfo),
     loadQuickExports(),
-    // A saved workspace can be resumed while Prepare export is open.
-    $("#view-exports").hidden?null:loadXmlOnlyMerges()
+    xmlOnlyMerges
   ]);
   if (typeof loadLab === 'function') await loadLab();
   if (window.Journeys) await Journeys.load();
@@ -801,7 +804,13 @@ async function generateExport(format) {
 }
 // Staged merges that a native backup export refuses. The server counts them from the same merge results as that refusal.
 // A library without native export has nothing to refuse, so nothing is asked or shown for it.
-let xmlOnlyMergeRead=0;
+let xmlOnlyMergeRead=0,xmlOnlyMergeWorkspace;
+// The notice and its button belong to one workspace. When another is loaded, the notice is hidden at once and a
+// count still on its way is dropped, so the button never unstages merges whose titles are not on screen.
+function forgetXmlOnlyMerges() {
+  if (xmlOnlyMergeWorkspace===session?.id) return;
+  xmlOnlyMergeWorkspace=session?.id;xmlOnlyMergeRead++;$("#xml-only-merges").hidden=true;
+}
 async function loadXmlOnlyMerges() {
   const box=$("#xml-only-merges"),turn=++xmlOnlyMergeRead,workspaceId=session?.id;
   let found={count:0};
