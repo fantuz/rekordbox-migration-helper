@@ -20,6 +20,8 @@ Ordinary feature requests and non-sensitive bugs can use public issues. If you a
 ## Scope and trust boundaries
 
 - The local server binds to loopback and uses an action token for state-changing requests. Do not expose it through a reverse proxy or public network.
+- Every response forbids display inside a frame on another page (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), forbids content-type sniffing and sends no referrer.
+- On Linux and macOS the workspace folder is readable by your account only. A folder that already existed with wider permissions is narrowed at start-up; the files inside are not changed.
 - Imported databases and XML/ZIP files are untrusted inputs. The source analyzer queries a private snapshot. Transformations write new copies, never the running rekordbox library.
 - Offline HTML contains the selected metadata and, only when explicitly requested, recorded paths. It includes no credentials or native database. Check what you share; an HTML explorer is not encrypted.
 - The explorer uses embedded/local assets and blocks network connections. Exported tag values are serialized as data and rendered as text.

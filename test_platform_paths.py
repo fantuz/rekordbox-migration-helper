@@ -1,13 +1,38 @@
 from pathlib import Path
 import json
+import re
 import tempfile
 import unittest
+from unittest.mock import patch
 from xml.etree.ElementTree import Element,SubElement,tostring
 
-from platform_paths import default_data_directory,discover_sources,configure_packaged_certificates
+import os
+import stat
+
+from platform_paths import default_data_directory,discover_sources,configure_packaged_certificates,keep_private
 
 
 class PlatformPathTests(unittest.TestCase):
+    @unittest.skipUnless(os.name=='posix','POSIX permission bits')
+    def test_an_existing_data_folder_becomes_private_and_its_contents_are_left_alone(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder=Path(temporary)/'workspace';folder.mkdir();os.chmod(folder,0o755)
+            inside=folder/'workbench-sidecar.sqlite3';inside.write_bytes(b'x');os.chmod(inside,0o644)
+            mode=lambda path:stat.S_IMODE(path.stat().st_mode)
+            self.assertEqual(keep_private(folder),'tightened');self.assertEqual(mode(folder),0o700)
+            self.assertEqual(keep_private(folder),'private');self.assertEqual(mode(inside),0o644)
+            # An owner who removed their own write access keeps that choice.
+            os.chmod(folder,0o550);self.assertEqual(keep_private(folder),'tightened');self.assertEqual(mode(folder),0o500)
+            os.chmod(folder,0o700)
+            self.assertEqual(keep_private(folder/'missing'),'open')
+        # Windows keeps its own access rules; nothing is attempted there.
+        with patch('platform_paths.os.name','nt'):self.assertEqual(keep_private(folder),'unchanged')
+
+    def test_runtime_requirements_are_pinned_exactly(self):
+        lines=[line.strip() for line in (Path(__file__).parent/'requirements.txt').read_text(encoding='utf-8').splitlines()]
+        loose=[line for line in lines if line and not line.startswith('#') and not re.fullmatch(r'[A-Za-z0-9_.-]+==[0-9][A-Za-z0-9.]*',line)]
+        self.assertEqual(loose,[])
+
     def test_platform_workspaces_are_separate_from_packaged_apps(self):
         home=Path('/users/example')
         self.assertEqual(default_data_directory(Path('/app'),'darwin',{},home),home/'Library/Application Support/LibraryWorkbench')

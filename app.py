@@ -11,6 +11,7 @@ from uuid import uuid4
 from time import monotonic
 import argparse
 import json
+import mimetypes
 import os
 import secrets
 import sqlite3
@@ -23,7 +24,7 @@ from native_export import export_native
 from media import scan as scan_media, verify_pair
 from file_workflow import select_inputs, fingerprint_inputs, check_inputs, prepare_export, list_exports,pair_signature
 from analyzer import analyze_folder, COMPATIBILITY, source_stamps
-from platform_paths import default_data_directory, discover_cloud_roots, database_names
+from platform_paths import default_data_directory, discover_cloud_roots, database_names, keep_private
 from discovery import suggestions as discover_locations,scan_roots as discover_scan
 from storage_audit import scan_storage, verify_group
 from metadata_export import capture_catalog, export_metadata, list_metadata_exports
@@ -40,11 +41,16 @@ ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT.parent
 DATA = Path(os.environ.get("LIBRARY_WORKBENCH_DATA_DIR",str(default_data_directory(ROOT)))).expanduser().resolve()
 DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+if keep_private(DATA)=='open':
+    print('Other users of this computer can read the data folder, and its permissions could not be changed:',DATA,file=sys.stderr)
 from temporary_files import TemporaryWorkspace
 from shutdown_cleanup import ShutdownController
 TEMPORARY=TemporaryWorkspace(DATA)
 INPUTS=DATA/"inputs"
 INPUTS.mkdir(exist_ok=True)
+# Windows takes these types from its registry, which other software can change. Responses
+# forbid type sniffing, so a wrong type would stop the interface from loading.
+for kind,suffix in (('text/javascript','.js'),('text/css','.css'),('application/json','.json')):mimetypes.add_type(kind,suffix)
 app = Flask(__name__, static_folder="static")
 app.config.update(MAX_CONTENT_LENGTH=48*1024**3, TRUSTED_HOSTS=["127.0.0.1","localhost"])
 localization.register(app,ROOT/'static')
@@ -243,6 +249,16 @@ def protect():
         return jsonify(error='The app is stopping and cleaning its temporary copies'),503
     if request.method in ("POST","PUT","PATCH","DELETE") and request.headers.get("X-Workbench-Token")!=TOKEN:
         return jsonify(error="Reload the local page to authorize this action"),403
+
+
+@app.after_request
+def response_protection(response):
+    # Another site must not show this app in a frame and steer clicks onto its buttons.
+    response.headers.setdefault('Content-Security-Policy',"frame-ancestors 'none'")
+    response.headers.setdefault('X-Frame-Options','DENY')
+    response.headers.setdefault('X-Content-Type-Options','nosniff')
+    response.headers.setdefault('Referrer-Policy','no-referrer')
+    return response
 
 
 from workspace_safety import register as register_workspace_safety
