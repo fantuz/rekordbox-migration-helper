@@ -49,11 +49,13 @@ def _explicit_roots(roots):
 
 @lru_cache(maxsize=4096)
 def _shared_path(kind, *segments):
-    """One path object per recorded root.
+    """One path object per recorded root, for each spelling of it.
 
     Grouping reads the parts of each track's root and adds it to a set. A pure
     path derives its parts and its hash from its text once per object, so the
-    tracks under one root share that work instead of repeating it.
+    tracks under one root share that work instead of repeating it. Segments
+    are text, never paths: two spellings of one Windows root are equal as
+    paths, and each must keep the spelling its own records show.
     """
     return kind(*segments)
 
@@ -84,11 +86,13 @@ def _review_path(value, explicit):
             return ReviewPath(prefix, prefix, tail) if tail else None
 
     root = _inferred_root(path)
-    tail = parts[len(root.parts):]
+    root_parts = root.parts
+    tail = parts[len(root_parts):]
     if not tail:
         return None
     if len(tail) > 2 and tail[0].casefold() == 'music':
-        return ReviewPath(root, _shared_path(type(root), root, tail[0]), tail[1:])
+        # Keyed by text: a Windows root compares without case, and a label keeps its own spelling.
+        return ReviewPath(root, _shared_path(type(root), *root_parts, tail[0]), tail[1:])
     return ReviewPath(root, root, tail)
 
 

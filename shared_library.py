@@ -4,9 +4,16 @@ Decoding a saved library costs time in proportion to its size, and most views
 only read it. Requests may share one decoded copy only if nothing can change
 it, so every dict and list of a shared library refuses changes. Code that
 needs to change a library resolves a private copy instead.
+
+The refusal covers the methods and operators of a container, which is how
+application code changes one. It is a guard against mistakes, not a seal: a
+base-class method called on the container (``dict.update(d, ...)``,
+``list.sort(v)``), a second call of ``__init__`` and C functions that write
+into a list (``heapq.heappush``) still change it.
 """
 
 from collections import OrderedDict
+from contextlib import contextmanager
 from copy import deepcopy
 import gc
 import json
@@ -21,7 +28,10 @@ def _refuse(self, *args, **kwargs):
 
 
 class FrozenDict(dict):
-    """A dict that refuses changes. ``dict(d)``, ``{**d}``, ``d.copy()`` and ``deepcopy(d)`` give ordinary dicts."""
+    """A dict whose methods and operators refuse changes.
+
+    ``dict(d)``, ``{**d}``, ``d.copy()``, ``deepcopy(d)`` and a pickled copy are ordinary dicts.
+    """
 
     __slots__ = ()
     __setitem__ = __delitem__ = __ior__ = _refuse
@@ -33,9 +43,15 @@ class FrozenDict(dict):
     def __deepcopy__(self, memo):
         return {deepcopy(key, memo): deepcopy(item, memo) for key, item in self.items()}
 
+    def __reduce__(self):
+        return dict, (dict(self),)
+
 
 class FrozenList(list):
-    """A list that refuses changes. ``list(v)``, slices, ``sorted(v)`` and ``deepcopy(v)`` give ordinary lists."""
+    """A list whose methods and operators refuse changes.
+
+    ``list(v)``, slices, ``sorted(v)``, ``deepcopy(v)`` and a pickled copy are ordinary lists.
+    """
 
     __slots__ = ()
     __setitem__ = __delitem__ = __iadd__ = __imul__ = _refuse
@@ -46,6 +62,9 @@ class FrozenList(list):
 
     def __deepcopy__(self, memo):
         return [deepcopy(item, memo) for item in self]
+
+    def __reduce__(self):
+        return list, (list(self),)
 
 
 def _array(items):
@@ -62,23 +81,49 @@ def _object(value):
     return FrozenDict(value)
 
 
+_collector = Lock()
+_pauses = 0
+_resume = False
+
+
+@contextmanager
+def collector_paused():
+    """Pause the cycle collector while a large structure is built from a library.
+
+    A decode or the first view of a library allocates hundreds of thousands of
+    containers that stay alive until the work ends and form no cycle. The
+    collector would walk them, and every library already kept, again and
+    again as they accumulate. Pauses may overlap between threads and nest: the
+    first one switches the collector off and the last one to end restores the
+    state the first one found. Use it around bounded work only, because cyclic
+    garbage of every thread waits until the last pause ends.
+    """
+    global _pauses, _resume
+    with _collector:
+        if not _pauses:
+            _resume = gc.isenabled()
+            gc.disable()
+        _pauses += 1
+    try:
+        yield
+    finally:
+        with _collector:
+            _pauses -= 1
+            if not _pauses and _resume:
+                gc.enable()
+
+
 def loads(text):
     """Decode JSON text straight into frozen containers.
 
     The decoder hands over each object once, as it completes it, so no second
-    pass over the document is needed. Everything a decode allocates stays
-    alive and none of it forms a cycle, so the cycle collector is paused: it
-    would otherwise walk the growing document again and again. Freezing then
-    adds about 0.2 s to the decode of a 100,000-track library.
+    pass over the document is needed. The cycle collector is paused for the
+    decode. Freezing then adds about 0.2 s to the decode of a 100,000-track
+    library.
     """
-    collecting = gc.isenabled()
-    gc.disable()
-    try:
+    with collector_paused():
         value = json.loads(text, object_hook=_object)
         return _array(value) if type(value) is list else value
-    finally:
-        if collecting:
-            gc.enable()
 
 
 _caches = WeakSet()
@@ -97,22 +142,27 @@ class Recent:
     def _kept(self, key, mark):
         with self._lock:
             entry = self._entries.get(key)
-            if entry is None:
-                return None
-            if entry[0] != mark:
-                # Its evidence changed: free it before the replacement is loaded.
-                del self._entries[key]
+            if entry is None or entry[0] != mark:
                 return None
             self._entries.move_to_end(key)
             return entry
+
+    def _make_room(self, key):
+        """Free what the value about to be loaded replaces, so that both are never alive at once."""
+        with self._lock:
+            if self._entries.pop(key, None) is None:
+                while len(self._entries) >= self.limit:
+                    self._entries.popitem(last=False)
 
     def fetch(self, key, mark, load, current=None):
         """Return the value kept for ``key`` under ``mark``, loading it first when it is absent.
 
         One load runs at a time, so overlapping requests for a missing value
-        wait for the first and reuse its result. ``current`` reads the mark
-        again after the load; a value read while its evidence changed is
-        returned to its caller and not kept.
+        wait for the first and reuse its result. ``current`` reads the mark of
+        the evidence as it is now. A caller whose mark is already outdated, or
+        whose evidence changes during the load, gets its value and leaves the
+        kept ones as they are. Otherwise the value it replaces, or the least
+        recently used one when there is no room, is freed before the load.
         """
         entry = self._kept(key, mark)
         if entry is not None:
@@ -121,8 +171,11 @@ class Recent:
             entry = self._kept(key, mark)
             if entry is not None:
                 return entry[1]
+            keep = current is None or current() == mark
+            if keep:
+                self._make_room(key)
             value = load()
-            if current is None or current() == mark:
+            if keep and (current is None or current() == mark):
                 with self._lock:
                     self._entries[key] = (mark, value)
                     self._entries.move_to_end(key)

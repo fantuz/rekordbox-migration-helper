@@ -3,7 +3,8 @@
 from copy import copy, deepcopy
 import gc
 import json
-from threading import Barrier, Thread
+import pickle
+from threading import Barrier, Event, Thread, current_thread
 from time import sleep
 import unittest
 from unittest.mock import patch
@@ -128,6 +129,102 @@ class FrozenContainerTests(unittest.TestCase):
             self.assertFalse(gc.isenabled())
         self.assertEqual(seen, [False, False, False, False])
 
+    def test_two_overlapping_decodes_leave_the_collector_as_it_was(self):
+        # Reader Y reads the collector's state while reader X decodes, and X finishes before Y pauses it.
+        x_inside, y_arrived, x_done = Event(), Event(), Event()
+
+        class Collector:
+            """The collector as the module sees it, holding Y between its question and its pause."""
+
+            def isenabled(self):
+                answer = gc.isenabled()
+                if current_thread().name == 'Y':
+                    y_arrived.set()
+                    x_done.wait(5)
+                return answer
+
+            disable = staticmethod(gc.disable)
+            enable = staticmethod(gc.enable)
+
+        def held(value):
+            if current_thread().name == 'X':
+                x_inside.set()
+                y_arrived.wait(5)
+            else:
+                y_arrived.set()
+            return FrozenDict(value)
+
+        def x():
+            shared_library.loads('{"a": 1}')
+            x_done.set()
+
+        def y():
+            x_inside.wait(5)
+            shared_library.loads('{"b": 1}')
+
+        self.addCleanup(gc.enable)
+        self.assertTrue(gc.isenabled())
+        with patch.object(shared_library, 'gc', Collector()), patch.object(shared_library, '_object', held):
+            threads = [Thread(target=x, name='X'), Thread(target=y, name='Y')]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+        self.assertTrue(gc.isenabled())
+
+    def test_overlapping_pauses_restore_the_collector_when_the_last_one_ends(self):
+        first_inside, second_inside, first_left, finish = Event(), Event(), Event(), Event()
+        seen = {}
+
+        def first():
+            with shared_library.collector_paused():
+                first_inside.set()
+                second_inside.wait(5)
+            seen['after the first left'] = gc.isenabled()
+            first_left.set()
+
+        def second():
+            first_inside.wait(5)
+            with shared_library.collector_paused():
+                second_inside.set()
+                first_left.wait(5)
+                seen['while the second stays'] = gc.isenabled()
+                finish.wait(5)
+
+        self.addCleanup(gc.enable)
+        threads = [Thread(target=first), Thread(target=second)]
+        for thread in threads:
+            thread.start()
+        first_left.wait(5)
+        finish.set()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual(seen, {'after the first left': False, 'while the second stays': False})
+        self.assertTrue(gc.isenabled())
+
+    def test_a_pause_ends_when_its_work_fails_and_keeps_a_collector_that_was_off(self):
+        self.addCleanup(gc.enable)
+        with self.assertRaises(ValueError):
+            with shared_library.collector_paused():
+                self.assertFalse(gc.isenabled())
+                with shared_library.collector_paused():
+                    self.assertFalse(gc.isenabled())
+                self.assertFalse(gc.isenabled())
+                raise ValueError('Choose a reference filter or grouping')
+        self.assertTrue(gc.isenabled())
+        gc.disable()
+        with shared_library.collector_paused():
+            self.assertFalse(gc.isenabled())
+        self.assertFalse(gc.isenabled())
+
+    def test_a_pickled_frozen_container_is_restored_as_a_private_one(self):
+        shared = frozen()
+        private = pickle.loads(pickle.dumps(shared))
+        self.assertEqual(private, document())
+        self.assertTrue(all(type(part) in (dict, list) for part in containers(private)))
+        private['tracks'][0]['playlists'].append('Private')
+        self.assertEqual(shared, document())
+
     def test_reading_encoding_and_ordinary_copies_work_as_for_plain_containers(self):
         shared = frozen()
         tracks = shared['tracks']
@@ -231,6 +328,47 @@ class RecentTests(unittest.TestCase):
             thread.join()
         self.assertEqual(self.loads, ['a'])
         self.assertTrue(all(result is results[0] for result in results))
+
+    def test_a_reader_with_an_outdated_mark_leaves_the_current_value_in_place(self):
+        # A request that started before the evidence changed must not cost the next reader a load.
+        current = self.cache.fetch('a', 2, self.load('a'), lambda: 2)
+        outdated = self.cache.fetch('a', 1, self.load('a'), lambda: 2)
+        self.assertIsNot(outdated, current)
+        self.assertIs(self.cache.fetch('a', 2, self.load('a'), lambda: 2), current)
+        self.assertEqual(self.loads, ['a', 'a'])
+
+    def test_a_value_whose_evidence_changed_is_freed_before_its_replacement_is_loaded(self):
+        kept = []
+        self.cache.fetch('a', 1, self.load('a'), lambda: 1)
+
+        def load():
+            kept.append(list(self.cache._entries))
+            return self.load('a')()
+
+        self.cache.fetch('a', 2, load, lambda: 2)
+        self.assertEqual(kept, [[]])
+
+    def test_room_is_made_before_a_further_value_is_loaded(self):
+        # Three decoded libraries must never be alive at once.
+        kept = []
+
+        def load(name):
+            def read():
+                kept.append(list(self.cache._entries))
+                return self.load(name)()
+
+            return read
+
+        for name in ('a', 'b', 'c'):
+            self.cache.fetch(name, 1, load(name), lambda: 1)
+        self.cache.fetch('b', 1, load('b'), lambda: 1)
+        self.cache.fetch('a', 1, load('a'), lambda: 1)
+        self.assertEqual(kept, [[], ['a'], ['b'], ['b']])
+        self.assertEqual(list(self.cache._entries), ['b', 'a'])
+        # A reader whose mark is already outdated keeps nothing, so it makes no room either.
+        self.cache.fetch('d', 1, load('d'), lambda: 2)
+        self.assertEqual(kept[-1], ['b', 'a'])
+        self.assertEqual(list(self.cache._entries), ['b', 'a'])
 
     def test_a_failed_load_keeps_nothing_and_lets_the_next_request_try(self):
         def fail():
