@@ -32,6 +32,8 @@ let token = "", session = null, filter = "all", offset = 0, total = 0, selected 
 let searchTimer;
 let currentGroup=null, groupMode=false;
 let pairLoadRevision=0;
+// The rows of the loaded page and its offset in the filtered result.
+let pageRows=[],pageStart=0;
 let workspace=null,analyzerInfo=null,storageAudit=null,storageOffset=0;
 let resumeTarget=null,uploadAttempt=null;
 const activeUploads=new Set();
@@ -321,14 +323,16 @@ async function loadWorkspace() {
   $("#export-history").innerHTML=history;
   bindExportCopies();renderWorkflow();
 }
-async function loadPairs(reveal) {
+// When the selected candidate is not on the loaded page, the row at `entry` is selected: the first by default,
+// -1 for the last, or the place the candidate had before a decision removed it from a filtered list.
+async function loadPairs(reveal,entry=0) {
   if (!session || window.NativeCollection?.active()) return;
   const revision=++pairLoadRevision,workspaceId=session.id;
   const scope=new URLSearchParams({...scopeValues(),filter,offset,view:groupMode?"groups":"pairs",...CollectionSort.args("pairs")});
   const result=await api("/api/pairs?"+scope);
   if(revision!==pairLoadRevision || session?.id!==workspaceId || window.NativeCollection?.active())return;
   CollectionSort.list("#pair-list","pairs",["title","artist","category"],async()=>{offset=0;await loadPairs();});
-  total=result.total;
+  total=result.total;pageRows=result.rows;pageStart=offset;
   renderEvidence(result.facets);
   $("#workload").innerHTML=[
     [result.groups,I18n.t("Duplicate groups")],[result.tracks,I18n.t("Track records")],[result.pair_count || result.total,I18n.t("Pair comparisons")],
@@ -348,22 +352,32 @@ async function loadPairs(reveal) {
   ResultNavigation.commit($("#pair-list"),'workspace:'+workspaceId);
   reveal?.($("#pair-list"),{reset:true,label:'Duplicate review'});
   $$("#pair-list [data-pair]").forEach(b=>b.onclick=wrap(async()=>{await (groupMode?selectGroup(result.rows.find(r=>r.id===b.dataset.pair)):selectPair(b.dataset.pair));ReviewWorkspace.present($("#view-review .review-layout"),b);}));
-  const previous=groupMode?currentGroup?.id:selected?.id;
+  const previous=groupMode?currentGroup?.id:selected?.id,fallback=result.rows.at(entry) || result.rows.at(-1);
   if (groupMode && result.rows.length) {
-    await selectGroup(result.rows.find(r=>r.id===previous) || result.rows[0]);
+    await selectGroup(result.rows.find(r=>r.id===previous) || fallback);
   } else if (result.rows.length && !result.rows.some(r=>r.id===previous)) {
-    await selectPair(result.rows[0].id);
+    await selectPair(fallback.id);
   } else if (!result.rows.length) {
     selected=null;currentGroup=null;
     $("#detail-panel").innerHTML=("<div class=\"detail-empty\"><h3>"+esc(I18n.t("No pair in this scope"))+"</h3><p>"+esc(I18n.t("Adjust the filters to choose another recording."))+"</p></div>");
     ReviewWorkspace.refresh($("#view-review .review-layout"),$("#detail-panel"),[],false);
   }
+  renderPosition();
+}
+// A candidate is a pair or, in group view, a recording group.
+function candidateIndex() {return pageRows.findIndex(row=>row.id===(groupMode?currentGroup?.id:selected?.id));}
+// "Candidate 120 of 3,340" counts the whole filtered result, not the page.
+function renderPosition() {
+  const at=candidateIndex(),node=$("#review-position"),place={position:pageStart+at+1,total};
+  node.hidden=at<0;
+  if (at>=0 && node.dataset.i18nParams!==JSON.stringify(place)) I18n.text(node,"Candidate {position} of {total}",place);
 }
 async function selectPair(id,preferredKeeper=null) {
   selected=await api("/api/pair/"+encodeURIComponent(id));
   chosen=selected.tracks.some(track=>track.track_id===preferredKeeper)?preferredKeeper:selected.decision?.keeper || selected.keeper;
   renderDetail();
   $$(".pair-row").forEach(b=>b.classList.toggle("selected",b.dataset.pair===(groupMode?currentGroup?.id:id)));
+  renderPosition();
 }
 function lane(track, index) {
   const duration=Math.max(1,track.duration_seconds*1000);
@@ -425,21 +439,108 @@ function renderDetail() {
     el.onkeydown=e=>{if (e.target===el && (e.key==="Enter" || e.key===" ")) {e.preventDefault();choose();}};
   });
   $$("[data-ref]").forEach(el=>el.onclick=()=>{const t=r.tracks.find(t=>t.track_id===el.dataset.ref);$("#reference-track").value=t.track_id;$("#reference-uri").value=t.xml_location || "";showView("reference");});
-  $("#stage-pair").onclick=wrap(()=>saveDecision("merge"));
-  $("#skip-pair").onclick=wrap(()=>saveDecision("skip"));
-  if ($("#undo-pair")) $("#undo-pair").onclick=wrap(()=>saveDecision("undo"));
+  $("#stage-pair").onclick=wrap(()=>reviewStep(()=>saveDecision("merge")));
+  $("#skip-pair").onclick=wrap(()=>reviewStep(()=>saveDecision("skip")));
+  if ($("#undo-pair")) $("#undo-pair").onclick=wrap(()=>reviewStep(()=>saveDecision("undo")));
   const verify=document.createElement("button");verify.className="text-button verify-local-file";verify.textContent=I18n.t("Verify local file bytes");
   verify.onclick=wrap(async()=>{const job=await api("/api/inventory/verify",{method:"POST",body:JSON.stringify({pair:r.id})});const result=await poll(job.job);notify(result.same_file_bytes?I18n.t("The local file bytes are identical"):I18n.t("The local file bytes differ"));await selectPair(r.id);});
   $("#detail-panel").append(verify);
   if (r.media_verification) {const note=document.createElement("p");note.className="hash-evidence";note.textContent=r.media_verification.same_file_bytes?I18n.t("Verified identical local file bytes"):I18n.t("Local file hashes differ");$("#detail-panel").append(note);}
   if (groupMode && currentGroup) renderGroupControls();
+  markReviewKeys();
   ReviewWorkspace.refresh($("#view-review .review-layout"),$("#detail-panel"),[".detail-actions .action-row","#stage-group",".verify-local-file"]);
 }
 async function saveDecision(action) {
+  const at=candidateIndex();
   const result=await api("/api/decision",{method:"POST",body:JSON.stringify({pair:selected.id,action,keeper:chosen,prefer_auto:$("#accept-auto")?.checked || false,prefer_rating:$("#accept-rating")?.checked || false})});
-  session=result.session;renderSession();await loadPairs();await selectPair(selected.id);
+  // A filtered list can lose the decided candidate: the row now in its place is selected, and an emptied list has none.
+  session=result.session;renderSession();await loadPairs(null,Math.max(0,at));if (selected) await selectPair(selected.id);
   notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
+// Review keys, without modifier keys. Chromium, Firefox and Safari give an unmodified letter no action of their own,
+// and a screen reader takes its single-letter navigation before the page receives the key. J and K are the usual
+// next and previous; M, S, U and G are the initials of Merge, Skip, Undo and Group. The keys that scroll or activate
+// (arrows, Space, Enter, Page Up and Down, Home, End, Tab, Escape) and Firefox's quick find (/ and ') keep their meaning.
+const reviewKeyButtons={m:"#stage-pair",s:"#skip-pair",u:"#undo-pair",g:"#stage-group"};
+const reviewKeyActions={
+  j:()=>moveCandidate(1),k:()=>moveCandidate(-1),
+  m:()=>saveDecision("merge"),s:()=>saveDecision("skip"),u:()=>saveDecision("undo"),
+  g:()=>stageGroup(currentGroup)
+};
+let reviewKeysEnabled=preferences.get("workbench-review-keys")!=="off";
+// One review step at a time, in the order asked for: a decision reloads the list and the comparison, and a move
+// begun before that has finished would be undone by it. After a failed step the keys typed behind it are dropped.
+let reviewSteps=Promise.resolve(),reviewKeysWaiting=0,reviewKeyFailures=0;
+function reviewStep(step) {
+  const run=reviewSteps.then(step);
+  reviewSteps=run.catch(()=>{});
+  return run;
+}
+function markReviewKeys() {
+  for (const [key,selector] of Object.entries(reviewKeyButtons)) {
+    const button=$(selector);
+    if (button && reviewKeysEnabled) button.setAttribute("aria-keyshortcuts",key.toUpperCase());
+    else button?.removeAttribute("aria-keyshortcuts");
+  }
+}
+// The drawer of a narrow layout holds the comparison itself; any other open dialog takes the keys.
+function reviewKeysReady() {
+  const panel=$("#detail-panel");
+  return reviewKeysEnabled && session && !busy && !$("#view-review").hidden && !window.NativeCollection?.active() &&
+    ![...document.querySelectorAll("dialog[open]")].some(dialog=>!dialog.contains(panel));
+}
+// J and K. Past the last row of a page the next page opens at its first row; before the first row the previous
+// page opens at its last row. The review workspace and the selected row come into view, and focus on a row
+// follows the selection.
+async function moveCandidate(step) {
+  const list=$("#pair-list"),follow=list.contains(document.activeElement);
+  const at=candidateIndex(),row=at<0?null:pageRows[at+step];
+  if (row) await (groupMode?selectGroup(row):selectPair(row.id));
+  else if (step>0?at>=0 && offset+40<total:offset>0) {offset=Math.max(0,offset+step*40);await loadPairs(null,step>0?0:-1);}
+  else return;
+  const current=list.querySelector(".pair-row.selected");
+  list.closest(".review-layout").scrollIntoView({block:"nearest",behavior:"instant"});
+  current?.scrollIntoView({block:"nearest",behavior:"instant"});
+  if (follow) current?.focus({preventScroll:true});
+}
+// A decision key acts as its button does, and only while that button is enabled and on screen:
+// no decision is taken on a comparison that is hidden or scrolled out of sight.
+async function reviewKey(key) {
+  if (!reviewKeysReady()) return;
+  if (key==="g") await currentGroup?.planned;
+  if (reviewKeyButtons[key]) {
+    const button=$(reviewKeyButtons[key]),box=button && !button.disabled?button.getBoundingClientRect():null;
+    if (!box?.width || box.bottom<=0 || box.top>=innerHeight) return;
+  }
+  await reviewKeyActions[key]();
+}
+// Heard at the window, before the page's own key handlers: a play button and the File view button keep every key
+// from spreading, and focus rests on them after a click.
+window.addEventListener("keydown",event=>{
+  if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.getModifierState?.("AltGraph")) return;
+  // A layout without Latin letters, such as Greek, Russian or Arabic, uses the same physical keys.
+  const key=/^[a-z]$/i.test(event.key)?event.key.toLowerCase():
+    /^(?!\p{Script=Latin})\p{L}$/u.test(event.key) && /^Key[A-Z]$/.test(event.code)?event.code.slice(3).toLowerCase():"";
+  if (!Object.hasOwn(reviewKeyActions,key) || !reviewKeysReady()) return;
+  // Text fields and selects use letters themselves. A checkbox, a slider, a button or a row does not.
+  const target=event.target;
+  if (target.isContentEditable || target.closest?.("textarea,select,input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range])")) return;
+  // A held key repeats a move only as fast as the list answers, and never repeats a decision.
+  if (event.repeat && (reviewKeysWaiting || !"jk".includes(key))) return;
+  event.preventDefault();
+  const failures=reviewKeyFailures;reviewKeysWaiting++;
+  void wrap(()=>reviewStep(async()=>{
+    try {if (failures===reviewKeyFailures) await reviewKey(key);}
+    catch (error) {reviewKeyFailures++;throw error;}
+    finally {reviewKeysWaiting--;}
+  }))();
+},true);
+$("#review-keys").checked=reviewKeysEnabled;
+$("#review-keys").onchange=event=>{
+  reviewKeysEnabled=event.target.checked;
+  if (reviewKeysEnabled) preferences.remove("workbench-review-keys");else preferences.set("workbench-review-keys","off");
+  markReviewKeys();
+};
 function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false}={}) {
   const reads=[];
   const read=promise=>{if(promise)reads.push(promise);};
@@ -823,7 +924,9 @@ async function openSavedSessions() {
 }
 for(const button of $$("[data-open-sessions]"))button.onclick=wrap(openSavedSessions);
 $("#review-mode").onchange=wrap(async e=>{
-  groupMode=e.target.value==="groups";currentGroup=null;selected=null;offset=0;await loadPairs();
+  groupMode=e.target.value==="groups";currentGroup=null;selected=null;offset=0;
+  $$("[data-review-group-key]").forEach(node=>node.hidden=!groupMode);
+  await loadPairs();
 });
 async function selectGroup(group) {
   const sameGroup=currentGroup?.id===group.id;
@@ -869,11 +972,14 @@ function renderGroupControls() {
   $("#group-comparison").onchange=wrap(async e=>selectPair(e.target.value));
   box.querySelectorAll('[data-group-donor]').forEach(input=>input.onchange=wrap(async()=>{if(input.checked)group.excluded.delete(input.dataset.groupDonor);else group.excluded.add(input.dataset.groupDonor);await refreshGroupPlan(group,box);}));
   for(const [id,field] of [['group-auto','prefer_auto'],['group-rating','prefer_rating']])box.querySelector('#'+id).onchange=wrap(async e=>{group[field]=e.target.checked;await refreshGroupPlan(group,box);});
-  $("#stage-group").onclick=wrap(async()=>{
-    const result=await api("/api/group/stage",{method:"POST",body:JSON.stringify(groupRequest(group))});
-    session=result.session;renderSession();await loadPairs();notify(result.count+" "+I18n.t("siblings staged ·")+" "+Object.keys(result.held).length+" "+I18n.t("held for review"));
-  });
-  refreshGroupPlan(group,box).catch(error=>{if(box.isConnected)box.querySelector('#group-plan-summary').textContent=error.message;});
+  $("#stage-group").onclick=wrap(()=>reviewStep(()=>stageGroup(group)));
+  // The G key waits for this first plan before it looks at the button.
+  group.planned=refreshGroupPlan(group,box).catch(error=>{if(box.isConnected)box.querySelector('#group-plan-summary').textContent=error.message;});
+}
+async function stageGroup(group) {
+  const at=candidateIndex();
+  const result=await api("/api/group/stage",{method:"POST",body:JSON.stringify(groupRequest(group))});
+  session=result.session;renderSession();await loadPairs(null,Math.max(0,at));notify(result.count+" "+I18n.t("siblings staged ·")+" "+Object.keys(result.held).length+" "+I18n.t("held for review"));
 }
 
 $('#stop-desktop').onclick=wrap(()=>openCleanupDialog());

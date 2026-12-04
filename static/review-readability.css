@@ -14,6 +14,16 @@
 #view-review .evidence-panel summary{font-size:14px;font-weight:600;line-height:1.5}
 #view-review .evidence-panel summary span{font-size:12px;margin-left:0;margin-right:12px}
 #view-review .evidence-foot{font-size:12px;line-height:1.55}
+/* Keyboard shortcuts: the switch stays visible, the key list opens beside it. */
+#view-review .review-shortcuts{display:flex;align-items:flex-start;flex-wrap:wrap;gap:4px 24px}
+#view-review .review-shortcuts>label{display:flex;align-items:center;gap:10px;min-height:40px;font-size:13px;line-height:1.5;color:var(--text);cursor:pointer}
+#view-review .review-shortcuts details{flex:1 1 260px;min-width:0}
+#view-review .review-shortcuts summary{padding-block:9px}
+#view-review .review-shortcuts dl{display:flex;flex-wrap:wrap;gap:8px 22px;margin:4px 0 10px;font-size:13px;line-height:1.5}
+#view-review .review-shortcuts dl>div{display:flex;align-items:center;gap:8px}
+#view-review .review-shortcuts dd{margin:0}
+#view-review .review-shortcuts kbd{display:inline-block;min-width:26px;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;background:var(--panel2);color:var(--text);font:600 12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-align:center}
+#view-review .review-shortcuts p{margin:0;font-size:12px;line-height:1.55}
 #view-review .advanced-filters{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 #view-review .advanced-filters label,#view-review .policy-control{font-size:12px}
 #view-review .advanced-filters :is(input,select),#view-review .policy-control select{font-size:13px;min-height:40px}
@@ -44,6 +54,9 @@
 #view-review .badge{font-size:11px;line-height:1.4;white-space:normal}
 #view-review .pagination{font-size:12px;gap:8px;flex-wrap:wrap}
 #view-review .pagination .icon-button{min-width:36px;min-height:36px;font-size:16px}
+/* The position in the whole filtered result sits above the page range and adds no row to the list. */
+#view-review .review-range{display:flex;flex-direction:column;gap:2px;min-width:0}
+#view-review #review-position{color:var(--text);font-variant-numeric:tabular-nums}
 #view-review .batch-bar>span{display:block;font-size:12px;line-height:1.5}
 #view-review .batch-bar .button{font-size:12px;white-space:normal}
 

@@ -166,7 +166,10 @@ class LocalizationTests(unittest.TestCase):
                   'Results pages','Sort all results','Sort all results by','Details',
                   'Not playable','Playable?','Group by','Other','Bubble sizes reflect included metadata only.',
                   'Monitor source journal changes','Choose a saved source capture to monitor.',
-                  'Source scan: maximum 1,000,000 entries or 120 seconds.')
+                  'Source scan: maximum 1,000,000 entries or 120 seconds.',
+                  'Keyboard shortcuts','Next candidate','Previous candidate','Candidate {position} of {total}',
+                  'Use keyboard shortcuts in Duplicate review',
+                  'The shortcuts act on the selected candidate. They are ignored while you type in a field or a dialog is open.')
         for key in required:
             self.assertIn(key,messages)
             self.assertEqual(set(messages[key]),set(LANGUAGES)-{'en'},key)

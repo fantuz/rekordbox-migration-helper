@@ -148,6 +148,343 @@ def check_xml_only_merge_notice(browser,base,status,output):
         context.close()
 
 
+def synthetic_statistics(tracks):
+    from chart_views import collection_charts
+    additions={'years':[{'year':2026,'tracks':tracks}],'unknown':0}
+    histogram=[{'label':'5–10 min','count':tracks}]
+    return {'counters':{'total':tracks,'rated':tracks,'analysed':tracks},'histogram':[],'addition_dates':additions,
+            'charts':collection_charts([{'duration':360}]*tracks,histogram,additions)}
+
+
+def keyboard_fixture(count=45):
+    """Candidates for keyboard review: one full page of forty and a second page of five."""
+    session,template=review_fixture();pairs=[]
+    for number in range(1,count+1):
+        label='Synthetic candidate %02d'%number
+        tracks=[{**deepcopy(track),'track_id':'key-%02d-%s'%(number,side),'title':label} for track,side in zip(template['tracks'],'ab')]
+        pairs.append({**deepcopy(template),'id':'key-pair-%02d'%number,'title':label,'tracks':tracks,'keeper':tracks[0]['track_id'],'conflicts':[]})
+    session['counts'].update(tracks=2*count,xml_tracks=2*count,pairs=count)
+    return session,pairs
+
+
+def check_review_keys(browser,base,output,status):
+    """Keyboard triage in the workspace review; every decision stays inside the browser."""
+    session,pairs=keyboard_fixture();by_id={pair['id']:pair for pair in pairs}
+    decisions={};posted=[];rejected=[];group_stages=[];details=[];errors=[];unexpected_mutations=[]
+    def group_of(pair):
+        return {'id':pair['id'].replace('pair','group'),'representative':pair['id'],'title':pair['title'],'artist':pair['artist'],
+                'category':'review','track_ids':[track['track_id'] for track in pair['tracks']],'pair_ids':[pair['id']],'track_count':2,'pair_count':1}
+    def synthetic_api(route):
+        request=route.request;url=urlsplit(request.url);path=url.path
+        if path=='/api/journeys':
+            route.fulfill(json={'sources':[], 'selected':'workspace', 'context':{'source':'workspace','tracks':2*len(pairs)}, 'plans':[], 'steps':[]});return
+        if path=='/api/status':route.fulfill(json={**status,'session':deepcopy(session),'example_available':False});return
+        if path=='/api/pairs':
+            query={key:values[0] for key,values in parse_qs(url.query,keep_blank_values=True).items()}
+            mode=query.get('filter','all');offset=int(query.get('offset',0))
+            # As in the application: Staged lists merges, Review lists candidates without a decision.
+            # The search text is not applied; the check reads it from the request.
+            listed=[pair for pair in pairs if mode=='all' or
+                    (decisions.get(pair['id'],{}).get('action')=='merge' if mode=='staged' else mode=='review' and pair['id'] not in decisions)]
+            if query.get('view')=='groups':rows=[group_of(pair) for pair in listed[offset:offset+40]]
+            else:rows=[{'id':pair['id'],'title':pair['title'],'artist':pair['artist'],'cue_equal':False,'category':'review',
+                        'cue_a':{'total':2},'cue_b':{'total':2},'decision':decisions.get(pair['id'])} for pair in listed[offset:offset+40]]
+            route.fulfill(json={'rows':rows,'total':len(listed),'offset':offset,'groups':len(listed),'tracks':2*len(listed),'pair_count':len(listed),
+                                'review_groups':len(listed),'potential_reduction':len(listed),'facets':{}});return
+        if path.startswith('/api/pair/'):
+            pair=by_id[path.rsplit('/',1)[1]];details.append(pair['id'])
+            route.fulfill(json={**deepcopy(pair),'decision':decisions.get(pair['id'])});return
+        if path=='/api/decision':
+            assert request.method=='POST'
+            body=request.post_data_json
+            if body['pair']=='key-pair-09' and body['action']=='merge':
+                rejected.append(body);route.fulfill(status=400,json={'error':'Review the remaining cue or rating conflict before staging this merge'});return
+            posted.append(body)
+            if body['action']=='undo':decisions.pop(body['pair'],None)
+            else:decisions[body['pair']]=body
+            session['staged']=sum(choice['action']=='merge' for choice in decisions.values())
+            route.fulfill(json={'session':deepcopy(session)});return
+        if path=='/api/group/details':
+            ids=parse_qs(url.query)['ids'][0].split(',')
+            pair=next(pair for pair in pairs if pair['tracks'][0]['track_id'] in ids)
+            route.fulfill(json={'keeper':pair['keeper'],'tracks':deepcopy(pair['tracks'])});return
+        if path=='/api/group/preview':
+            body=request.post_data_json
+            rows=[{'track_id':i,'status':'keeper' if i==body['keeper'] else 'ready','reason':''} for i in body['track_ids']]
+            route.fulfill(json={'keeper':body['keeper'],'rows':rows,'counts':{'ready':1,'held':0,'excluded':0,'already_staged':0},'held':{}});return
+        if path=='/api/group/stage':
+            body=request.post_data_json;group_stages.append(body)
+            route.fulfill(json={'session':deepcopy(session),'count':1,'held':{}});return
+        if path=='/api/statistics':route.fulfill(json=synthetic_statistics(2*len(pairs)));return
+        if path=='/api/playback/availability':
+            assert request.method=='POST'
+            route.fulfill(json={'tracks':{tid:False for tid in request.post_data_json['track_ids']}});return
+        # A regression must never send a synthetic decision to the real application.
+        if request.method!='GET':unexpected_mutations.append(path);route.abort();return
+        route.continue_()
+    context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.setItem('library-workbench.sidebar-size.v1','standard')")
+    context.route('**/api/**',synthetic_api)
+    page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
+    read='''()=>({position:(node=>node && !node.hidden?node.textContent:null)(document.querySelector('#review-position')),
+        row:document.querySelector('#pair-list .pair-row.selected')?.dataset.pair ?? null,
+        title:document.querySelector('#detail-panel .detail-head h3')?.textContent ?? null})'''
+    def shown(position,number,total=45,kind='pair'):
+        """Wait until the counter, the selected row and the comparison all show one candidate."""
+        expected={'position':'Candidate %d of %d'%(position,total),'row':'key-%s-%02d'%(kind,number),'title':'Synthetic candidate %02d'%number}
+        try:
+            page.wait_for_function('expected=>JSON.stringify(('+read+')())===JSON.stringify(expected)',arg=expected,timeout=5000)
+        except PlaywrightTimeoutError:
+            raise AssertionError('Review position: expected '+json.dumps(expected)+', shown '+json.dumps(page.evaluate(read))) from None
+    def toast(text):
+        try:page.wait_for_function('text=>document.querySelector("#toast").textContent===text',arg=text,timeout=5000)
+        except PlaywrightTimeoutError:raise AssertionError('Notification: expected '+text+', shown '+page.locator('#toast').inner_text()) from None
+    def pairs_loaded(**expected):
+        return page.expect_response(lambda response:urlsplit(response.url).path=='/api/pairs' and
+            all(parse_qs(urlsplit(response.url).query,keep_blank_values=True).get(key)==[value] for key,value in expected.items()))
+    def keys(text):
+        for key in text:page.keyboard.press(key)
+    def ignored(text,position,number,**scope):
+        """The keys change neither the candidate nor a decision; a following J still moves by one."""
+        before=(len(posted),len(group_stages),len(details))
+        keys(text);page.wait_for_timeout(350)
+        assert (len(posted),len(group_stages),len(details))==before,(text,posted[before[0]:],group_stages[before[1]:],details[before[2]:])
+        shown(position,number,**scope)
+    # Dispatched to the page, so that no browser acts on a shortcut or a native list of its own during the check.
+    press='''([selector,key,code,modifiers])=>document.querySelector(selector).dispatchEvent(new KeyboardEvent('keydown',{key,code,bubbles:true,cancelable:true,...modifiers}))'''
+    def refused(selector,events,position,number):
+        """Key events that the review leaves alone: not cancelled, no request, the same candidate."""
+        before=(len(posted),len(group_stages),len(details))
+        for key,code,modifiers in events:assert page.evaluate(press,[selector,key,code,modifiers]) is True,(selector,key,code,modifiers)
+        page.wait_for_timeout(350)
+        assert (len(posted),len(group_stages),len(details))==before,(selector,events,posted[before[0]:],group_stages[before[1]:],details[before[2]:])
+        shown(position,number)
+    try:
+        page.goto(base,wait_until='networkidle')
+        page.locator('.nav[data-view="review"]').click()
+        page.wait_for_selector('#detail-panel .sibling.chosen')
+        shown(1,1)
+        assert page.evaluate("I18n.t('Candidate {position} of {total}',{position:120,total:3340})")=='Candidate 120 of 3,340'
+        assert page.locator('#review-position').get_attribute('role')=='status'
+
+        # The switch is always shown. The key list is closed until asked for and names every key beside its action.
+        shortcuts=page.locator('#review-shortcuts')
+        assert shortcuts.evaluate('node=>node.tagName==="DETAILS" && !node.open')
+        assert shortcuts.locator('summary').inner_text()=='Keyboard shortcuts'
+        assert page.locator('#review-keys').is_checked() and page.locator('#review-keys').is_visible()
+        assert page.locator('label:has(#review-keys)').inner_text().strip()=='Use keyboard shortcuts in Duplicate review'
+        assert_readable_review_controls(page,output,'keys')
+        shortcuts.locator('summary').click()
+        listed=lambda:shortcuts.locator('dt:visible,dd:visible').all_inner_texts()
+        assert listed()==['J','Next candidate','K','Previous candidate','M','Stage merge','S','Skip','U','Undo'],listed()
+        assert shortcuts.locator('p').inner_text()=='The shortcuts act on the selected candidate. They are ignored while you type in a field or a dialog is open.'
+        page.locator('.review-shortcuts').screenshot(path=str(output/'duplicate-review-shortcuts.png'))
+        assert page.locator('#stage-pair').get_attribute('aria-keyshortcuts')=='M'
+        assert page.locator('#skip-pair').get_attribute('aria-keyshortcuts')=='S'
+
+        # A decision key needs its button on screen: at the top of the page the comparison is out of sight.
+        page.evaluate('scrollTo(0,0)')
+        assert page.locator('#stage-pair').evaluate('button=>button.getBoundingClientRect().top>=innerHeight')
+        ignored('msu',1,1)
+        # Next and previous bring the workspace into view. The first candidate has no previous one.
+        # Quick presses are kept in order.
+        page.keyboard.press('j');shown(2,2)
+        assert page.locator('#stage-pair').evaluate('button=>{const box=button.getBoundingClientRect();return box.top>=0 && box.bottom<=innerHeight}')
+        page.keyboard.press('k');shown(1,1)
+        before=len(details);keys('kj');shown(2,2)
+        assert details[before:]==['key-pair-02'],details[before:]
+        keys('jjj');shown(5,5)
+        keys('kkkk');shown(1,1)
+
+        # Past the last row of a page: the next page and its first row. Backwards: the previous page and its last row.
+        page.locator('[data-pair="key-pair-40"]').click();shown(40,40)
+        with pairs_loaded(offset='40'):page.keyboard.press('j')
+        shown(41,41)
+        assert page.locator('#page-range').inner_text().startswith('41–45 of 45 pairs'),page.locator('#page-range').inner_text()
+        assert page.locator('#pair-list .pair-row').count()==5
+        with pairs_loaded(offset='0'):page.keyboard.press('k')
+        shown(40,40)
+        assert page.locator('#page-range').inner_text().startswith('1–40 of 45 pairs'),page.locator('#page-range').inner_text()
+        assert page.locator('#pair-list .pair-row.selected').evaluate('''row=>{
+            const list=row.closest('#pair-list').getBoundingClientRect(),box=row.getBoundingClientRect();
+            return box.top>=list.top-1 && box.bottom<=list.bottom+1}'''),'The selected row is outside the visible list'
+        keys('jjjjj');shown(45,45)
+        ignored('j',45,45)
+        keys('kkkkk');shown(40,40)
+        page.locator('[data-pair="key-pair-01"]').click();shown(1,1)
+
+        # Focus on a row follows the selection, so Enter opens the selected candidate.
+        page.locator('[data-pair="key-pair-01"]').focus()
+        page.keyboard.press('j');shown(2,2)
+        assert page.evaluate('document.activeElement.dataset.pair')=='key-pair-02'
+
+        # Stage, undo and skip the current candidate.
+        page.keyboard.press('m');toast('Decision saved to this workspace')
+        assert posted==[{'pair':'key-pair-02','action':'merge','keeper':'key-02-a','prefer_auto':False,'prefer_rating':False}],posted
+        shown(2,2)
+        assert page.locator('[data-pair="key-pair-02"] .badge').inner_text()=='Staged'
+        assert page.locator('#undo-pair').get_attribute('aria-keyshortcuts')=='U'
+        page.keyboard.press('u');toast('Decision undone')
+        assert posted[1:]==[{'pair':'key-pair-02','action':'undo','keeper':'key-02-a','prefer_auto':False,'prefer_rating':False}],posted
+        page.wait_for_selector('#undo-pair',state='detached')
+        assert page.locator('[data-pair="key-pair-02"] .badge').inner_text()=='Review'
+        # Without a decision there is nothing to undo, and a pair has no group to stage.
+        ignored('ug',2,2)
+        keys('js');toast('Decision saved to this workspace')
+        assert posted[2:]==[{'pair':'key-pair-03','action':'skip','keeper':'key-03-a','prefer_auto':False,'prefer_rating':False}],posted
+        shown(3,3)
+        assert page.locator('[data-pair="key-pair-03"] .badge').inner_text()=='Skipped'
+
+        # A ticked review option is not a text field: the next key stages with it.
+        page.keyboard.press('j');shown(4,4)
+        page.locator('#accept-auto').focus();page.keyboard.press('Space')
+        page.keyboard.press('m')
+        page.wait_for_selector('#undo-pair')
+        assert posted[3:]==[{'pair':'key-pair-04','action':'merge','keeper':'key-04-a','prefer_auto':True,'prefer_rating':False}],posted
+
+        # The same letters typed into the search field are text, and nothing else.
+        page.locator('#search').click()
+        with pairs_loaded(q='jkmsug'):page.keyboard.type('jkmsug')
+        assert page.locator('#search').input_value()=='jkmsug'
+        ignored('',4,4)
+        assert len(posted)==4 and not group_stages,(posted,group_stages)
+        with pairs_loaded(q=''):page.locator('#search').fill('')
+        # A select keeps its own letter keys.
+        refused('#policy',[(key,'Key'+key.upper(),{}) for key in 'jkmsug'],4,4)
+        # Modifier keys belong to the browser and to assistive software.
+        refused('body',[('m','KeyM',{'ctrlKey':True}),('s','KeyS',{'altKey':True}),('u','KeyU',{'metaKey':True}),
+                        ('J','KeyJ',{'shiftKey':True}),('k','KeyK',{'altKey':True}),('j','KeyJ',{'ctrlKey':True})],4,4)
+        # A slider, and a button that keeps Enter and Space to itself, pass the letters on.
+        assert page.evaluate(press,['#audition-volume','j','KeyJ',{}]) is False;shown(5,5)
+        page.locator('#detail-panel [data-file-detail]').first.focus()
+        page.keyboard.press('k');shown(4,4)
+        # An open dialog takes the keys.
+        page.locator('#bulk-ready').click();page.wait_for_selector('#batch-dialog[open]')
+        ignored('jkmsug',4,4)
+        page.keyboard.press('Escape');page.wait_for_selector('#batch-dialog[open]',state='hidden')
+        # Another page of the application does not react.
+        page.locator('.nav[data-view="activity"]').click();page.wait_for_selector('#view-review',state='hidden')
+        ignored('jkmsug',4,4)
+        page.locator('.nav[data-view="review"]').click();page.wait_for_selector('#view-review',state='visible')
+        page.keyboard.press('j');shown(5,5)
+
+        # A keyboard layout without Latin letters uses the same physical keys; a Latin layout uses its letters.
+        assert page.evaluate(press,['body','о','KeyJ',{}]) is False;shown(6,6)
+        assert page.evaluate(press,['body','j','KeyC',{}]) is False;shown(7,7)
+        refused('body',[('q','KeyJ',{}),(',','KeyM',{}),('ü','KeyG',{})],7,7)
+
+        # A refused decision is reported, and the key typed behind it is dropped instead of leaving the candidate.
+        keys('jj');shown(9,9)
+        keys('mj')
+        page.wait_for_function('document.querySelector("#toast").dataset.severity==="error"')
+        assert 'Review the remaining cue or rating conflict before staging this merge' in page.locator('#toast').inner_text()
+        ignored('',9,9)
+        assert [body['pair'] for body in rejected]==['key-pair-09'] and len(posted)==4,(rejected,posted)
+        keys('kk');shown(7,7)
+
+        # The switch turns the keys off and stops announcing them, and the choice is remembered.
+        page.locator('#review-keys').uncheck()
+        assert page.locator('#stage-pair').get_attribute('aria-keyshortcuts') is None
+        assert page.evaluate("localStorage.getItem('workbench-review-keys')")=='off'
+        ignored('jkmsug',7,7)
+        page.reload(wait_until='networkidle')
+        page.wait_for_selector('#view-review #detail-panel .sibling.chosen');shown(1,1)
+        assert not page.locator('#review-keys').is_checked()
+        assert page.locator('#stage-pair').get_attribute('aria-keyshortcuts') is None
+        ignored('jkmsug',1,1)
+        page.locator('#review-keys').check();page.locator('#review-shortcuts summary').click()
+        assert page.evaluate("localStorage.getItem('workbench-review-keys')") is None
+        assert page.locator('#stage-pair').get_attribute('aria-keyshortcuts')=='M'
+        keys('jj');shown(3,3)
+
+        # In another language the counter, the switch and the key list are translated; the keys are the same.
+        def language(code):
+            page.select_option('#language',code)
+            page.wait_for_function('code=>document.documentElement.lang===code && document.documentElement.dataset.languageBusy!=="true"',arg=code)
+            page.locator('#language').blur()
+        language('de')
+        assert page.locator('#review-position').inner_text()=='Kandidat 3 von 45'
+        assert page.locator('label:has(#review-keys)').inner_text().strip()=='Tastaturkürzel in der Duplikatprüfung verwenden'
+        assert shortcuts.locator('summary').inner_text()=='Tastaturkürzel'
+        assert listed()==['J','Nächster Kandidat','K','Vorheriger Kandidat','M','Zusammenführung vormerken','S','Überspringen','U','Rückgängig'],listed()
+        assert page.locator('#stage-pair').get_attribute('aria-keyshortcuts')=='M'
+        page.keyboard.press('j')
+        page.wait_for_function('document.querySelector("#review-position").textContent==="Kandidat 4 von 45"')
+        page.keyboard.press('k')
+        page.wait_for_function('document.querySelector("#review-position").textContent==="Kandidat 3 von 45"')
+        language('en');shown(3,3)
+
+        # A decision that removes the candidate from a filtered list keeps the place in that list.
+        with pairs_loaded(filter='review'):page.locator('[data-filter="review"]').click()
+        # Candidates 3 (skipped) and 4 (staged) are not in this list; the selection starts at its first row.
+        shown(1,1,total=43)
+        keys('jjj');shown(4,6,total=43)
+        page.keyboard.press('m');shown(4,7,total=42)
+        assert posted[4:]==[{'pair':'key-pair-06','action':'merge','keeper':'key-06-a','prefer_auto':False,'prefer_rating':False}],posted
+        # The last decision of a filtered list leaves an empty list, not an error.
+        with pairs_loaded(filter='staged'):page.locator('[data-filter="staged"]').click()
+        shown(1,4,total=2)
+        page.keyboard.press('u');shown(1,6,total=1)
+        page.keyboard.press('u');toast('Decision undone')
+        page.wait_for_function('document.querySelector("#review-position").hidden && document.querySelector("#detail-panel .detail-empty")')
+        assert [choice['pair']+' '+choice['action'] for choice in posted[5:]]==['key-pair-04 undo','key-pair-06 undo'],posted
+        before=len(posted);keys('jkmsug');page.wait_for_timeout(350)
+        assert len(posted)==before and not group_stages
+        assert page.locator('#toast').get_attribute('data-severity')=='status',page.locator('#toast').inner_text()
+        with pairs_loaded(filter='all'):page.locator('[data-filter="all"]').click()
+        shown(1,1)
+        # A decision and the move typed straight after it: the decision is finished first, on its own candidate.
+        keys('mj');shown(2,2)
+        assert posted[-1]=={'pair':'key-pair-01','action':'merge','keeper':'key-01-a','prefer_auto':False,'prefer_rating':False},posted[-1]
+
+        # Recording groups: the same keys, counted in groups, and G for the group plan.
+        with pairs_loaded(view='groups'):page.select_option('#review-mode','groups')
+        shown(1,1,kind='group')
+        page.wait_for_selector('#stage-group:enabled')
+        assert page.locator('#stage-group').get_attribute('aria-keyshortcuts')=='G'
+        assert listed()[-2:]==['G','Stage this recording group'],listed()
+        page.locator('#review-mode').blur()
+        page.keyboard.press('j');shown(2,2,kind='group')
+        # G waits for the plan of the group that J has just opened.
+        keys('jg')
+        page.wait_for_function('document.querySelector("#toast").textContent.includes("siblings staged")')
+        assert [body['track_ids'] for body in group_stages]==[['key-03-a','key-03-b']],group_stages
+        shown(3,3,kind='group')
+        page.locator('[data-pair="key-group-40"]').click();shown(40,40,kind='group')
+        with pairs_loaded(offset='40',view='groups'):page.keyboard.press('j')
+        shown(41,41,kind='group')
+        with pairs_loaded(offset='0',view='groups'):page.keyboard.press('k')
+        shown(40,40,kind='group')
+        with pairs_loaded(view='pairs'):page.select_option('#review-mode','pairs')
+        shown(1,1)
+        page.screenshot(path=str(output/'duplicate-review-keys.png'))
+
+        # Narrow layout: the comparison is a drawer. Decisions need the visible comparison;
+        # with the drawer open the keys act inside it.
+        page.set_viewport_size({'width':390,'height':844})
+        page.wait_for_function('document.querySelector("#view-review .review-layout").dataset.reviewCompact==="true"')
+        page.locator('#review-mode').blur()
+        before=len(posted);keys('jms');shown(2,2);page.wait_for_timeout(350)
+        assert len(posted)==before,posted[before:]
+        assert page.locator('.review-drawer[open]').count()==0
+        page.locator('[data-pair="key-pair-02"]').click()
+        page.wait_for_selector('.review-drawer[open] #stage-pair')
+        page.keyboard.press('j');shown(3,3)
+        page.wait_for_selector('.review-drawer[open] #detail-panel .detail-head')
+        page.keyboard.press('m');toast('Decision saved to this workspace')
+        assert page.locator('.review-drawer[open] #undo-pair').is_visible()
+        assert posted[before:]==[{'pair':'key-pair-03','action':'merge','keeper':'key-03-a','prefer_auto':False,'prefer_rating':False}],posted[before:]
+        page.screenshot(path=str(output/'duplicate-review-keys-narrow.png'))
+        page.keyboard.press('Escape');page.wait_for_selector('.review-drawer[open]',state='hidden')
+        assert not errors,errors
+        assert not unexpected_mutations,unexpected_mutations
+        return {'next_and_previous_across_pages':True,'stage_skip_and_undo_by_key':True,'position_counter_counts_filtered_result':True,
+                'typing_in_fields_ignored':True,'modifiers_dialogs_and_other_pages_ignored':True,'shortcuts_can_be_turned_off':True,
+                'place_kept_after_filtered_decision':True,'recording_group_keys':True,'narrow_drawer_keys':True}
+    finally:
+        context.close()
+
+
 def check_duplicate_review_ui(browser,base,output):
     """Exercise the real UI handlers; intercept every synthetic decision before HTTP."""
     with urllib.request.urlopen(base+'/api/status') as response:status=json.load(response)
@@ -194,13 +531,7 @@ def check_duplicate_review_ui(browser,base,output):
         if path=='/api/group/stage':
             body=request.post_data_json;group_stages.append(body)
             route.fulfill(json={'session':deepcopy(session),'count':len(body['track_ids'])-1-len(body.get('excluded',[])),'held':{}});return
-        if path=='/api/statistics':
-            from chart_views import collection_charts
-            additions={'years':[{'year':2026,'tracks':2}],'unknown':0}
-            histogram=[{'label':'5–10 min','count':2}]
-            route.fulfill(json={'counters':{'total':2,'rated':2,'analysed':2},'histogram':[],
-                                'addition_dates':additions,
-                                'charts':collection_charts([{'duration':360}]*2,histogram,additions)});return
+        if path=='/api/statistics':route.fulfill(json=synthetic_statistics(2));return
         if path=='/api/decision':
             assert request.method=='POST'
             decision=request.post_data_json;decisions.append(decision)
@@ -372,6 +703,7 @@ def check_duplicate_review_ui(browser,base,output):
         return {'xml_only_merge_notice':check_xml_only_merge_notice(browser,base,status,output),'readable_native_controls':True,'fresh_comparison_waited':True,'delayed_comparison_response':True,'repeated_initial_navigation':3,'comparison_width_prioritized':True,'mouse_and_keyboard_keeper':True,
                 'decision_payload_preserved':True,'escaped_unicode_metadata':True,'responsive_german_layout':True,'persistent_merge_actions':True,'mobile_review_drawer_and_focus_return':True,
                 'group_comparison_refresh_preserved':True,'all_group_members_visible':True,'donor_exclusion_and_policy_preserved':True,'multi_donor_stage_payload':True,'removed_comparison_fallback':True,'different_group_uses_representative':True,
+                'keyboard_review':check_review_keys(browser,base,output,status),
                 'transport':'synthetic browser responses; no source files or real decisions'}
     finally:
         context.close()
