@@ -90,6 +90,8 @@ count is not counted as use.
 
 Candidates are ranked by plays, then rating, then the number of distinct
 playlist names saved with the track. Unknown values rank after known values.
+Where the capture recorded no playlist membership, a track without saved
+playlist names shows Unknown playlists, not 0, and the CSV cell is empty.
 Remaining ties are ordered by title, artist and track ID, so the pages stay the
 same between requests. Plays and ratings are the captured values; staged star
 edits are not applied. The table shows 50 tracks per page with track, format,

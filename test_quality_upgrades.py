@@ -5,6 +5,7 @@ import csv
 from io import StringIO
 from pathlib import Path
 import tempfile
+from threading import Event, Thread
 import unittest
 from unittest.mock import patch
 
@@ -161,6 +162,14 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(rows['c']['playlists'], 0)
         self.assertIsNone(rows['h']['playlists'])
 
+    def test_no_playlist_is_unknown_where_membership_was_not_captured(self):
+        # A capture without playlist tables records an empty list for every track. That is not "in no playlist".
+        tracks = [song('none', playlists=[]), song('named', playlists=['A', 'B'], play_count=19)]
+        unknown = {row['id']: row['playlists'] for row in upgrade_candidates(tracks, membership=False)['candidates']}
+        self.assertEqual(unknown, {'none': None, 'named': 2})
+        known = {row['id']: row['playlists'] for row in upgrade_candidates(tracks, membership=True)['candidates']}
+        self.assertEqual(known, {'none': 0, 'named': 2})
+
     def test_empty_library(self):
         self.assertEqual(
             upgrade_candidates([]),
@@ -296,7 +305,7 @@ class RouteTests(unittest.TestCase):
             set(result['rows'][0]), {'id', 'title', 'artist', 'format', 'bitrate', 'play_count', 'rating', 'playlists'}
         )
         self.assertNotIn('/Music/', response.get_data(as_text=True))
-        # A repeated read of an unchanged snapshot comes from the collection result cache.
+        # A repeated read of an unchanged snapshot is cut from the ranking kept in memory.
         again = self.get(source)
         self.assertEqual((response.headers['X-Workbench-Cache'], again.headers['X-Workbench-Cache']), ('miss', 'hit'))
         self.assertEqual(again.json, result)
@@ -328,6 +337,11 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(changed.headers['X-Workbench-Cache'], 'miss')
         self.assertEqual([row['id'] for row in changed.json['rows']], [value['tracks'][0]['id']])
         self.assertEqual(changed.json['counts'], {'considered': 2, 'lossless': 0, 'unknown_bitrate': 1})
+        # This database has no playlist tables, so membership is unknown, as in the statistics counters.
+        self.assertIs(value['capabilities']['playlist_membership'], False)
+        self.assertIsNone(changed.json['rows'][0]['playlists'])
+        exported = list(csv.reader(StringIO(self.get('capture:' + identity, '.csv').data.decode('utf-8-sig'))))
+        self.assertEqual(exported[1][-1], '')
 
     def test_only_a_saved_capture_or_snapshot_is_accepted_as_source(self):
         known = self.save([song('a')])
@@ -393,6 +407,68 @@ class RouteTests(unittest.TestCase):
             )
             self.assertEqual(cleared.status_code, 200)
             self.assertEqual(self.get(source, min_plays=limits[0]).headers['X-Workbench-Cache'], 'miss')
+
+    def test_a_kept_list_and_cache_clearing_do_not_wait_while_another_list_is_ranked(self):
+        source = self.save([song('a'), song('b', play_count=3)])
+        self.assertEqual(self.get(source).headers['X-Workbench-Cache'], 'miss')
+        real, reading, answered, outcome = quality_upgrades.shared, Event(), Event(), []
+
+        def held_open(owner, wanted):
+            reading.set()
+            # The requests below must be answered while this list is still being read.
+            outcome.append(answered.wait(10))
+            return real(owner, wanted)
+
+        def rank_other():
+            response = workspace_client(application).get(self.route, query_string={'source': source, 'min_plays': '3'})
+            outcome.append(response.headers['X-Workbench-Cache'])
+
+        with patch('quality_upgrades.shared', held_open):
+            other = Thread(target=rank_other)
+            other.start()
+            self.assertTrue(reading.wait(10))
+            page = self.get(source)
+            cleared = self.client.post(
+                '/api/investigations/cache/clear', json={}, headers={'X-Workbench-Token': application.TOKEN}
+            )
+            answered.set()
+            other.join()
+        self.assertEqual((page.status_code, page.headers['X-Workbench-Cache']), (200, 'hit'))
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(outcome, [True, 'miss'])
+        # A ranking that began before the caches were cleared is not kept.
+        self.assertEqual(self.get(source, min_plays='3').headers['X-Workbench-Cache'], 'miss')
+
+    def test_a_request_for_a_list_being_ranked_waits_for_that_ranking(self):
+        source = self.save([song('a'), song('b')])
+        real, reading, waiting, outcome = quality_upgrades.shared, Event(), Event(), []
+
+        class Watched(Event):
+            def wait(self, timeout=None):
+                waiting.set()
+                return super().wait(timeout)
+
+        def held_open(owner, wanted):
+            reading.set()
+            # The second request is waiting for this ranking before it goes on.
+            outcome.append(waiting.wait(10))
+            return real(owner, wanted)
+
+        def rank_first():
+            response = workspace_client(application).get(self.route, query_string={'source': source})
+            outcome.append(response.headers['X-Workbench-Cache'])
+
+        with patch('quality_upgrades.shared', wraps=held_open) as read, patch('quality_upgrades.Event', Watched):
+            first = Thread(target=rank_first)
+            first.start()
+            # The first request has claimed the ranking once it reads the library; the second must not rank again.
+            self.assertTrue(reading.wait(10))
+            second = self.get(source)
+            first.join()
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual(outcome, [True, 'miss'])
+        self.assertEqual(second.headers['X-Workbench-Cache'], 'hit')
+        self.assertEqual(second.json['total'], 2)
 
     def test_bad_thresholds_are_refused_before_the_collection_is_read(self):
         source = self.save([song('a')])
