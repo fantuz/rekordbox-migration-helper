@@ -188,9 +188,14 @@ def check_deletion(page, base, store, output, messages, kept):
     def active_id():
         return page.evaluate('()=>document.activeElement?.id')
 
+    def described():
+        return dialog.get_attribute('aria-describedby').split()
+
     choose(victim)
     open_dialog()
     assert active_id() == 'lab-delete-cancel'
+    # The dialog's description includes what deleting does to the database file.
+    assert described() == ['lab-delete-report', 'lab-delete-scope', 'lab-delete-space'], described()
     assert page.locator('#lab-delete-name').inner_text().startswith('formats · ')
     # The kind and the time keep their own direction on a right-to-left page.
     assert page.locator('#lab-delete-name > bdi').count() == 2
@@ -223,19 +228,38 @@ def check_deletion(page, base, store, output, messages, kept):
     assert active_id() == 'lab-report-select'
     assert page.locator(f'#lab-report-select option[value="{victim}"]').count() == 0
     assert page.locator('#lab-report-select').input_value() in others
-    # A report that a saved journey uses is not deleted; the dialog says why and by whom.
+    # A report that a saved journey starts to use after its preview is refused at the confirmation; after the
+    # error is dismissed, focus is back on the button that opened the dialog.
     plans = store.setting('journey_plans')
-    store.set_setting('journey_plans', {**(plans or {}), 'f' * 32: {'kind': 'migration', 'updated': '2026-12-04',
-                                                                    'report': {'id': kept}}})
     try:
         choose(kept)
         open_dialog()
+        store.set_setting('journey_plans', {**(plans or {}), 'f' * 32: {'kind': 'migration', 'updated': '2026-12-04',
+                                                                        'report': {'id': kept}}})
+        page.locator('#lab-delete-confirm').click()
+        toast = page.locator('#toast[data-severity="error"]')
+        toast.wait_for(state='visible')
+        assert 'Saved investigations' in toast.inner_text(), toast.inner_text()
+        toast.get_by_role('button', name='Dismiss').click()
+        page.wait_for_selector('#toast', state='hidden')
+        assert active_id() == 'lab-report-delete', active_id()
+        # The same report, now in use: the dialog says why and by which journey, in the page's language.
+        open_dialog()
         blocked = page.locator('#lab-delete-blocked')
         assert blocked.is_visible() and 'Saved investigations' in blocked.inner_text(), blocked.inner_text()
-        assert 'Used by: migration journey' in blocked.inner_text()
+        assert 'Used by these journeys: Migrate a library' in blocked.inner_text(), blocked.inner_text()
+        assert described() == ['lab-delete-report', 'lab-delete-scope', 'lab-delete-space', 'lab-delete-blocked']
         assert page.locator('#lab-delete-confirm').is_disabled()
         page.locator('#lab-delete-cancel').click()
         assert active_id() == 'lab-report-delete'
+        page.select_option('#language', 'de')
+        page.wait_for_function("document.documentElement.lang==='de' && document.documentElement.dataset.languageBusy !== 'true'")
+        open_dialog()
+        users = messages['de']['Used by these journeys: {names}'].replace('{names}', messages['de']['Migrate a library'])
+        assert users in blocked.inner_text(), blocked.inner_text()
+        page.locator('#lab-delete-cancel').click()
+        page.select_option('#language', 'en')
+        page.wait_for_function("document.documentElement.lang==='en' && document.documentElement.dataset.languageBusy !== 'true'")
     finally:
         if plans is None:
             with sqlite3.connect(store.path) as db:
@@ -244,4 +268,4 @@ def check_deletion(page, base, store, output, messages, kept):
             store.set_setting('journey_plans', plans)
     assert kept in report_ids(store)
     return {'delete_confirmation': True, 'delete_focus': True, 'delete_status': status, 'delete_blocked_when_used': True,
-            'delete_rtl_390': True}
+            'delete_refusal_focus': True, 'delete_users_translated': True, 'delete_rtl_390': True}
