@@ -359,6 +359,17 @@ def check_quality_upgrades_ui(browser, base, store, output):
             previous.click()
         expect(rows).to_have_count(50)
         section.screenshot(path=str(output / 'quality-upgrade-candidates.png'))
+        # A page that cannot be loaded replaces the list, and the pager button with it, by a message. Keyboard
+        # focus moves to the message instead of falling to the document body.
+        page.route('**/api/collection/quality-upgrades?*', lambda route: route.abort())
+        following.focus()
+        with page.expect_event('requestfailed', lambda request: '/api/collection/quality-upgrades?' in request.url):
+            page.keyboard.press('Enter')
+        page.wait_for_function('!document.querySelector("#stats-upgrade-results").hasAttribute("aria-busy")')
+        expect(section.locator('#stats-upgrade-results')).to_have_text('Quality upgrade candidates could not be loaded.')
+        focused = 'document.activeElement===document.body?"BODY":document.activeElement.closest("#stats-upgrade-results")?"message":"elsewhere"'
+        assert page.evaluate(focused) == 'message', page.evaluate(focused)
+        page.unroute('**/api/collection/quality-upgrades?*')
 
         # Both limits narrow the list, and the download link carries exactly the applied limits.
         section.get_by_label('Bitrate maximum · kbps').fill('96')
@@ -409,6 +420,26 @@ def check_quality_upgrades_ui(browser, base, store, output):
             'Tracks considered: {considered} · lossless, skipped: {lossless} · no recorded bitrate, not judged: {unknown}'
         ].replace('{considered}', '59').replace('{lossless}', '1').replace('{unknown}', '1'))
         expect(rows).to_have_count(50)
+        # In a right-to-left language the values sit at the same edge as their headings: the right one.
+        page.select_option('#language', 'ar')
+        page.wait_for_function('document.documentElement.lang==="ar" && document.documentElement.dir==="rtl" '
+                               '&& document.documentElement.dataset.languageBusy!=="true"')
+        expect(rows).to_have_count(50)
+        sides = page.evaluate('''() => {
+          const side = cell => {
+            const text = document.createRange();
+            text.selectNodeContents(cell);
+            const inner = text.getBoundingClientRect(), box = cell.getBoundingClientRect(), style = getComputedStyle(cell);
+            const left = inner.left - box.left - parseFloat(style.paddingLeft);
+            const right = box.right - parseFloat(style.paddingRight) - inner.right;
+            return left <= 2 && right <= 2 ? 'fills' : right <= 2 ? 'right' : left <= 2 ? 'left' : 'between';
+          };
+          const table = document.querySelector('#stats-upgrades table');
+          return {heads: [...table.querySelectorAll('thead th')].map(side),
+            cells: [...table.querySelectorAll('tbody tr:first-child td')].map(side)};
+        }''')
+        assert all(side in ('right', 'fills') for side in sides['heads'] + sides['cells']), sides
+        assert 'right' in sides['cells'], sides
         page.select_option('#language', 'en')
         page.wait_for_function('document.documentElement.lang==="en" && document.documentElement.dataset.languageBusy!=="true"')
         expect(section.locator('h3')).to_have_text('Quality upgrade candidates')
