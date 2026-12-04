@@ -202,7 +202,8 @@ class ProviderLimitTests(unittest.TestCase):
             source.write_bytes(b'invented source metadata only')
             stamp = source.stat()
             lines.append(f'file {stamp.st_size} {stamp.st_mtime_ns} 1 1 {source}\n{self.keys[i]}\n')
-        (self.meta / 'invented.manifest').write_text(''.join(lines), encoding='utf-8')
+        # Bytes, not text: text mode writes \r\n on Windows, and the manifest reader refuses a carriage return.
+        (self.meta / 'invented.manifest').write_bytes(''.join(lines).encode('utf-8'))
 
     def audit(self, **kwargs):
         paths = [str(p) for p in (self.cache, self.meta, self.audio)]
