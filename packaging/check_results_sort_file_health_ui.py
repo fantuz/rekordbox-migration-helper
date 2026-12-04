@@ -81,6 +81,28 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
         assert page.locator('#synthetic-result-sort-fixture th[aria-sort="descending"]').count()==1
         page.evaluate("document.querySelector('#synthetic-result-sort-fixture').remove()")
 
+        # A saved snapshot can check recovery evidence for its visible page.
+        status=page.locator('#file-health-status')
+        expect(status).to_have_value('unverified')
+        visible_tracks=page.locator('#file-health-results tr[data-file-track]')
+        expect(visible_tracks.first).to_be_visible()
+        visible_ids=set(visible_tracks.evaluate_all('(rows) => rows.map(row => row.dataset.fileTrack)'))
+        recovery_rows=page.locator('#file-health-recovery-results tr[data-recovery-track]')
+        expect(recovery_rows).to_have_count(0)
+        action=page.locator('#file-health-recovery-find')
+        expect(action).to_be_enabled()
+        action.click()
+        expect(recovery_rows.first).to_be_visible()
+        recovery_ids=set(recovery_rows.evaluate_all('(rows) => rows.map(row => row.dataset.recoveryTrack)'))
+        assert recovery_ids and recovery_ids <= visible_ids,(recovery_ids,visible_ids)
+        expect(page.locator('#file-health-recovery-state')).to_have_attribute('role','status')
+        expect(page.locator('#file-health-recovery-advanced')).to_be_hidden()
+
+        # Applying another status discards recovery results for the old page.
+        status.select_option('missing')
+        expect(visible_tracks).to_have_count(0)
+        expect(recovery_rows).to_have_count(0)
+
         # MusicBrainz quick targets use saved tags/playlist membership only.
         # Changing target criteria invalidates the prior preview; it must
         # never silently authorize a different enrichment selection.
@@ -109,6 +131,7 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
 
         assert not errors,errors
         return {'scanned_rows':rows,'global_filter':True,'global_sort':True,'scroll_after_apply_and_reload':True,
-                'visible_rows_sort':True,'aria_sort':True,'quick_targets':True,'no_page_errors':True}
+                'visible_rows_sort':True,'aria_sort':True,'visible_page_recovery':True,
+                'quick_targets':True,'no_page_errors':True}
     finally:
         context.close()

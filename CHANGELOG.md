@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.3.19 — 2026-12-04
+
+- Find missing files from File Health. Check a page of saved references using existing Audio folders mappings and see the expected path, size evidence, check time, and any online-only result.
+- Advanced relocate recognizes files that are already accessible through saved mappings and flags another track's claim on those files for review.
+- Native ZIP export explains which staged merges require XML-only cues before starting the export. Those merges can be kept in an XML-only export.
+
 - A backup ZIP without `contents.xml` is refused for **XML + ZIP** and native ZIP export as soon as you ask, with the reason and what to do. The export previously failed part-way with "There is no item named 'contents.xml' in the archive". XML export is unaffected.
 - When a backup ZIP carries no analysis files, the activity log and the empty Duplicate review list say that no waveform fingerprints were available and point to Source analyzer. The workspace previously showed 0 candidate pairs with no reason.
 - Another web page can no longer display Workbench inside a frame. Every response also forbids content-type sniffing and sends no referrer.

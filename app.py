@@ -959,7 +959,9 @@ def export():
         decisions=deepcopy(session["decisions"])
         relocations=dict(session["relocations"])
         from export_references import validate_export
-        retired,_=decision_map(catalog,decisions)
+        from export_verification import require_native_merge_cues
+        retired, merge_results = decision_map(catalog, decisions)
+        require_native_merge_cues(catalog, merge_results, kind)
         validate_export(catalog,relocations,kind,retired)
         snapshot=deepcopy(summary(session,edits))
         snapshot['metadata_overrides']=deepcopy(catalog.metadata['field_overrides'])
@@ -1208,8 +1210,12 @@ def inventory_scan():
     if body.get('workspace')!=session['id']:raise ValueError('This workspace is no longer loaded')
     def work(progress):
         if advanced:
+            from audio_paths import mappings_for, signature
             from media_recovery import scan
-            result=scan(session['catalog'].tracks,mappings,progress)
+            scope = {'scope_key': 'session:' + session['id']}
+            audio_mappings = mappings_for(Store(DATA/'workbench-sidecar.sqlite3'), scope)
+            result = scan(session['catalog'].tracks, mappings, progress, audio_mappings=audio_mappings)
+            result['audio_mapping_revision'] = signature(audio_mappings)
         else:
             result=scan_media(session["catalog"].tracks,mappings,progress)
             result['scan_id']=uuid4().hex
@@ -1310,6 +1316,12 @@ def stage_inventory_reference():
             session['relocations'].pop(i)
             log(session,'Cleared inventory reference for '+session['catalog'].tracks[i]['title'])
             return jsonify(session=summary(session))
+        if inventory.get('advanced'):
+            from audio_paths import mappings_for, signature
+            scope = {'scope_key': 'session:' + session['id']}
+            audio_mappings = mappings_for(Store(DATA/'workbench-sidecar.sqlite3'), scope)
+            if inventory.get('audio_mapping_revision', signature([])) != signature(audio_mappings):
+                raise ValueError('Audio folder mappings changed. Search the selected folders again.')
         uri=stage_candidate(inventory,match)
         from export_references import validate_relocations
         validate_relocations(reference_catalog(session),{i:uri})

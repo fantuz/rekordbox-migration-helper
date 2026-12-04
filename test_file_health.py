@@ -31,7 +31,8 @@ class FileHealthTests(unittest.TestCase):
         for name,value in [('DATA',self.data),('sessions',{}),('tasks',{}),('active',None)]:
             p=patch.object(application,name,value);p.start();self.addCleanup(p.stop)
         # Run explicit jobs synchronously; no external paths or real libraries.
-        def execute(work,_message):
+        def execute(work,_message,*,local_only=False):
+            self.launched_local_only=local_only
             self.result=work(lambda *_:None)
             return 'synthetic-health-job'
         p=patch.object(application,'launch',execute);p.start();self.addCleanup(p.stop)
@@ -44,6 +45,161 @@ class FileHealthTests(unittest.TestCase):
     def scan(self,**kwargs):
         return self.client.post('/api/file-health/scan',
             json={'source':self.source,**kwargs},headers=self.headers)
+
+    def recovery(self, track_ids, **kwargs):
+        return self.client.post('/api/file-health/recovery',
+            json={'source': self.source, 'track_ids': track_ids, **kwargs}, headers=self.headers)
+
+    def saved_recovery_mapping(self):
+        from audio_paths import signature
+
+        folder = self.root.resolve() / 'Mapped Music'
+        album = folder / 'Album'
+        album.mkdir(parents=True)
+        audio = album / 'Synthetic Audio.mp3'
+        audio.write_bytes(b'synthetic file')
+        recorded_root = 'Q:/Old Library'
+        recorded = recorded_root + '/Album/Synthetic Audio.mp3'
+        size = audio.stat().st_size
+        self.records = [
+            {'id': 'match', 'title': 'Exact match', 'artist': 'DJ Alpha',
+             'current_path': recorded, 'size': size},
+            {'id': 'mismatch', 'title': 'Different bytes', 'artist': 'DJ Beta',
+             'current_path': recorded, 'size_bytes': size + 1},
+            {'id': 'unknown', 'title': 'Unknown size', 'artist': 'DJ Gamma',
+             'current_path': recorded_root + '/Album/Missing.mp3'},
+            {'id': 'unselected', 'title': 'Unselected', 'artist': 'DJ Delta',
+             'current_path': recorded_root + '/Album/Unselected.mp3'},
+        ]
+        saved = self.store.save_snapshot({'schema': 1, 'scope_key': 'synthetic:recovery',
+                                          'tracks': self.records, 'playlists': [], 'capabilities': {}},
+                                         'Synthetic recovery fixture')
+        self.source = 'snapshot:' + saved['id']
+        with patch('audio_paths.allowed_roots', return_value=[self.root.resolve()]):
+            response = self.client.post('/api/audio-paths', headers=self.headers, json={
+                'source': self.source, 'revision': signature([]),
+                'mappings': [{'recorded_root': recorded_root, 'local_root': str(folder)}],
+            })
+        self.assertEqual(response.status_code, 200, response.json)
+        return audio, recorded_root
+
+    def test_recovery_checks_only_selected_tracks_with_their_saved_audio_mapping(self):
+        from track_playback import inspect_audio_details
+
+        with patch('cloud_file_status.provider_context', return_value=[]):
+            audio, recorded_root = self.saved_recovery_mapping()
+            original = self.store.snapshot(self.source[9:])
+            with patch('file_status_cache.inspect_audio_details', wraps=inspect_audio_details) as inspect:
+                response = self.recovery(['mismatch', 'match', 'unknown'])
+                self.assertEqual(response.status_code, 200, response.json)
+                self.assertEqual(response.json, {'job': 'synthetic-health-job', 'source': self.source})
+                self.assertEqual({call.args[0]['id'] for call in inspect.call_args_list} -
+                                 {'mismatch', 'match', 'unknown'}, set())
+        self.assertTrue(self.launched_local_only)
+        self.assertEqual(self.result['source'], self.source)
+        mismatch, match, unknown = self.result['rows']
+        self.assertEqual([r['track_id'] for r in (mismatch, match, unknown)],
+                         ['mismatch', 'match', 'unknown'])
+        for row, evidence in ((match, 'match'), (mismatch, 'different')):
+            self.assertEqual(row['status'], 'playable')
+            self.assertEqual(row['observed_location'], 'mapped')
+            self.assertEqual(Path(row['observed_path']), audio)
+            self.assertEqual(row['logical_size'], len(b'synthetic file'))
+            self.assertEqual(row['size_evidence'], evidence)
+            self.assertGreater(row['checked_at'], 0)
+        self.assertEqual(match['recorded_size'], match['logical_size'])
+        self.assertEqual(mismatch['recorded_size'], mismatch['logical_size'] + 1)
+        self.assertEqual(unknown['status'], 'missing')
+        self.assertEqual(unknown['size_evidence'], 'unknown')
+        reference, = match['references']
+        self.assertEqual(reference['recorded'], recorded_root + '/Album/Synthetic Audio.mp3')
+        self.assertEqual(reference['recorded_root'], recorded_root)
+        self.assertEqual(Path(reference['local_root']), audio.parent.parent)
+        self.assertEqual(Path(reference['relative_path']).as_posix(), 'Album/Synthetic Audio.mp3')
+        self.assertEqual(Path(reference['expected_path']), audio)
+        self.assertEqual(self.store.snapshot(self.source[9:]), original)
+        self.assertEqual(audio.read_bytes(), b'synthetic file')
+
+    def test_recovery_reuses_cached_evidence_until_explicit_refresh(self):
+        with patch('cloud_file_status.provider_context', return_value=[]):
+            audio, _ = self.saved_recovery_mapping()
+            response = self.recovery(['match'])
+            self.assertEqual(response.status_code, 200, response.json)
+            before, = self.result['rows']
+            audio.write_bytes(b'replaced file with a different length')
+            with (patch('file_status_cache.inspect_audio_details',
+                        side_effect=AssertionError('reopening recovery probed the audio file')) as inspect,
+                  patch('audio_paths.mapped_path',
+                        side_effect=AssertionError('cached path preview performed filesystem resolution'))):
+                response = self.recovery(['match'])
+                self.assertEqual(response.status_code, 200, response.json)
+                inspect.assert_not_called()
+            warm, = self.result['rows']
+            self.assertEqual(warm['logical_size'], before['logical_size'])
+            self.assertEqual(warm['checked_at'], before['checked_at'])
+            self.assertEqual(warm['references'], before['references'])
+            response = self.recovery(['match'], refresh=True)
+            self.assertEqual(response.status_code, 200, response.json)
+        fresh, = self.result['rows']
+        self.assertEqual(fresh['logical_size'], audio.stat().st_size)
+        self.assertEqual(fresh['size_evidence'], 'different')
+        self.assertEqual(fresh['status'], 'playable')
+
+    def test_recovery_cost_follows_the_requested_tracks_on_a_large_snapshot(self):
+        from track_playback import inspect_audio_details
+
+        root = self.root / 'Bulk fixture'
+        tracks = [{'id': str(index), 'current_path': str(root / (str(index) + '.mp3'))}
+                  for index in range(40_000)]
+        saved = self.store.save_snapshot({'schema': 1, 'scope_key': 'synthetic:large-recovery',
+                                          'tracks': tracks, 'playlists': [], 'capabilities': {}},
+                                         '40,000 synthetic recovery tracks')
+        self.source = 'snapshot:' + saved['id']
+        selected = ['39999', '147', '0']
+        with (patch('cloud_file_status.provider_context', return_value=[]),
+              patch('file_status_cache.inspect_audio_details', wraps=inspect_audio_details) as inspect):
+            cold = self.recovery(selected)
+            self.assertEqual(cold.status_code, 200, cold.json)
+            self.assertEqual([row['track_id'] for row in self.result['rows']], selected)
+            self.assertCountEqual([call.args[0]['id'] for call in inspect.call_args_list], selected)
+
+            inspect.reset_mock()
+            warm = self.recovery(selected)
+            self.assertEqual(warm.status_code, 200, warm.json)
+            self.assertEqual([row['track_id'] for row in self.result['rows']], selected)
+            inspect.assert_not_called()
+
+    def test_recovery_keeps_an_online_only_file_separate_from_a_readable_candidate(self):
+        with patch('cloud_file_status.provider_context', return_value=[]):
+            audio, _ = self.saved_recovery_mapping()
+            with (patch('media.cloud_placeholder', return_value=True),
+                  patch('track_playback.open_audio', side_effect=AssertionError('recovery opened audio')),
+                  patch('media_recovery.read_tags', side_effect=AssertionError('recovery read tags'))):
+                response = self.recovery(['match'])
+                self.assertEqual(response.status_code, 200, response.json)
+        row, = self.result['rows']
+        self.assertEqual(row['cloud_state'], 'online_only')
+        self.assertEqual(row['status'], 'unverified')
+        self.assertEqual(row['logical_size'], audio.stat().st_size)
+        self.assertEqual(Path(row['references'][0]['expected_path']), audio)
+
+    def test_recovery_rejects_invalid_or_remote_requests_and_track_ids_from_another_source(self):
+        other = self.store.save_snapshot({'schema': 1, 'scope_key': 'synthetic:other-recovery',
+                                          'tracks': [{'id': 'another-source', 'title': 'Other source'}],
+                                          'playlists': [], 'capabilities': {}}, 'Other synthetic snapshot')
+        self.assertIsNotNone(other['id'])
+        for invalid in (None, 'playable', [], [''], [True], ['playable', 'playable'],
+                        [str(i) for i in range(51)], ['another-source']):
+            with self.subTest(track_ids=invalid):
+                response = self.recovery(invalid)
+                self.assertEqual(response.status_code, 400, response.json)
+        self.assertEqual(self.recovery(['playable'], refresh='yes').status_code, 400)
+        self.assertEqual(self.recovery(['playable'], source='workspace').status_code, 400)
+        body = {'source': self.source, 'track_ids': ['playable']}
+        response = self.client.post('/api/file-health/recovery', headers=self.headers, json=body,
+                                    environ_overrides={'REMOTE_ADDR': '192.0.2.1'})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.post('/api/file-health/recovery', json=body).status_code, 403)
 
     def test_explicit_scan_and_file_statuses_are_distinct_from_unchecked(self):
         initial=self.query()

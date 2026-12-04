@@ -56,7 +56,7 @@ def ordinary_path(path):
     return not any(p.is_symlink() or p.is_junction() for p in (path, *path.parents))
 
 
-def scan(tracks, mappings, progress):
+def scan(tracks, mappings, progress, *, audio_mappings=None):
     if not isinstance(mappings, list) or not 1 <= len(mappings) <= 20:
         raise ValueError('Choose between one and twenty media roots')
     if len(tracks) > 250000:
@@ -172,7 +172,7 @@ def scan(tracks, mappings, progress):
             matches[identity] = {'status': 'unverified', 'recorded_status': 'unverified',
                                  'evidence': None, 'candidates': [], 'candidate_count': 0}
             continue
-        state, current = inspect_audio(track)
+        state, current = inspect_audio(track, audio_mappings)
         candidates = {}
 
         def add(records, evidence, rank):

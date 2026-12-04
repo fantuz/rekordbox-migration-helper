@@ -5,6 +5,7 @@ runs in the existing cancellable job worker, never during page rendering.
 """
 import ipaddress
 from itertools import islice
+from pathlib import Path
 import json
 import re
 import time
@@ -42,6 +43,50 @@ def local_request():
     except ValueError:
         return False
     return remote.is_loopback and local_host
+
+
+def recovery_references(track, mappings):
+    from audio_paths import FIELDS, mapping_reference
+
+    paths = dict.fromkeys(track[field] for field in FIELDS
+                          if isinstance(track.get(field), str) and track[field])
+    references = []
+    for recorded in paths:
+        row = {'recorded': recorded}
+        reference = mapping_reference(recorded, mappings)
+        if reference is not None:
+            mapping, parts = reference
+            root = Path(mapping['local_root'])
+            expected = root.joinpath(*parts)
+            row.update(recorded_root=mapping['recorded_root'], local_root=str(root),
+                       relative_path='/'.join(parts),
+                       expected_path=str(expected) if expected.is_relative_to(root) else None)
+        references.append(row)
+    return references
+
+
+def recovery_rows(owner, saved, tracks, mappings, refresh):
+    from collection_storage import captured_size
+    from storage_sizes import byte_count
+
+    states, _, evidence = cached_inspect(owner, tracks, refresh=refresh, mappings=mappings,
+                                         details=True, store=saved)
+    rows = []
+    for identity, track in tracks.items():
+        checked = evidence[identity]
+        recorded_size = captured_size(track)
+        logical_size = byte_count(checked.get('logical_size'), minimum=1)
+        size_evidence = 'unknown'
+        if recorded_size is not None and logical_size is not None:
+            size_evidence = 'match' if recorded_size == logical_size else 'different'
+        rows.append({'track_id': identity, 'title': track.get('title'), 'artist': track.get('artist'),
+                     'status': states[identity], 'cloud_state': checked['cloud_state'],
+                     'observed_path': checked.get('observed_path'),
+                     'observed_location': checked.get('observed_location'),
+                     'checked_at': checked['checked_at'], 'recorded_size': recorded_size,
+                     'logical_size': logical_size, 'size_evidence': size_evidence,
+                     'references': recovery_references(track, mappings)})
+    return rows
 
 
 def register(owner):
@@ -162,6 +207,52 @@ def register(owner):
                        note='Local metadata evidence from the last explicit scan. Provider labels match recorded or mapped paths, not a verified cloud inventory. Cloud absence is not proof of deletion. Re-scan after storage or path changes.')
         response.headers['Cache-Control']='no-store'
         return response
+
+    @app.post('/api/file-health/recovery')
+    def preview_file_recovery():
+        if not local_request():
+            raise ValueError('File recovery requires the local application')
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise ValueError('Choose tracks to check for recovery')
+        source = selected_source(body.get('source'))
+        identities = body.get('track_ids')
+        refresh = body.get('refresh', False)
+        if (not isinstance(identities, list) or not 1 <= len(identities) <= PAGE_SIZE
+                or any(not isinstance(identity, str) or not identity for identity in identities)
+                or len(set(identities)) != len(identities) or not isinstance(refresh, bool)):
+            raise ValueError('Choose a supported set of tracks to check')
+
+        def work(progress):
+            from audio_paths import mappings_for, signature
+            from collection_storage import capture_revision
+
+            source_revision = capture_revision(owner, source)
+            snapshot = resolve(owner, source)
+            wanted = set(identities)
+            selected = {}
+            for track in snapshot['tracks']:
+                identity = str(track['id'])
+                if identity in wanted:
+                    if identity in selected:
+                        raise ValueError('File recovery requires unique track IDs')
+                    selected[identity] = track
+            if selected.keys() != wanted:
+                raise ValueError('One or more tracks are unavailable in the chosen collection')
+
+            saved = store()
+            mappings = mappings_for(saved, snapshot)
+            progress(20, 'Checking recorded and mapped paths')
+            rows = recovery_rows(owner, saved, {identity: selected[identity] for identity in identities},
+                                 mappings, refresh)
+            progress(95, 'Preparing file recovery results')
+            if (capture_revision(owner, source) != source_revision
+                    or signature(mappings_for(saved, snapshot)) != signature(mappings)):
+                raise ValueError('The collection or its audio folders changed. Check the paths again.')
+            return {'source': source, 'rows': rows}
+
+        job = owner.launch(work, 'Checking recorded and mapped paths', local_only=True)
+        return jsonify(job=job, source=source)
 
     @app.post('/api/file-health/scan')
     def scan_file_health():
