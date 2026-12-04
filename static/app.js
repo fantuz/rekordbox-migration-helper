@@ -340,7 +340,10 @@ async function loadPairs(reveal) {
     const label={get ready(){return I18n.t("Ready");},get auto(){return I18n.t("Auto cues");},get review(){return I18n.t("Review");},get staged(){return I18n.t("Staged");},get skip(){return I18n.t("Skipped");}}[state];
     const cues=groupMode?r.track_count+" "+I18n.t("siblings"):r.cue_equal?I18n.t("Same cue set"):r.cue_a.total+" ↔ "+r.cue_b.total+" "+I18n.t("cues");
     return '<button class="pair-row '+((groupMode?currentGroup?.id:selected?.id)===r.id?"selected":"")+'" data-pair="'+esc(r.id)+'"><div style="min-width:0"><div class="pair-title">'+esc(r.title || I18n.t("Untitled"))+'</div><div class="pair-artist">'+esc(r.artist || I18n.t("Artist unknown"))+'</div></div><span class="cue-evidence">'+esc(cues)+'</span><span class="badge '+state+'">'+label+'</span></button>';
-  }).join("") || ("<div class=\"empty-state\"><h3>"+esc(I18n.t("A clear view."))+"</h3><p>"+esc(I18n.t("No candidate pairs match these filters."))+"</p></div>");
+  }).join("") || ("<div class=\"empty-state\"><h3>"+esc(I18n.t("A clear view."))+"</h3><p>"+esc(I18n.t("No candidate pairs match these filters."))+"</p>"+
+    // The server explains a workspace with no candidates at all, for example a backup without analysis files.
+    // Like the activity log, the explanation is shown as the server wrote it.
+    (session?.counts?.pairs===0 && session.duplicate_notice?"<p class=\"callout\">"+esc(session.duplicate_notice)+"</p>":"")+"</div>");
   ResultNavigation.commit($("#pair-list"),'workspace:'+workspaceId);
   reveal?.($("#pair-list"),{reset:true,label:'Duplicate review'});
   $$("#pair-list [data-pair]").forEach(b=>b.onclick=wrap(async()=>{await (groupMode?selectGroup(result.rows.find(r=>r.id===b.dataset.pair)):selectPair(b.dataset.pair));ReviewWorkspace.present($("#view-review .review-layout"),b);}));

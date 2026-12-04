@@ -11,7 +11,7 @@ Menu names below use the English rekordbox interface. Your version or interface 
 1. Open rekordbox on Windows or macOS. Wait for your collection and any pending sync to finish.
 2. Open **File → Library → Backup Library**.
 3. When asked whether to back up music files as well, **No is recommended for this analysis**: the backup is smaller and quicker. Workbench also accepts a backup made with **Yes**. Choosing No does **not** back up your audio; keep a separate copy of your music. When moving to another computer, preserve or transfer that music as well.
-4. Choose a folder you can find easily, for example **Documents → rekordbox review**, and save the backup. Wait until it finishes. Keep the ZIP intact; do not extract it. If rekordbox also creates a **rekordbox_bak** music folder, preserve that folder with the backup; the ZIP alone does not replace it.
+4. Choose a folder you can find easily, for example **Documents → rekordbox review**, and save the backup. Wait until it finishes. Keep the ZIP intact; do not extract it. A ZIP that was repacked or only partly copied can lack parts that rekordbox writes: without the analysis files Workbench has no waveform fingerprints, so Duplicate review in the workspace is empty and says why, and without `contents.xml` a native ZIP cannot be generated, so **XML + ZIP** export is refused with that reason. XML export still works. If rekordbox also creates a **rekordbox_bak** music folder, preserve that folder with the backup; the ZIP alone does not replace it.
 
 This is the desktop library backup, not a USB device export. A backup without audio can still be large because it contains analysis data.
 

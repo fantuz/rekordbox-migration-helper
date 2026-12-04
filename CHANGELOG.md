@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A backup ZIP without `contents.xml` is refused for **XML + ZIP** and native ZIP export as soon as you ask, with the reason and what to do. The export previously failed part-way with "There is no item named 'contents.xml' in the archive". XML export is unaffected.
+- When a backup ZIP carries no analysis files, the activity log and the empty Duplicate review list say that no waveform fingerprints were available and point to Source analyzer. The workspace previously showed 0 candidate pairs with no reason.
 - Another web page can no longer display Workbench inside a frame. Every response also forbids content-type sniffing and sends no referrer.
 - On Linux and macOS, a workspace folder that already existed is made readable by your account only at start-up. The desktop launcher previously created it with ordinary permissions.
 - NumPy is pinned to an exact version like the other runtime dependencies, so two builds of the same commit install the same packages.

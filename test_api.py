@@ -54,6 +54,17 @@ class ExportProtectionTests(unittest.TestCase):
             failed=self.client.get('/api/discovery')
         self.assertEqual((failed.status_code,failed.headers['X-Frame-Options']),(500,'DENY'))
 
+    def test_native_export_from_a_backup_without_its_manifest_is_refused_at_once(self):
+        from file_workflow import NO_CONTENTS
+        self.session['backup_acknowledged']='2026-01-01T00:00:00+00:00'
+        self.session['metadata'].update(version='7.0.1',backup_parts={'contents_xml':False,'analysis_files':0,'fingerprinted_tracks':0,'tracks':3})
+        with patch.object(application,'launch',side_effect=AssertionError('an export job started')),\
+             patch.object(application,'check_inputs',side_effect=AssertionError('inputs were read')):
+            for kind in ('pair','zip'):
+                response=self.client.post('/api/export',json={'format':kind},headers=self.headers)
+                self.assertEqual((response.status_code,response.json['error']),(400,NO_CONTENTS))
+        self.assertFalse((self.root/'exports').exists())
+
     def test_transform_export_requires_backup_acknowledgement(self):
         response=self.client.post('/api/export',json={'format':'pair'},headers=self.headers)
         self.assertEqual(response.status_code,400)

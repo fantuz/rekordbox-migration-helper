@@ -59,6 +59,21 @@ class ImportReliabilityTests(unittest.TestCase):
                 self.assertEqual(list(self.output.glob('.catalog-*')),[])
                 self.assertEqual(len(Catalog(self.run_analysis()['source'],{}).tracks),3)
 
+    def test_a_backup_without_analysis_files_or_manifest_is_recorded_and_explained(self):
+        from engine import fingerprint_notice
+        parts=self.run_analysis()['backup_parts']
+        self.assertEqual(parts,{'contents_xml':False,'analysis_files':0,'fingerprinted_tracks':0,'tracks':3})
+        notice=fingerprint_notice(parts)
+        self.assertIn('no analysis files',notice);self.assertIn('Source analyzer',notice)
+        # Analysis files with few usable fingerprints are reported with the coverage.
+        thin=fingerprint_notice({'contents_xml':True,'analysis_files':40,'fingerprinted_tracks':12,'tracks':24000})
+        self.assertIn('12 of 24,000 tracks',thin)
+        # Ordinary coverage, an empty library and an import made before the parts were recorded say nothing.
+        for value in ({'analysis_files':9,'fingerprinted_tracks':240,'tracks':24000},{'analysis_files':0,'fingerprinted_tracks':0,'tracks':0},None,{}):
+            self.assertIsNone(fingerprint_notice(value),value)
+        with zipfile.ZipFile(self.backup,'a') as archive:archive.writestr('contents.xml','<ROOT/>')
+        self.assertTrue(self.run_analysis()['backup_parts']['contents_xml'])
+
     def test_failed_catalog_replace_can_retry(self):
         self.run_analysis();previous=(self.output/'catalog.sqlite3').read_bytes()
         with patch('engine.os.replace',side_effect=OSError('publication failed')):

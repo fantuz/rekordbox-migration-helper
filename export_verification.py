@@ -237,7 +237,12 @@ class ExportExpectations:
                 with closing(open_master(source.resolve())) as db:
                     if kind in ('zip','pair'):
                         self.native=native_state(db,mapping,results,edits,relocations)
-                        self.contents=etree.fromstring(archive.read('contents.xml'),etree.XMLParser(resolve_entities=False,no_network=True))
+                        try:manifest=archive.read('contents.xml')
+                        except KeyError:
+                            # Expectations are frozen before either writer runs, so an incomplete backup is met here first.
+                            from file_workflow import NO_CONTENTS
+                            raise ValueError(NO_CONTENTS) from None
+                        self.contents=etree.fromstring(manifest,etree.XMLParser(resolve_entities=False,no_network=True))
                         count=sum(self.native['tables']['djmdContent'].values())
                         for value in self.contents.iter('VALUE'):
                             if value.get('name')=='CONTENT_NUM':value.set('val',str(count))
