@@ -8,6 +8,61 @@ def invented_rows(count):
              'track_id': str(i), 'detail': 'Invented finding'} for i in range(count)]
 
 
+def stems_rows(sections):
+    return [{'section': section, 'severity': 'info', 'title': f'Invented {section} {i}', 'detail': 'Invented finding'}
+            for section, count in sections.items() for i in range(count)]
+
+
+def save_stems_reports(store):
+    """Two invented STEMS reports whose capped lists did not keep every finding, as stems_report summarizes them.
+
+    One holds rows that no limit caps (one or two per inspected file) beside two capped lists that each stopped at 4.
+    The other is shaped as a report saved by 1.3.18, whose summaries had no row limit.
+    """
+    current = store.save_report('stems', [], {
+        'format_inspection': {'provider_cache': {'chunk_sets_present': 8, 'findings': 11, 'retained_findings': 4,
+                                                 'row_limit': 4, 'findings_complete': False, 'deadline_reached': False}},
+        'stems_eligibility': {'tracks': 9, 'retained_findings': 4, 'row_limit': 4, 'findings_complete': False, 'profile': {}},
+    }, stems_rows({'stems_related_asset': 18, 'provider_cache_metadata': 18, 'stems_cache_chunk': 4, 'stems_eligibility': 4}))
+    earlier = store.save_report('stems', [], {
+        'format_inspection': {'provider_cache': {'chunk_sets_present': 3, 'findings_complete': True}},
+        'stems_eligibility': {'tracks': 25, 'retained_findings': 10, 'findings_complete': False, 'profile': {}},
+    }, stems_rows({'asset_missing': 5, 'stems_eligibility': 10}))
+    return current['id'], earlier['id']
+
+
+def check_list_notices(page, base, store, output):
+    """A report with several capped lists counts what it kept from its stored rows and names each list that stopped."""
+    current, earlier = save_stems_reports(store)
+    notice = page.locator('.lab-limit-notice')
+    try:
+        page.goto(base, wait_until='networkidle')
+        page.locator('.nav[data-view="lab"]').click()
+        page.wait_for_selector(f'#lab-report-select option[value="{earlier}"]', state='attached')
+        page.select_option('#lab-report-select', current)
+        page.wait_for_function('()=>document.querySelector(".lab-limit-notice p")?.textContent.startsWith("This report kept 44 ")')
+        assert notice.locator('p').inner_text() == 'This report kept 44 findings. Some lists stopped at their limit and counted the rest:'
+        assert notice.locator('li').all_inner_texts() == ['Provider cache evidence: 4 of 11 kept, 7 not kept (limit 4).',
+                                                         'STEMS eligibility: 4 of 9 kept, 5 not kept (limit 4).']
+        assert page.locator('#lab-report-count').inner_text().startswith('44 findings')
+        assert notice.locator('button').count() == 1
+        page.set_viewport_size({'width': 390, 'height': 900})
+        assert no_overflow(page)
+        notice.screenshot(path=str(output / 'report-limits-lists-390.png'))
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        # 1.3.18 kept 10,000 STEMS eligibility rows at most and recorded no limit; a list that stopped kept exactly that.
+        page.select_option('#lab-report-select', earlier)
+        page.wait_for_function('()=>document.querySelector(".lab-limit-notice p")?.textContent.startsWith("This report kept 15 ")')
+        assert notice.locator('li').all_inner_texts() == ['STEMS eligibility: 10 of 25 kept, 15 not kept (limit 10).']
+    finally:
+        with sqlite3.connect(store.path) as db:
+            for identity in (current, earlier):
+                for table in ('report_rows', 'report_facets'):
+                    db.execute('DELETE FROM ' + table + ' WHERE report_id=?', (identity,))
+                db.execute('DELETE FROM reports WHERE id=?', (identity,))
+    return {'list_notices': True, 'earlier_list_notice': True}
+
+
 def no_overflow(page):
     """True when neither the page nor the saved reports card scrolls sideways."""
     return page.evaluate('''() => {
@@ -42,6 +97,10 @@ def check_report_limits_ui(browser, base, store, output):
         open_report()
         notice = page.locator('.lab-limit-notice')
         assert notice.locator('p').inner_text() == 'This report kept 120 findings and did not keep 30 more.'
+        assert notice.locator('li').count() == 0
+        lists = check_list_notices(page, base, store, output)
+        page.select_option('#lab-report-select', identity)
+        page.wait_for_function('()=>document.querySelector(".lab-limit-notice p")?.textContent.startsWith("This report kept 120 ")')
         assert page.locator('#lab-report-limit-summary').inner_text() == 'Findings kept per report: 50,000'
         assert page.locator('#lab-report-limit').get_attribute('open') is None
         notice.locator('button').click()
@@ -91,7 +150,7 @@ def check_report_limits_ui(browser, base, store, output):
         deletion = check_deletion(page, base, store, output, messages, identity)
         assert not errors, errors
         return {'limit_choices': 4, 'costs_shown': True, 'keyboard_change': True, 'status_announced': True,
-                'over_limit_notice': True, 'widths': [1440, 390], 'rtl': True, 'synthetic': True, **deletion}
+                'over_limit_notice': True, 'widths': [1440, 390], 'rtl': True, 'synthetic': True, **lists, **deletion}
     finally:
         context.close()
         # Leaves the shared invented store as the other checks expect it.
