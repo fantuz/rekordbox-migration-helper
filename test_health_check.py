@@ -856,13 +856,16 @@ sys.exit(health_check.main(sys.argv[1:]))
                 (folder / name).symlink_to(target)
             except OSError:
                 self.skipTest('this account may not create symbolic links')
+        # As read back: on Windows a link target reads back with a \\?\ prefix.
+        made = {path.name: path.readlink() for path in folder.iterdir() if path.is_symlink()}
+        self.assertEqual(set(made), set(links))
         for name in links:
             with self.subTest(report=name):
                 status, out, err = self.run_command(folder, '--report', folder / name, '--data-dir', self.data)
                 self.assertEqual((status, out), (2, ''))
                 self.assertIn('outside the library folder', err)
                 # The link in the library folder stays a link, and nothing else appears there.
-                self.assertEqual({path.name: path.readlink() for path in folder.iterdir() if path.is_symlink()}, links)
+                self.assertEqual({path.name: path.readlink() for path in folder.iterdir() if path.is_symlink()}, made)
                 self.assertEqual(entries(folder), sorted(['master.db', *links]))
                 self.assertEqual(outside.read_text(encoding='utf-8'), '{"earlier": true}')
                 self.assertFalse(self.data.exists())

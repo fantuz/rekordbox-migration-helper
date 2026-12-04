@@ -48,7 +48,11 @@ class TemporaryFilesTests(unittest.TestCase):
     def test_a_forced_kill_during_the_removal_leaves_no_copy_that_the_next_start_keeps(self):
         # A kill can land after any one file is removed. APFS and NTFS list the marks before the copy.
         class Killed(BaseException):pass
-        class Listing(list):
+        class Listing:
+            # An iterator like os.scandir's: os.walk, which shutil.rmtree uses on Windows, calls next() on it.
+            def __init__(self,entries):self.entries=iter(entries)
+            def __iter__(self):return self
+            def __next__(self):return next(self.entries)
             def __enter__(self):return self
             def __exit__(self,*_):pass
             def close(self):pass
