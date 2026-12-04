@@ -10,6 +10,7 @@ from unittest.mock import patch
 import zipfile
 
 import app as application
+from localization import LANGUAGES,catalogues
 from metadata_export import capture_catalog, disclosure, export_metadata, list_metadata_exports, number, payload, track
 
 
@@ -72,6 +73,41 @@ class MetadataExportTests(unittest.TestCase):
             self.assertEqual(len(data['rows']),2)
             self.assertNotIn('current_path',data['columns'])
         self.assertEqual(list_metadata_exports(self.root)[0]['id'],result['id'])
+
+    def test_exports_embed_only_the_messages_the_explorer_can_request(self):
+        from test_localization import Markers,literal_message_keys
+        full=catalogues(ASSETS);available=set(full['en'])
+        def strings(value):
+            if isinstance(value,str):yield value
+            elif isinstance(value,dict):
+                for key,child in value.items():yield key;yield from strings(child)
+            elif isinstance(value,list):
+                for child in value:yield from strings(child)
+        markup=Markers();markup.feed((ASSETS/'explorer.html').read_text(encoding='utf-8'))
+        written=set(markup.keys)
+        for name in ('explorer.js','i18n.js'):written.update(literal_message_keys((ASSETS/name).read_text(encoding='utf-8')))
+        for identity,preset in (('d'*32,'private'),('e'*32,'public')):
+            result=export_metadata(capture_catalog(example_catalog()),self.root,identity,ASSETS,lambda *_:None,preset=preset)
+            folder=Path(result['directory'])
+            with zipfile.ZipFile(folder/'metadata-explorer.zip') as archive:
+                script=archive.read('translations.js').decode('utf-8');data=archive.read('library-data.js').decode('utf-8')
+            prefix='window.WORKBENCH_LOCALES='
+            embedded,_=json.JSONDecoder().raw_decode(script,len(prefix))
+            payload_value,_=json.JSONDecoder().raw_decode(data,len('window.METADATA_SNAPSHOT='))
+            kept=set(embedded['messages']['en'])
+            # Every language stays selectable and carries the same messages as the full catalogue.
+            self.assertEqual(embedded['languages'],LANGUAGES)
+            for code in LANGUAGES:
+                self.assertEqual(embedded['messages'][code],{key:full[code][key] for key in kept},code)
+            # Nothing the page writes as a literal, an attribute or a data value is dropped.
+            self.assertFalse((written&available)-kept,sorted((written&available)-kept))
+            named=set(strings(payload_value))&available
+            self.assertFalse(named-kept,sorted(named-kept))
+            # The page no longer carries the catalogue of the whole application.
+            self.assertLess(len(kept),len(available)//4)
+            self.assertLess(len(script.encode('utf-8')),400_000)
+            self.assertLess((folder/'library.html').stat().st_size,600_000)
+            self.assertIn(script,(folder/'library.html').read_text(encoding='utf-8'))
 
     def test_private_workspace_capture_preserves_xml_path_for_mapping_without_new_export_field(self):
         import dropbox_files
