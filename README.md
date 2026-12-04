@@ -181,7 +181,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Edit personal stars directly in live track rows, including duplicate comparisons, insight tables, playlist contents and the Lab editor. Click a star, clear to Unrated or reset a staged change; unknown captured ratings stay distinct. Aggregate charts continue to describe captured evidence.
 - Stage metadata edits in a private sidecar; quick comments, stars and colours remain separate from the original files.
 - Play available recorded audio files in the computer's default media player from live track views.
-- Save bounded evidence reports for later inspection.
+- Save bounded evidence reports for later inspection: 50,000 findings each, or up to 500,000 if you choose.
 - Enrich the current loaded XML/ZIP library or a connected Rekordbox source, preparing local metadata within the workflow. New MusicBrainz batches default to playable audio, with an explicit override for unavailable files. Category lists show loading and retry feedback; queued and recent batches remain visible with a sticky progress notice.
 
 **Library health, redundancy and storage**

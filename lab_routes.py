@@ -20,7 +20,7 @@ from migration_readiness import export_readiness,tempo_key_review
 from source_insights import source_insights
 from stems_report import stems_report
 from stems_eligibility import context as stems_context
-from report_limits import REPORT_ROW_LIMIT
+from report_limits import REPORT_ROW_LIMIT_SETTING,chosen_row_limit,offered_row_limit,row_limit_choices
 from report_pages import report_download,report_page
 from result_order import ordered,page_result,scan_statuses,TRACK_FIELDS
 from history_browser import list_history,history_session
@@ -107,7 +107,15 @@ def register(owner):
             if row:snapshots.append(dict(row))
         return jsonify(snapshots=snapshots,reports=saved.reports(exclude_kind=None if local_request() else 'collection cleanup'),sources=sources,
                        workspace=current['id'] if current else None,musicbrainz_enabled=enabled(),
-                       musicbrainz_forced_off=os.environ.get('LIBRARY_WORKBENCH_MUSICBRAINZ')=='0',speeds=SPEEDS,fields=[f for f in FIELDS if f not in FREE_FIELDS])
+                       musicbrainz_forced_off=os.environ.get('LIBRARY_WORKBENCH_MUSICBRAINZ')=='0',speeds=SPEEDS,fields=[f for f in FIELDS if f not in FREE_FIELDS],
+                       report_row_limit=chosen_row_limit(saved),report_row_limits=row_limit_choices())
+
+    @app.post('/api/lab/report-limit')
+    def lab_report_limit():
+        # Only an offered limit is kept; it applies to reports saved after this.
+        limit=offered_row_limit(body().get('limit'))
+        store().set_setting(REPORT_ROW_LIMIT_SETTING,limit)
+        return jsonify(report_row_limit=limit)
 
     @app.post('/api/lab/snapshots')
     def lab_capture():
@@ -156,7 +164,7 @@ def register(owner):
         edit_revision=state['edit_revision']
         if kind=='stems':stems_context(b.get('profile'))
         # One limit for every capped job of this check, read once when the check starts.
-        limit=REPORT_ROW_LIMIT
+        limit=chosen_row_limit(store())
         def work(progress):
             if kind=='consistency':summary,rows=metadata_consistency(working)
             elif kind=='coverage':summary,rows=collection_coverage(working,b.get('min_cues',1),b.get('min_manual',0),b.get('require_analysis',True) is True)

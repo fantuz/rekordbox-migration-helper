@@ -554,7 +554,8 @@ class ReportLimitRouteTests(unittest.TestCase):
         return self.store.report(result['id'], all_rows=True)
 
     def test_checks_pass_the_route_limit_to_their_jobs(self):
-        with patch.object(lab_routes, 'REPORT_ROW_LIMIT', 3):
+        # The route reads the chosen limit once per check and passes it to every capped job.
+        with patch.object(lab_routes, 'chosen_row_limit', return_value=3):
             insights = self.run_check('source_insights')
             stems = self.run_check('stems', profile={'enabled': 'enabled', 'mode': 'performance'})
         self.assertEqual(
