@@ -78,7 +78,7 @@ def encode_tone(tools, path, identity, duration=8):
 
 
 def check_audition_formats_ui(browser, base, store, root, output, original_sid):
-    from playwright.sync_api import expect
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect
 
     # The checks find FFmpeg as the Workbench server does: both read WORKBENCH_FFMPEG and PATH.
     tools = ffmpeg_decoder.locate()
@@ -191,10 +191,19 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         preview = open_audition(identity)
         assert (preview['codec'], preview.get('decoder')) == (None, 'ffmpeg'), preview
         stream = grant_url + '/' + preview['id']
-        page.wait_for_function("""sources => {
+        playing = """sources => {
             const player=document.querySelector('#audition-audio');
             return sources.includes(player.currentSrc) && player.readyState>=2 && !player.paused && player.currentTime>0;
-        }""", arg=[stream, stream + '/decoded'])
+        }"""
+        if browser.browser_type.name == 'webkit':
+            # WebKit on Linux may neither play a file it cannot decode nor report an error (see the AIFF-C
+            # note in docs/TRACK-PLAYBACK.md); then the page has no failure to retry, as in 1.3.20.
+            try:
+                page.wait_for_function(playing, arg=[stream, stream + '/decoded'], timeout=15000)
+            except PlaywrightTimeout:
+                toggle.click()
+                return 'no decode error reported'
+        page.wait_for_function(playing, arg=[stream, stream + '/decoded'])
         if page.evaluate('document.querySelector("#audition-audio").currentSrc') == stream:
             toggle.click()
             return 'decoder available'

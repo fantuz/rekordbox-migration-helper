@@ -63,7 +63,7 @@ A program found there is used only if `ffmpeg -version` and `ffprobe -version` a
 - If FFmpeg's output ends before the length `ffprobe` gave, the rest plays as silence; longer output is cut at that length. Lossy formats such as WMA can end a few milliseconds early.
 - Files longer than six hours are not decoded.
 - FFmpeg 6.0 or later reads the open file directly. On macOS and Linux an older FFmpeg reads it through `/dev/fd`.
-- The automated browser checks decode synthetic Apple Lossless, WMA, IMA ADPCM AIFF-C and Microsoft ADPCM WAV files with the Ubuntu FFmpeg package on Linux, in Chromium, Firefox and WebKit. Decoding with a real FFmpeg on Windows and macOS has not been checked.
+- The automated browser checks decode synthetic Apple Lossless, WMA and IMA ADPCM AIFF-C files with the Ubuntu FFmpeg package on Linux, in Chromium, Firefox and WebKit, and retry a Microsoft ADPCM WAV file that the browser fails to decode. WebKit on Linux may not report such a failure, and then there is nothing to retry. Decoding with a real FFmpeg on Windows and macOS has not been checked.
 
 ## Cue points on the waveform
 
