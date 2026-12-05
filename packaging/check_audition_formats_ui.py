@@ -1,4 +1,4 @@
-"""Audition synthetic AIFF as WAV and name ALAC and WMA at once where the browser cannot decode them."""
+"""Audition synthetic AIFF as WAV, name ALAC and WMA at once, and report undecodable AIFF-C after a try."""
 
 from array import array
 from copy import deepcopy
@@ -14,6 +14,7 @@ from metadata_export import track
 ALAC_MESSAGE = ('Apple Lossless (ALAC) cannot be played in this browser. '
                 'Safari can play it, or open it in your default media player.')
 WMA_MESSAGE = 'Windows Media Audio cannot be played in a browser. Open it in your default media player.'
+DECODE_MESSAGE = 'This browser could not decode the audio. Open it in your default media player.'
 
 
 def write_aiff(path, duration, frequency, rate=16000):
@@ -29,6 +30,16 @@ def write_aiff(path, duration, frequency, rate=16000):
     chunks = (b'COMM' + struct.pack('>I', len(common)) + common +
               b'SSND' + struct.pack('>III', len(sound) + 8, 0, 0) + sound)
     path.write_bytes(b'FORM' + struct.pack('>I', 4 + len(chunks)) + b'AIFF' + chunks)
+
+
+def write_ima4_aifc(path, packets=64):
+    """Mono IMA ADPCM AIFF-C, which Workbench sends unchanged because it does not decode compressed audio."""
+    common = (struct.pack('>hIh', 1, 64 * packets, 16) + struct.pack('>HQ', 16383 + 13, 8000 << 50)
+              + b'ima4' + b'\x0dIMA 4:1 ADPCM')
+    sound = struct.pack('>II', 0, 0) + b'\0' * (34 * packets)
+    chunks = (b'COMM' + struct.pack('>I', len(common)) + common + b'\0' * (len(common) & 1)
+              + b'SSND' + struct.pack('>I', len(sound)) + sound)
+    path.write_bytes(b'FORM' + struct.pack('>I', 4 + len(chunks)) + b'AIFC' + chunks)
 
 
 def box(kind, *children, body=b''):
@@ -50,9 +61,10 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
     folder = root / 'audition-formats'
     folder.mkdir()
     files = {'aiff': folder / 'Synthetic tone 日本語.aiff', 'alac': folder / 'Synthetic lossless.m4a',
-             'wma': folder / 'Synthetic windows.wma'}
+             'wma': folder / 'Synthetic windows.wma', 'aifc': folder / 'Synthetic compressed.aifc'}
     write_aiff(files['aiff'], 8, 220)
     write_alac_m4a(files['alac'])
+    write_ima4_aifc(files['aifc'])
     files['wma'].write_bytes(bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c') + b'\0' * 64)
     original_audio = {path: path.read_bytes() for path in files.values()}
     tracks = [track({'id': identity, 'title': 'Synthetic ' + identity, 'artist': 'Invented format artist',
@@ -162,6 +174,23 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         alac = check_undecodable('alac', 'alac', 'audio/mp4; codecs="alac"', ALAC_MESSAGE)
         if alac == 'named at once':
             dock.screenshot(path=str(output / 'audition-alac-dock.png'))
+        phase = 'report compressed AIFF-C after a decode attempt'
+        before = len(requests)
+        preview = open_audition('aifc')
+        # No codec hint: the file is sent unchanged and the browser decides.
+        assert (preview['codec'], preview['media_type']) == (None, 'audio/aiff'), preview
+        stream = grant_url + '/' + preview['id']
+        page.wait_for_function('src => document.querySelector("#audition-audio").currentSrc===src', arg=stream)
+        if page.evaluate('() => document.createElement("audio").canPlayType("audio/aiff")'):
+            aifc = 'decoder available'
+        else:
+            expect(status).to_have_text(DECODE_MESSAGE, timeout=10000)
+            expect(toggle).to_be_disabled()
+            expect(dock.locator('#audition-external')).to_be_enabled()
+            assert page.locator('#audition-audio').evaluate('player => player.error && player.error.code') == 4
+            assert ('HEAD', stream) in requests[before:], requests[before:]
+            dock.screenshot(path=str(output / 'audition-aifc-dock.png'))
+            aifc = 'decode failure reported'
         phase = 'name Windows Media Audio at once'
         wma = check_undecodable('wma', 'wma', 'audio/x-ms-wma', WMA_MESSAGE)
         if wma == 'named at once':
@@ -186,7 +215,7 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         assert store.snapshot(sid) == original_snapshot
         assert all(path.read_bytes() == before for path, before in original_audio.items())
         return {'aiff_as_wav': True, 'aiff_range': True, 'aiff_waveform': True, 'aiff_seek': True,
-                'alac': alac, 'wma': wma}
+                'alac': alac, 'aifc': aifc, 'wma': wma}
     except Exception as error:
         page.screenshot(path=str(output / 'audition-formats-failure.png'))
         state = page.evaluate("""() => {const player=document.querySelector('#audition-audio');
