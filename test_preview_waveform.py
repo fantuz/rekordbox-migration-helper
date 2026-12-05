@@ -2,6 +2,7 @@
 from io import BytesIO
 import struct
 import unittest
+import warnings
 import wave
 
 from preview_waveform import aiff_waveform, waveform
@@ -45,4 +46,11 @@ class PreviewWaveformTests(unittest.TestCase):
         self.assertEqual(aiff_waveform(BytesIO(floating), len(floating)), expected)
         nan = aiff(struct.pack('>2f', float('nan'), 0.5), 1, 32, 2, compression=b'fl32')
         self.assertEqual(aiff_waveform(BytesIO(nan), len(nan)), [0.0, 1.0])
+        signalling = aiff(bytes.fromhex('7fa00000') + struct.pack('>f', 0.5), 1, 32, 2, compression=b'fl32')
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')
+            self.assertEqual(aiff_waveform(BytesIO(signalling), len(signalling)), [0.0, 1.0])
         self.assertEqual(aiff_waveform(BytesIO(b'FORM'), 4), [])
+        rate = stereo.index(b'COMM') + 16
+        huge = stereo[:rate] + bytes.fromhex('7ffeffffffffffffffff') + stereo[rate + 10 :]
+        self.assertEqual(aiff_waveform(BytesIO(huge), len(huge)), [])

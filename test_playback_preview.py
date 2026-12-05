@@ -125,11 +125,15 @@ class PlaybackPreviewTests(TestCase):
         self.assertTrue(all(0 < level <= 1 for level in peaks))
 
     def test_grant_names_codecs_and_streams_other_files_unchanged(self):
+        good = aiff(struct.pack('>2h', 1, 2), 1, 16, 2)
+        rate = good.index(b'COMM') + 16
+        huge = good[:rate] + bytes.fromhex('7ffeffffffffffffffff') + good[rate + 10 :]
         cases = (('Lossless.m4a', mp4(b'alac'), 'alac', 'audio/mp4; codecs="alac"', 'audio/mp4'),
                  ('Lossy.m4a', mp4(b'mp4a'), 'aac', 'audio/mp4; codecs="mp4a.40.2"', 'audio/mp4'),
                  ('Windows.wma', bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c') + b'\0' * 64, 'wma',
                   'audio/x-ms-wma', 'audio/x-ms-wma'),
-                 ('Compressed.aifc', aiff(b'\0' * 68, 1, 16, 128, compression=b'ima4'), None, 'audio/aiff', 'audio/aiff'))
+                 ('Compressed.aifc', aiff(b'\0' * 68, 1, 16, 128, compression=b'ima4'), None, 'audio/aiff', 'audio/aiff'),
+                 ('Huge rate.aiff', huge, None, 'audio/aiff', 'audio/aiff'))
         for name, data, codec, media_type, served in cases:
             with self.subTest(name):
                 self.use(name, data)

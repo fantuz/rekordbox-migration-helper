@@ -155,6 +155,8 @@ class AiffAsWavTests(unittest.TestCase):
         }
         rate = good.index(b'COMM') + 16
         refused['infinite rate'] = good[:rate] + b'\x7f\xff' + b'\0' * 8 + good[rate + 10 :]
+        for raw in ('7ffeffffffffffffffff', '7ff0ffffffffffffffff', '4400ffffffffffffffff'):
+            refused[f'huge rate {raw}'] = good[:rate] + bytes.fromhex(raw) + good[rate + 10 :]
         for name, data in refused.items():
             with self.subTest(name):
                 self.assertIsNone(aiff_layout(BytesIO(data), len(data)))
@@ -191,6 +193,9 @@ class CodecTests(unittest.TestCase):
         layout, codec = inspect(BytesIO(good), '.aiff', len(good))
         self.assertEqual((layout.channels, layout.width, layout.frames, codec), (1, 2, 2, 'pcm'))
         self.assertEqual(inspect(BytesIO(good[:20]), '.aif', 20), (None, None))
+        rate = good.index(b'COMM') + 16
+        huge = good[:rate] + bytes.fromhex('7ffeffffffffffffffff') + good[rate + 10 :]
+        self.assertEqual(inspect(BytesIO(huge), '.aiff', len(huge)), (None, None))
         self.assertEqual(inspect(BytesIO(mp4(b'alac')), '.m4a', len(mp4(b'alac'))), (None, 'alac'))
         asf = bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c') + b'\0' * 14
         self.assertEqual(inspect(BytesIO(asf), '.wma', len(asf)), (None, 'wma'))

@@ -57,10 +57,10 @@ class PcmLayout:
 
 def extended_rate(raw):
     """Decode the 80-bit IEEE extended float AIFF uses for its sample rate."""
-    exponent = int.from_bytes(raw[:2], 'big') & 0x7FFF
-    if raw[0] & 0x80 or exponent == 0x7FFF:
+    exponent = (int.from_bytes(raw[:2], 'big') & 0x7FFF) - 16383
+    if raw[0] & 0x80 or exponent > 32:
         return math.nan
-    return math.ldexp(int.from_bytes(raw[2:10], 'big'), exponent - 16383 - 63)
+    return math.ldexp(int.from_bytes(raw[2:10], 'big'), exponent - 63)
 
 
 def aiff_layout(stream, size):
@@ -246,6 +246,6 @@ def inspect(stream, suffix, size):
         if suffix in ASF_SUFFIXES:
             stream.seek(0)
             return None, 'wma' if stream.read(16) == ASF_HEADER else None
-    except (OSError, ValueError, struct.error):
+    except (ArithmeticError, OSError, ValueError, struct.error):
         pass
     return None, None

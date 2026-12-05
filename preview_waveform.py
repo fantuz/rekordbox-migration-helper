@@ -21,7 +21,8 @@ CACHE_LIMIT = 32
 def squared_amplitudes(data, width, floating=False):
     data = data[:len(data) - len(data) % width]
     if floating:
-        samples = np.nan_to_num(np.frombuffer(data, dtype='<f4').astype(np.float64), nan=0, posinf=0, neginf=0)
+        with np.errstate(invalid='ignore'):
+            samples = np.nan_to_num(np.frombuffer(data, dtype='<f4').astype(np.float64), nan=0, posinf=0, neginf=0)
     elif width == 1:
         samples = np.frombuffer(data, dtype=np.uint8).astype(np.float64) - 128
     elif width == 3:
@@ -101,7 +102,7 @@ def register_waveform(app, open_file):
                         peaks = waveform(stream) if suffix.startswith('wav') else aiff_waveform(stream, stat.st_size)
                         if file_fingerprint(fstat(stream.fileno())) != key:
                             peaks = []
-                    except (EOFError, OSError, ValueError, struct.error, wave.Error):
+                    except (ArithmeticError, EOFError, OSError, ValueError, struct.error, wave.Error):
                         peaks = []
                     if peaks and stat.st_ino:
                         with lock:
