@@ -44,6 +44,25 @@ def make_binaries(folder, names=('ffmpeg', 'ffprobe')):
     return folder
 
 
+def packet_listing(command, packets):
+    """Packets as ffprobe 6.1 lists them for the requested entries and writer: (duration, (skip, discard) or None)."""
+    entries, writer = command[command.index('-show_entries') + 1], command[command.index('-of') + 1]
+    sides = ('skip_samples', 'discard_padding') if 'packet_side_data=skip_samples,discard_padding' in entries else ()
+    lines = []
+    for duration, side in packets:
+        values = [('duration', duration)] + ([(key, value) for key, value in zip(sides, side)] if side else [])
+        if writer == 'csv=p=0':
+            # A packet with side data gets one more field per side data entry, empty when no entry is selected.
+            lines.append(','.join([str(duration)] + ([str(v) for _, v in values[1:]] or [''] if side else [])))
+        elif writer == 'default=nw=1':
+            lines += [f'{key}={value}' for key, value in values]
+        elif writer == 'default=nw=1:nk=1':
+            lines += [str(value) for _, value in values]
+        else:
+            raise AssertionError('Unexpected ffprobe writer ' + writer)
+    return ('\n'.join(lines) + '\n').encode()
+
+
 class LocateTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
@@ -380,12 +399,16 @@ class ProbeTests(unittest.TestCase):
         # would be cut. The packets' durations add up to the decoded length.
         audio = {'codec_type': 'audio', 'sample_rate': '44100', 'channels': 2, 'time_base': '1/14112000'}
         report = json.dumps({'streams': [{**audio, 'duration': '54.87'}], 'format': {'duration': '54.87'}}).encode()
-        packets = b'\n'.join([b'368640'] * 2298) + b'\n'
+        packets = [(368640, None)] * 2298
         calls = []
 
         def run(command, **options):
             calls.append((command, options))
-            output = packets if 'packet=duration' in command else report
+            output = (
+                packet_listing(command, packets)
+                if 'packet=duration' in command[command.index('-show_entries') + 1]
+                else report
+            )
             return subprocess.CompletedProcess(command, 0, stdout=output, stderr=b'')
 
         for suffix in ('.mp3', '.aac'):
@@ -399,6 +422,13 @@ class ProbeTests(unittest.TestCase):
                 self.assertEqual(command[command.index('-f') + 1], ffmpeg_decoder.demuxer(suffix))
                 self.assertLessEqual(options['timeout'], ffmpeg_decoder.PROBE_TIMEOUT)
                 self.assertEqual(options['stdin'], subprocess.DEVNULL)
+        # LAME and FFmpeg write a gapless header: the first and last packets carry the encoder delay and padding
+        # as side data (shown by ffprobe as '368640,' in CSV). FFmpeg drops those samples, and so does the count.
+        packets = [(368640, (1105, 0))] + [(368640, None)] * 2296 + [(368640, (0, 731))]
+        with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', side_effect=run):
+            layout = ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__))
+        self.assertEqual(layout.frames, 2298 * 1152 - 1105 - 731)
+        packets = [(368640, None)] * 2298
         # Other formats keep the length in their headers.
         with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', side_effect=run):
             calls.clear()
@@ -407,11 +437,17 @@ class ProbeTests(unittest.TestCase):
             )
         self.assertEqual(len(calls), 1)
         # Without a countable length in time, the file is refused rather than cut.
-        for failure in (b'368640\nN/A\n', b'', subprocess.TimeoutExpired(['ffprobe'], 1)):
+        failures = (
+            b'duration=368640\nduration=N/A\n',
+            b'',
+            b'skip_samples=0\n',
+            subprocess.TimeoutExpired(['ffprobe'], 1),
+        )
+        for failure in failures:
             with self.subTest(failure), open(__file__, 'rb') as stream:
 
                 def failing(command, **options):
-                    if 'packet=duration' not in command:
+                    if 'packet=duration' not in command[command.index('-show_entries') + 1]:
                         return subprocess.CompletedProcess(command, 0, stdout=report, stderr=b'')
                     if isinstance(failure, Exception):
                         raise failure
@@ -419,6 +455,23 @@ class ProbeTests(unittest.TestCase):
 
                 with patch('ffmpeg_decoder.subprocess.run', side_effect=failing):
                     self.assertIsNone(ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__)))
+        # Empty lines, and side data of other kinds, do not matter.
+        with (
+            open(__file__, 'rb') as stream,
+            patch(
+                'ffmpeg_decoder.subprocess.run',
+                side_effect=lambda command, **options: subprocess.CompletedProcess(
+                    command,
+                    0,
+                    stdout=report
+                    if '-show_entries' in command and 'json' in command
+                    else b'\nduration=1152\nside_data_type=Unknown\n\nduration=1152\n\n',
+                    stderr=b'',
+                ),
+            ),
+        ):
+            layout = ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__))
+        self.assertEqual(layout.frames, round(2304 / 14112000 * 44100))
 
     def test_output_keeps_the_source_rate_up_to_96_khz_and_at_most_two_channels(self):
         self.assertEqual(output_layout(44100, 1, 2.0), PcmLayout(1, 44100, 2, 88200, 0, False, False))

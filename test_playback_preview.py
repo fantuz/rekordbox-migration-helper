@@ -553,6 +553,78 @@ class FFmpegPreviewTests(TestCase):
             last_second = memoryview(reader.readframes(22050)).cast('h')
         self.assertGreater(max(abs(value) for value in last_second), 3000)
 
+    def decoded_frames(self, path, rate, channels):
+        """How many sample frames FFmpeg itself decodes from the file, at the rate and channels the server uses."""
+        output = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-i', str(path),
+                                 '-map', '0:a:0', '-ac', str(channels), '-ar', str(rate), '-f', 's16le', 'pipe:1'],
+                                stdout=subprocess.PIPE, check=True, timeout=60).stdout
+        return len(output) // (2 * channels)
+
+    def test_ordinary_mp3s_with_a_gapless_header_play_at_their_exact_length(self):
+        # LAME and FFmpeg write a Xing/LAME header and mark the encoder delay and padding as side data of the
+        # first and last packets. Those packets must neither make the file unplayable nor add silence.
+        tone = 'aevalsrc=(0.05+0.55*gte(t\\,4))*sin(2*PI*220*t):s=44100:d=6.5'
+        for name, options in (('Constant.mp3', ['-b:a', '192k']), ('Variable.mp3', ['-q:a', '2'])):
+            with self.subTest(name):
+                path = self.root / name
+                encoded = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+                                          '-f', 'lavfi', '-i', tone, '-ac', '2', '-c:a', 'libmp3lame', *options,
+                                          str(path)], timeout=60)
+                if encoded.returncode:
+                    self.skipTest('This FFmpeg has no MP3 encoder')
+                self.use(name, path.read_bytes())
+                grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+                self.assertEqual(grant['decoder'], 'ffmpeg')
+                url = f'{ROUTE}/{grant["id"]}/decoded'
+                frames = self.decoded_frames(path, 44100, 2)
+                self.assertAlmostEqual(frames / 44100, 6.5, delta=0.001)
+                self.assertEqual(self.client.head(url).content_length, 44 + frames * 4)
+                whole = self.client.get(url, buffered=True)
+                self.assertEqual(whole.status_code, 200)
+                with wave.open(BytesIO(whole.data)) as reader:
+                    self.assertEqual(reader.getnframes(), frames)
+                    reader.setpos(frames - 4410)
+                    last = memoryview(reader.readframes(4410)).cast('h')
+                self.assertGreater(max(abs(value) for value in last), 10000)
+                peaks = self.client.get(url + '/waveform').json['peaks']
+                self.assertGreater(min(peaks[115:175]), 4 * max(peaks[:100]))
+
+    def test_every_supported_format_is_probed_to_the_length_ffmpeg_decodes(self):
+        # (file, encoder options, largest difference in seconds). Opus, WMA and AAC in MP4 report lengths up to
+        # a few hundredths of a second from what FFmpeg decodes; the stream pads or cuts the difference.
+        cases = (
+            ('Constant.mp3', ['-c:a', 'libmp3lame', '-b:a', '320k'], 0),
+            ('Variable.mp3', ['-c:a', 'libmp3lame', '-q:a', '2'], 0),
+            ('Headerless.mp3', ['-c:a', 'libmp3lame', '-q:a', '6', '-write_xing', '0'], 0),
+            ('Stream.aac', ['-c:a', 'aac', '-b:a', '128k'], 0),
+            ('Lossless.flac', ['-c:a', 'flac'], 0),
+            ('Vorbis.ogg', ['-c:a', 'libvorbis'], 0),
+            ('Opus.opus', ['-c:a', 'libopus'], 0.01),
+            ('Opus.ogg', ['-c:a', 'libopus'], 0.01),
+            ('Lossless.m4a', ['-c:a', 'alac'], 0),
+            ('Advanced.m4a', ['-c:a', 'aac'], 0.02),
+            ('Windows.wma', ['-c:a', 'wmav2'], 0.05),
+            ('Compressed.aifc', ['-c:a', 'adpcm_ima_qt', '-ar', '22050'], 0),
+        )
+        tone = 'aevalsrc=0.4*sin(2*PI*220*t):s=44100:d=4.3'
+        for name, options, tolerance in cases:
+            with self.subTest(name):
+                path = self.root / name
+                encoded = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+                                          '-f', 'lavfi', '-i', tone, '-ac', '2', *options, str(path)], timeout=60)
+                if encoded.returncode:
+                    continue
+                self.use(name, path.read_bytes())
+                grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+                self.assertEqual(grant['decoder'], 'ffmpeg')
+                header = self.client.get(f'{ROUTE}/{grant["id"]}/decoded', headers={'Range': 'bytes=0-43'},
+                                         buffered=True)
+                self.assertEqual(header.status_code, 206)
+                with wave.open(BytesIO(header.data)) as reader:
+                    rate, channels, frames = reader.getframerate(), reader.getnchannels(), reader.getnframes()
+                expected = self.decoded_frames(path, rate, channels)
+                self.assertLessEqual(abs(frames - expected), tolerance * rate, (frames, expected))
+
     def test_a_file_ffmpeg_cannot_read_is_refused(self):
         grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
         self.assertEqual(grant['decoder'], 'ffmpeg')

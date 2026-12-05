@@ -61,7 +61,7 @@ A program found there is used only if `ffmpeg -version` and `ffprobe -version` a
 **Limits.**
 
 - If FFmpeg's output ends before the length `ffprobe` gave, the rest plays as silence; longer output is cut at that length. Lossy formats such as WMA can end a few milliseconds early.
-- For MP3 and `.aac` (ADTS) files, which FFmpeg decodes only after the browser fails on them, `ffprobe` may estimate the length from the bit rate. Workbench counts it from the file's audio packets instead, so a variable bit rate file is not cut short; a file whose packets cannot be counted within those 10 seconds is not decoded.
+- For MP3 and `.aac` (ADTS) files, which FFmpeg decodes only after the browser fails on them, `ffprobe` may estimate the length from the bit rate. Workbench counts it from the file's audio packets instead, less the encoder delay and padding that a gapless (LAME or Xing) header marks, so a variable bit rate file is neither cut short nor padded with silence; a file whose packets cannot be counted within those 10 seconds is not decoded.
 - WMA timestamps are too coarse for an exact seek, so every seek in a WMA file decodes it from the start and drops the audio before that point. Seeking far into a long WMA file therefore takes a moment, about a second or two for a ten-minute file. Seeks in the other formats start FFmpeg at that time.
 - Files longer than six hours are not decoded.
 - FFmpeg 6.0 or later reads the open file directly. On macOS and Linux an older FFmpeg reads it through `/dev/fd`.

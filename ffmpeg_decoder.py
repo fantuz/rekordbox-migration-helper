@@ -62,8 +62,8 @@ DEMUXER_OPTIONS = {'mov': ['-enable_drefs', '0']}
 # Demuxers whose duration ffprobe may estimate from the bit rate (MP3 without a Xing header, ADTS AAC): the length
 # is counted from the packets instead, so a variable bit rate file is not cut short.
 COUNTED_DEMUXERS = ('mp3', 'aac')
-# A packet listing longer than this (about six hours of 96 kHz AAC) is not read.
-MAX_PACKET_LISTING = 32 * 1024 * 1024
+# A packet listing longer than this (more than six hours of 96 kHz AAC) is not read.
+MAX_PACKET_LISTING = 64 * 1024 * 1024
 # ASF timestamps are too coarse for an exact seek: FFmpeg starts at the beginning and the skipped audio is dropped.
 INEXACT_SEEK = ('asf',)
 # Codecs the server names that most browsers cannot play: probed when the grant is made.
@@ -344,19 +344,34 @@ def ffprobe(tools, suffix, stream, path, entries, output, timeout):
     return result.stdout if result.returncode == 0 else None
 
 
-def counted_seconds(tools, suffix, stream, path, time_base, timeout):
-    """The total of the audio packets' durations, in seconds; None when one is unknown or counting is too slow."""
-    if time_base is None or timeout <= 0:
+def counted_seconds(tools, suffix, stream, path, time_base, rate, timeout):
+    """The decoded length in seconds: the audio packets' durations less the encoder delay and padding.
+
+    LAME and FFmpeg mark the delay and padding of a gapless MP3 as side data of its first and last packets, and
+    FFmpeg drops those samples when it decodes. None when a duration is unknown or counting is too slow.
+    """
+    if time_base is None or not rate or timeout <= 0:
         return None
-    listing = ffprobe(tools, suffix, stream, path, 'packet=duration', 'csv=p=0', timeout)
+    entries = 'packet=duration:packet_side_data=skip_samples,discard_padding'
+    # One key=value per line: a packet's side data cannot be mistaken for its duration.
+    listing = ffprobe(tools, suffix, stream, path, entries, 'default=nw=1', timeout)
     if not listing or len(listing) > MAX_PACKET_LISTING:
         return None
-    total = 0
-    for line in listing.split():
-        if not line.isdigit():
+    total, dropped, packets = 0, 0, 0
+    for line in listing.decode('ascii', 'replace').splitlines():
+        key, _, value = line.strip().partition('=')
+        if key not in ('duration', 'skip_samples', 'discard_padding'):
+            continue
+        if not value.isdigit():
             return None
-        total += int(line)
-    return total * time_base
+        if key == 'duration':
+            total += int(value)
+            packets += 1
+        else:
+            dropped += int(value)
+    if not packets:
+        return None
+    return total * time_base - dropped / rate
 
 
 def probe(tools, suffix, stream, path, *, check=None):
@@ -384,7 +399,8 @@ def probe(tools, suffix, stream, path, *, check=None):
     if layout and demuxer(suffix) in COUNTED_DEMUXERS:
         audio = report['streams'][0]
         remaining = PROBE_TIMEOUT - (time.monotonic() - started)
-        seconds = counted_seconds(tools, suffix, stream, path, number(audio.get('time_base')), remaining)
+        time_base, rate = number(audio.get('time_base')), number(audio.get('sample_rate'))
+        seconds = counted_seconds(tools, suffix, stream, path, time_base, rate, remaining)
         layout = output_layout(layout.rate, layout.channels, seconds) if seconds and seconds <= MAX_SECONDS else None
     if check:
         check()
