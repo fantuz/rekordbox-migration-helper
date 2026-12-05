@@ -81,11 +81,34 @@
 .audition-cues[hidden] {
   display:none;
 }
+/* Once it is known that a track has no waveform, the row says so. A line alone, dashed or not,
+   can read as the waveform of a silent track. */
+.audition-waveform-note {
+  grid-row:1;
+  grid-column:1;
+  justify-self:right;
+  align-self:center;
+  max-inline-size:calc(100% - 2 * var(--audition-thumb-half));
+  margin-inline:var(--audition-thumb-half);
+  overflow:hidden;
+  color:var(--muted);
+  font-size:11px;
+  line-height:1.2;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  pointer-events:none;
+}
+/* With cues, the note sits below the time line, at the end of the track, where cues are fewest. */
+.audition-scrubber[data-cues] .audition-waveform-note {
+  align-self:end;
+}
+/* Without a waveform, the cues sit on a dashed time line. A flat solid line would read as the
+   waveform of a silent track. */
 .audition-waveform[hidden] + .audition-cues::before {
   content:"";
   position:absolute;
   inset:50% 0 auto;
-  border-block-start:1px solid var(--line);
+  border-block-start:1px dashed var(--muted);
 }
 .audition-cue {
   --cue-color:var(--text);
@@ -238,6 +261,7 @@
   }
   .audition-cues .audition-cue[data-kind=cue] path {fill:Canvas;}
   .audition-cues .audition-cue:focus-visible {outline-color:Highlight;}
+  .audition-waveform[hidden] + .audition-cues::before {border-block-start-color:GrayText;}
 }
 .audition-visually-hidden {
   position:absolute;

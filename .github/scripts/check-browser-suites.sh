@@ -15,6 +15,10 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
       pulseaudio --start --exit-idle-time=-1
     fi
   fi
+  # The waveform check makes its synthetic MP3 with FFmpeg.
+  if ! command -v ffmpeg >/dev/null; then
+    sudo apt-get install -y --no-install-recommends ffmpeg
+  fi
   ci_sink_module=$(pactl load-module module-null-sink sink_name=workbench_ci)
   trap 'pactl unload-module "$ci_sink_module"' EXIT
   pactl set-default-sink workbench_ci

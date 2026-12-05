@@ -2,6 +2,7 @@
 # Add a new module here when it is created. Add an existing module in a commit
 # that only reformats it, and record that commit in .git-blame-ignore-revs.
 health_check.py
+packaging/check_audition_waveform_ui.py
 packaging/ui_requests.py
 preview_formats.py
 quality_upgrades.py

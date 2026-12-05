@@ -5,10 +5,27 @@ A small play button accompanies local track titles in DJ insight tables and thei
 Select Play beside an accessible local track to audition it in Workbench. The player stays at the bottom as you navigate. It shows the title, artist, elapsed time, seek and volume controls. The transport icon switches between Play and Pause. Cue points are drawn on the waveform when the selected library contains their positions; see [Cue points on the waveform](#cue-points-on-the-waveform). Older captures that saved only cue counts can be captured again to show positions. Starting another track replaces the current one. The bar stays visible while paused and closes when the track finishes or you close it.
 
 The player shows loading until audio starts, and buffering if playback
-needs more data. Workbench starts the waveform after playback begins. It
-samples compatible PCM WAV and uncompressed AIFF files and can decode small, supported files in the
-browser. Retry an expired preview from the bar. An unsupported format can be
+needs more data. Workbench starts the waveform after playback begins; see [Which files show a waveform](#which-files-show-a-waveform). Retry an expired preview from the bar. An unsupported format can be
 opened in the default media player. The seek control is available when a waveform is unavailable. Only the active track is read for playback or its waveform.
+
+### Which files show a waveform
+
+| File | Waveform |
+| --- | --- |
+| Integer PCM WAV, uncompressed AIFF and AIFF-C | measured by Workbench, at any size |
+| MP3 | at any size and length: decoded whole up to 12 MiB (12,582,912 bytes) and 10 minutes, sampled above that |
+| FLAC, AAC (.m4a), Ogg, Opus, 32-bit float WAV and other formats the browser plays | up to 12 MiB and 10 minutes, decoded whole in the browser |
+| Larger or longer files in those formats | none in this version |
+
+Most FLAC files are larger than 12 MiB, so most FLAC tracks show no waveform.
+
+A large or long MP3 is sampled. Workbench reads 120 short pieces of the file, 24 KiB each, spread evenly over the time of the track. It first reads 4 KiB at the start of the file. If the file starts with an ID3v2 tag, which can hold megabytes of artwork, Workbench skips it using the size written in the tag's first 10 bytes and reads 4 KiB at the first audio frame. Encoders write a table in that frame, the Xing, Info or VBRI header, that says where each part of the track lies in the file. A variable-bitrate MP3 spends few bytes on quiet passages, such as an intro or a breakdown, so Workbench uses the table to read each piece at its time and to place its level at that time; the waveform then lines up with the cues and the playhead. The table also gives the end of the audio, so tags after it are not read as audio. When the first frame has no table, Workbench takes the bytes to be spread evenly over the time, as in a constant-bitrate file, and reads the last 160 bytes of the file to leave out an APEv2 or ID3v1 tag at the end.
+
+Each piece is decoded on its own and gives the level at its time; the bars between two pieces take the levels between them. The waveform therefore reads at most 2,957,472 bytes (2.8 MiB), whatever the size of the file: the 120 pieces, two reads of 4 KiB at the start and 160 bytes at the end, in at most 123 requests with at most three at a time. This comes on top of the audio the player streams. A piece holds about 0.6 seconds of a 320 kbps track and 3 seconds of a 64 kbps one, so the waveform shows the shape of the track, not every short break. A piece that cannot be decoded is left out and its neighbours fill the gap. Starting another track stops the reads at once.
+
+On a 4-core test machine in Chromium, the waveform appeared 0.6 to 0.8 seconds after Play was pressed for a synthetic 5.5-minute 320 kbps MP3 of 12.6 MB, and 0.9 to 1.3 seconds for an 11-minute 64 kbps MP3 of 5.3 MB and for an 11-minute variable-bitrate MP3, over three runs, one of them while other tests used the processors. Each of these files has an ID3v2 tag and read 2,957,312 bytes for the waveform. The automated browser checks play the same files in Firefox and WebKit as well. They require a rising waveform, the same byte limit, and for the variable-bitrate file and a constant-bitrate file with 2 MiB of tags at its end, a waveform whose level steps up at half the width, where the level of the audio steps up. A FLAC file larger than 12 MiB must make no reads for the waveform and show the note below; a browser that cannot play FLAC skips that part.
+
+When Workbench knows that a track has no waveform, the waveform row says **No waveform for this file**. If the track has cues, they sit on a dashed line across the middle of the row: a time scale, not a silent waveform. While the waveform is still being measured, the dashed line shows without the note.
 
 ### Formats in the player
 
@@ -40,7 +57,7 @@ Cue colours come from the `Red`, `Green` and `Blue` values of a collection XML. 
 
 Cues closer together than 24 pixels on the waveform are moved apart, so that each has its own place to click. A hot cue line stays at the cue's time and its flag moves to the side, joined to the line by a short bar. A memory cue or outlined triangle moves along the bottom edge, joined by a bar to a short tick at the cue's time. Hot cue flags and triangles are spread separately: each has its own half of the waveform, so a flag that moves never covers a triangle's place to click, even when a hot cue and a memory cue are at the same time. Flags move no further than they need to, keep their time order and stay inside the waveform: two hot cues half a second apart in a 10-minute track sit side by side, each with a whole 24 by 24 pixel target, even at phone width. The player bar leaves 16 pixels at each side of the window, so the target of a cue at the start or end of a track is not under a scrollbar drawn over the page, as Firefox draws it. When many cues are bunched together on a narrow player, there is not room for 24 pixels each: the flags are packed closer and can overlap in part, but each keeps a narrower part you can click, and the arrow keys, **[** and **]** reach every cue. Hovering over a cue does not bring it to the front, so the pointer can move on to a close neighbour.
 
-A collection XML analysed by an earlier version stored only cue times and kinds: analyse the XML again to see letters, colours, names and loops. Without a waveform, the cues are drawn along a thin line in the same place. The time scale runs left to right in every language.
+A collection XML analysed by an earlier version stored only cue times and kinds: analyse the XML again to see letters, colours, names and loops. Without a waveform, the cues are drawn along a dashed line in the same place. The time scale runs left to right in every language.
 
 Use **Open in player** to keep listening in your preferred external app or to open a format your browser cannot play. Windows uses the file's default association, macOS uses its desktop opener, and Linux uses `xdg-open`. Cloud-managed audio keeps its existing confirmation flow.
 
