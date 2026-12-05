@@ -175,7 +175,8 @@ class LocateTests(unittest.TestCase):
         os.environ[ffmpeg_decoder.ENVIRONMENT] = '.'
         with patch('ffmpeg_decoder.subprocess.run', side_effect=answers) as run:
             found = ffmpeg_decoder.locate()
-        self.assertEqual(Path(found.ffmpeg), folder.resolve() / ('ffmpeg' + EXE))
+        # Windows can give the temporary folder by its short 8.3 name; both name the same file.
+        self.assertEqual(Path(found.ffmpeg).resolve(), folder.resolve() / ('ffmpeg' + EXE))
         self.assertTrue(Path(found.ffmpeg).is_absolute() and Path(found.ffprobe).is_absolute())
         self.assertTrue(all(Path(call.args[0][0]).is_absolute() for call in run.call_args_list))
 
@@ -589,7 +590,8 @@ class FakeProcess:
         self.returncode = -15
         try:
             self.writer.close()
-        except OSError:
+        except (OSError, ValueError):
+            # On Windows, closing the writer while its thread is writing can raise ValueError.
             pass
 
     def kill(self):

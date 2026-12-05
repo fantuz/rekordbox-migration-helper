@@ -421,7 +421,8 @@ class DecodedStreamTests(TestCase):
         preview = PlaybackPreviews(lambda: None, lambda workspace: True)
         path = self.use('Track.wma', b'w' * 4096)
         grant = PreviewGrant(path, file_fingerprint(path.lstat()), None, time.monotonic() + 60)
-        self.assertIsNone(preview.identity_check(grant))
+        with patch('playback_preview.os.name', 'posix'):
+            self.assertIsNone(preview.identity_check(grant))
         with patch('playback_preview.os.name', 'nt'):
             check = preview.identity_check(grant)
         self.assertIsNotNone(check)
