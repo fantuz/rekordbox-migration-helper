@@ -1,0 +1,535 @@
+"""Decode a verified local audio file with an FFmpeg already installed on this computer.
+
+Workbench does not bundle FFmpeg. When ``ffmpeg`` and ``ffprobe`` are found,
+the player can stream formats the browser cannot decode as 16-bit PCM WAV:
+a header built from ``ffprobe``'s duration, followed by FFmpeg's output.
+A byte range maps to a sample frame, so each seek starts FFmpeg again at that
+time. Nothing is written to disk.
+
+Every process runs without a shell and without input, on the descriptor of
+the file the preview grant verified. The demuxer is forced from the file type
+and only the input protocol is allowed, so a crafted file cannot make FFmpeg
+open playlists, URLs or other files. Processes are stopped when the response
+ends, on a seek, and when they produce no output for a while.
+"""
+
+from dataclasses import dataclass
+from fractions import Fraction
+import json
+import math
+import os
+from pathlib import Path
+from queue import Empty, Full, Queue
+import shutil
+import subprocess
+import sys
+from threading import Event, Lock, Thread
+import time
+
+from preview_formats import PcmLayout, wav_header
+
+# A folder holding ffmpeg and ffprobe, or the path of the ffmpeg binary. When it is set, nothing else is searched.
+ENVIRONMENT = 'WORKBENCH_FFMPEG'
+VERSION_TIMEOUT = 5
+PROBE_TIMEOUT = 10
+WAVEFORM_TIMEOUT = 30
+# A running decode that writes nothing for this long is stopped; the rest of the stream is silence.
+STALL_TIMEOUT = 20
+# Recheck a missing FFmpeg after this long, so one installed while Workbench runs is found.
+MISSING_TTL = 60
+MAX_PROCESSES = 3
+MAX_SECONDS = 6 * 3600
+MAX_CHANNELS = 64
+WAVEFORM_RATE = 4000
+CHUNK = 64 * 1024
+# Single-file demuxers for each supported suffix. Never a playlist, concat or image sequence demuxer.
+DEMUXERS = {
+    '.mp3': 'mp3',
+    '.flac': 'flac',
+    '.wav': 'wav',
+    '.wave': 'wav',
+    '.aif': 'aiff',
+    '.aiff': 'aiff',
+    '.aifc': 'aiff',
+    '.m4a': 'mov',
+    '.alac': 'mov',
+    '.aac': 'aac',
+    '.ogg': 'ogg',
+    '.opus': 'ogg',
+    '.wma': 'asf',
+}
+# Demuxer options that keep the input to this one file.
+DEMUXER_OPTIONS = {'mov': ['-enable_drefs', '0']}
+# Codecs the server names that most browsers cannot play: probed when the grant is made.
+NAMED_CODECS = ('alac', 'wma', 'aifc')
+
+
+@dataclass(frozen=True)
+class Tools:
+    ffmpeg: str
+    ffprobe: str
+    # FFmpeg 6.0 and later read an inherited descriptor through the fd protocol.
+    descriptors: bool
+
+
+_lock = Lock()
+_found = None
+_checked = None
+
+
+def reset():
+    """Forget the located FFmpeg, so the next use searches again."""
+    global _found, _checked
+    with _lock:
+        _found, _checked = None, None
+
+
+def executable(name):
+    return name + '.exe' if os.name == 'nt' else name
+
+
+def common_folders():
+    """Where the usual installers put FFmpeg, for an app started without the shell's PATH."""
+    if os.name == 'nt':
+        folders = []
+        for variable, parts in (
+            ('LOCALAPPDATA', ('Microsoft', 'WinGet', 'Links')),
+            ('ProgramData', ('chocolatey', 'bin')),
+            ('USERPROFILE', ('scoop', 'shims')),
+        ):
+            base = os.environ.get(variable)
+            if base:
+                folders.append(Path(base, *parts))
+        return folders
+    if sys.platform == 'darwin':
+        return [Path('/opt/homebrew/bin'), Path('/usr/local/bin'), Path('/opt/local/bin')]
+    return []
+
+
+def candidates():
+    """(ffmpeg, ffprobe) pairs in search order: the setting alone, or PATH and then common folders."""
+    setting = os.environ.get(ENVIRONMENT, '').strip()
+    if setting:
+        chosen = Path(setting)
+        if chosen.is_dir():
+            yield chosen / executable('ffmpeg'), chosen / executable('ffprobe')
+        else:
+            yield chosen, chosen.with_name(executable('ffprobe'))
+        return
+    ffmpeg, ffprobe = shutil.which('ffmpeg'), shutil.which('ffprobe')
+    if ffmpeg and ffprobe:
+        yield Path(ffmpeg), Path(ffprobe)
+    for folder in common_folders():
+        yield folder / executable('ffmpeg'), folder / executable('ffprobe')
+
+
+def answer(command):
+    """The output of a short informational run, or None when it fails or does not answer in time."""
+    try:
+        result = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=VERSION_TIMEOUT,
+            **process_options(),
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return result.stdout.decode('utf-8', 'replace') if result.returncode == 0 else None
+
+
+def input_protocols(listing):
+    """Names in the Input section of ``ffmpeg -protocols``."""
+    names, reading = set(), False
+    for line in listing.splitlines():
+        text = line.strip()
+        if text.endswith(':'):
+            reading = text == 'Input:'
+        elif reading and text:
+            names.add(text)
+    return names
+
+
+def working(ffmpeg, ffprobe):
+    if not all(path.is_file() and os.access(path, os.X_OK) for path in (ffmpeg, ffprobe)):
+        return None
+    versions = [answer([str(path), '-hide_banner', '-version']) for path in (ffmpeg, ffprobe)]
+    if not versions[0] or not versions[0].startswith('ffmpeg version') or not versions[1]:
+        return None
+    protocols = answer([str(ffmpeg), '-hide_banner', '-protocols'])
+    if protocols is None:
+        return None
+    return Tools(str(ffmpeg), str(ffprobe), 'fd' in input_protocols(protocols))
+
+
+def locate():
+    """The FFmpeg to use, or None. Found tools are kept until ``reset``; a miss is rechecked after a minute."""
+    global _found, _checked
+    with _lock:
+        if _checked is not None and (_found is not None or time.monotonic() - _checked < MISSING_TTL):
+            return _found
+        found = None
+        for ffmpeg, ffprobe in candidates():
+            found = working(ffmpeg, ffprobe)
+            if found:
+                break
+        _found, _checked = found, time.monotonic()
+        return found
+
+
+def process_options():
+    """No console window on Windows, and no FFREPORT: that variable makes FFmpeg write a log file."""
+    environment = {name: value for name, value in os.environ.items() if name.upper() != 'FFREPORT'}
+    options = {'env': environment}
+    if os.name == 'nt':
+        options['creationflags'] = subprocess.CREATE_NO_WINDOW
+    return options
+
+
+def demuxer(suffix):
+    return DEMUXERS.get(suffix.lower())
+
+
+def source_arguments(tools, suffix, stream, path):
+    """FFmpeg input options for the verified open file: (arguments ending with ``-i URL``, descriptors to pass)."""
+    name = demuxer(suffix)
+    if name is None:
+        raise ValueError('No FFmpeg demuxer for this file type')
+    forced = ['-f', name, *DEMUXER_OPTIONS.get(name, [])]
+    if os.name == 'nt':
+        # Windows cannot hand a descriptor to FFmpeg. FFmpeg opens the path that the grant verified, and
+        # the caller checks the file's identity again once the process runs. A file replaced in between is
+        # a remaining race that the descriptor route closes on macOS and Linux.
+        return ['-protocol_whitelist', 'file', *forced, '-i', 'file:' + str(path)], ()
+    fd = stream.fileno()
+    if tools.descriptors:
+        return ['-protocol_whitelist', 'fd', '-fd', str(fd), *forced, '-i', 'fd:'], (fd,)
+    # An older FFmpeg opens the inherited descriptor through /dev/fd, the same open file.
+    return ['-protocol_whitelist', 'file', *forced, '-i', f'file:/dev/fd/{fd}'], (fd,)
+
+
+def prepared_source(tools, suffix, stream, path):
+    """A callable giving the input options; it rewinds the shared descriptor before each process."""
+
+    def prepare():
+        if os.name != 'nt':
+            os.lseek(stream.fileno(), 0, os.SEEK_SET)
+        return source_arguments(tools, suffix, stream, path)
+
+    return prepare
+
+
+def spawn(command, keep):
+    """Start FFmpeg with an argument list: no shell, no input, errors discarded, output on a pipe."""
+    options = {'pass_fds': keep} if os.name != 'nt' else {}
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        **options,
+        **process_options(),
+    )
+
+
+def stop(process):
+    """Terminate, then kill a process that does not end, and reap it."""
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+
+
+def number(value):
+    try:
+        result = float(Fraction(str(value))) if isinstance(value, str) and '/' in value else float(value)
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def output_layout(rate, channels, duration):
+    """16-bit little-endian PCM at the source rate (8 to 96 kHz, else 48 kHz), at most two channels."""
+    out_rate = 48000 if rate > 96000 else max(8000, rate)
+    channels = min(channels, 2)
+    for candidate in (out_rate, 48000):
+        frames = round(duration * candidate)
+        # The RIFF size field counts 36 header bytes and the data, in 32 bits.
+        if frames > 0 and 36 + frames * channels * 2 <= 0xFFFFFFFF:
+            return PcmLayout(channels, candidate, 2, frames, 0, False, False)
+    return None
+
+
+def probe(tools, suffix, stream, path):
+    """The PCM layout FFmpeg's output will have, from ``ffprobe`` on the verified file; None when refused."""
+    if demuxer(suffix) is None:
+        return None
+    arguments, keep = prepared_source(tools, suffix, stream, path)()
+    command = [
+        tools.ffprobe,
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        *arguments[:-2],
+        '-select_streams',
+        'a:0',
+        '-show_entries',
+        'stream=codec_type,sample_rate,channels,duration,duration_ts,time_base:format=duration',
+        '-of',
+        'json',
+        *arguments[-2:],
+    ]
+    options = {'pass_fds': keep} if os.name != 'nt' else {}
+    try:
+        result = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=PROBE_TIMEOUT,
+            **options,
+            **process_options(),
+        )
+        report = json.loads(result.stdout[: 1024 * 1024]) if result.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if not isinstance(report, dict):
+        return None
+    streams = report.get('streams')
+    audio = streams[0] if isinstance(streams, list) and streams and isinstance(streams[0], dict) else {}
+    if audio.get('codec_type') != 'audio':
+        return None
+    rate, channels = number(audio.get('sample_rate')), number(audio.get('channels'))
+    if rate is None or channels is None or not 1000 <= rate <= 768000 or not 1 <= channels <= MAX_CHANNELS:
+        return None
+    duration = None
+    length, base = number(audio.get('duration_ts')), number(audio.get('time_base'))
+    if length is not None and base is not None:
+        duration = length * base
+    if not duration or duration <= 0:
+        duration = number(audio.get('duration'))
+    if not duration or duration <= 0:
+        container = report.get('format')
+        duration = number(container.get('duration')) if isinstance(container, dict) else None
+    if duration is None or not 0 < duration <= MAX_SECONDS:
+        return None
+    return output_layout(round(rate), int(channels), duration)
+
+
+def decode_command(tools, source, layout, frame, *, channels=None, rate=None):
+    """FFmpeg arguments writing raw PCM from ``frame`` (input seeking, so it starts at once) to standard output."""
+    seek = ['-ss', f'{frame / layout.rate:.6f}'] if frame else []
+    return [
+        tools.ffmpeg,
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        *source[:-2],
+        *seek,
+        *source[-2:],
+        '-map',
+        '0:a:0',
+        '-vn',
+        '-sn',
+        '-dn',
+        '-ac',
+        str(channels or layout.channels),
+        '-ar',
+        str(rate or layout.rate),
+        '-c:a',
+        'pcm_s16le',
+        '-f',
+        's16le',
+        'pipe:1',
+    ]
+
+
+class Pipe:
+    """One FFmpeg process. A thread moves its output into a small queue, so a read can give up in time."""
+
+    def __init__(self, command, keep, spawn=None):
+        self.process = (spawn or globals()['spawn'])(command, keep)
+        self.chunks = Queue(maxsize=16)
+        self.buffer = bytearray()
+        self.ended = False
+        self.stopping = Event()
+        Thread(target=self.pump, daemon=True).start()
+
+    def pump(self):
+        output = self.process.stdout
+        try:
+            while not self.stopping.is_set():
+                chunk = output.read1(CHUNK)
+                if not chunk:
+                    break
+                self.deliver(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self.deliver(None)
+            try:
+                output.close()
+            except OSError:
+                pass
+
+    def deliver(self, item):
+        while not self.stopping.is_set():
+            try:
+                self.chunks.put(item, timeout=0.25)
+                return
+            except Full:
+                pass
+
+    def read(self, count, deadline=None):
+        """Up to ``count`` bytes; fewer only when the process ended, stalled, passed the deadline or was closed."""
+        idle_since = time.monotonic()
+        while len(self.buffer) < count and not self.ended:
+            now = time.monotonic()
+            end = idle_since + STALL_TIMEOUT if deadline is None else min(idle_since + STALL_TIMEOUT, deadline)
+            if now >= end or (self.stopping.is_set() and self.chunks.empty()):
+                self.close()
+                self.ended = True
+                break
+            try:
+                chunk = self.chunks.get(timeout=min(0.25, end - now))
+            except Empty:
+                continue
+            idle_since = time.monotonic()
+            if chunk is None:
+                self.ended = True
+            else:
+                self.buffer += chunk
+        data = bytes(self.buffer[:count])
+        del self.buffer[:count]
+        return data
+
+    def close(self):
+        self.stopping.set()
+        stop(self.process)
+
+
+class DecodedView:
+    """A read-only, seekable WAV file of FFmpeg's output, with the exact length announced in its header.
+
+    ``source`` gives the input options before each process starts. A seek only
+    records the position; the next read starts FFmpeg at that frame when the
+    running process is elsewhere.
+    """
+
+    def __init__(self, tools, layout, source, *, spawn=None, check=None):
+        self.tools = tools
+        self.layout = layout
+        self.source = source
+        self.spawn = spawn
+        self.check = check
+        self.header = wav_header(layout)
+        self.size = len(self.header) + layout.frames * layout.block
+        self.position = 0
+        self.pipe = None
+        self.pipe_position = 0
+        self.closed = False
+        self.lock = Lock()
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.position
+
+    def seek(self, position, whence=0):
+        self.position = max(0, (0, self.position, self.size)[whence] + position)
+        return self.position
+
+    def read(self, count=-1):
+        if self.closed:
+            return b''
+        start = self.position
+        stop = self.size if count is None or count < 0 else min(self.size, start + count)
+        if stop <= start:
+            return b''
+        head = len(self.header)
+        parts = [self.header[start:stop]] if start < head else []
+        first = max(start, head)
+        if stop > first:
+            parts.append(self.samples(first, stop - first))
+        data = b''.join(parts)
+        self.position = start + len(data)
+        return data
+
+    def samples(self, offset, length):
+        with self.lock:
+            if self.closed:
+                return b''
+            if self.pipe is None or self.pipe_position != offset:
+                self.restart(offset)
+            data = self.pipe.read(length)
+            self.pipe_position += length
+        # FFmpeg ended before the announced length: the rest is silence.
+        return data + b'\0' * (length - len(data))
+
+    def restart(self, offset):
+        self.stop()
+        head, block = len(self.header), self.layout.block
+        frame = (offset - head) // block
+        arguments, keep = self.source()
+        self.pipe = Pipe(decode_command(self.tools, arguments, self.layout, frame), keep, self.spawn)
+        if self.closed:
+            self.pipe.close()
+        if self.check:
+            self.check()
+        self.pipe_position = head + frame * block
+        skip = offset - self.pipe_position
+        if skip:
+            self.pipe.read(skip)
+            self.pipe_position = offset
+
+    def stop(self):
+        pipe, self.pipe = self.pipe, None
+        if pipe:
+            pipe.close()
+
+    def close(self):
+        self.closed = True
+        pipe = self.pipe
+        if pipe:
+            pipe.close()
+
+
+def waveform(tools, layout, source, *, check=None):
+    """Levels for the waveform from mono PCM at a low rate, read in order; [] when FFmpeg is too slow."""
+    from preview_waveform import levels
+
+    count = round(layout.frames / layout.rate * WAVEFORM_RATE)
+    if count <= 0:
+        return []
+    arguments, keep = source()
+    deadline = time.monotonic() + WAVEFORM_TIMEOUT
+    pipe = Pipe(decode_command(tools, arguments, layout, 0, channels=1, rate=WAVEFORM_RATE), keep)
+    position = 0
+    late = False
+
+    def read(first, size):
+        nonlocal position, late
+        if first > position:
+            skipped = pipe.read((first - position) * 2, deadline)
+            position += len(skipped) // 2
+        data = pipe.read(size * 2, deadline) if position == first else b''
+        position += len(data) // 2
+        late = late or time.monotonic() >= deadline
+        return data
+
+    try:
+        if check:
+            check()
+        peaks = levels(read, count, 1, 2)
+    finally:
+        pipe.close()
+    return [] if late else peaks

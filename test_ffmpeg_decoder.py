@@ -1,0 +1,558 @@
+"""FFmpeg is found, run and stopped safely, and its output is served as an exact WAV stream."""
+
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+import ffmpeg_decoder
+from ffmpeg_decoder import DEMUXERS, DecodedView, Pipe, Tools, output_layout
+from preview_formats import PcmLayout, wav_header
+
+EXE = '.exe' if os.name == 'nt' else ''
+VERSION = subprocess.CompletedProcess([], 0, stdout=b'ffmpeg version 6.1 Copyright\n', stderr=b'')
+PROTOCOLS = subprocess.CompletedProcess(
+    [], 0, stdout=b'Supported file protocols:\nInput:\n  fd\n  file\n  pipe\nOutput:\n  fd\n  file\n', stderr=b''
+)
+
+
+# The real search folders, before a test replaces them.
+COMMON_FOLDERS = ffmpeg_decoder.common_folders
+
+
+def answers(command, **options):
+    """A working FFmpeg: every -version answers, -protocols lists fd."""
+    return PROTOCOLS if '-protocols' in command else VERSION
+
+
+def tools(descriptors=True):
+    return Tools('ffmpeg' + EXE, 'ffprobe' + EXE, descriptors)
+
+
+def make_binaries(folder, names=('ffmpeg', 'ffprobe')):
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        path = folder / (name + EXE)
+        path.write_bytes(b'')
+        path.chmod(0o755)
+    return folder
+
+
+class LocateTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        ffmpeg_decoder.reset()
+        self.addCleanup(ffmpeg_decoder.reset)
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop(ffmpeg_decoder.ENVIRONMENT, None)
+        # No common install folder of the test machine takes part unless a test names one.
+        folders = patch('ffmpeg_decoder.common_folders', return_value=[])
+        folders.start()
+        self.addCleanup(folders.stop)
+
+    def test_the_setting_names_a_folder_or_the_ffmpeg_binary(self):
+        folder = make_binaries(self.root / 'tools')
+        for value in (str(folder), str(folder / ('ffmpeg' + EXE))):
+            with self.subTest(value):
+                ffmpeg_decoder.reset()
+                os.environ[ffmpeg_decoder.ENVIRONMENT] = value
+                with patch('ffmpeg_decoder.subprocess.run', side_effect=answers) as run:
+                    found = ffmpeg_decoder.locate()
+                self.assertEqual(found, Tools(str(folder / ('ffmpeg' + EXE)), str(folder / ('ffprobe' + EXE)), True))
+                for call in run.call_args_list:
+                    self.assertIsInstance(call.args[0], list)
+                    self.assertNotIn('shell', call.kwargs)
+                    self.assertEqual(call.kwargs['stdin'], subprocess.DEVNULL)
+                    self.assertLessEqual(call.kwargs['timeout'], 10)
+
+    def test_a_setting_without_ffmpeg_hides_the_one_on_the_path(self):
+        make_binaries(self.root / 'path')
+        os.environ[ffmpeg_decoder.ENVIRONMENT] = str(self.root / 'empty')
+        (self.root / 'empty').mkdir()
+        with (
+            patch('ffmpeg_decoder.shutil.which', side_effect=lambda name: str(self.root / 'path' / (name + EXE))),
+            patch('ffmpeg_decoder.subprocess.run', side_effect=answers) as run,
+        ):
+            self.assertIsNone(ffmpeg_decoder.locate())
+        run.assert_not_called()
+
+    def test_the_path_and_then_common_folders_are_searched(self):
+        path = make_binaries(self.root / 'path')
+        common = make_binaries(self.root / 'homebrew')
+        which = {'ffmpeg': str(path / ('ffmpeg' + EXE)), 'ffprobe': str(path / ('ffprobe' + EXE))}
+        with (
+            patch('ffmpeg_decoder.shutil.which', side_effect=which.get),
+            patch('ffmpeg_decoder.subprocess.run', side_effect=answers),
+        ):
+            self.assertEqual(ffmpeg_decoder.locate().ffmpeg, which['ffmpeg'])
+        ffmpeg_decoder.reset()
+        with (
+            patch('ffmpeg_decoder.shutil.which', return_value=None),
+            patch('ffmpeg_decoder.common_folders', return_value=[self.root / 'missing', common]),
+            patch('ffmpeg_decoder.subprocess.run', side_effect=answers),
+        ):
+            self.assertEqual(ffmpeg_decoder.locate().ffprobe, str(common / ('ffprobe' + EXE)))
+
+    def test_common_folders_are_those_of_each_system(self):
+        with patch('ffmpeg_decoder.sys.platform', 'darwin'), patch('ffmpeg_decoder.os.name', 'posix'):
+            self.assertEqual(
+                [str(folder) for folder in COMMON_FOLDERS()],
+                ['/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin'],
+            )
+        values = {'LOCALAPPDATA': r'C:\Users\dj\AppData\Local', 'ProgramData': r'C:\ProgramData', 'USERPROFILE': ''}
+        with patch('ffmpeg_decoder.os.name', 'nt'), patch.dict(os.environ, values):
+            folders = [str(folder) for folder in COMMON_FOLDERS()]
+        self.assertEqual(len(folders), 2)
+        self.assertTrue(folders[0].endswith('Links') and 'WinGet' in folders[0])
+        self.assertTrue(folders[1].endswith('bin') and 'chocolatey' in folders[1])
+
+    def test_missing_or_broken_binaries_are_not_used(self):
+        only_ffmpeg = make_binaries(self.root / 'half', ('ffmpeg',))
+        broken = make_binaries(self.root / 'broken')
+        failures = (
+            subprocess.CompletedProcess([], 1, stdout=b'', stderr=b'error'),
+            subprocess.CompletedProcess([], 0, stdout=b'not a media tool', stderr=b''),
+            subprocess.TimeoutExpired(['ffmpeg'], 5),
+            OSError('Exec format error'),
+        )
+        os.environ[ffmpeg_decoder.ENVIRONMENT] = str(only_ffmpeg)
+        with patch('ffmpeg_decoder.subprocess.run', side_effect=answers):
+            self.assertIsNone(ffmpeg_decoder.locate())
+        os.environ[ffmpeg_decoder.ENVIRONMENT] = str(broken)
+        for failure in failures:
+            with self.subTest(failure):
+                ffmpeg_decoder.reset()
+                with patch('ffmpeg_decoder.subprocess.run', side_effect=[failure, VERSION, PROTOCOLS]):
+                    self.assertIsNone(ffmpeg_decoder.locate())
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX shell scripts stand in for the binaries')
+    def test_a_binary_that_hangs_is_given_up_after_the_timeout(self):
+        folder = self.root / 'hanging'
+        folder.mkdir()
+        for name in ('ffmpeg', 'ffprobe'):
+            (folder / name).write_text('#!/bin/sh\nexec sleep 30\n')
+            (folder / name).chmod(0o755)
+        os.environ[ffmpeg_decoder.ENVIRONMENT] = str(folder)
+        started = time.monotonic()
+        with patch('ffmpeg_decoder.VERSION_TIMEOUT', 0.5):
+            self.assertIsNone(ffmpeg_decoder.locate())
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_the_result_is_kept_until_reset(self):
+        os.environ[ffmpeg_decoder.ENVIRONMENT] = str(make_binaries(self.root / 'tools'))
+        with patch('ffmpeg_decoder.subprocess.run', side_effect=answers) as run:
+            first = ffmpeg_decoder.locate()
+            self.assertIs(ffmpeg_decoder.locate(), first)
+            calls = run.call_count
+            ffmpeg_decoder.reset()
+            self.assertEqual(ffmpeg_decoder.locate(), first)
+            self.assertEqual(run.call_count, 2 * calls)
+
+    def test_an_ffmpeg_without_the_descriptor_protocol_reads_dev_fd(self):
+        os.environ[ffmpeg_decoder.ENVIRONMENT] = str(make_binaries(self.root / 'tools'))
+        old = subprocess.CompletedProcess([], 0, stdout=b'Input:\n  file\n  pipe\nOutput:\n  fd\n', stderr=b'')
+        with patch(
+            'ffmpeg_decoder.subprocess.run',
+            side_effect=lambda command, **_: old if '-protocols' in command else VERSION,
+        ):
+            self.assertFalse(ffmpeg_decoder.locate().descriptors)
+
+
+class CommandTests(unittest.TestCase):
+    def test_every_supported_suffix_forces_a_single_file_demuxer(self):
+        self.assertEqual(
+            DEMUXERS,
+            {
+                '.mp3': 'mp3',
+                '.flac': 'flac',
+                '.wav': 'wav',
+                '.wave': 'wav',
+                '.aif': 'aiff',
+                '.aiff': 'aiff',
+                '.aifc': 'aiff',
+                '.m4a': 'mov',
+                '.alac': 'mov',
+                '.aac': 'aac',
+                '.ogg': 'ogg',
+                '.opus': 'ogg',
+                '.wma': 'asf',
+            },
+        )
+        from playback_preview import MEDIA_TYPES
+
+        self.assertEqual(set(DEMUXERS), set(MEDIA_TYPES))
+        for name in DEMUXERS.values():
+            self.assertNotIn(name, ('hls', 'concat', 'image2', 'tee', 'lavfi', 'ffconcat'))
+
+    def test_source_uses_the_verified_descriptor_and_only_its_protocol(self):
+        with open(__file__, 'rb') as stream:
+            fd = stream.fileno()
+            arguments, keep = ffmpeg_decoder.source_arguments(tools(), '.m4a', stream, Path('/elsewhere/x.m4a'))
+            if os.name != 'nt':
+                self.assertEqual(
+                    arguments,
+                    ['-protocol_whitelist', 'fd', '-fd', str(fd), '-f', 'mov', '-enable_drefs', '0', '-i', 'fd:'],
+                )
+                self.assertEqual(keep, (fd,))
+                arguments, keep = ffmpeg_decoder.source_arguments(tools(False), '.flac', stream, Path('/x.flac'))
+                self.assertEqual(arguments, ['-protocol_whitelist', 'file', '-f', 'flac', '-i', f'file:/dev/fd/{fd}'])
+                self.assertEqual(keep, (fd,))
+            path = Path('C:/Music/x.wma')
+            with patch('ffmpeg_decoder.os.name', 'nt'):
+                arguments, keep = ffmpeg_decoder.source_arguments(tools(), '.wma', stream, path)
+            self.assertEqual(arguments, ['-protocol_whitelist', 'file', '-f', 'asf', '-i', 'file:' + str(path)])
+            self.assertEqual(keep, ())
+
+    def test_decode_command_seeks_before_the_input_and_writes_bounded_pcm(self):
+        layout = PcmLayout(2, 44100, 2, 441000, 0, False, False)
+        source = ['-protocol_whitelist', 'fd', '-fd', '7', '-f', 'mp3', '-i', 'fd:']
+        command = ffmpeg_decoder.decode_command(tools(), source, layout, 22050)
+        self.assertEqual(command[:5], ['ffmpeg' + EXE, '-nostdin', '-hide_banner', '-loglevel', 'error'])
+        self.assertLess(command.index('-ss'), command.index('-i'))
+        self.assertEqual(command[command.index('-ss') + 1], '0.500000')
+        self.assertLess(command.index('-f'), command.index('-i'))
+        self.assertEqual(
+            command[command.index('fd:') + 1 :],
+            [
+                '-map',
+                '0:a:0',
+                '-vn',
+                '-sn',
+                '-dn',
+                '-ac',
+                '2',
+                '-ar',
+                '44100',
+                '-c:a',
+                'pcm_s16le',
+                '-f',
+                's16le',
+                'pipe:1',
+            ],
+        )
+        self.assertNotIn('-ss', ffmpeg_decoder.decode_command(tools(), source, layout, 0))
+
+    def test_processes_run_without_a_shell_or_input_and_with_discarded_errors(self):
+        # FFREPORT would make FFmpeg write a log file into the working folder.
+        with patch('ffmpeg_decoder.subprocess.Popen') as popen, patch.dict(os.environ, {'FFREPORT': 'file=x.log'}):
+            ffmpeg_decoder.spawn(['ffmpeg', '-version'], (5,))
+            with patch('ffmpeg_decoder.subprocess.run', side_effect=answers) as run:
+                ffmpeg_decoder.answer(['ffmpeg', '-version'])
+                with open(__file__, 'rb') as stream:
+                    ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__))
+        options = popen.call_args.kwargs
+        self.assertNotIn('FFREPORT', options['env'])
+        self.assertEqual(options['env'].get('PATH'), os.environ.get('PATH'))
+        for call in run.call_args_list:
+            self.assertNotIn('FFREPORT', call.kwargs['env'])
+        self.assertEqual(popen.call_args.args[0], ['ffmpeg', '-version'])
+        self.assertFalse(options.get('shell', False))
+        self.assertEqual(
+            (options['stdin'], options['stdout'], options['stderr']),
+            (subprocess.DEVNULL, subprocess.PIPE, subprocess.DEVNULL),
+        )
+        if os.name == 'nt':
+            self.assertEqual(options['creationflags'], subprocess.CREATE_NO_WINDOW)
+            self.assertNotIn('pass_fds', options)
+        else:
+            self.assertEqual(options['pass_fds'], (5,))
+
+
+class ProbeTests(unittest.TestCase):
+    def run_probe(self, report, suffix='.m4a', returncode=0):
+        result = subprocess.CompletedProcess([], returncode, stdout=json.dumps(report).encode(), stderr=b'')
+        with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', return_value=result) as run:
+            layout = ffmpeg_decoder.probe(tools(), suffix, stream, Path(__file__))
+        return layout, run
+
+    def test_probe_reads_the_first_audio_stream_from_json(self):
+        audio = {'codec_type': 'audio', 'sample_rate': '44100', 'channels': 2, 'time_base': '1/44100'}
+        layout, run = self.run_probe({'streams': [{**audio, 'duration_ts': 132300}], 'format': {'duration': '9'}})
+        self.assertEqual(layout, PcmLayout(2, 44100, 2, 132300, 0, False, False))
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], 'ffprobe' + EXE)
+        self.assertIn('-protocol_whitelist', command)
+        self.assertEqual(command[command.index('-of') + 1], 'json')
+        self.assertEqual(command[command.index('-select_streams') + 1], 'a:0')
+        self.assertLessEqual(run.call_args.kwargs['timeout'], ffmpeg_decoder.PROBE_TIMEOUT)
+        self.assertEqual(run.call_args.kwargs['stdin'], subprocess.DEVNULL)
+        # Without a stream length, the stream's duration, and then the container's.
+        layout, _ = self.run_probe({'streams': [{**audio, 'duration': '2.5'}], 'format': {'duration': '9'}})
+        self.assertEqual(layout.frames, 110250)
+        layout, _ = self.run_probe({'streams': [audio], 'format': {'duration': '1.0'}})
+        self.assertEqual(layout.frames, 44100)
+
+    def test_probe_refuses_absurd_or_missing_values(self):
+        good = {'codec_type': 'audio', 'sample_rate': '44100', 'channels': 2, 'duration': '3'}
+        reports = (
+            {'streams': []},
+            {'streams': [{**good, 'codec_type': 'video'}]},
+            {'streams': [{**good, 'sample_rate': '999'}]},
+            {'streams': [{**good, 'sample_rate': '768001'}]},
+            {'streams': [{**good, 'sample_rate': 'nan'}]},
+            {'streams': [{**good, 'channels': 0}]},
+            {'streams': [{**good, 'duration': '0'}]},
+            {'streams': [{**good, 'duration': '-1'}]},
+            {'streams': [{**good, 'duration': 'inf'}]},
+            {'streams': [{**good, 'duration': str(6 * 3600 + 1)}]},
+            {'streams': [{**good, 'duration': None}]},
+            ['not', 'an', 'object'],
+        )
+        for report in reports:
+            with self.subTest(report):
+                self.assertIsNone(self.run_probe(report)[0])
+        self.assertIsNone(self.run_probe({'streams': [good]}, returncode=1)[0])
+        with open(__file__, 'rb') as stream:
+            for failure in (subprocess.TimeoutExpired(['ffprobe'], 1), OSError('gone')):
+                with patch('ffmpeg_decoder.subprocess.run', side_effect=failure):
+                    self.assertIsNone(ffmpeg_decoder.probe(tools(), '.m4a', stream, Path(__file__)))
+            with patch('ffmpeg_decoder.subprocess.run', return_value=subprocess.CompletedProcess([], 0, b'{', b'')):
+                self.assertIsNone(ffmpeg_decoder.probe(tools(), '.m4a', stream, Path(__file__)))
+            self.assertIsNone(ffmpeg_decoder.probe(tools(), '.exe', stream, Path(__file__)))
+
+    def test_output_keeps_the_source_rate_up_to_96_khz_and_at_most_two_channels(self):
+        self.assertEqual(output_layout(44100, 1, 2.0), PcmLayout(1, 44100, 2, 88200, 0, False, False))
+        self.assertEqual(output_layout(96000, 6, 1.0), PcmLayout(2, 96000, 2, 96000, 0, False, False))
+        self.assertEqual(output_layout(192000, 2, 1.0).rate, 48000)
+        self.assertEqual(output_layout(4000, 1, 1.0).rate, 8000)
+        # A WAV data size is 32 bits: a long file at a high rate is resampled to fit.
+        long = output_layout(96000, 2, 5 * 3600)
+        self.assertEqual(long.rate, 48000)
+        self.assertLessEqual(len(wav_header(long)) + long.frames * long.block, 0xFFFFFFFF)
+        self.assertIsNone(output_layout(44100, 2, 0.00001))
+
+
+class FakeProcess:
+    """Stands in for FFmpeg: writes the reference PCM from the requested frame, then exits."""
+
+    instances = []
+
+    def __init__(self, data, stall=False):
+        self.read_end, write_end = os.pipe()
+        self.stdout = os.fdopen(self.read_end, 'rb')
+        self.returncode = None
+        self.terminated = self.killed = 0
+        self.writer = os.fdopen(write_end, 'wb')
+        self.thread = threading.Thread(target=self.write, args=(data, stall), daemon=True)
+        self.thread.start()
+        FakeProcess.instances.append(self)
+
+    def write(self, data, stall):
+        try:
+            for offset in range(0, len(data), 4096):
+                self.writer.write(data[offset : offset + 4096])
+                self.writer.flush()
+            if stall:
+                while self.returncode is None:
+                    time.sleep(0.01)
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+        finally:
+            try:
+                self.writer.close()
+            except OSError:
+                pass
+            if self.returncode is None:
+                self.returncode = 0
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.terminated += 1
+        self.returncode = -15
+        try:
+            self.writer.close()
+        except OSError:
+            pass
+
+    def kill(self):
+        self.killed += 1
+        self.returncode = -9
+
+    def wait(self, timeout=None):
+        self.thread.join(timeout)
+        return self.returncode
+
+
+class DecodedViewTests(unittest.TestCase):
+    def setUp(self):
+        FakeProcess.instances = []
+        self.layout = PcmLayout(2, 8000, 2, 3000, 0, False, False)
+        self.pcm = struct.pack('<6000h', *((index * 37) % 20000 - 10000 for index in range(6000)))
+        self.header = wav_header(self.layout)
+        self.expected = self.header + self.pcm
+        self.commands = []
+
+    def view(self, produce=None, stall=False):
+        produce = produce or (lambda frame: self.pcm[frame * 4 :])
+
+        def spawn(command, keep):
+            self.commands.append(command)
+            frame = round(float(command[command.index('-ss') + 1]) * 8000) if '-ss' in command else 0
+            return FakeProcess(produce(frame), stall)
+
+        source = ['-protocol_whitelist', 'fd', '-fd', '3', '-f', 'wav', '-i', 'fd:']
+        view = DecodedView(tools(), self.layout, lambda: (source, ()), spawn=spawn)
+        self.addCleanup(view.close)
+        return view
+
+    def read(self, view, first, last):
+        view.seek(first)
+        return view.read(last - first + 1)
+
+    def test_size_is_the_header_and_whole_frames(self):
+        view = self.view()
+        self.assertEqual(view.size, len(self.header) + 3000 * 4)
+        self.assertTrue(view.seekable())
+        self.assertEqual(view.read(), self.expected)
+        self.assertEqual(view.read(), b'')
+
+    def test_byte_ranges_map_to_frames_and_cross_the_header(self):
+        view = self.view()
+        head = len(self.header)
+        ranges = (
+            (0, 3),
+            (10, head - 1),
+            (head - 5, head + 6),
+            (head, head),
+            (head + 1, head + 2),
+            (head + 4001, head + 9002),
+            (len(self.expected) - 3, len(self.expected) - 1),
+        )
+        for first, last in ranges:
+            with self.subTest((first, last)):
+                self.assertEqual(self.read(view, first, last), self.expected[first : last + 1])
+        starts = [cmd[cmd.index('-ss') + 1] for cmd in self.commands if '-ss' in cmd]
+        # (head + 4001) lies in frame 1000: FFmpeg starts at 0.125 s and the first byte of that frame is skipped.
+        self.assertIn('0.125000', starts)
+        self.assertEqual(len(self.read(view, 0, head - 1)), head)
+
+    def test_header_only_ranges_start_no_process(self):
+        view = self.view()
+        self.assertEqual(self.read(view, 0, len(self.header) - 1), self.header)
+        self.assertEqual(self.commands, [])
+
+    def test_sequential_reads_keep_one_process(self):
+        view = self.view()
+        data = b''.join(iter(lambda: view.read(1000), b''))
+        self.assertEqual(data, self.expected)
+        self.assertEqual(len(self.commands), 1)
+
+    def test_short_output_is_padded_and_long_output_cut(self):
+        view = self.view(lambda frame: self.pcm[frame * 4 : 4000])
+        self.assertEqual(view.read(), self.header + self.pcm[:4000] + b'\0' * (len(self.pcm) - 4000))
+        view = self.view(lambda frame: self.pcm[frame * 4 :] + b'\x7f' * 50000)
+        self.assertEqual(view.read(), self.expected)
+        view.close()
+        self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+
+    def test_seek_stops_the_running_process_and_close_stops_the_last(self):
+        view = self.view(stall=True)
+        view.seek(len(self.header))
+        view.read(100)
+        first = FakeProcess.instances[-1]
+        view.seek(len(self.header) + 8000)
+        self.assertEqual(view.read(4), self.expected[len(self.header) + 8000 :][:4])
+        self.assertIsNotNone(first.poll())
+        self.assertEqual(first.terminated, 1)
+        second = FakeProcess.instances[-1]
+        self.assertIsNot(first, second)
+        view.close()
+        self.assertIsNotNone(second.poll())
+        view.close()
+        self.assertEqual(view.read(10), b'')
+
+    def test_a_stalled_process_is_stopped_and_the_rest_is_silence(self):
+        view = self.view(lambda frame: self.pcm[frame * 4 : 400], stall=True)
+        with patch('ffmpeg_decoder.STALL_TIMEOUT', 0.3):
+            data = view.read()
+        self.assertEqual(data, self.header + self.pcm[:400] + b'\0' * (len(self.pcm) - 400))
+        self.assertIsNotNone(FakeProcess.instances[-1].poll())
+
+    def test_close_from_another_thread_ends_a_waiting_read(self):
+        view = self.view(lambda frame: b'', stall=True)
+        timer = threading.Timer(0.2, view.close)
+        timer.start()
+        started = time.monotonic()
+        view.seek(len(self.header))
+        view.read(100)
+        self.assertLess(time.monotonic() - started, 5)
+        timer.join()
+        self.assertIsNotNone(FakeProcess.instances[-1].poll())
+
+
+class PipeTests(unittest.TestCase):
+    def test_reads_whole_counts_and_ends(self):
+        process = FakeProcess(b'abcdef' * 20000)
+        with patch('ffmpeg_decoder.spawn', return_value=process):
+            pipe = Pipe(['ffmpeg'], ())
+        self.assertEqual(pipe.read(5), b'abcde')
+        self.assertEqual(len(pipe.read(200000)), 120000 - 5)
+        self.assertEqual(pipe.read(10), b'')
+        pipe.close()
+        self.assertIsNotNone(process.poll())
+
+    def test_a_process_that_ignores_terminate_is_killed(self):
+        class Stubborn(FakeProcess):
+            def terminate(self):
+                self.terminated += 1
+
+            def wait(self, timeout=None):
+                if not self.killed:
+                    raise subprocess.TimeoutExpired('ffmpeg', timeout)
+                self.writer.close()
+                return super().wait(timeout)
+
+        process = Stubborn(b'', stall=True)
+        with patch('ffmpeg_decoder.spawn', return_value=process):
+            pipe = Pipe(['ffmpeg'], ())
+        pipe.close()
+        self.assertEqual((process.terminated, process.killed), (1, 1))
+
+
+class WaveformTests(unittest.TestCase):
+    def test_waveform_reads_mono_pcm_in_order_and_reuses_the_level_computation(self):
+        quiet = struct.pack('<h', 1000) * 4000
+        loud = struct.pack('<h', 4000) * 4000
+        layout = PcmLayout(2, 44100, 2, 88200, 0, False, False)
+        commands = []
+
+        def spawn(command, keep):
+            commands.append(command)
+            return FakeProcess(quiet + loud)
+
+        source = ['-protocol_whitelist', 'fd', '-fd', '3', '-f', 'wav', '-i', 'fd:']
+        with patch('ffmpeg_decoder.spawn', side_effect=spawn):
+            peaks = ffmpeg_decoder.waveform(tools(), layout, lambda: (source, ()))
+        self.assertEqual(len(peaks), 180)
+        self.assertEqual(peaks[:90], [0.25] * 90)
+        self.assertEqual(peaks[90:], [1.0] * 90)
+        command = commands[0]
+        self.assertEqual(command[command.index('-ac') + 1], '1')
+        self.assertEqual(command[command.index('-ar') + 1], str(ffmpeg_decoder.WAVEFORM_RATE))
+        self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+
+    def test_waveform_gives_up_at_its_deadline(self):
+        layout = PcmLayout(1, 8000, 2, 8000 * 600, 0, False, False)
+        with (
+            patch('ffmpeg_decoder.spawn', side_effect=lambda command, keep: FakeProcess(b'\1\0' * 100, stall=True)),
+            patch('ffmpeg_decoder.WAVEFORM_TIMEOUT', 0.3),
+        ):
+            started = time.monotonic()
+            self.assertEqual(ffmpeg_decoder.waveform(tools(), layout, lambda: ([], ())), [])
+        self.assertLess(time.monotonic() - started, 5)
+
+
+if __name__ == '__main__':
+    unittest.main()
