@@ -23375,6 +23375,20 @@
       "pt-PT": "Aberto no leitor multimédia predefinido",
       "pt-BR": "Aberto no reprodutor de mídia padrão"
     },
+    "This browser cannot play this file type. Open it in your default media player.": {
+      "de": "Dieser Browser kann diesen Dateityp nicht abspielen. Öffne die Datei im Standardplayer.",
+      "fr": "Ce navigateur ne peut pas lire ce type de fichier. Ouvrez-le dans le lecteur multimédia par défaut.",
+      "it": "Questo browser non può riprodurre questo tipo di file. Aprilo nel lettore multimediale predefinito.",
+      "es": "Este navegador no puede reproducir este tipo de archivo. Ábrelo en el reproductor predeterminado.",
+      "el": "Αυτό το πρόγραμμα περιήγησης δεν μπορεί να αναπαραγάγει αυτόν τον τύπο αρχείου. Άνοιξέ το στην προεπιλεγμένη εφαρμογή αναπαραγωγής.",
+      "pl": "Ta przeglądarka nie odtwarza plików tego typu. Otwórz plik w domyślnym odtwarzaczu.",
+      "cs": "Tento prohlížeč neumí přehrát tento typ souboru. Otevřete jej ve výchozím přehrávači.",
+      "ru": "Этот браузер не воспроизводит файлы такого типа. Откройте файл в проигрывателе по умолчанию.",
+      "ja": "このブラウザーではこの種類のファイルを再生できません。既定のメディアプレーヤーで開いてください。",
+      "ar": "لا يستطيع هذا المتصفّح تشغيل هذا النوع من الملفات. افتحه في مشغّل الوسائط الافتراضي.",
+      "pt-PT": "Este navegador não reproduz este tipo de ficheiro. Abra-o no leitor multimédia predefinido.",
+      "pt-BR": "Este navegador não reproduz este tipo de arquivo. Abra-o no reprodutor de mídia padrão."
+    },
     "Workspace maintenance": {
       "de": "Arbeitsbereich verwalten",
       "fr": "Gestion de l’espace de travail",
