@@ -6,9 +6,24 @@ Select Play beside an accessible local track to audition it in Workbench. The pl
 
 The player shows loading until audio starts, and buffering if playback
 needs more data. Workbench starts the waveform after playback begins. It
-samples compatible PCM WAV files and can decode small, supported files in the
+samples compatible PCM WAV and uncompressed AIFF files and can decode small, supported files in the
 browser. Retry an expired preview from the bar. An unsupported format can be
 opened in the default media player. The seek control is available when a waveform is unavailable. Only the active track is read for playback or its waveform.
+
+### Formats in the player
+
+What plays in the bar depends on the browser's own decoders. Workbench does not decode compressed audio itself.
+
+| Format | Chrome and Edge | Firefox | Safari |
+| --- | --- | --- | --- |
+| MP3, AAC (.m4a), WAV, FLAC | plays | plays | plays |
+| Uncompressed AIFF and AIFF-C | plays, sent as WAV | plays, sent as WAV | plays, sent as WAV |
+| Apple Lossless (ALAC) in .m4a | named at once | named at once | plays |
+| WMA | named at once | named at once | named at once |
+
+Chrome, Edge and Firefox cannot decode AIFF. For an uncompressed AIFF or AIFF-C file (`NONE`, `twos`, `sowt` or `fl32`, 1 to 8 channels, up to 32 bits), Workbench sends the same samples to the browser as a WAV file, converting them while they are read. Seeking works as for a WAV file, and the waveform is sampled the same way. Chromium was checked with 8-, 16-, 24- and 32-bit integer, 32-bit float and six-channel files. The automated browser checks play a 16-bit stereo file in Chromium, Firefox and WebKit; other sample formats in Firefox and Safari are not checked. The file on disk is not changed and no converted copy is kept. Compressed AIFF-C, such as IMA ADPCM or µ-law, is sent unchanged: Safari may play it, and other browsers show the decode-failure message.
+
+When you play an `.m4a` or `.wma` file, Workbench reads its container headers to find the codec. If the browser has no decoder for Apple Lossless or WMA, the bar says so before any audio is requested and keeps **Open in default media player** available. Any other file the browser cannot decode shows the general message after the browser tries it. Decoding such files in Workbench, for example with FFmpeg, is not part of this version.
 
 Use **Open in player** to keep listening in your preferred external app or to open a format your browser cannot play. Windows uses the file's default association, macOS uses its desktop opener, and Linux uses `xdg-open`. Cloud-managed audio keeps its existing confirmation flow.
 
