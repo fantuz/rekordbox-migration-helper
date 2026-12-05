@@ -504,7 +504,7 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
 
             # The same files on a computer without FFmpeg: the page names them at once, as in 1.3.20.
             page.route(grant_url, without_decoder)
-            phase = 'fall back to the page waveform of a large MP3 without FFmpeg'
+            phase = 'sample a large MP3 in the page without FFmpeg'
             decoded['mix_without_ffmpeg'] = check_page_waveform('mix')
 
         phase = 'name Apple Lossless at once'
