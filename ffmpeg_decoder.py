@@ -241,7 +241,11 @@ def demuxer(suffix):
 
 
 def exact_seek(suffix):
-    """Whether FFmpeg's input seek lands on the exact sample for this file type."""
+    """Whether FFmpeg's input seek starts at the requested time for this file type (not for ASF).
+
+    The decoder then starts without the audio before that time: in an MP3 the first 0.1 to 0.2 seconds can be
+    silent or quieter, and from there the samples are those of a decode from the start.
+    """
     return demuxer(suffix) not in INEXACT_SEEK
 
 

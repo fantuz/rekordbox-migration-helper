@@ -615,6 +615,16 @@ class FFmpegPreviewTests(TestCase):
                     reader.setpos(frames - 4410)
                     last = memoryview(reader.readframes(4410)).cast('h')
                 self.assertGreater(max(abs(value) for value in last), 10000)
+                # A seek starts FFmpeg at that time. The MP3 decoder starts without the frames before it, so the
+                # first tenth of a second or so can be silent or quieter (0.2 seconds in this file); after a
+                # quarter of a second, the samples are those of the whole decode, give or take one or two.
+                first = 44 + 198450 * 4
+                part = self.client.get(url, headers={'Range': f'bytes={first}-'}, buffered=True)
+                self.assertEqual((part.status_code, len(part.data)), (206, len(whole.data) - first))
+                settled = 11025 * 4
+                sought = memoryview(part.data[settled:]).cast('h')
+                expected = memoryview(whole.data[first + settled :]).cast('h')
+                self.assertLessEqual(max(abs(a - b) for a, b in zip(sought, expected)), 2)
                 peaks = self.client.get(url + '/waveform').json['peaks']
                 self.assertGreater(min(peaks[115:175]), 4 * max(peaks[:100]))
 
