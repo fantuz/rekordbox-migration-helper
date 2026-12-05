@@ -44,7 +44,7 @@ FFmpeg decodes the file to 16-bit PCM and Workbench streams it to the browser as
 You do not need to restart Workbench: a newly installed FFmpeg is found within a minute. Workbench looks in this order:
 
 1. The `WORKBENCH_FFMPEG` environment variable, when it is set: a folder that holds `ffmpeg` and `ffprobe` (`ffmpeg.exe` and `ffprobe.exe` on Windows), or the path of the `ffmpeg` program with `ffprobe` beside it. Nothing else is searched, so pointing it at an empty folder turns decoding off.
-2. The folders on `PATH`.
+2. The folders on `PATH`, except empty or relative entries and the folder Workbench was started from, so a program left in that folder (for example in Downloads) is never run.
 3. The usual install folders, for an app started without your shell's `PATH`: `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin` on macOS; WinGet's `Links` folder (`%LOCALAPPDATA%\Microsoft\WinGet\Links`), `%ProgramData%\chocolatey\bin` and `%USERPROFILE%\scoop\shims` on Windows.
 
 A program found there is used only if `ffmpeg -version` and `ffprobe -version` answer within five seconds. The [scheduled health check](HEALTH-CHECK.md) reports whether FFmpeg was found.
@@ -52,15 +52,17 @@ A program found there is used only if `ffmpeg -version` and `ffprobe -version` a
 **Privacy and safety.**
 
 - Decoding runs on this computer. Nothing is uploaded, and no temporary file or decoded copy is written: FFmpeg's output goes straight to the browser.
-- FFmpeg reads the file the preview checked. On macOS and Linux it reads the file Workbench already opened and verified. Windows cannot pass an open file to FFmpeg, so FFmpeg opens the verified path, and Workbench checks again that it is the same file once FFmpeg runs; a file replaced in that moment is a gap that the macOS and Linux route does not have.
+- FFmpeg reads the file the preview checked. On macOS and Linux it reads the file Workbench already opened and verified. Windows cannot pass an open file to FFmpeg, so FFmpeg opens the verified path. Once `ffprobe` has answered and once FFmpeg has written its first audio, Workbench checks again that the path still names the verified file, and otherwise sends no audio and stops FFmpeg. A file that is replaced and put back before that check is not detected; the macOS and Linux route does not have this gap.
 - The file's type decides how FFmpeg reads it (for example as MP4 for `.m4a` and as ASF for `.wma`), and FFmpeg may open only that one input. A file cannot make FFmpeg open playlists, web addresses or other files. FFmpeg runs without a shell and without input, and its messages are discarded.
 - Cloud placeholders are never opened, with or without FFmpeg.
-- At most three FFmpeg processes stream or sample audio at a time; another request is answered with "try again". FFmpeg stops when its response ends, on every seek and when you close the player or play another track. A decode that writes nothing for 20 seconds is stopped. Asking `ffprobe` about a file takes at most 10 seconds.
+- At most three FFmpeg processes stream or sample audio at a time. When all three are busy, a seek in the track you are playing stops that track's earlier stream and takes its place; any other request is refused, and the bar shows **Audio preview unavailable** with **Retry**. FFmpeg stops when its response ends, on every seek and when you close the player or play another track; pausing alone does not stop it. A decode that writes nothing for 20 seconds is stopped. Asking `ffprobe` about a file takes at most 10 seconds.
 - FFmpeg decodes files from your library like any media player does. Keep it up to date with your package manager.
 
 **Limits.**
 
 - If FFmpeg's output ends before the length `ffprobe` gave, the rest plays as silence; longer output is cut at that length. Lossy formats such as WMA can end a few milliseconds early.
+- For MP3 and `.aac` (ADTS) files, which FFmpeg decodes only after the browser fails on them, `ffprobe` may estimate the length from the bit rate. Workbench counts it from the file's audio packets instead, so a variable bit rate file is not cut short; a file whose packets cannot be counted within those 10 seconds is not decoded.
+- WMA timestamps are too coarse for an exact seek, so every seek in a WMA file decodes it from the start and drops the audio before that point. Seeking far into a long WMA file therefore takes a moment, about a second or two for a ten-minute file. Seeks in the other formats start FFmpeg at that time.
 - Files longer than six hours are not decoded.
 - FFmpeg 6.0 or later reads the open file directly. On macOS and Linux an older FFmpeg reads it through `/dev/fd`.
 - The automated browser checks decode synthetic Apple Lossless, WMA and IMA ADPCM AIFF-C files with the Ubuntu FFmpeg package on Linux, in Chromium, Firefox and WebKit, and retry a Microsoft ADPCM WAV file that the browser fails to decode. WebKit on Linux may not report such a failure, and then there is nothing to retry. Decoding with a real FFmpeg on Windows and macOS has not been checked.

@@ -12,7 +12,8 @@ python health_check.py SOURCE --report FILE [--baseline FILE] [--data-dir DIR] [
 
 1. It captures the source with the same read-only reader as **Source analyzer**. For a library folder it copies `master.db` and its journal files into a private working folder and opens only that copy. A collection XML is read in place.
 2. It runs the **Quick** scope of the [integrity checker](JOURNEYS.md#integrity-checker) on the capture.
-3. It removes the private working folder, writes the report and prints the summary.
+3. It looks for FFmpeg as the player bar does (see [Decoding with FFmpeg](TRACK-PLAYBACK.md#decoding-with-ffmpeg)) and runs the `ffmpeg` and `ffprobe` it finds with `-version`, and `ffmpeg -protocols`, each for at most five seconds. It never runs them on library or audio files.
+4. It removes the private working folder, writes the report and prints the summary.
 
 Nothing is written into the source. The command refuses a report location or a data folder inside the library folder, and a report that would replace the collection XML. No capture or snapshot is saved for the application: the run does not appear in Source analyzer or Library lab.
 
@@ -126,7 +127,7 @@ By default the report holds statuses and counts only. It contains no title, arti
 | `issues` | The number of checks with the status `issue`. |
 | `baseline` | `null`, or the time and version of the baseline report and `regressions`, the list of what is worse. Each entry gives the `check` (a check `id`, or `tracks`), its `title`, the `baseline` count and the `current` count. |
 | `exit_status` | The exit status of the run: 0 or 1. |
-| `player.ffmpeg` | Whether the player bar of this computer can decode audio with an installed FFmpeg (see [Decoding with FFmpeg](TRACK-PLAYBACK.md#decoding-with-ffmpeg)). It does not change the exit status. The report does not say where FFmpeg was found. |
+| `player.ffmpeg` | Whether an FFmpeg that the player bar could use was found in the environment the run had: its `PATH`, `WORKBENCH_FFMPEG` and the usual install folders (see [Decoding with FFmpeg](TRACK-PLAYBACK.md#decoding-with-ffmpeg)). A scheduler can start the job with another `PATH` or user than the desktop app, so the app on the same computer may find a different answer. It does not change the exit status. The report does not say where FFmpeg was found. |
 
 The statuses are those of the integrity checker: `clear` (no finding in the captured scope), `issue`, `review` (a candidate or quality gap to look at), `unknown` (the evidence is insufficient) and `not_checked`.
 
