@@ -564,8 +564,11 @@ class DecodedView:
         self.pipe = None
         self.pipe_position = 0
         self.closed = False
+        # Held while reading; ``close`` does not wait for it, so it can end a read that waits for FFmpeg.
         self.lock = Lock()
-        self.closing = Lock()
+        # Held briefly around ``pipe`` and ``closed``: a process is never started once the view is closed, and
+        # ``close`` stops a process started just before it.
+        self.state = Lock()
 
     def seekable(self):
         return True
@@ -597,8 +600,8 @@ class DecodedView:
         with self.lock:
             if self.closed:
                 return b''
-            if self.pipe is None or self.pipe_position != offset:
-                self.restart(offset)
+            if (self.pipe is None or self.pipe_position != offset) and not self.restart(offset):
+                return b''
             data = self.pipe.read(length)
             if self.closed:
                 # Stopped while reading, by the player or a newer stream: send nothing more, not even silence.
@@ -615,13 +618,15 @@ class DecodedView:
         return data + b'\0' * (length - len(data))
 
     def restart(self, offset):
+        """Start FFmpeg at ``offset``; False when the view was closed, and then no process starts."""
         self.stop()
         head, block = len(self.header), self.layout.block
         frame = (offset - head) // block if self.seeks else 0
         arguments, keep = self.source()
-        self.pipe = Pipe(decode_command(self.tools, arguments, self.layout, frame), keep, self.spawn)
-        if self.closed:
-            self.pipe.close()
+        with self.state:
+            if self.closed:
+                return False
+            self.pipe = Pipe(decode_command(self.tools, arguments, self.layout, frame), keep, self.spawn)
         self.unchecked = self.check is not None
         self.pipe_position = head + frame * block
         skip = offset - self.pipe_position
@@ -629,19 +634,22 @@ class DecodedView:
             self.pipe.skip(skip)
             # Output that ended early leaves the rest silent, at the requested position.
             self.pipe_position = offset
+        return True
 
     def stop(self):
-        pipe, self.pipe = self.pipe, None
+        with self.state:
+            pipe, self.pipe = self.pipe, None
         if pipe:
             pipe.close()
 
     def close(self):
-        self.closed = True
-        pipe = self.pipe
+        with self.state:
+            self.closed = True
+            pipe = self.pipe
+            release, self.release = self.release, None
         if pipe:
             pipe.close()
-        with self.closing:
-            release, self.release = self.release, None
+        # Only now is every process of this view stopped: give its slots back, once.
         if release:
             release()
 

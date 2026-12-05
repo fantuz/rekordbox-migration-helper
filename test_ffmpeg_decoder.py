@@ -650,6 +650,48 @@ class DecodedViewTests(unittest.TestCase):
         timer.join()
         self.assertIsNotNone(FakeProcess.instances[-1].poll())
 
+    def test_a_close_during_a_seek_gives_the_slots_back_only_once_ffmpeg_is_stopped(self):
+        # A newer stream of the grant closes this view while its reader is starting FFmpeg for a seek. The slots
+        # must not be given back while that FFmpeg starts, or one more process than allowed would run.
+        spawning, proceed = threading.Event(), threading.Event()
+        state = {'spawning': False, 'released': []}
+        source = ['-protocol_whitelist', 'fd', '-fd', '3', '-f', 'wav', '-i', 'fd:']
+
+        def spawn(command, keep):
+            state['spawning'] = True
+            spawning.set()
+            proceed.wait(5)
+            process = FakeProcess(self.pcm, stall=True)
+            state['spawning'] = False
+            return process
+
+        def release():
+            running = [process for process in FakeProcess.instances if process.poll() is None]
+            state['released'].append((state['spawning'], running))
+
+        view = DecodedView(tools(), self.layout, lambda: (source, ()), spawn=spawn)
+        view.release = release
+        self.addCleanup(view.close)
+        view.seek(len(self.header))
+        reader = threading.Thread(target=view.read, args=(100,), daemon=True)
+        reader.start()
+        self.assertTrue(spawning.wait(5))
+        closer = threading.Thread(target=view.close, daemon=True)
+        closer.start()
+        closer.join(0.3)
+        proceed.set()
+        closer.join(5)
+        reader.join(5)
+        self.assertFalse(closer.is_alive() or reader.is_alive())
+        self.assertEqual(state['released'], [(False, [])])
+        self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+        # Closed: nothing more is read and no process starts.
+        count = len(FakeProcess.instances)
+        view.seek(len(self.header) + 4000)
+        self.assertEqual(view.read(100), b'')
+        view.close()
+        self.assertEqual((len(FakeProcess.instances), len(state['released'])), (count, 1))
+
     def test_without_exact_seeking_ffmpeg_starts_at_the_beginning_and_the_skipped_audio_is_dropped(self):
         # FFmpeg's seek in WMA (ASF) lands up to 0.1 s away from the requested time.
         view = self.view(seeks=False)
