@@ -2,13 +2,25 @@
 
 A small play button accompanies local track titles in DJ insight tables and their bubble/tonality drill-downs, the track editor, Library lab, MusicBrainz local matches, play history, playlist contents, collection lenses, session progression, duplicate sibling cards and media inventory. Chart candidate selections also have a local play button. Aggregate headings and remote recordings without a library match are not playable.
 
-Select Play beside an accessible local track to audition it in Workbench. The player stays at the bottom as you navigate. It shows the title, artist, elapsed time, seek and volume controls. The transport icon switches between Play and Pause. The seek bar marks saved cue positions when the selected capture contains them. Older captures that saved only cue counts can be captured again to show positions. Starting another track replaces the current one. The bar stays visible while paused and closes when the track finishes or you close it.
+Select Play beside an accessible local track to audition it in Workbench. The player stays at the bottom as you navigate. It shows the title, artist, elapsed time, seek and volume controls. The transport icon switches between Play and Pause. Cue points are drawn on the waveform when the selected library contains their positions; see [Cue points on the waveform](#cue-points-on-the-waveform). Older captures that saved only cue counts can be captured again to show positions. Starting another track replaces the current one. The bar stays visible while paused and closes when the track finishes or you close it.
 
 The player shows loading until audio starts, and buffering if playback
 needs more data. Workbench starts the waveform after playback begins. It
 samples compatible PCM WAV files and can decode small, supported files in the
 browser. Retry an expired preview from the bar. An unsupported format can be
 opened in the default media player. The seek control is available when a waveform is unavailable. Only the active track is read for playback or its waveform.
+
+## Cue points on the waveform
+
+The waveform above the seek bar shows the track's saved cues at their positions:
+
+- A **hot cue** is a line across the waveform with its letter, A to H (or up to P for a library with 16 hot cues), on a flag at the top.
+- A **memory cue** is a filled triangle on the bottom edge. A cue of a kind Workbench does not recognize is an outlined triangle.
+- A **loop** is a shaded span from its start to its end, with its start marked as a hot or memory cue.
+
+Hover over a cue, or move keyboard focus to it, to see its kind, letter, time, loop end and name. Click a cue to jump to it; playback keeps its current state. The cues form one stop in the Tab order: the arrow keys, **Home** and **End** move between them and **Enter** or **Space** jumps. While focus is anywhere in the player, **[** jumps to the previous cue and **]** to the next one. During playback, **[** pressed within a moment of passing a cue goes to the cue before it. The keys are ignored while you type in a text field, and on keyboard layouts that type another character on those keys the same physical keys work. Screen readers hear the cue times and hot cue letters with the seek bar.
+
+Cue colours come from the `Red`, `Green` and `Blue` values of a collection XML. Cues read from a native library or an XML + ZIP workspace are drawn in the theme colour, because Workbench does not read native cue colours. Every cue has a black or white outline so it stays visible on the light and dark themes and over the waveform; the letter and shape tell cues apart, not the colour. Names are cut to 40 characters, with control and text-direction characters removed. Up to 64 cues per track are drawn. A collection XML analysed by an earlier version stored only cue times and kinds: analyse the XML again to see letters, colours, names and loops. Without a waveform, the cues are drawn along a thin line in the same place. The time scale runs left to right in every language.
 
 Use **Open in player** to keep listening in your preferred external app or to open a format your browser cannot play. Windows uses the file's default association, macOS uses its desktop opener, and Linux uses `xdg-open`. Cloud-managed audio keeps its existing confirmation flow.
 

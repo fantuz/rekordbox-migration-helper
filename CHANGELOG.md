@@ -5,6 +5,7 @@
 ## 1.3.20 — 2026-12-05
 
 - **Refresh** under **Cloud library locations** is now a protected action. It used a plain page request that clears the remembered locations, which any website could have triggered in your browser. Every request that changes something now needs the token of the open Workbench page, as `SECURITY.md` states.
+- The player at the bottom of the window draws cue points on its waveform, which is now 40 pixels tall. A hot cue is a line with its letter on a flag at the top, a memory cue is a triangle on the bottom edge, and a loop is a shaded span from its start to its end. Click a cue to jump to it. While the player has keyboard focus, **[** and **]** jump to the previous and next cue, and the arrow keys move between cues. Hovering over or focusing a cue shows its letter, name and time. Cue colours come from a collection XML; cues from a native library or an XML + ZIP workspace use the theme colour, because Workbench does not read native cue colours. Names are cut to 40 characters, and up to 64 cues per track are drawn. A collection XML analysed by an earlier version shows its cues without letters, colours, names or loops until you analyse the XML again.
 
 ## 1.3.19 — 2026-12-05
 
