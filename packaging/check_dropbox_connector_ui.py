@@ -445,6 +445,10 @@ def main():
                     sidecar_before=deepcopy(store.snapshot(sidecar_sid))
                     page.locator('#dropbox-refresh').click()
                     page.select_option('#dropbox-source','snapshot:'+sidecar_sid)
+                    # The new source's table replaces the previous one, which shortens the page and moves the button.
+                    # A click while that is under way can land beside it, so wait for the table of the unchecked view.
+                    expect(page.locator('#dropbox-count')).to_have_text('0 · 0')
+                    expect(page.locator('#dropbox-checked')).to_have_text('Not checked')
                     page.locator('#dropbox-check').click()
                     expect(page.locator('#dropbox-results tbody tr')).to_have_count(2)
                     sidecar_toggle=page.locator('#dropbox-display-preferences [data-hide-metadata-sidecars]')
