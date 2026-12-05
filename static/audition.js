@@ -333,6 +333,16 @@ window.TrackAudition=(()=>{
     }catch{
       if(signal.aborted)return;
     }
+    // With FFmpeg on this computer, the server measures every file FFmpeg reads, not only WAV and AIFF.
+    if(!peaks.length&&entry.decoder&&!entry.decoded){
+      if(signal.aborted||active!==entry)return;
+      try{
+        const result=await api(url+'/decoded/waveform',{feedback:false,signal});
+        peaks=usablePeaks(result.peaks);
+      }catch{
+        if(signal.aborted)return;
+      }
+    }
     // The browser cannot decode a file that FFmpeg decodes, so it does not sample it either.
     if(!peaks.length&&window.AuditionWaveform&&!entry.decoded){
       if(signal.aborted||active!==entry)return;

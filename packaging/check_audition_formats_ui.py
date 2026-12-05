@@ -1,4 +1,7 @@
-"""Audition synthetic AIFF as WAV; play ALAC, compressed AIFF-C and WMA through FFmpeg, or name them at once."""
+"""Audition synthetic AIFF as WAV; play ALAC, compressed AIFF-C and WMA through FFmpeg, or name them at once.
+
+With FFmpeg, a large MP3 that the browser plays itself also gets its waveform from FFmpeg.
+"""
 
 from array import array
 from copy import deepcopy
@@ -78,6 +81,15 @@ def encode_tone(tools, path, identity, duration=8):
                     '-ac', str(channels), '-c:a', encoder, str(path)], check=True, timeout=120)
 
 
+def encode_mix(tools, path, minutes=6):
+    """An invented 320 kbps MP3 larger than the page samples itself (12 MB): quiet first half, loud second half."""
+    half = minutes * 30
+    tone = f'aevalsrc=(0.05+0.55*gte(t\\,{half}))*sin(2*PI*220*t):s=44100:d={minutes * 60}'
+    subprocess.run([tools.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', tone,
+                    '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '320k', str(path)], check=True, timeout=300)
+    assert path.stat().st_size > 12 * 1024 * 1024, path.stat().st_size
+
+
 def check_audition_formats_ui(browser, base, store, root, output, original_sid):
     from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect
 
@@ -94,13 +106,16 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         files['adpcm'] = folder / 'Synthetic adpcm.wav'
         for identity in ENCODINGS:
             encode_tone(tools, files[identity], identity)
+        files['mix'] = folder / 'Synthetic long mix.mp3'
+        encode_mix(tools, files['mix'])
     else:
         write_alac_m4a(files['alac'])
         write_ima4_aifc(files['aifc'])
         files['wma'].write_bytes(bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c') + b'\0' * 64)
     original_audio = {path: path.read_bytes() for path in files.values()}
     tracks = [track({'id': identity, 'title': 'Synthetic ' + identity, 'artist': 'Invented format artist',
-                     'current_path': str(path), 'genre': 'Synthetic', 'duration': 8, 'bpm': 120, 'play_count': 1})
+                     'current_path': str(path), 'genre': 'Synthetic',
+                     'duration': 360 if identity == 'mix' else 8, 'bpm': 120, 'play_count': 1})
               for identity, path in files.items()]
     snapshot = {'schema': 1, 'scope_key': 'synthetic:audition-formats', 'source_kind': 'Synthetic audition formats',
                 'tracks': tracks, 'playlists': [], 'capabilities': {}}
@@ -219,6 +234,47 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         page.wait_for_function('document.querySelector("#audition-audio").paused')
         return 'retried with FFmpeg'
 
+    def check_server_waveform(identity):
+        """With FFmpeg, an MP3 the browser plays itself still gets its waveform from FFmpeg, not from the page."""
+        opened = {}
+        with page.expect_response(lambda response: 'url' in opened and response.url == opened['url'],
+                                  timeout=60000) as waveform:
+            preview = open_audition(identity)
+            opened['url'] = grant_url + '/' + preview['id'] + '/decoded/waveform'
+            assert (preview['codec'], preview['media_type'], preview.get('decoder')) == (
+                None, 'audio/mpeg', 'ffmpeg'), preview
+            assert preview['size'] > 12 * 1024 * 1024, preview
+            stream = grant_url + '/' + preview['id']
+            page.wait_for_function("""src => {
+                const player=document.querySelector('#audition-audio');
+                return player.currentSrc===src && player.readyState>=2 && !player.paused && player.currentTime>0;
+            }""", arg=stream)
+        assert waveform.value.ok
+        peaks = waveform.value.json()['peaks']
+        assert len(peaks) == 180 and min(peaks[100:170]) > 2 * max(peaks[:80]) >= 0, peaks
+        page.wait_for_function('!document.querySelector("#audition-waveform").hidden')
+        # The browser plays the original file; the page did not sample it as well.
+        assert page.evaluate('document.querySelector("#audition-audio").currentSrc') == stream
+        assert page.evaluate('window.pageWaveformReads') == 0
+        dock.screenshot(path=str(output / f'audition-{identity}-waveform-dock.png'))
+        dock.locator('#audition-close').click()
+        expect(dock).to_be_hidden()
+        return 'waveform from FFmpeg'
+
+    def check_page_waveform(identity):
+        """Without FFmpeg, the same MP3 never asks for FFmpeg's waveform: the page falls back to its own."""
+        before = len(requests)
+        page.evaluate('window.pageWaveformReads=0')
+        preview = open_audition(identity)
+        assert 'decoder' not in preview, preview
+        stream = grant_url + '/' + preview['id']
+        page.wait_for_function('() => window.pageWaveformReads>0', timeout=30000)
+        urls = [url for _, url in requests[before:]]
+        assert stream + '/waveform' in urls and not any(url.endswith('/decoded/waveform') for url in urls), urls
+        dock.locator('#audition-close').click()
+        expect(dock).to_be_hidden()
+        return 'page waveform only'
+
     def without_decoder(route):
         """The grant as a Workbench without FFmpeg sends it."""
         response = route.fetch()
@@ -254,6 +310,9 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         page.select_option('#dj-perspective', 'all')
         page.locator('#dj-filter-form button[type="submit"]').click()
         page.wait_for_selector('#dj-tracks [data-insight-open="aiff"]')
+        # Count the page's own waveform sampling, the fallback after the server's waveform routes.
+        page.evaluate("""() => {const read=window.AuditionWaveform.read;window.pageWaveformReads=0;
+            window.AuditionWaveform.read=(...args) => {window.pageWaveformReads++;return read(...args);};}""")
 
         phase = 'play AIFF as WAV'
         with page.expect_response(lambda response: response.url.endswith('/waveform')) as waveform:
@@ -294,6 +353,8 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
                 decoded[identity] = check_decoded(identity)
             phase = 'retry a WAV the browser cannot decode with FFmpeg'
             decoded['adpcm'] = check_retry('adpcm')
+            phase = 'draw the waveform of a large MP3 from FFmpeg'
+            decoded['mix'] = check_server_waveform('mix')
             if decoded['alac'] == 'decoded with FFmpeg':
                 phase = 'report a file that FFmpeg cannot decode either'
                 refused = re.compile(re.escape(grant_url) + r'/[a-f0-9]{48}/decoded$')
@@ -332,6 +393,8 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
 
             # The same files on a computer without FFmpeg: the page names them at once, as in 1.3.20.
             page.route(grant_url, without_decoder)
+            phase = 'fall back to the page waveform of a large MP3 without FFmpeg'
+            decoded['mix_without_ffmpeg'] = check_page_waveform('mix')
 
         phase = 'name Apple Lossless at once'
         alac = check_undecodable('alac', 'alac', 'audio/mp4; codecs="alac"', ALAC_MESSAGE)
