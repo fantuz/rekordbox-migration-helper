@@ -9,6 +9,11 @@ mkdir -p "$output"
 # GitHub runners have no physical audio device. Give the real browser
 # decoders a software sink for audition, seek and natural-end assertions.
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  # The player decodes ALAC, WMA and compressed AIFF-C with an installed FFmpeg. The audition
+  # formats check plays them decoded, and also as a Workbench without FFmpeg names them.
+  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+    sudo apt-get install -y --no-install-recommends ffmpeg
+  fi
   if ! command -v pactl >/dev/null || ! pactl info >/dev/null 2>&1; then
     sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
     if ! pactl info >/dev/null 2>&1; then

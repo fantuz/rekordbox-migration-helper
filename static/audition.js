@@ -18,7 +18,8 @@ window.TrackAudition=(()=>{
     'This track is no longer available for local preview'
   ];
   // Codecs the server names with a grant. When this browser has no decoder,
-  // say so at once instead of waiting for a decode failure.
+  // say so at once instead of waiting for a decode failure, unless an FFmpeg
+  // installed on this computer can decode the file for the player.
   const undecodable={
     alac:'Apple Lossless (ALAC) cannot be played in this browser. Safari can play it, or open it in your default media player.',
     wma:'Windows Media Audio cannot be played in a browser. Open it in your default media player.',
@@ -249,26 +250,56 @@ window.TrackAudition=(()=>{
     return true;
   }
 
-  async function failMedia(entry,decodeFailed){
-    if(!fail(entry)||!entry.url)return;
-    // MediaError cannot distinguish a refused URL from an unsupported codec.
-    // Read headers once after a failure, without requesting more audio bytes.
+  // Play the file as WAV decoded by FFmpeg on this computer, through the same grant.
+  function playDecoded(entry){
+    entry.decoded=true;
+    entry.stream=entry.url+'/decoded';
+    entry.audio.src=entry.stream;
+    render();
+    play(entry);
+  }
+
+  // MediaError cannot distinguish a refused URL from an unsupported codec.
+  // Read headers once after a failure, without requesting more audio bytes.
+  async function headers(entry){
     const probe=entry.probe=new AbortController(),timeout=setTimeout(()=>probe.abort(),3000);
     try{
-      const response=await fetch(entry.url,{method:'HEAD',cache:'no-store',credentials:'same-origin',signal:probe.signal});
-      if(active!==entry||probe.signal.aborted)return;
-      if([403,404,410].includes(response.status)){
-        showStatus('This preview expired or the audio file changed. Retry the preview.');
-      }else if(response.ok&&decodeFailed){
-        entry.retryable=false;
-        showStatus('This browser could not decode the audio. Open it in your default media player.');
-        render();
-      }
+      const response=await fetch(entry.stream,{method:'HEAD',cache:'no-store',credentials:'same-origin',signal:probe.signal});
+      return active===entry&&!probe.signal.aborted?response:null;
     }catch{
-      // A failed probe leaves the retry and external playback options available.
+      return null;
     }finally{
       clearTimeout(timeout);
-      entry.probe=null;
+      if(entry.probe===probe)entry.probe=null;
+    }
+  }
+
+  async function failMedia(entry,decodeFailed,stream=entry.stream){
+    // A failure of a source the player has already replaced, or one already being examined, changes nothing.
+    if(active!==entry||stream!==entry.stream||entry.examining===stream)return;
+    let response=null;
+    if(decodeFailed&&entry.decoder&&!entry.decoded&&!entry.failed){
+      // The server still serves the file and the browser could not decode it: let FFmpeg decode it once
+      // before reporting a failure. A refused stream is reported below as before.
+      entry.examining=stream;
+      response=await headers(entry);
+      if(active!==entry||entry.failed||stream!==entry.stream)return;
+      entry.examining='';
+      if(response?.ok){
+        playDecoded(entry);
+        return;
+      }
+    }
+    if(!fail(entry)||!entry.stream)return;
+    response=response||await headers(entry);
+    if(!response||active!==entry)return;
+    if([403,404,410].includes(response.status)){
+      showStatus('This preview expired or the audio file changed. Retry the preview.');
+    }else if((response.ok||response.status===415)&&(decodeFailed||entry.decoded)){
+      // 415: FFmpeg cannot read the file either.
+      entry.retryable=false;
+      showStatus('This browser could not decode the audio. Open it in your default media player.');
+      render();
     }
   }
 
@@ -279,10 +310,11 @@ window.TrackAudition=(()=>{
 
   function play(entry){
     if(!entry.hasPlayed||entry.audio.readyState<3)showStatus('Loading audio…');
+    const stream=entry.stream;
     entry.audio.play().catch(error=>{
       if(active!==entry||entry.failed||error.name==='AbortError')return;
       if(error.name==='NotAllowedError')showStatus('Press Play to start audio');
-      else void failMedia(entry,error.name==='NotSupportedError');
+      else void failMedia(entry,error.name==='NotSupportedError',stream);
     });
   }
 
@@ -292,15 +324,16 @@ window.TrackAudition=(()=>{
   }
 
   async function updateWaveform(entry){
-    const {url,size}=entry,signal=entry.waveformRequest.signal;
+    const {url,size,stream}=entry,signal=entry.waveformRequest.signal;
     let peaks=[];
     try{
-      const result=await api(url+'/waveform',{feedback:false,signal});
+      const result=await api(stream+'/waveform',{feedback:false,signal});
       peaks=usablePeaks(result.peaks);
     }catch{
       if(signal.aborted)return;
     }
-    if(!peaks.length&&window.AuditionWaveform){
+    // The browser cannot decode a file that FFmpeg decodes, so it does not sample it either.
+    if(!peaks.length&&window.AuditionWaveform&&!entry.decoded){
       if(signal.aborted||active!==entry)return;
       try{
         peaks=usablePeaks(await window.AuditionWaveform.read(url,entry.audio.duration,size,signal));
@@ -330,7 +363,8 @@ window.TrackAudition=(()=>{
     audio.volume=Number(volume.value)/100;
     document.getElementById('audition-audio').replaceWith(audio);
     const entry={key,source,trackId,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],failed:false,
-      cues:[],retryable:true,hasPlayed:false,openingExternal:false,waveformRequest:new AbortController()};
+      cues:[],retryable:true,hasPlayed:false,openingExternal:false,decoder:false,decoded:false,
+      waveformRequest:new AbortController()};
     active=entry;
     for(const event of ['play','loadedmetadata','durationchange']){
       audio.addEventListener(event,()=>{if(active===entry)render();});
@@ -381,9 +415,14 @@ window.TrackAudition=(()=>{
         name:typeof cue.name==='string'?Array.from(cue.name).slice(0,40).join(''):'',
         end:Number.isFinite(cue.end)&&cue.end>cue.seconds?cue.end:undefined
       }));
-      entry.url=previewPath+'/'+encodeURIComponent(entry.id);
+      entry.url=entry.stream=previewPath+'/'+encodeURIComponent(entry.id);
+      entry.decoder=data.decoder==='ffmpeg';
       const unsupported=Object.hasOwn(undecodable,data.codec)&&typeof data.media_type==='string'
         &&!audio.canPlayType(data.media_type)?undecodable[data.codec]:'';
+      if(unsupported&&entry.decoder){
+        playDecoded(entry);
+        return;
+      }
       if(unsupported){
         entry.retryable=false;
         fail(entry,unsupported);
