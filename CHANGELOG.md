@@ -5,6 +5,8 @@
 ## 1.3.20 — 2026-12-05
 
 - **Refresh** under **Cloud library locations** is now a protected action. It used a plain page request that clears the remembered locations, which any website could have triggered in your browser. Every request that changes something now needs the token of the open Workbench page, as `SECURITY.md` states.
+- AIFF tracks play in the player bar in Chrome, Edge and Firefox, which cannot decode AIFF. Workbench sends the samples of an uncompressed AIFF or AIFF-C file (`NONE`, `twos`, `sowt` or `fl32`, up to 8 channels) to the browser as WAV while it reads them, so seeking works and the bar shows a waveform. The file is not changed and no copy is kept. Compressed AIFF-C is sent unchanged, as before. The automated checks play 16-bit stereo AIFF in every browser; other sample formats were checked in Chrome only (see `docs/TRACK-PLAYBACK.md`).
+- The player bar says at once when the browser cannot play an Apple Lossless (ALAC) `.m4a` or a WMA file, instead of trying and then reporting a decode failure. Apple Lossless plays only in Safari, WMA in no browser; **Open in default media player** stays available. Workbench reads only the file's container headers to find the codec. It does not decode these formats itself.
 
 ## 1.3.19 — 2026-12-05
 

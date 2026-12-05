@@ -17,6 +17,12 @@ window.TrackAudition=(()=>{
     'In-app preview requires locally available audio outside synced folders',
     'This track is no longer available for local preview'
   ];
+  // Codecs the server names with a grant. When this browser has no decoder,
+  // say so at once instead of waiting for a decode failure.
+  const undecodable={
+    alac:'Apple Lossless (ALAC) cannot be played in this browser. Safari can play it, or open it in your default media player.',
+    wma:'Windows Media Audio cannot be played in a browser. Open it in your default media player.'
+  };
   let active=null;
   let statusKey='';
 
@@ -273,6 +279,13 @@ window.TrackAudition=(()=>{
       if(Array.isArray(data.cues))entry.cues=data.cues.slice(0,128).filter(cue=>
         Number.isFinite(cue?.seconds)&&cue.seconds>=0&&['hot','memory','cue'].includes(cue.kind));
       entry.url=previewPath+'/'+encodeURIComponent(entry.id);
+      const unsupported=Object.hasOwn(undecodable,data.codec)&&typeof data.media_type==='string'
+        &&!audio.canPlayType(data.media_type)?undecodable[data.codec]:'';
+      if(unsupported){
+        entry.retryable=false;
+        fail(entry,unsupported);
+        return;
+      }
       audio.src=entry.url;
       render();
       play(entry);

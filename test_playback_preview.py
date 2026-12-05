@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 import os
+import struct
 import time
 import json
 
@@ -16,6 +17,7 @@ from collection_sources import resolve
 from playback_preview import PREVIEW_TTL, ROUTE
 from track_playback import register
 from workbench_store import Store, insert_snapshot, snapshot_record
+from test_preview_formats import aiff, mp4, view
 
 
 class PlaybackPreviewTests(TestCase):
@@ -53,7 +55,8 @@ class PlaybackPreviewTests(TestCase):
         response = self.client.post(ROUTE, json=self.source, headers=self.headers)
         self.assertEqual(response.status_code, 200, response.json)
         self.assertEqual(response.json, {'id': response.json['id'], 'size': len(self.data),
-                                        'title': 'Title', 'artist': 'Artist', 'filename': self.path.name, 'cues': []})
+                                        'title': 'Title', 'artist': 'Artist', 'filename': self.path.name, 'cues': [],
+                                        'codec': None, 'media_type': 'audio/wav'})
         self.assertRegex(response.json['id'], r'^[a-f0-9]{48}$')
         self.assertIn('HttpOnly', response.headers['Set-Cookie'])
         self.assertIn('SameSite=Strict', response.headers['Set-Cookie'])
@@ -87,6 +90,58 @@ class PlaybackPreviewTests(TestCase):
         invalid = self.client.get(url, headers={'Range': f'bytes={len(self.data)}-'})
         self.assertEqual(invalid.status_code, 416)
         self.assertEqual(invalid.headers['Content-Range'], f'bytes */{len(self.data)}')
+
+    def use(self, name, data):
+        path = self.root / name
+        path.write_bytes(data)
+        self.owner.sessions['fixture']['catalog'].tracks['track']['current_path'] = str(path)
+        return path
+
+    def test_aiff_is_served_as_wav_with_ranges_over_the_converted_length(self):
+        samples = struct.pack('>40000h', *(index % 2000 - 1000 for index in range(40000)))
+        data = aiff(samples, 2, 16, 20000)
+        expected = view(data).read()
+        self.use('Tone.aiff', data)
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers)
+        self.assertEqual((grant.json['size'], grant.json['codec'], grant.json['media_type']),
+                         (len(expected), 'pcm', 'audio/wav'))
+        url = f'{ROUTE}/{grant.json["id"]}'
+
+        head = self.client.head(url)
+        self.assertEqual((head.status_code, head.mimetype, head.content_length), (200, 'audio/wav', len(expected)))
+        whole = self.client.get(url, buffered=True)
+        self.assertEqual((whole.mimetype, whole.content_length), ('audio/wav', len(expected)))
+        self.assertEqual(whole.data, expected)
+        for first, last in ((40, 47), (43, 44), (101, 70000), (len(expected) - 3, len(expected) - 1)):
+            part = self.client.get(url, headers={'Range': f'bytes={first}-{last}'}, buffered=True)
+            self.assertEqual(part.status_code, 206)
+            self.assertEqual(part.headers['Content-Range'], f'bytes {first}-{last}/{len(expected)}')
+            self.assertEqual(part.data, expected[first : last + 1])
+        invalid = self.client.get(url, headers={'Range': f'bytes={len(expected)}-'})
+        self.assertEqual(invalid.status_code, 416)
+        self.assertEqual(invalid.headers['Content-Range'], f'bytes */{len(expected)}')
+        peaks = self.client.get(url + '/waveform').json['peaks']
+        self.assertEqual(len(peaks), 180)
+        self.assertTrue(all(0 < level <= 1 for level in peaks))
+
+    def test_grant_names_codecs_and_streams_other_files_unchanged(self):
+        good = aiff(struct.pack('>2h', 1, 2), 1, 16, 2)
+        rate = good.index(b'COMM') + 16
+        huge = good[:rate] + bytes.fromhex('7ffeffffffffffffffff') + good[rate + 10 :]
+        cases = (('Lossless.m4a', mp4(b'alac'), 'alac', 'audio/mp4; codecs="alac"', 'audio/mp4'),
+                 ('Lossy.m4a', mp4(b'mp4a'), 'aac', 'audio/mp4; codecs="mp4a.40.2"', 'audio/mp4'),
+                 ('Windows.wma', bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c') + b'\0' * 64, 'wma',
+                  'audio/x-ms-wma', 'audio/x-ms-wma'),
+                 ('Compressed.aifc', aiff(b'\0' * 68, 1, 16, 128, compression=b'ima4'), None, 'audio/aiff', 'audio/aiff'),
+                 ('Huge rate.aiff', huge, None, 'audio/aiff', 'audio/aiff'))
+        for name, data, codec, media_type, served in cases:
+            with self.subTest(name):
+                self.use(name, data)
+                grant = self.client.post(ROUTE, json=self.source, headers=self.headers)
+                self.assertEqual((grant.json['size'], grant.json['codec'], grant.json['media_type']),
+                                 (len(data), codec, media_type))
+                stream = self.client.get(f'{ROUTE}/{grant.json["id"]}', buffered=True)
+                self.assertEqual((stream.mimetype, stream.data), (served, data))
 
     def test_first_small_range_does_not_read_a_full_stream_chunk(self):
         url = self.start()

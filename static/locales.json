@@ -36480,6 +36480,34 @@
       "pt-PT": "O navegador não conseguiu descodificar o áudio. Abra-o no leitor multimédia predefinido.",
       "pt-BR": "O navegador não conseguiu decodificar o áudio. Abra-o no reprodutor de mídia padrão."
     },
+    "Apple Lossless (ALAC) cannot be played in this browser. Safari can play it, or open it in your default media player.": {
+      "de": "Apple Lossless (ALAC) kann in diesem Browser nicht abgespielt werden. Safari kann es abspielen, oder öffne es im Standardplayer.",
+      "fr": "Apple Lossless (ALAC) ne peut pas être lu dans ce navigateur. Safari peut le lire, sinon ouvrez-le dans le lecteur multimédia par défaut.",
+      "it": "Apple Lossless (ALAC) non può essere riprodotto in questo browser. Safari può riprodurlo, oppure aprilo nel lettore multimediale predefinito.",
+      "es": "Apple Lossless (ALAC) no se puede reproducir en este navegador. Safari puede reproducirlo; si no, ábrelo en el reproductor predeterminado.",
+      "el": "Το Apple Lossless (ALAC) δεν μπορεί να αναπαραχθεί σε αυτό το πρόγραμμα περιήγησης. Το Safari μπορεί να το αναπαράγει, αλλιώς άνοιξέ το στην προεπιλεγμένη εφαρμογή αναπαραγωγής.",
+      "pl": "Apple Lossless (ALAC) nie może zostać odtworzony w tej przeglądarce. Safari go odtwarza; możesz też otworzyć plik w domyślnym odtwarzaczu.",
+      "cs": "Apple Lossless (ALAC) nelze v tomto prohlížeči přehrát. Safari jej přehraje, případně jej otevřete ve výchozím přehrávači.",
+      "ru": "Apple Lossless (ALAC) нельзя воспроизвести в этом браузере. Safari его воспроизводит; также можно открыть файл в проигрывателе по умолчанию.",
+      "ja": "このブラウザーでは Apple Lossless (ALAC) を再生できません。Safari で再生するか、既定のメディアプレーヤーで開いてください。",
+      "ar": "لا يمكن تشغيل Apple Lossless (ALAC) في هذا المتصفّح. يمكن لـ Safari تشغيله، أو افتحه في مشغّل الوسائط الافتراضي.",
+      "pt-PT": "Não é possível reproduzir Apple Lossless (ALAC) neste navegador. O Safari consegue reproduzi-lo; em alternativa, abra-o no leitor multimédia predefinido.",
+      "pt-BR": "Não é possível reproduzir Apple Lossless (ALAC) neste navegador. O Safari consegue reproduzi-lo; ou abra-o no reprodutor de mídia padrão."
+    },
+    "Windows Media Audio cannot be played in a browser. Open it in your default media player.": {
+      "de": "Windows Media Audio kann in keinem Browser abgespielt werden. Öffne es im Standardplayer.",
+      "fr": "Windows Media Audio ne peut pas être lu dans un navigateur. Ouvrez-le dans le lecteur multimédia par défaut.",
+      "it": "Windows Media Audio non può essere riprodotto in un browser. Aprilo nel lettore multimediale predefinito.",
+      "es": "Windows Media Audio no se puede reproducir en un navegador. Ábrelo en el reproductor predeterminado.",
+      "el": "Το Windows Media Audio δεν μπορεί να αναπαραχθεί σε πρόγραμμα περιήγησης. Άνοιξέ το στην προεπιλεγμένη εφαρμογή αναπαραγωγής.",
+      "pl": "Windows Media Audio nie da się odtworzyć w przeglądarce. Otwórz plik w domyślnym odtwarzaczu.",
+      "cs": "Windows Media Audio nelze přehrát v prohlížeči. Otevřete jej ve výchozím přehrávači.",
+      "ru": "Windows Media Audio нельзя воспроизвести в браузере. Откройте файл в проигрывателе по умолчанию.",
+      "ja": "Windows Media Audio はブラウザーで再生できません。既定のメディアプレーヤーで開いてください。",
+      "ar": "لا يمكن تشغيل Windows Media Audio في المتصفّح. افتحه في مشغّل الوسائط الافتراضي.",
+      "pt-PT": "Não é possível reproduzir Windows Media Audio num navegador. Abra-o no leitor multimédia predefinido.",
+      "pt-BR": "Não é possível reproduzir Windows Media Audio em um navegador. Abra-o no reprodutor de mídia padrão."
+    },
     "Playback is available only on the local computer": {
       "de": "Wiedergabe ist nur auf dem lokalen Computer verfügbar",
       "fr": "La lecture est disponible uniquement sur l’ordinateur local",
