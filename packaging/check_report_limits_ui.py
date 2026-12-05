@@ -192,6 +192,8 @@ def check_report_limits_ui(browser, base, store, output):
         label = messages['ar']['Findings kept per list: {count}'].split('{count}')[0].strip()
         assert page.locator('#lab-report-limit-summary').inner_text().startswith(label)
         assert page.locator('#lab-report-limit legend').inner_text() == messages['ar']['Findings kept per list']
+        # The count line above the rows is in the page's language too.
+        assert messages['ar']['{count} findings'].replace('{count}', '').strip() in page.locator('#lab-report-count').inner_text()
         assert page.locator('#lab-report-status').inner_text() == ''
         page.select_option('#language', 'en')
         page.wait_for_function("document.documentElement.lang==='en' && document.documentElement.dataset.languageBusy !== 'true'")

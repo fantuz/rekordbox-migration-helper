@@ -168,7 +168,7 @@
     flex-basis:100%;
   }
 }
-/* Findings kept per report and the notice of findings a report did not keep. */
+/* Findings kept per list and the notice of findings a report did not keep. */
 .lab-limit{margin:4px 0 12px}.lab-limit summary{cursor:pointer;color:var(--accent);overflow-wrap:anywhere}.lab-limit fieldset{min-width:0;margin:10px 0 0;padding:8px 14px;border:1px solid var(--line);border-radius:6px}.lab-limit legend{padding:0 6px;font-weight:600}#view-lab .wide-card label.lab-limit-choice{flex-direction:row;align-items:flex-start;gap:10px;margin:10px 0}#view-lab .lab-limit-choice input[type=radio]{flex:none;width:auto;margin:3px 0 0;padding:0;accent-color:var(--accent)}.lab-limit-choice>span{min-width:0;overflow-wrap:anywhere}.lab-limit-choice .subtle{font-size:12px}.lab-limit-default{display:inline-block;margin-inline-start:6px;padding:0 6px;border:1px solid var(--line);border-radius:4px;font-size:11px;color:var(--muted)}#lab-report-limit-choices[aria-busy=true]{opacity:.7}.lab-limit-notice{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:12px 0}.lab-limit-notice>div{flex:1 1 220px;min-width:0}.lab-limit-notice p{margin:0}.lab-limit-notice ul{margin:6px 0 0;padding-inline-start:20px}#lab-report-status:empty{margin:0}
 /* Deleting one saved report. */
 #lab-delete-dialog{max-width:min(560px,calc(100vw - 32px));overflow-wrap:anywhere}#lab-delete-dialog h2{margin-top:0}.lab-delete-blocked{padding:10px 12px;border-inline-start:3px solid var(--red);background:var(--panel2)}

@@ -278,7 +278,7 @@ async function labLoadReport() {
     const pre=document.createElement('pre');pre.textContent=JSON.stringify(report.rows[Number(el.dataset.labEvidence)],null,2);el.append(pre);
   });
   CollectionSort.bind('#lab-report-rows','lab-report',['section',['title','artist'],'detail'],labReport.rows,async()=>{labReportOffset=0;await labLoadReport();});
-  $('#lab-report-count').textContent=num(labReport.total)+' findings · '+num(labReport.total?labReportOffset+1:0)+'–'+num(Math.min(labReportOffset+50,labReport.total));
+  $('#lab-report-count').textContent=I18n.t('{count} findings',{count:num(labReport.total)})+' · '+num(labReport.total?labReportOffset+1:0)+'–'+num(Math.min(labReportOffset+50,labReport.total));
   $('#lab-report-prev').disabled=labReportOffset===0;$('#lab-report-next').disabled=labReportOffset+50>=labReport.total;
   $$('[data-lab-normalize]').forEach(b=>b.onclick=wrap(async()=>{
     const r=labReport.rows[Number(b.dataset.labNormalize)];
