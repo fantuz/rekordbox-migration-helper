@@ -54,6 +54,23 @@ class ExportProtectionTests(unittest.TestCase):
             failed=self.client.get('/api/discovery')
         self.assertEqual((failed.status_code,failed.headers['X-Frame-Options']),(500,'DENY'))
 
+    def test_only_a_token_protected_post_refreshes_cloud_locations(self):
+        # Any web page can make the browser send a GET to the local app, so a GET must not change state.
+        found={'found':[],'cloud_locations':{'locations':[]}}
+        with patch('cloud_locations.clear_cache') as clear,patch.object(application,'discover_locations',return_value=found):
+            for path in ('/api/discovery','/api/discovery?fresh=true'):
+                response=self.client.get(path)
+                self.assertEqual((response.status_code,response.json),(200,found),path)
+            clear.assert_not_called()
+            refused=self.client.post('/api/discovery/refresh')
+            self.assertEqual(refused.status_code,403)
+            clear.assert_not_called()
+            refreshed=self.client.post('/api/discovery/refresh',headers=self.headers)
+            self.assertEqual((refreshed.status_code,refreshed.json),(200,found))
+            clear.assert_called_once_with()
+            # The refresh is not a page: a GET to it is not served.
+            self.assertEqual(self.client.get('/api/discovery/refresh').status_code,405)
+
     def test_native_export_from_a_backup_without_its_manifest_is_refused_at_once(self):
         from file_workflow import NO_CONTENTS
         self.session['backup_acknowledged']='2026-01-01T00:00:00+00:00'

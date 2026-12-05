@@ -384,9 +384,14 @@ def analyzer_info():
 
 @app.get('/api/discovery')
 def discovery_suggestions():
-    if request.args.get('fresh')=='true':
-        from cloud_locations import clear_cache
-        clear_cache()
+    return jsonify(discover_locations())
+
+
+@app.post('/api/discovery/refresh')
+def discovery_refresh():
+    # Dropping the cache is a change of state, so it takes the action token like every other change.
+    from cloud_locations import clear_cache
+    clear_cache()
     return jsonify(discover_locations())
 
 

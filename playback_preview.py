@@ -1,7 +1,7 @@
 """Grant private, read-only browser streams for one resolved local track."""
 
 from contextlib import contextmanager, ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hmac
 from pathlib import Path
 from threading import BoundedSemaphore, RLock
@@ -16,6 +16,7 @@ from werkzeug.exceptions import RequestedRangeNotSatisfiable
 from werkzeug.wsgi import ClosingIterator, FileWrapper
 
 from media import cloud_placeholder
+from preview_formats import AIFF_SUFFIXES, ASF_SUFFIXES, CODEC_TYPES, MP4_SUFFIXES, PcmLayout, WavView, inspect
 
 
 PREVIEW_TTL = 30 * 60
@@ -36,6 +37,8 @@ class PreviewGrant:
     fingerprint: tuple
     workspace: str | None
     expires: float
+    # Uncompressed AIFF samples, served as WAV to every browser.
+    layout: PcmLayout | None = None
 
 
 def file_fingerprint(info):
@@ -117,6 +120,14 @@ class PlaybackPreviews:
         identity = secrets.token_hex(24)
         now = time.monotonic()
         grant = PreviewGrant(path, file_fingerprint(info), workspace, now + PREVIEW_TTL)
+        suffix, codec, size = path.suffix.lower(), None, info.st_size
+        if suffix in AIFF_SUFFIXES + MP4_SUFFIXES + ASF_SUFFIXES:
+            # Read only container headers, from the same verified handle the stream would use.
+            with self.read_grant(grant) as (stream, _, opened):
+                layout, codec = inspect(stream, suffix, opened.st_size)
+            if layout:
+                grant = replace(grant, layout=layout)
+                size = WavView(None, layout).size
         with self.lock:
             for old, entry in list(self.grants.items()):
                 if entry.expires <= now:
@@ -125,8 +136,9 @@ class PlaybackPreviews:
                 del self.grants[next(iter(self.grants))]
             self.grants[identity] = grant
         response = jsonify(id=identity, title=str(title or filename)[:300], artist=str(artist or '')[:300],
-                           filename=filename, size=info.st_size,
-                           cues=[{'seconds':seconds,'kind':kind} for seconds,kind in cues])
+                           filename=filename, size=size, codec=codec,
+                           media_type=CODEC_TYPES.get(codec, MEDIA_TYPES[suffix]),
+                           cues=list(cues))
         response.set_cookie(COOKIE_NAME, self.browser_proof(identity), max_age=PREVIEW_TTL, path=f'{ROUTE}/{identity}',
                             httponly=True, samesite='Strict', secure=request.is_secure)
         return response
@@ -150,6 +162,13 @@ class PlaybackPreviews:
 
     @contextmanager
     def open_grant(self, identity, grant):
+        with self.read_grant(grant) as opened:
+            if not self.current(identity, grant):
+                abort(404, 'This preview is unavailable')
+            yield opened
+
+    @contextmanager
+    def read_grant(self, grant):
         if not self.read_slots.acquire(blocking=False):
             abort(503, 'Too many active audio reads. Try again.')
         try:
@@ -164,8 +183,6 @@ class PlaybackPreviews:
                 info = os.fstat(stream.fileno())
                 if not local_regular_file(info) or file_fingerprint(info) != grant.fingerprint:
                     abort(404, 'The audio file changed. Start the preview again.')
-                if not self.current(identity, grant):
-                    abort(404, 'This preview is unavailable')
                 yield stream, grant.path.name, info
         finally:
             self.read_slots.release()
@@ -180,19 +197,24 @@ class PlaybackPreviews:
         grant = self.authorize(identity)
         lease = ExitStack()
         stream, _, info = lease.enter_context(self.open_grant(identity, grant))
+        size = info.st_size
         try:
             mimetype = MEDIA_TYPES[grant.path.suffix.lower()]
+            if grant.layout:
+                # Byte ranges address the WAV view, so seeking works as for any WAV file.
+                stream = WavView(stream, grant.layout)
+                mimetype, size = 'audio/wav', stream.size
             if request.method == 'HEAD':
                 response = app.response_class(mimetype=mimetype)
             else:
                 chunks = FileWrapper(stream, buffer_size=64 * 1024)
                 response = app.response_class(chunks, mimetype=mimetype, direct_passthrough=True)
-            response.content_length = info.st_size
+            response.content_length = size
             response.accept_ranges = 'bytes'
             if request.method == 'HEAD':
                 lease.close()
                 return response
-            response.make_conditional(request, accept_ranges=True, complete_length=info.st_size)
+            response.make_conditional(request, accept_ranges=True, complete_length=size)
             if response.status_code in (304, 412):
                 lease.close()
                 response.response = ()
@@ -222,7 +244,7 @@ class PlaybackPreviews:
             return response
         except RequestedRangeNotSatisfiable:
             lease.close()
-            return app.response_class(status=416, headers={'Content-Range': f'bytes */{info.st_size}',
+            return app.response_class(status=416, headers={'Content-Range': f'bytes */{size}',
                                                            'Accept-Ranges': 'bytes'})
         except BaseException:
             lease.close()

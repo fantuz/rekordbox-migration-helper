@@ -11,6 +11,7 @@ import stat
 import stored_json
 import secrets
 import time
+import unicodedata
 from threading import Thread, RLock
 from urllib.parse import unquote,urlsplit
 
@@ -77,47 +78,92 @@ def inspect_audio(track, mappings=None):
     return result['status'],result['path']
 
 
-def cue_fields(entries, time_field, kind_field, default_kind=None):
+# Where each library layout keeps a cue's start, loop end, kind, name and colour.
+CUE_SOURCES={'workspace':('InMsec','OutMsec','Kind','Comment',None),
+             'native':('in_ms','out_ms','kind','label',None),
+             'xml':('Start','End','Num','Name','rgb'),
+             'saved':('seconds','end','kind','name','color')}
+HOT_LETTERS='ABCDEFGHIJKLMNOP'
+MAX_CUE_NAME=40
+
+
+def cue_name(value):
+    """A short single-line label: no control, format or direction characters."""
+    if not isinstance(value,str):return ''
+    # Joiners stay: emoji sequences and Persian or Indic words need them.
+    text=''.join(' ' if c.isspace() else c for c in value[:400]
+                 if c in '\t\n\r\u200c\u200d' or unicodedata.category(c) not in ('Cc','Cf'))
+    text=' '.join(text.split())
+    return text if len(text)<=MAX_CUE_NAME else text[:MAX_CUE_NAME-1].rstrip()+'…'
+
+
+def cue_colour(value):
+    """#rrggbb from stored text or exported XML Red, Green and Blue bytes; anything else is no colour."""
+    if isinstance(value,dict):
+        parts=[value.get(name) for name in ('Red','Green','Blue')]
+        if not all(isinstance(part,str) and re.fullmatch(r'[0-9]{1,3}',part) and int(part)<=255 for part in parts):return None
+        return '#'+''.join(format(int(part),'02x') for part in parts)
+    return value.lower() if isinstance(value,str) and re.fullmatch(r'#[0-9a-fA-F]{6}',value) else None
+
+
+def cue_number(value):
+    if type(value) in (int,float):return value
+    if not isinstance(value,str) or not 0<len(value)<=32:return None
+    try:return float(value)
+    except ValueError:return None
+
+
+def cue_fields(entries, source):
+    """Bounded raw details (start, end, kind, name, colour, letter) as one layout records them."""
     if not isinstance(entries,(list,tuple)):
         return ()
+    time_field,end_field,kind_field,name_field,colour_field=CUE_SOURCES[source]
     timing=[]
     for entry in islice(entries,MAX_PLAYBACK_CUES*4):
         if not isinstance(entry,dict):
             continue
-        value=entry.get(time_field)
-        if type(value) not in (int,float):
-            if not isinstance(value,str) or not 0<len(value)<=32:continue
-            try:value=float(value)
-            except ValueError:continue
-        kind=entry.get(kind_field,default_kind)
+        value=cue_number(entry.get(time_field))
+        if value is None:continue
+        kind=entry.get(kind_field,-1 if source=='xml' else None)
         if type(kind) is not int:
             if isinstance(kind,str) and re.fullmatch(r'-?[0-9]{1,2}',kind):kind=int(kind)
             elif not isinstance(kind,str) or kind not in CUE_KINDS:kind=None
-        timing.append((value,kind))
+        colour=cue_colour(entry if colour_field=='rgb' else entry.get(colour_field)) if colour_field else None
+        letter=entry.get('letter') if source=='saved' else None
+        timing.append((value,kind,cue_number(entry.get(end_field)),cue_name(entry.get(name_field)),colour,
+                       letter if isinstance(letter,str) and len(letter)==1 and letter in HOT_LETTERS else None))
     return timing
 
 
 def cue_times(fields, layout):
-    """Normalize bounded starts for one selected track."""
+    """Normalize bounded cue details for one selected track, in time order."""
     scale=1000 if layout=='native' else 1
-    markers=set()
-    for value,kind in fields:
+    markers={}
+    for value,kind,end,name,colour,letter in fields:
         if not 0<=value<=2**53-1:
             continue
         if layout=='saved':
             kind=kind if isinstance(kind,str) and kind in CUE_KINDS else 'cue'
         else:
+            hot=XML_HOT_NUMBERS if layout=='xml' else HOT_NUMBERS
+            slot=(kind if layout=='xml' else HOT_NUMBERS.get(kind)) if type(kind) is int and kind in hot else None
             if type(kind) is not int:kind='cue'
             elif kind==(-1 if layout=='xml' else 0):kind='memory'
-            elif kind in (XML_HOT_NUMBERS if layout=='xml' else HOT_NUMBERS):kind='hot'
+            elif slot is not None:kind='hot'
             else:kind='cue'
-        markers.add((value/scale,kind))
+            letter=HOT_LETTERS[slot] if slot is not None else None
+        cue={'seconds':value/scale,'kind':kind}
+        if kind=='hot' and letter:cue['letter']=letter
+        if type(end) in (int,float) and value<end<=2**53-1:cue['end']=end/scale
+        if colour:cue['color']=colour
+        if name:cue['name']=name
+        markers.setdefault((cue['seconds'],kind,letter) if 'letter' in cue else (cue['seconds'],kind,cue.get('end')),cue)
         if len(markers)==MAX_PLAYBACK_CUES:break
-    return tuple(sorted(markers))
+    return sorted(markers.values(),key=lambda cue:(cue['seconds'],cue['kind'],cue.get('letter',''),cue.get('end',-1)))
 
 
 def xml_playback_cue_times(marks):
-    return cue_times(cue_fields(marks,'Start','Num',-1),'xml')
+    return cue_times(cue_fields(marks,'xml'),'xml')
 
 
 def track_cue_fields(track):
@@ -125,8 +171,8 @@ def track_cue_fields(track):
     if isinstance(stored,tuple):
         return stored
     if stored:
-        return cue_fields(stored,'seconds','kind'),'saved'
-    return cue_fields(track.get('cues'),'in_ms','kind'),'native'
+        return cue_fields(stored,'saved'),'saved'
+    return cue_fields(track.get('cues'),'native'),'native'
 
 
 def compact_playback_track(track):
@@ -338,7 +384,7 @@ def register(owner):
             rows=catalog.tracks
             if include_cues:
                 cues=getattr(catalog,'cues',{})
-                rows={i:{**rows[i],'playback_cues':(cue_fields(cues.get(i),'InMsec','Kind'),'native')}
+                rows={i:{**rows[i],'playback_cues':(cue_fields(cues.get(i),'workspace'),'native')}
                       for i in ids if i in rows}
             return rows, 'session:'+session['id']
         return saved_sources.tracks(owner,saved,value,set(ids))

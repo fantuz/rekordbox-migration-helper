@@ -55,29 +55,145 @@
   min-inline-size:0;
 }
 .audition-scrubber {
+  --audition-thumb-half:8px;
   position:relative;
   display:grid;
   grid-template-rows:23px 20px;
   min-inline-size:0;
 }
+/* A track with cues gets a taller waveform row from the start, so the dock does not grow later. */
+.audition-scrubber[data-cues] {
+  grid-template-rows:40px 20px;
+}
+/* Cues sit on the waveform, in the same left-to-right time scale in every language. The waveform
+   and cues are inset by half the seek thumb, so a cue lines up with the thumb at its time. */
 .audition-cues {
-  position:absolute;
-  inset:23px 7px auto;
-  height:20px;
+  position:relative;
+  grid-row:1;
+  grid-column:1;
+  margin-inline:var(--audition-thumb-half);
   pointer-events:none;
 }
-.audition-cues span {
+.audition-cues[hidden] {
+  display:none;
+}
+.audition-waveform[hidden] + .audition-cues::before {
+  content:"";
+  position:absolute;
+  inset:50% 0 auto;
+  border-block-start:1px solid var(--line);
+}
+.audition-cue {
+  --cue-color:var(--text);
+  --cue-ink:var(--panel);
   position:absolute;
   left:var(--cue-position);
-  width:2px;
-  height:7px;
+  display:grid;
+  place-items:center;
+  inline-size:16px;
+  padding:0;
+  border:0;
+  background:none;
+  color:inherit;
+  font:inherit;
   transform:translateX(-50%);
-  background:var(--text);
+  cursor:pointer;
+  pointer-events:auto;
+}
+.audition-cue:hover,.audition-cue:focus-visible {
+  z-index:1;
+}
+/* A 24px target around the small flag or triangle, kept off the seek bar below. */
+.audition-cue::after {
+  content:"";
+  position:absolute;
+  inset:-12px -6px 0;
+}
+.audition-cue[data-kind=hot]::after {
+  inset:0 -4px -9px;
+}
+.audition-cue[data-kind=hot] {
+  --cue-color:var(--accent);
+  inset-block-start:0;
+  block-size:15px;
+}
+/* The hot cue line runs the full height; the flag on top is the button. */
+.audition-cue[data-kind=hot]::before {
+  content:"";
+  position:absolute;
+  inset-block-start:0;
+  left:calc(50% - 1px);
+  inline-size:2px;
+  block-size:40px;
+  background:var(--cue-color);
+  box-shadow:0 0 0 1px var(--cue-ink);
+  pointer-events:none;
+}
+.audition-cue-flag {
+  position:relative;
+  display:grid;
+  place-items:center;
+  min-inline-size:14px;
+  block-size:14px;
+  padding-inline:2px;
+  border-radius:2px;
+  background:var(--cue-color);
+  color:var(--cue-ink);
+  box-shadow:0 0 0 1px var(--cue-ink);
+  font-size:10px;
+  font-weight:700;
+  line-height:1;
+}
+.audition-cue:not([data-kind=hot]) {
+  inset-block-end:0;
+  block-size:12px;
+}
+.audition-cue svg {
+  display:block;
+  inline-size:12px;
+  block-size:10px;
+  overflow:visible;
+}
+.audition-cue path {
+  fill:var(--cue-color);
+  stroke:var(--cue-ink);
+  stroke-width:1.5px;
+  stroke-linejoin:round;
+  paint-order:stroke;
+}
+.audition-cue[data-kind=cue] path {
+  fill:var(--panel);
+  stroke:var(--cue-color);
+}
+.audition-cues .audition-cue:focus-visible {
+  outline:2px solid var(--text);
+  outline-offset:1px;
   border-radius:2px;
 }
-.audition-cues [data-kind=hot] {
-  width:3px;
-  background:var(--accent);
+.audition-loop {
+  --cue-color:var(--accent);
+  position:absolute;
+  inset-block:0;
+  left:var(--cue-position);
+  inline-size:var(--cue-width);
+  border-block:2px solid var(--cue-color);
+}
+.audition-loop::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  background:var(--cue-color);
+  opacity:.22;
+}
+/* System colours replace every cue's own colour, including colours set on the element. */
+@media (forced-colors:active) {
+  .audition-cues .audition-cue,.audition-cues .audition-loop {
+    forced-color-adjust:none;
+    --cue-color:CanvasText!important;
+    --cue-ink:Canvas!important;
+  }
+  .audition-cues .audition-cue[data-kind=cue] path {fill:Canvas;}
+  .audition-cues .audition-cue:focus-visible {outline-color:Highlight;}
 }
 .audition-visually-hidden {
   position:absolute;
@@ -90,9 +206,14 @@
 .audition-waveform:not([hidden]) {
   display:block;
   grid-row:1;
-  width:100%;
+  grid-column:1;
+  width:calc(100% - 2 * var(--audition-thumb-half));
   height:23px;
+  margin-inline:var(--audition-thumb-half);
   cursor:pointer;
+}
+.audition-scrubber[data-cues] .audition-waveform {
+  height:40px;
 }
 .audition-time {
   font-size:11px;

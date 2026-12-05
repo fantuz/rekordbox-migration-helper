@@ -28,7 +28,7 @@ function renderCloudLocations(data){
       $('#analyzer-path').value=items[Number(b.dataset[attribute])][field];$('#analyzer-path').focus();
     });
 }
-$('#cloud-locations-refresh').onclick=wrap(async()=>renderDiscoveryHints(await api('/api/discovery?fresh=true')));
+$('#cloud-locations-refresh').onclick=wrap(async()=>renderDiscoveryHints(await api('/api/discovery/refresh',{method:'POST'})));
 const assetInput=$('#lab-assets-path');
 assetInput.outerHTML=("<textarea id=\"lab-assets-path\" rows=\"3\" placeholder=\""+esc(I18n.t("One absolute folder or ZIP path per line"))+"\"></textarea>");
 $('#lab-assets-path').closest('label').firstChild.textContent=I18n.t("Analysis folders or backup ZIPs · up to 20 paths");

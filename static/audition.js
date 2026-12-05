@@ -17,6 +17,13 @@ window.TrackAudition=(()=>{
     'In-app preview requires locally available audio outside synced folders',
     'This track is no longer available for local preview'
   ];
+  // Codecs the server names with a grant. When this browser has no decoder,
+  // say so at once instead of waiting for a decode failure.
+  const undecodable={
+    alac:'Apple Lossless (ALAC) cannot be played in this browser. Safari can play it, or open it in your default media player.',
+    wma:'Windows Media Audio cannot be played in a browser. Open it in your default media player.',
+    aifc:'This AIFF-C encoding cannot be played in this browser. Safari may play it, or open it in your default media player.'
+  };
   let active=null;
   let statusKey='';
 
@@ -71,19 +78,114 @@ window.TrackAudition=(()=>{
     drawWaveform();
   }
 
+  // A cue's own colour gets a black or white outline and letter, whichever stands out from it,
+  // so it shows on light and dark themes and over the waveform. Letters and shapes carry the meaning.
+  function cueInk(color){
+    const [r,g,b]=[1,3,5].map(at=>{
+      const value=parseInt(color.slice(at,at+2),16)/255;
+      return value<=.04045?value/12.92:((value+.055)/1.055)**2.4;
+    });
+    return .2126*r+.7152*g+.0722*b>.18?'#000':'#fff';
+  }
+
+  function cueLabel(cue,duration){
+    const name=cue.kind==='hot'?cue.letter?t('Hot cue {letter}',{letter:cue.letter}):t('Hot cue')
+      :t(cue.kind==='memory'?'Memory cue':'Cue point');
+    const time=clock(cue.seconds);
+    const description=cue.end===undefined?t('{cue} at {time}',{cue:name,time})
+      :t('{cue} at {time}, loop to {end}',{cue:name,time,end:clock(Math.min(cue.end,duration))});
+    return cue.name?t('{description}: {name}',{description,name:cue.name}):description;
+  }
+
+  function cueShape(){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 12 10');
+    svg.setAttribute('aria-hidden','true');
+    const path=document.createElementNS(svg.namespaceURI,'path');
+    path.setAttribute('d','M6 1 11 9H1Z');
+    svg.append(path);
+    return svg;
+  }
+
+  function cueButtons(){
+    return [...cues.querySelectorAll('.audition-cue')];
+  }
+
   function renderCues(entry,duration,force=false){
     if(!force&&entry.cueDuration===duration)return;
     entry.cueDuration=duration;
-    const visible=duration>0?entry.cues.filter(cue=>cue.seconds<=duration):[];
-    const markers=visible.map(cue=>{
-      const marker=document.createElement('span');
+    const visible=entry.visibleCues=duration>0?entry.cues.filter(cue=>cue.seconds<=duration):[];
+    const focused=cueButtons().indexOf(document.activeElement);
+    const at=value=>(100*Math.min(value,duration)/duration)+'%';
+    const loops=visible.filter(cue=>cue.end!==undefined).map(cue=>{
+      const span=document.createElement('span');
+      span.className='audition-loop';
+      span.style.setProperty('--cue-position',at(cue.seconds));
+      span.style.setProperty('--cue-width',(100*(Math.min(cue.end,duration)-cue.seconds)/duration)+'%');
+      if(cue.color)span.style.setProperty('--cue-color',cue.color);
+      return span;
+    });
+    entry.cueFocus=Math.min(entry.cueFocus||0,Math.max(0,visible.length-1));
+    const markers=visible.map((cue,index)=>{
+      const marker=document.createElement('button');
+      marker.type='button';
+      marker.className='audition-cue';
       marker.dataset.kind=cue.kind;
-      marker.style.setProperty('--cue-position',(100*cue.seconds/duration)+'%');
+      marker.dataset.index=String(index);
+      // Positions use the left-to-right layer; the name and tooltip follow the page direction.
+      marker.dir=root.dir==='rtl'?'rtl':'ltr';
+      marker.tabIndex=index===entry.cueFocus?0:-1;
+      marker.setAttribute('aria-keyshortcuts','[ ]');
+      marker.style.setProperty('--cue-position',at(cue.seconds));
+      if(cue.color){
+        marker.style.setProperty('--cue-color',cue.color);
+        marker.style.setProperty('--cue-ink',cueInk(cue.color));
+      }
+      const label=cueLabel(cue,duration);
+      marker.setAttribute('aria-label',label);
+      marker.title=label;
+      if(cue.kind==='hot'){
+        const flag=document.createElement('span');
+        flag.className='audition-cue-flag';
+        flag.setAttribute('aria-hidden','true');
+        flag.textContent=cue.letter||'';
+        marker.append(flag);
+      }else{
+        marker.append(cueShape());
+      }
       return marker;
     });
-    cues.replaceChildren(...markers);
-    const positions=visible.slice(0,12).map(cue=>clock(cue.seconds)).join(', ');
-    cueSummary.textContent=positions?t('Cue points at {positions}',{positions}):'';
+    cues.replaceChildren(...loops,...markers);
+    cues.hidden=!markers.length;
+    if(markers.length)seek.setAttribute('aria-keyshortcuts','[ ]');
+    else seek.removeAttribute('aria-keyshortcuts');
+    if(focused>=0)markers[Math.min(focused,markers.length-1)]?.focus({preventScroll:true});
+    const positions=visible.slice(0,12).map(cue=>cue.kind==='hot'&&cue.letter
+      ?t('{time} (hot cue {letter})',{time:clock(cue.seconds),letter:cue.letter}):clock(cue.seconds)).join(', ');
+    cueSummary.textContent=positions
+      ?t('Cue points at {positions}. Press [ or ] to jump to the previous or next cue.',{positions}):'';
+  }
+
+  function jumpToCue(index,{focus=false}={}){
+    const entry=active,cue=entry?.visibleCues?.[index];
+    if(!cue||seek.disabled)return;
+    entry.audio.currentTime=cue.seconds;
+    entry.cueFocus=index;
+    const buttons=cueButtons();
+    buttons.forEach((button,at)=>{button.tabIndex=at===index?0:-1;});
+    if(focus)buttons[index]?.focus();
+    updateTime();
+  }
+
+  // [ and ] move to the previous or next cue while focus is in the dock. On a layout where those keys
+  // type a letter, such as Arabic, the same physical keys work. AltGr types brackets on many layouts.
+  function cueStep(event){
+    if(event.isComposing||event.keyCode===229||event.metaKey)return 0;
+    if((event.ctrlKey||event.altKey)&&!event.getModifierState?.('AltGraph'))return 0;
+    if(event.key==='[')return -1;
+    if(event.key===']')return 1;
+    if(/^[\x20-\x7e]$/.test(event.key)||!/^Bracket(Left|Right)$/.test(event.code))return 0;
+    return event.code==='BracketLeft'?-1:1;
   }
 
   function render(forceCueLabels=false){
@@ -102,6 +204,7 @@ window.TrackAudition=(()=>{
     toggle.disabled=failed?!retryable:!active.id;
     const duration=Number.isFinite(audio.duration)?audio.duration:0;
     seek.disabled=failed||duration<=0;
+    waveform.parentElement.toggleAttribute('data-cues',active.cues.length>0);
     renderCues(active,duration,forceCueLabels);
     external.setAttribute('aria-disabled',String(active.openingExternal));
     external.setAttribute('aria-busy',String(active.openingExternal));
@@ -271,8 +374,21 @@ window.TrackAudition=(()=>{
       entry.artist=data.artist || '';
       entry.size=data.size;
       if(Array.isArray(data.cues))entry.cues=data.cues.slice(0,128).filter(cue=>
-        Number.isFinite(cue?.seconds)&&cue.seconds>=0&&['hot','memory','cue'].includes(cue.kind));
+        Number.isFinite(cue?.seconds)&&cue.seconds>=0&&['hot','memory','cue'].includes(cue.kind)).map(cue=>({
+        seconds:cue.seconds,kind:cue.kind,
+        letter:cue.kind==='hot'&&/^[A-P]$/.test(cue.letter)?cue.letter:'',
+        color:typeof cue.color==='string'&&/^#[0-9a-f]{6}$/i.test(cue.color)?cue.color:'',
+        name:typeof cue.name==='string'?Array.from(cue.name).slice(0,40).join(''):'',
+        end:Number.isFinite(cue.end)&&cue.end>cue.seconds?cue.end:undefined
+      }));
       entry.url=previewPath+'/'+encodeURIComponent(entry.id);
+      const unsupported=Object.hasOwn(undecodable,data.codec)&&typeof data.media_type==='string'
+        &&!audio.canPlayType(data.media_type)?undecodable[data.codec]:'';
+      if(unsupported){
+        entry.retryable=false;
+        fail(entry,unsupported);
+        return;
+      }
       audio.src=entry.url;
       render();
       play(entry);
@@ -293,6 +409,33 @@ window.TrackAudition=(()=>{
   });
   seek.addEventListener('input',()=>{
     if(active&&!seek.disabled)active.audio.currentTime=Number(seek.value);
+  });
+  cues.addEventListener('click',event=>{
+    const marker=event.target.closest?.('.audition-cue');
+    if(marker)jumpToCue(Number(marker.dataset.index),{focus:true});
+  });
+  // One cue button is in the tab order; arrow keys, Home and End move between cues in time order.
+  cues.addEventListener('keydown',event=>{
+    const buttons=cueButtons(),at=buttons.indexOf(event.target);
+    const step={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[event.key];
+    const next=step?at+step:event.key==='Home'?0:event.key==='End'?buttons.length-1:-1;
+    if(at<0||next<0||next>=buttons.length||event.altKey||event.ctrlKey||event.metaKey)return;
+    event.preventDefault();
+    if(active)active.cueFocus=next;
+    buttons.forEach((button,index)=>{button.tabIndex=index===next?0:-1;});
+    buttons[next].focus();
+  });
+  dock.addEventListener('keydown',event=>{
+    const step=cueStep(event),entry=active;
+    if(!step||!entry?.visibleCues?.length||seek.disabled)return;
+    const target=event.target;
+    if(target.isContentEditable||target.closest?.('textarea,select,input:not([type=range]):not([type=button]):not([type=checkbox])'))return;
+    event.preventDefault();
+    const now=entry.audio.currentTime,list=entry.visibleCues;
+    // While playing, [ within a moment of a cue goes back past it, as on a deck.
+    const index=step>0?list.findIndex(cue=>cue.seconds>now+.01)
+      :list.findLastIndex(cue=>cue.seconds<now-(entry.audio.paused?.01:.75));
+    if(index>=0)jumpToCue(index,{focus:cues.contains(target)});
   });
   waveform.addEventListener('click',event=>{
     if(!active||seek.disabled)return;
