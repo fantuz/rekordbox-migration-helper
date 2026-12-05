@@ -167,8 +167,10 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
                 if(player.error)return {error:[player.error.code,player.error.message]};
                 return player.readyState>=2 && !player.paused && player.currentTime>0 && {playing:true};
             }""", arg=stream).json_value()
-        # A browser without a decoder for this WAV layout fails here by name, without waiting for a timeout.
-        assert outcome.get('playing'), f'{browser.browser_type.name} cannot play {name} sent as WAV: {outcome}'
+            # A browser without a decoder for this WAV layout fails here by name. The assertion stays inside the
+            # block: the page asks for the waveform only once playback starts, so leaving the block first would
+            # wait out the response timeout instead.
+            assert outcome.get('playing'), f'{browser.browser_type.name} cannot play {name} sent as WAV: {outcome}'
         expect(status).to_have_text('')
         duration = page.evaluate('document.querySelector("#audition-audio").duration')
         assert abs(duration - seconds) < 0.1, (name, duration)
