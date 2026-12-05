@@ -1,13 +1,15 @@
 """Draw the player waveform for an MP3, which the server does not measure and the page decodes itself.
 
 A small MP3 is decoded whole. A large or long one is sampled with byte ranges, and the check counts
-the bytes those ranges read.
+the bytes those ranges read. A variable-bitrate MP3 must place each level at its time, not at its
+byte position.
 """
 
 from copy import deepcopy
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import time
 
@@ -58,8 +60,16 @@ BASELINE = """() => {
   return result;
 }"""
 
-# Sampling reads at most 120 ranges of 24 KiB and a 10-byte tag header, three at a time.
-SAMPLED_BYTES_LIMIT = 120 * 24 * 1024 + 10
+# Sampling reads at most 120 ranges of 24 KiB, up to two 4 KiB reads at the start of the file for the
+# tag size and the first audio frame, and 160 bytes at the end for trailing tags, three at a time.
+SAMPLED_BYTES_LIMIT = 120 * 24 * 1024 + 2 * 4096 + 160
+
+
+def rise_at(columns):
+    """Where the drawn level first passes halfway between its lowest and highest bar, as a fraction of the width."""
+    heights = [height for height in columns if height]
+    middle = (min(heights) + max(heights)) / 2
+    return next(index for index, height in enumerate(columns) if height > middle) / len(columns)
 
 
 def rgb(colour):
@@ -70,31 +80,45 @@ def rgb(colour):
     return 'rgb({}, {}, {})'.format(*(int(value[at : at + 2], 16) for at in (0, 2, 4)))
 
 
-def write_mp3(path, seconds, bitrate='128k'):
-    """A stereo MP3 whose level rises over time, so the waveform has a shape."""
+def audio_command(path, kind, seconds):
+    """FFmpeg arguments for a synthetic file. Rising MP3s rise in level from 0.1 to 0.9 over the track.
+
+    The step MP3 is almost silent for its first half and loud noise for its second half, encoded at a
+    variable bitrate, so its first half takes far fewer bytes than its second. The tagged step MP3 has
+    a constant bitrate and no Xing or Info header, so only its trailing tags say where its audio ends.
+    """
     ffmpeg = shutil.which('ffmpeg')
     if not ffmpeg:
-        raise RuntimeError('FFmpeg is needed to make the synthetic MP3 for the waveform check')
+        raise RuntimeError('FFmpeg is needed to make the synthetic audio for the waveform check')
+    command = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error']
+    if kind in ('step', 'tagged-step'):
+        half = seconds / 2
+        step = f"aevalsrc='if(lt(t,{half}),0.01*sin(2*PI*330*t),0.7*(2*random(0)-1))':s=44100:d={seconds}"
+        rate = ('-q:a', '0', '-ac', '2') if kind == 'step' else ('-b:a', '64k', '-ac', '1', '-write_xing', '0')
+        return [*command, '-f', 'lavfi', '-i', step, '-c:a', 'libmp3lame', *rate, '-compression_level', '9', str(path)]
     tone = f"aevalsrc='(0.1+0.8*t/{seconds})*sin(2*PI*330*t)|(0.1+0.8*t/{seconds})*sin(2*PI*331*t)':s=44100:d={seconds}"
-    subprocess.run(
-        [
-            ffmpeg,
-            '-nostdin',
-            '-hide_banner',
-            '-loglevel',
-            'error',
-            '-f',
-            'lavfi',
-            '-i',
-            tone,
-            '-c:a',
-            'libmp3lame',
-            '-b:a',
-            bitrate,
-            str(path),
-        ],
-        check=True,
-    )
+    return [*command, '-f', 'lavfi', '-i', tone, '-c:a', 'libmp3lame', '-b:a', kind, str(path)]
+
+
+def append_tags(path):
+    """Add an APEv2 tag with 2 MiB of invented cover art and an ID3v1 tag after the audio, as some taggers do."""
+    art = bytes(2 * 1024 * 1024)
+    item = struct.pack('<II', len(art), 2) + b'Cover Art (Front)\x00' + art
+    size = len(item) + 32
+
+    def block(flags):
+        return b'APETAGEX' + struct.pack('<IIII', 2000, size, 1, flags) + bytes(8)
+
+    with path.open('ab') as audio:
+        audio.write(block(0xA0000000) + item + block(0x80000000) + b'TAG' + bytes(125))
+
+
+def write_audio(jobs):
+    """Make every synthetic file at once, since each FFmpeg run uses one processor."""
+    runs = [subprocess.Popen(audio_command(*job)) for job in jobs]
+    failed = [job[0].name for job, run in zip(jobs, runs) if run.wait() != 0]
+    if failed:
+        raise RuntimeError(f'FFmpeg could not make {failed}')
 
 
 def check_audition_waveform_ui(browser, base, store, root, output, original_sid):
@@ -109,14 +133,14 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
         'mp3-cues': folder / 'Synthetic rising tone with cues.mp3',
         'mp3-large': folder / 'Synthetic large mix.mp3',
         'mp3-long': folder / 'Synthetic long mix.mp3',
+        'mp3-vbr-step': folder / 'Synthetic variable bitrate step.mp3',
+        'mp3-tagged-step': folder / 'Synthetic tagged step.mp3',
     }
     durations = {'mp3': 20, 'mp3-cues': 20, 'mp3-large': 330, 'mp3-long': 660}
-    for identity, path in files.items():
-        write_mp3(
-            path,
-            durations[identity],
-            '320k' if identity == 'mp3-large' else '64k' if identity == 'mp3-long' else '128k',
-        )
+    durations.update({'mp3-vbr-step': 660, 'mp3-tagged-step': 660})
+    kinds = {'mp3-large': '320k', 'mp3-long': '64k', 'mp3-vbr-step': 'step', 'mp3-tagged-step': 'tagged-step'}
+    write_audio([(path, kinds.get(identity, '128k'), durations[identity]) for identity, path in files.items()])
+    append_tags(files['mp3-tagged-step'])
     original_audio = {path: path.read_bytes() for path in files.values()}
     tracks = [
         track(
@@ -133,7 +157,9 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
         )
         for identity, path in files.items()
     ]
-    for index in (1, 2, 3):
+    for index, identity in enumerate(files):
+        if identity in ('mp3', 'mp3-vbr-step', 'mp3-tagged-step'):
+            continue
         tracks[index]['playback_cues'] = [
             {'seconds': 4, 'kind': 'memory', 'name': 'Invented intro'},
             {'seconds': 12, 'kind': 'hot', 'letter': 'A', 'color': '#1d4ed8', 'name': 'Drop'},
@@ -203,7 +229,9 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
         page.wait_for_selector('#dj-tracks [data-insight-open="mp3"]')
 
         assert files['mp3-large'].stat().st_size > 12 * 1024 * 1024
-        for identity, height in (('mp3', 23), ('mp3-cues', 40), ('mp3-large', 40), ('mp3-long', 40)):
+        heights = {'mp3': 23, 'mp3-cues': 40, 'mp3-large': 40, 'mp3-long': 40, 'mp3-vbr-step': 23}
+        heights.update({'mp3-tagged-step': 23})
+        for identity, height in heights.items():
             phase = 'draw the waveform of ' + identity
             button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
             button.scroll_into_view_if_needed()
@@ -235,7 +263,14 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
             assert late > 2 * early > 0, (identity, early, late)
             dock.screenshot(path=str(output / f'audition-waveform-{identity}.png'))
             results[identity] = {'seconds': round(seconds, 1), 'rise': round(late / early, 1)}
-            if identity in ('mp3-large', 'mp3-long'):
+            if identity in ('mp3-vbr-step', 'mp3-tagged-step'):
+                # The level steps up at half the duration. In the variable-bitrate file the first half takes
+                # far fewer bytes, so a level placed at its byte position would rise far too early. In the
+                # tagged file, a level placed by the file size would rise early by the size of the tags.
+                rise = rise_at(columns)
+                assert abs(rise - 0.5) <= 0.03, (identity, rise)
+                results[identity]['rise_at'] = round(rise, 3)
+            if identity in ('mp3-large', 'mp3-long', 'mp3-vbr-step', 'mp3-tagged-step'):
                 # Sampled with byte ranges: never the whole file, within the stated byte limit.
                 assert reads['whole'] == 0 and reads['refused'] == 0, reads
                 assert 0 < reads['bytes'] <= SAMPLED_BYTES_LIMIT, reads
