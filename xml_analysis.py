@@ -37,7 +37,7 @@ def analyze_xml(source,output,progress,display_name=None):
                  xml_bpm=finite(a.get('AverageBpm')),grid_bpms=list(record['grid_bpms']),tempo_markers=record['tempo'])
         markers=xml_playback_cue_times(marks)
         if markers:
-            t['playback_cues']=[{'seconds':seconds,'kind':kind} for seconds,kind in markers]
+            t['playback_cues']=markers
         # Preserve distinctions in all exported catalog fields, including ones not displayed by Workbench.
         fields={k:v for k,v in a.items() if k not in ('TrackID','Location')}
         t['cleanup_metadata']=sha256(json.dumps(fields,sort_keys=True).encode()).hexdigest()

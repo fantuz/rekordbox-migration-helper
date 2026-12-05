@@ -118,7 +118,8 @@ class PlaybackPreviewTests(TestCase):
             self.assertEqual(availability.json['tracks'], {'track': True})
             preview = self.client.post(ROUTE, json=source, headers=self.headers)
             self.assertEqual(preview.json['title'], 'Café')
-            self.assertEqual(preview.json['cues'], [{'seconds': 0.75, 'kind': 'hot'}])
+            self.assertEqual(preview.json['cues'], [{'seconds': 0.75, 'kind': 'hot', 'letter': 'A',
+                                                     'name': 'Private cue label'}])
             with patch('track_playback.open_audio') as open_audio:
                 opened = self.client.post('/api/playback/open', json=source, headers=self.headers)
             self.assertEqual(opened.status_code, 200)
@@ -132,7 +133,8 @@ class PlaybackPreviewTests(TestCase):
                 insert_snapshot(db, snapshot_record(payload, 'Updated saved playback', identity))
             updated = self.client.post(ROUTE, json=source, headers=self.headers)
             self.assertEqual(updated.json['title'], 'Édition')
-            self.assertEqual(updated.json['cues'], [{'seconds': 1.25, 'kind': 'hot'}])
+            self.assertEqual(updated.json['cues'], [{'seconds': 1.25, 'kind': 'hot', 'letter': 'A',
+                                                     'name': 'Private cue label'}])
             self.assertEqual(load.call_count, 2)
             with store.connection() as db:
                 db.execute('DELETE FROM snapshots WHERE id=?', (identity,))
@@ -158,13 +160,13 @@ class PlaybackPreviewTests(TestCase):
             (capture / 'comparison.json').write_text(json.dumps(payload), encoding='utf-8')
             updated = self.client.post(ROUTE, json=source, headers=self.headers)
             self.assertEqual(updated.json['title'], 'More detailed capture')
-            self.assertEqual(updated.json['cues'], [{'seconds': 0.5, 'kind': 'memory'}])
+            self.assertEqual(updated.json['cues'], [{'seconds': 0.5, 'kind': 'memory', 'end': 0.75}])
             self.assertEqual(load.call_count, 2)
             report.unlink()
             self.assertEqual(self.client.post(ROUTE, json=source, headers=self.headers).status_code, 400)
             self.assertEqual(load.call_count, 2)
 
-    def test_workspace_preview_normalizes_cue_starts_without_private_fields(self):
+    def test_workspace_preview_sends_bounded_cue_details_without_identifiers(self):
         catalog = self.owner.sessions['fixture']['catalog']
         catalog.cues = {'track': [
             {'Kind': 3, 'InMsec': 750, 'OutMsec': 1000, 'Comment': 'Private hot label', 'ID': 'private-1'},
@@ -178,9 +180,11 @@ class PlaybackPreviewTests(TestCase):
         ]}
         response = self.client.post(ROUTE, json=self.source, headers=self.headers)
         self.assertEqual(response.status_code, 200, response.json)
-        self.assertEqual(response.json['cues'], [{'seconds': 0, 'kind': 'memory'},
-                                                 {'seconds': 0.75, 'kind': 'hot'},
+        self.assertEqual(response.json['cues'], [{'seconds': 0, 'kind': 'memory', 'name': 'Private memory label'},
+                                                 {'seconds': 0.75, 'kind': 'hot', 'letter': 'C', 'end': 1,
+                                                  'name': 'Private hot label'},
                                                  {'seconds': 1.25, 'kind': 'cue'}])
+        self.assertNotIn('private-1', response.get_data(as_text=True))
 
     def test_revokes_active_stream_on_close(self):
         url = self.start()

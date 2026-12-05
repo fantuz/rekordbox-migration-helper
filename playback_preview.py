@@ -126,7 +126,7 @@ class PlaybackPreviews:
             self.grants[identity] = grant
         response = jsonify(id=identity, title=str(title or filename)[:300], artist=str(artist or '')[:300],
                            filename=filename, size=info.st_size,
-                           cues=[{'seconds':seconds,'kind':kind} for seconds,kind in cues])
+                           cues=list(cues))
         response.set_cookie(COOKIE_NAME, self.browser_proof(identity), max_age=PREVIEW_TTL, path=f'{ROUTE}/{identity}',
                             httponly=True, samesite='Strict', secure=request.is_secure)
         return response
