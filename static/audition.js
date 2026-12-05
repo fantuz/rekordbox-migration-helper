@@ -111,6 +111,48 @@ window.TrackAudition=(()=>{
     return [...cues.querySelectorAll('.audition-cue')];
   }
 
+  // Places marks wanted at the given pixel positions at least `gap` apart, inside 0 to width, in the same
+  // order and as close to their positions as possible: marks that would overlap form a run centred
+  // on their positions, and a run that meets the next one or an edge joins it or moves inward.
+  function spreadPositions(wanted,width,gap){
+    const runs=[];
+    for(const x of wanted){
+      let run={count:1,sum:x};
+      for(;;){
+        run.start=Math.max(0,Math.min(run.sum/run.count-gap*(run.count-1)/2,width-gap*(run.count-1)));
+        const previous=runs.at(-1);
+        if(!previous||previous.start+gap*previous.count<=run.start+.001)break;
+        runs.pop();
+        run={count:previous.count+run.count,sum:previous.sum+run.sum};
+      }
+      runs.push(run);
+    }
+    return runs.flatMap(run=>Array.from({length:run.count},(_,index)=>run.start+index*gap));
+  }
+
+  // Cues closer together than a click target keep their own flag or triangle. The hot cue line stays at
+  // the cue's time and the flag moves aside, joined to the line; a memory cue's triangle moves along the
+  // bottom edge, joined to a tick at its time. Each row keeps 24 px between targets where it has room; the
+  // rows are spread separately because hot cue targets fill the top 24 px of the layer and the others the bottom.
+  function spreadCues(){
+    const entry=active,width=cues.getBoundingClientRect().width,duration=entry?.cueDuration;
+    if(!width||!duration||!entry.visibleCues)return;
+    const buttons=cueButtons(),leads=cues.querySelectorAll('.audition-cue-lead');
+    for(const hot of [true,false]){
+      const row=buttons.filter(button=>(button.dataset.kind==='hot')===hot).map(button=>({button,
+        x:width*Math.min(entry.visibleCues[Number(button.dataset.index)].seconds,duration)/duration}))
+        .sort((a,b)=>a.x-b.x);
+      const gap=row.length>1?Math.min(24,width/(row.length-1)):0;
+      spreadPositions(row.map(mark=>mark.x),width,gap).forEach((x,index)=>{
+        const {button}=row[index],shift=x-row[index].x,lead=leads[Number(button.dataset.index)];
+        for(const node of [button,lead]){
+          node.style.setProperty('--cue-shift',shift.toFixed(2)+'px');
+          node.toggleAttribute('data-shifted',Math.abs(shift)>=.5);
+        }
+      });
+    }
+  }
+
   function renderCues(entry,duration,force=false){
     if(!force&&entry.cueDuration===duration)return;
     entry.cueDuration=duration;
@@ -125,6 +167,24 @@ window.TrackAudition=(()=>{
       if(cue.color)span.style.setProperty('--cue-color',cue.color);
       return span;
     });
+    const colour=(node,cue)=>{
+      if(!cue.color)return;
+      node.style.setProperty('--cue-color',cue.color);
+      node.style.setProperty('--cue-ink',cueInk(cue.color));
+    };
+    // Hot cue lines, and the bars that join a moved flag or triangle to its time, are drawn under every
+    // flag, so a moved flag is never crossed by another cue's line or bar.
+    const mark=(cue,index,className)=>{
+      const node=document.createElement('span');
+      node.className=className;
+      node.dataset.index=String(index);
+      node.dataset.kind=cue.kind;
+      node.style.setProperty('--cue-position',at(cue.seconds));
+      colour(node,cue);
+      return node;
+    };
+    const lines=visible.flatMap((cue,index)=>cue.kind==='hot'?[mark(cue,index,'audition-cue-line')]:[]);
+    const leads=visible.map((cue,index)=>mark(cue,index,'audition-cue-lead'));
     entry.cueFocus=Math.min(entry.cueFocus||0,Math.max(0,visible.length-1));
     const markers=visible.map((cue,index)=>{
       const marker=document.createElement('button');
@@ -137,10 +197,7 @@ window.TrackAudition=(()=>{
       marker.tabIndex=index===entry.cueFocus?0:-1;
       marker.setAttribute('aria-keyshortcuts','[ ]');
       marker.style.setProperty('--cue-position',at(cue.seconds));
-      if(cue.color){
-        marker.style.setProperty('--cue-color',cue.color);
-        marker.style.setProperty('--cue-ink',cueInk(cue.color));
-      }
+      colour(marker,cue);
       const label=cueLabel(cue,duration);
       marker.setAttribute('aria-label',label);
       marker.title=label;
@@ -155,8 +212,9 @@ window.TrackAudition=(()=>{
       }
       return marker;
     });
-    cues.replaceChildren(...loops,...markers);
+    cues.replaceChildren(...loops,...lines,...leads,...markers);
     cues.hidden=!markers.length;
+    spreadCues();
     if(markers.length)seek.setAttribute('aria-keyshortcuts','[ ]');
     else seek.removeAttribute('aria-keyshortcuts');
     if(focused>=0)markers[Math.min(focused,markers.length-1)]?.focus({preventScroll:true});
@@ -478,6 +536,7 @@ window.TrackAudition=(()=>{
     drawWaveform();
     revealFocus();
   }).observe(dock);
+  new ResizeObserver(spreadCues).observe(cues);
   document.addEventListener('focusin',()=>{if(!dock.hidden)requestAnimationFrame(revealFocus);});
   return {start};
 })();

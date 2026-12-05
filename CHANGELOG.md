@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Cue flags close together on the player waveform no longer cover each other. When cues are closer than 24 pixels, for example two hot cues half a second apart in a 10-minute track on a phone-width window, their flags move apart, and each can be clicked to jump to its own cue. A hot cue line stays at the cue's time, with its flag joined to it by a short bar; a memory cue or outlined triangle moves along the bottom edge, joined to a tick at its time. For a track with cues the waveform is now 48 pixels tall, so the flags at the top and the triangles at the bottom each have a 24-pixel row and a moved flag never covers a triangle, even when a hot cue and a memory cue are at the same time. When many cues are bunched together on a narrow player, the flags are packed closer and can overlap in part, but each keeps a part you can click. Hovering over a cue no longer brings it to the front, so the pointer can reach its neighbour. The player bar now leaves 16 pixels at each side, so a cue at the start or end of a track keeps its whole target 12 pixels from the edge of the window, where Firefox draws the page scrollbar over the page and takes the click.
+- Changing the language while the player bar is open no longer puts its seek bar and focus back as they were when the language changed. The views reload first, and on a slower computer a cue chosen in the meantime lost focus and the seek bar went back to its old position while the time beside it stayed right. The player bar redraws itself in the new language and keeps its own state.
+
 ## 1.3.20 — 2026-12-05
 
 - **Refresh** under **Cloud library locations** is now a protected action. It used a plain page request that clears the remembered locations, which any website could have triggered in your browser. Every request that changes something now needs the token of the open Workbench page, as `SECURITY.md` states.
