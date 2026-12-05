@@ -41,14 +41,20 @@ def check_playback_hints_ui(browser, base, store, root, output, original_sid):
         page = context.new_page()
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('request', lambda request: requests.append(request.url))
-        answers = []
+        # Count how often the page asks the browser what it can play: once per file type, not per row.
+        page.add_init_script('''(() => {
+            const ask=HTMLMediaElement.prototype.canPlayType;
+            window.canPlayTypeCalls=0;
+            HTMLMediaElement.prototype.canPlayType=function(type){window.canPlayTypeCalls++;return ask.call(this,type);};
+        })()''')
+        answers, reported = [], {'ffmpeg': ffmpeg}
 
         def set_ffmpeg(route):
             # The answer of a computer with or without FFmpeg, whatever this one has.
             response = route.fetch()
             body = response.json()
             if 'formats' in body:
-                body['ffmpeg'] = ffmpeg
+                body['ffmpeg'] = reported['ffmpeg']
             answers.append(body)
             route.fulfill(response=response, json=body)
 
@@ -71,7 +77,7 @@ def check_playback_hints_ui(browser, base, store, root, output, original_sid):
             node.scrollIntoView({block:'center'});
             return node.dataset.playState==='playable';
         })""", arg=list(files), timeout=12000)
-        return context, page, answers
+        return context, page, answers, reported
 
     def button(page, identity):
         return page.locator('#dj-tracks [data-play-track="' + identity + '"]')
@@ -117,6 +123,14 @@ def check_playback_hints_ui(browser, base, store, root, output, original_sid):
         assert measured['colour'] != measured['background'] and measured['border'] == 'solid', measured
         report[name] = {'row': measured['marked']['row'], 'overflow': measured['overflow']}
 
+    def calls(page):
+        return page.evaluate('() => window.canPlayTypeCalls')
+
+    def refresh(page):
+        """Ask for every track's availability again on the open page, as a return to it does."""
+        with page.expect_response(lambda response: response.url == availability_url, timeout=12000):
+            page.evaluate('() => TrackPlayback.recheck({force: true})')
+
     def screenshot(page, name):
         rows = button(page, 'wma').locator('xpath=ancestor::tbody[1]')
         rows.scroll_into_view_if_needed()
@@ -126,9 +140,11 @@ def check_playback_hints_ui(browser, base, store, root, output, original_sid):
     contexts = []
     try:
         phase = 'mark WMA without FFmpeg'
-        context, page, answers = open_page(False)
+        context, page, answers, reported = open_page(False)
         contexts.append(context)
         check_marks(page)
+        asked = calls(page)
+        assert 0 < asked <= 2, asked
         assert any(answer.get('formats', {}).get('wma') == '.wma' for answer in answers), answers
         assert all('ffmpeg' not in answer or isinstance(answer['ffmpeg'], bool) for answer in answers), answers
         check_layout(page, 'english_dark')
@@ -142,17 +158,35 @@ def check_playback_hints_ui(browser, base, store, root, output, original_sid):
         page.wait_for_function('() => document.documentElement.lang==="ar" && '
                                'document.documentElement.dataset.languageBusy!=="true"')
         check_marks(page, 'ar')
+        assert calls(page) == asked, (asked, calls(page))
         # The open-elsewhere arrow points to the reading direction's end.
         mirrored = button(page, 'wma').locator('[data-play-icon="external"]').evaluate(
             "icon => getComputedStyle(icon).transform")
         assert mirrored.startswith('matrix(-1, 0, 0, 1'), mirrored
         check_layout(page, 'arabic')
         screenshot(page, 'ar')
+
+        phase = 'clear every mark when FFmpeg is found while the page is open'
+        # Every button in the page counts, also those of views out of sight, which are not asked about again.
+        reported['ffmpeg'] = True
+        refresh(page)
+        page.wait_for_function('() => !document.querySelector("[data-play-hint], [aria-describedby=\\"track-play-hint\\"]")')
+        label = messages['ar']['Audition track']
+        for identity in files:
+            assert button(page, identity).get_attribute('aria-describedby') is None, identity
+            expect(button(page, identity)).to_have_attribute('title', label)
+
+        phase = 'mark WMA again when FFmpeg is gone while the page is open'
+        reported['ffmpeg'] = False
+        refresh(page)
+        check_marks(page, 'ar')
+        assert calls(page) == asked, (asked, calls(page))
+        report['ffmpeg_change'] = 'marks cleared and restored; browser asked once per file type'
         context.close()
         contexts.remove(context)
 
         phase = 'mark WMA at 390 px'
-        context, page, _ = open_page(False, width=390)
+        context, page, *_ = open_page(False, width=390)
         contexts.append(context)
         check_marks(page)
         check_layout(page, 'narrow')
@@ -161,7 +195,7 @@ def check_playback_hints_ui(browser, base, store, root, output, original_sid):
         contexts.remove(context)
 
         phase = 'mark WMA in forced colours'
-        context, page, _ = open_page(False, forced=True)
+        context, page, *_ = open_page(False, forced=True)
         contexts.append(context)
         check_marks(page)
         check_layout(page, 'forced_colours')
@@ -170,7 +204,7 @@ def check_playback_hints_ui(browser, base, store, root, output, original_sid):
         contexts.remove(context)
 
         phase = 'no mark with FFmpeg'
-        context, page, answers = open_page(True)
+        context, page, answers, _ = open_page(True)
         contexts.append(context)
         assert any(answer.get('ffmpeg') is True for answer in answers), answers
         for identity in files:
