@@ -12,19 +12,58 @@ opened in the default media player. The seek control is available when a wavefor
 
 ### Formats in the player
 
-What plays in the bar depends on the browser's own decoders. Workbench does not decode compressed audio itself.
+What plays in the bar depends on the browser's own decoders and, when it is installed on the computer, on FFmpeg. Workbench does not bundle FFmpeg and does not decode compressed audio itself.
 
-| Format | Chrome and Edge | Firefox | Safari |
-| --- | --- | --- | --- |
-| MP3, AAC (.m4a), WAV, FLAC | plays | plays | plays |
-| Uncompressed AIFF and AIFF-C | plays, sent as WAV | plays, sent as WAV (16-bit stereo checked) | plays, sent as WAV (16-bit stereo checked) |
-| Apple Lossless (ALAC) in .m4a | named at once | named at once | plays |
-| Other AIFF-C encodings (IMA ADPCM, µ-law…) | named at once | named at once | may play |
-| WMA | named at once | named at once | named at once |
+| Format | Chrome and Edge | Firefox | Safari | With FFmpeg installed |
+| --- | --- | --- | --- | --- |
+| MP3, AAC (.m4a), WAV, FLAC | plays | plays | plays | as without; a file the browser fails to decode is decoded by FFmpeg |
+| Uncompressed AIFF and AIFF-C | plays, sent as WAV | plays, sent as WAV (16-bit stereo checked) | plays, sent as WAV (16-bit stereo checked) | as without |
+| Apple Lossless (ALAC) in .m4a | named at once | named at once | plays | plays in every browser |
+| Other AIFF-C encodings (IMA ADPCM, µ-law…) | named at once | named at once | may play | plays in every browser |
+| WMA | named at once | named at once | named at once | plays in every browser |
 
-Chrome, Edge and Firefox cannot decode AIFF. For an uncompressed AIFF or AIFF-C file (`NONE`, `twos`, `sowt` or `fl32`, 1 to 8 channels, up to 32 bits), Workbench sends the same samples to the browser as a WAV file, converting them while they are read. Seeking works as for a WAV file, and the waveform is sampled the same way. Chromium was checked with 8-, 16-, 24- and 32-bit integer, 32-bit float and six-channel files. The automated browser checks play a 16-bit stereo file in Chromium, Firefox and WebKit; other sample formats in Firefox and Safari are not checked. The file on disk is not changed and no converted copy is kept. Other AIFF-C encodings, such as IMA ADPCM or µ-law, are not converted. Safari may play them. In a browser without an AIFF decoder, the bar says at once that this AIFF-C encoding cannot be played, without waiting for the browser to fail; WebKit on Linux, for one, neither plays such a file nor reports an error.
+Chrome, Edge and Firefox cannot decode AIFF. For an uncompressed AIFF or AIFF-C file (`NONE`, `twos`, `sowt` or `fl32`, 1 to 8 channels, up to 32 bits), Workbench sends the same samples to the browser as a WAV file, converting them while they are read. Seeking works as for a WAV file, and the waveform is sampled the same way. Chromium was checked with 8-, 16-, 24- and 32-bit integer, 32-bit float and six-channel files. The automated browser checks play a 16-bit stereo file in Chromium, Firefox and WebKit; other sample formats in Firefox and Safari are not checked. The file on disk is not changed and no converted copy is kept. Other AIFF-C encodings, such as IMA ADPCM or µ-law, are not converted by Workbench. Safari may play them. In a browser without an AIFF decoder and on a computer without FFmpeg, the bar says at once that this AIFF-C encoding cannot be played, without waiting for the browser to fail; WebKit on Linux, for one, neither plays such a file nor reports an error.
 
-When you play an `.m4a`, `.wma` or AIFF file, Workbench reads its container headers to find the codec. If the browser has no decoder for Apple Lossless, WMA or AIFF (for an AIFF-C encoding that is not converted), the bar says so before any audio is requested and keeps **Open in default media player** available. Any other file the browser cannot decode shows the general message after the browser tries it. Decoding such files in Workbench, for example with FFmpeg, is not part of this version.
+When you play an `.m4a`, `.wma` or AIFF file, Workbench reads its container headers to find the codec. If the browser has no decoder for Apple Lossless, WMA or AIFF (for an AIFF-C encoding that is not converted) and FFmpeg is not installed, the bar says so before any audio is requested and keeps **Open in default media player** available. Any other file the browser cannot decode shows the general message after the browser tries it.
+
+### Decoding with FFmpeg
+
+With [FFmpeg](https://ffmpeg.org/) installed on the computer, the player bar also plays Apple Lossless, WMA and compressed AIFF-C in browsers that cannot decode them:
+
+- **At once** for Apple Lossless, WMA and an AIFF-C encoding that Workbench does not convert, when the browser has no decoder for it. Workbench asks FFmpeg's `ffprobe` about the file when you press Play; if FFmpeg cannot read it, the bar names the format as it does without FFmpeg.
+- **As a retry** for any other file the browser fails to decode, for example AAC in a Firefox on Linux without the system's FFmpeg libraries, or a WAV file in an encoding the browser does not know. The browser is given the file first; after its decode error, the bar tries once more with FFmpeg's output and shows the general message only if that fails too.
+
+FFmpeg decodes the file to 16-bit PCM and Workbench streams it to the browser as WAV: at the file's own sample rate from 8 to 96 kHz (a lower rate is raised to 8 kHz; a higher rate, or a file too long for one WAV file at its rate, is sent at 48 kHz) and with at most two channels (more channels are mixed down to stereo). The length comes from `ffprobe`, so the bar shows the duration and the seek bar works from the start. Each seek starts FFmpeg again at that time. The waveform is sampled from FFmpeg's mono output at 4 kHz; a file that takes FFmpeg longer than 30 seconds to read shows no waveform. Hot cues and loops are drawn as for any other file.
+
+**Install FFmpeg.** Both `ffmpeg` and `ffprobe` are needed; the usual packages contain both.
+
+- macOS: `brew install ffmpeg` with [Homebrew](https://brew.sh/). MacPorts (`sudo port install ffmpeg`) also works.
+- Windows: `winget install Gyan.FFmpeg`. Chocolatey (`choco install ffmpeg`) and Scoop (`scoop install ffmpeg`) also work.
+- Linux: your distribution's package manager, for example `sudo apt install ffmpeg` on Debian and Ubuntu.
+
+You do not need to restart Workbench: a newly installed FFmpeg is found within a minute. Workbench looks in this order:
+
+1. The `WORKBENCH_FFMPEG` environment variable, when it is set: a folder that holds `ffmpeg` and `ffprobe` (`ffmpeg.exe` and `ffprobe.exe` on Windows), or the path of the `ffmpeg` program with `ffprobe` beside it. Nothing else is searched, so pointing it at an empty folder turns decoding off.
+2. The folders on `PATH`.
+3. The usual install folders, for an app started without your shell's `PATH`: `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin` on macOS; WinGet's `Links` folder (`%LOCALAPPDATA%\Microsoft\WinGet\Links`), `%ProgramData%\chocolatey\bin` and `%USERPROFILE%\scoop\shims` on Windows.
+
+A program found there is used only if `ffmpeg -version` and `ffprobe -version` answer within five seconds. The [scheduled health check](HEALTH-CHECK.md) reports whether FFmpeg was found.
+
+**Privacy and safety.**
+
+- Decoding runs on this computer. Nothing is uploaded, and no temporary file or decoded copy is written: FFmpeg's output goes straight to the browser.
+- FFmpeg reads the file the preview checked. On macOS and Linux it reads the file Workbench already opened and verified. Windows cannot pass an open file to FFmpeg, so FFmpeg opens the verified path, and Workbench checks again that it is the same file once FFmpeg runs; a file replaced in that moment is a gap that the macOS and Linux route does not have.
+- The file's type decides how FFmpeg reads it (for example as MP4 for `.m4a` and as ASF for `.wma`), and FFmpeg may open only that one input. A file cannot make FFmpeg open playlists, web addresses or other files. FFmpeg runs without a shell and without input, and its messages are discarded.
+- Cloud placeholders are never opened, with or without FFmpeg.
+- At most three FFmpeg processes stream or sample audio at a time; another request is answered with "try again". FFmpeg stops when its response ends, on every seek and when you close the player or play another track. A decode that writes nothing for 20 seconds is stopped. Asking `ffprobe` about a file takes at most 10 seconds.
+- FFmpeg decodes files from your library like any media player does. Keep it up to date with your package manager.
+
+**Limits.**
+
+- If FFmpeg's output ends before the length `ffprobe` gave, the rest plays as silence; longer output is cut at that length. Lossy formats such as WMA can end a few milliseconds early.
+- Files longer than six hours are not decoded.
+- FFmpeg 6.0 or later reads the open file directly. On macOS and Linux an older FFmpeg reads it through `/dev/fd`.
+- The automated browser checks decode synthetic Apple Lossless, WMA, IMA ADPCM AIFF-C and Microsoft ADPCM WAV files with the Ubuntu FFmpeg package on Linux, in Chromium, Firefox and WebKit. Decoding with a real FFmpeg on Windows and macOS has not been checked.
 
 ## Cue points on the waveform
 
