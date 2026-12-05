@@ -111,7 +111,8 @@ By default the report holds statuses and counts only. It contains no title, arti
   ],
   "issues": 1,
   "baseline": null,
-  "exit_status": 1
+  "exit_status": 1,
+  "player": {"ffmpeg": true}
 }
 ```
 
@@ -125,10 +126,11 @@ By default the report holds statuses and counts only. It contains no title, arti
 | `issues` | The number of checks with the status `issue`. |
 | `baseline` | `null`, or the time and version of the baseline report and `regressions`, the list of what is worse. Each entry gives the `check` (a check `id`, or `tracks`), its `title`, the `baseline` count and the `current` count. |
 | `exit_status` | The exit status of the run: 0 or 1. |
+| `player.ffmpeg` | Whether the player bar of this computer can decode audio with an installed FFmpeg (see [Decoding with FFmpeg](TRACK-PLAYBACK.md#decoding-with-ffmpeg)). It does not change the exit status. The report does not say where FFmpeg was found. |
 
 The statuses are those of the integrity checker: `clear` (no finding in the captured scope), `issue`, `review` (a candidate or quality gap to look at), `unknown` (the evidence is insufficient) and `not_checked`.
 
-The printed summary repeats the check titles, statuses and counts, and the result. It never shows library content or a path.
+The printed summary repeats the check titles, statuses and counts, whether FFmpeg was found for the player, and the result. It never shows library content or a path.
 
 ### With `--include-paths`
 

@@ -18,6 +18,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+import ffmpeg_decoder
 import health_check
 from native_export import mutable_copy
 from platform_paths import default_data_directory
@@ -369,6 +370,18 @@ class HealthCheckTests(unittest.TestCase):
         self.assertIn('Database integrity: not checked', out)
         self.assertIn('Metadata consistency: clear (0)', out)
         self.assertIn('Result: no check reports an issue.', out)
+
+    def test_the_report_says_whether_the_player_can_decode_with_ffmpeg(self):
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        tools = ffmpeg_decoder.Tools('/opt/ffmpeg/ffmpeg', '/opt/ffmpeg/ffprobe', True)
+        for found, line in ((tools, 'FFmpeg for the player: found'), (None, 'FFmpeg for the player: not found')):
+            with self.subTest(found=bool(found)), patch('ffmpeg_decoder.locate', return_value=found):
+                status, out, err = self.run_check(source)
+                self.assertEqual((status, err), (0, ''))
+                self.assertEqual(self.saved()['player'], {'ffmpeg': bool(found)})
+                self.assertIn(line, out)
+                # The location of the tools is not part of the report.
+                self.assertNotIn('/opt/ffmpeg', out + self.report.read_text(encoding='utf-8'))
 
     def test_a_clean_library_folder_exits_zero_and_leaves_the_source_and_data_folder_alone(self):
         source = library_folder(self.root / 'rekordbox')

@@ -380,6 +380,13 @@ def examine(source, data, include_paths):
     return checks, tracks, findings(snapshot, rows, checks) if include_paths else None
 
 
+def ffmpeg_found():
+    """Whether an FFmpeg the player can use is installed; it is looked for, never run on library files."""
+    import ffmpeg_decoder
+
+    return ffmpeg_decoder.locate() is not None
+
+
 def summary(report):
     """A few lines for a job log: statuses and counts, never library content."""
 
@@ -399,6 +406,7 @@ def summary(report):
             moved = ' rose from ' if row['current'] > row['baseline'] else ' fell from '
             lines.append('Baseline: ' + row['title'] + moved + str(row['baseline']) + ' to ' + str(row['current']))
         result.append(number(len(worse), 'count is', 'counts are') + ' worse than in the baseline')
+    lines.append('FFmpeg for the player: ' + ('found' if report['player']['ffmpeg'] else 'not found'))
     lines.append('Result: ' + '; '.join(result) + '.')
     return '\n'.join(lines)
 
@@ -440,6 +448,8 @@ def run(options, settled=lambda: None):
         'issues': issues,
         'baseline': None,
         'exit_status': status,
+        # Whether the player bar of this computer can decode formats the browser cannot, with an installed FFmpeg.
+        'player': {'ffmpeg': ffmpeg_found()},
     }
     if baseline:
         report['baseline'] = {
