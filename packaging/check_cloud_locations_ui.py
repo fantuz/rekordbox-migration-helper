@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from localization import LANGUAGES,catalogues
 
@@ -31,8 +32,15 @@ def check_cloud_locations_ui(browser,base,output,fixture):
         page.goto(base,wait_until='networkidle')
         page.locator('.nav[data-view="analyzer"]').click()
         page.locator('#cloud-locations summary').click()
-        page.locator('#cloud-locations-refresh').click()
+        # Refresh drops the cached locations, so it is a token-protected POST. Nothing else may change state.
+        # The locations are already on the page from start-up, so wait for the refresh itself.
+        with page.expect_response(lambda response:urlsplit(response.url).path=='/api/discovery/refresh' and
+                                  response.request.method=='POST') as refreshed:
+            page.locator('#cloud-locations-refresh').click()
+        assert refreshed.value.ok,refreshed.value.status
         page.wait_for_selector('[data-cloud-library]')
+        assert [urlsplit(url).path for url in mutations]==['/api/discovery/refresh'],mutations
+        mutations.clear()
         assert str(fixture['root']) in page.locator('#cloud-location-results').inner_text()
         assert str(fixture['library']) in page.locator('#cloud-location-results').inner_text()
         assert 'Provider configuration' in page.locator('#cloud-location-results').inner_text()

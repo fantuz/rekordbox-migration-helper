@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Refresh** under **Cloud library locations** is now a protected action. It used a plain page request that clears the remembered locations, which any website could have triggered in your browser. Every request that changes something now needs the token of the open Workbench page, as `SECURITY.md` states.
+
 ## 1.3.19 — 2026-12-05
 
 - Find missing files from File Health. Check a page of saved references using existing Audio folders mappings and see the expected path, size evidence, check time, and any online-only result.
