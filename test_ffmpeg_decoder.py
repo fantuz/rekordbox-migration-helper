@@ -881,6 +881,45 @@ class WaveformTests(unittest.TestCase):
         with patch('ffmpeg_decoder.spawn', side_effect=empty_at_the_end):
             self.assertEqual(ffmpeg_decoder.waveform(tools(), layout, lambda: ([], ())), [])
 
+    def test_a_waveform_nobody_waits_for_stops_ffmpeg_at_once(self):
+        # The page closes a track's preview when another track plays. A waveform still being measured for it must
+        # free its FFmpeg slot at once, not after up to 15 seconds, and give no partial levels.
+        size = ffmpeg_decoder.SAMPLE_SECONDS * ffmpeg_decoder.WAVEFORM_RATE
+        wanted = threading.Event()
+        wanted.set()
+        spawned = []
+
+        def window(command, keep):
+            spawned.append(command)
+            if len(spawned) == 3:
+                wanted.clear()
+            return FakeProcess(b'\1\0' * size, delay=0.05)
+
+        sampled = PcmLayout(1, 8000, 2, 8000 * 7200, 0, False, False)
+        with patch('ffmpeg_decoder.spawn', side_effect=window):
+            self.assertEqual(ffmpeg_decoder.waveform(tools(), sampled, lambda: ([], ()), wanted=wanted.is_set), [])
+        self.assertEqual(len(spawned), 3)
+        self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+
+        # A file decoded in order: the running FFmpeg is stopped between reads.
+        ordered = PcmLayout(1, 8000, 2, 8000 * 600, 0, False, False)
+        asked = []
+
+        def still_wanted():
+            asked.append(time.monotonic())
+            return len(asked) < 2
+
+        output = b'\1\0' * ffmpeg_decoder.WAVEFORM_RATE * 600
+        with (
+            patch('ffmpeg_decoder.spawn', side_effect=lambda command, keep: FakeProcess(output, stall=True)),
+            patch('ffmpeg_decoder.WANTED_INTERVAL', 0),
+        ):
+            started = time.monotonic()
+            self.assertEqual(ffmpeg_decoder.waveform(tools(), ordered, lambda: ([], ()), wanted=still_wanted), [])
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(len(asked), 2)
+        self.assertIsNotNone(FakeProcess.instances[-1].poll())
+
 
 if __name__ == '__main__':
     unittest.main()

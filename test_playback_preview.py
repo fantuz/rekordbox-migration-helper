@@ -7,6 +7,7 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 import os
 import struct
+import threading
 import time
 import json
 
@@ -387,6 +388,34 @@ class DecodedStreamTests(TestCase):
             response.close()
         self.assertEqual(len(next(responses[-1].response)), 64 * 1024)
         responses[-1].close()
+
+    def test_closing_the_preview_ends_its_waveform_and_frees_the_slot(self):
+        # Skipping through long mixes: the page closes each track's preview, and the waveform FFmpeg was still
+        # sampling for it must not keep the only decode slot from the next track's stream.
+        long = PcmLayout(2, 8000, 2, 8000 * 3600, 0, False, False)
+        size = ffmpeg_decoder.SAMPLE_SECONDS * ffmpeg_decoder.WAVEFORM_RATE * 2
+
+        def window(command, keep):
+            return FakeProcess(b'\1\0' * size, delay=0.1)
+
+        url = self.grant()
+        result = {}
+        with patch('ffmpeg_decoder.probe', return_value=long), patch('ffmpeg_decoder.spawn', side_effect=window):
+            waiting = threading.Thread(target=lambda: result.update(response=self.client.get(url + '/decoded/waveform')))
+            waiting.start()
+            deadline = time.monotonic() + 5
+            while len(FakeProcess.instances) < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(self.client.post(url + '/close', json={}, headers=self.headers).status_code, 204)
+            closed = time.monotonic()
+            waiting.join(5)
+            self.assertLess(time.monotonic() - closed, 1)
+        self.assertEqual(result['response'].json, {'peaks': []})
+        self.assertLess(len(FakeProcess.instances), ffmpeg_decoder.SAMPLES)
+        self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+        # The only slot is free for the next track at once.
+        other = self.grant() + '/decoded'
+        self.assertEqual(self.client.get(other, headers={'Range': 'bytes=0-47'}).status_code, 206)
 
     def test_the_windows_check_follows_the_verified_file(self):
         preview = PlaybackPreviews(lambda: None, lambda workspace: True)

@@ -39,6 +39,8 @@ ORDERED_SECONDS = 600
 # times, so the time taken does not depend on the length (about 4 seconds for a one-hour MP3).
 SAMPLES = 60
 SAMPLE_SECONDS = 1
+# A waveform that nobody waits for any more is given up within this many seconds.
+WANTED_INTERVAL = 0.25
 # A running decode that writes nothing for this long is stopped; the rest of the stream is silence.
 STALL_TIMEOUT = 20
 # Recheck a missing FFmpeg after this long, so one installed while Workbench runs is found.
@@ -667,15 +669,17 @@ class DecodedView:
             release()
 
 
-def waveform(tools, layout, source, *, check=None):
+def waveform(tools, layout, source, *, check=None, wanted=None):
     """Levels for the waveform from mono PCM at a low rate; [] when FFmpeg is too slow or fails.
 
-    A file up to ``ORDERED_SECONDS`` long is decoded in order; a longer one is sampled.
+    A file up to ``ORDERED_SECONDS`` long is decoded in order; a longer one is sampled. ``wanted``, when given,
+    returns False once nobody waits for the levels (the preview was closed, expired or replaced): FFmpeg is then
+    stopped within ``WANTED_INTERVAL`` and the result is [], so its process slot is free for playback.
     """
     from preview_waveform import levels
 
     if layout.frames / layout.rate > ORDERED_SECONDS:
-        return sampled_waveform(tools, layout, source, check=check)
+        return sampled_waveform(tools, layout, source, check=check, wanted=wanted)
     count = round(layout.frames / layout.rate * WAVEFORM_RATE)
     if count <= 0:
         return []
@@ -684,11 +688,20 @@ def waveform(tools, layout, source, *, check=None):
     pipe = Pipe(decode_command(tools, arguments, layout, 0, channels=1, rate=WAVEFORM_RATE), keep)
     position = 0
     late = False
+    asked = time.monotonic()
 
     unchecked = check is not None
 
     def read(first, size):
-        nonlocal position, late, unchecked
+        nonlocal position, late, unchecked, asked
+        if wanted and not late and time.monotonic() - asked >= WANTED_INTERVAL:
+            asked = time.monotonic()
+            if not wanted():
+                # Given up like a late result: FFmpeg stops now and the remaining reads are empty.
+                late = True
+                pipe.close()
+        if late:
+            return b''
         if first > position:
             position += pipe.skip((first - position) * 2, deadline) // 2
         data = pipe.read(size * 2, deadline) if position == first else b''
@@ -707,10 +720,11 @@ def waveform(tools, layout, source, *, check=None):
     return [] if late else peaks
 
 
-def sampled_waveform(tools, layout, source, *, check=None):
+def sampled_waveform(tools, layout, source, *, check=None, wanted=None):
     """One level for each of ``SAMPLES`` short windows at evenly spaced times, decoded one after another.
 
-    [] when the windows take longer than ``WAVEFORM_TIMEOUT`` together, or one gives no audio.
+    [] when the windows take longer than ``WAVEFORM_TIMEOUT`` together, one gives no audio, or ``wanted`` returns
+    False before a window.
     """
     from preview_waveform import squared_amplitudes
 
@@ -719,6 +733,8 @@ def sampled_waveform(tools, layout, source, *, check=None):
     deadline = time.monotonic() + WAVEFORM_TIMEOUT
     result = []
     for index in range(SAMPLES):
+        if wanted and not wanted():
+            return []
         start = seconds * (index + 0.5) / SAMPLES - SAMPLE_SECONDS / 2
         arguments, keep = source()
         command = decode_command(

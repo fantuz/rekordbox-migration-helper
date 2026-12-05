@@ -317,12 +317,20 @@ class PlaybackPreviews:
 
     @contextmanager
     def open_decoded(self, identity):
-        """Authorize decoded waveform sampling: (tools, layout, input, check, file details, slot)."""
+        """Authorize decoded waveform sampling: (tools, layout, input, check, wanted, file details, slot).
+
+        ``wanted`` is False once the grant is closed, expires or is replaced. The page closes the grant when it
+        plays another track, so FFmpeg stops measuring a waveform nobody waits for and frees its slot.
+        """
         grant = self.authorize(identity)
         tools = self.decoder()
         with self.open_grant(identity, grant) as (stream, _, info):
             layout, source, check = self.decoded_source(identity, grant, tools, stream)
-            yield tools, layout, source, check, stream, info, self.decode_slot
+
+            def wanted():
+                return self.current(identity, grant)
+
+            yield tools, layout, source, check, wanted, stream, info, self.decode_slot
 
     def track(self, identity, view):
         with self.lock:

@@ -41,7 +41,7 @@ FFmpeg decodes the file to 16-bit PCM and Workbench streams it to the browser as
 - A longer file is sampled: FFmpeg decodes a one-second window at each of 60 evenly spaced times, one process after another, and each window gives one bar. A one-hour 320 kbps MP3 or FLAC file took about 4 seconds; decoding it in order took 16 seconds for the MP3. FFmpeg seeks by estimate here, so in a variable bit rate MP3 without a Xing header a bar can sit a little away from its time.
 - A waveform that takes FFmpeg more than 15 seconds, or a window that gives no audio, is given up. The page then decodes the file itself if it is small enough, and otherwise shows no waveform.
 
-Measuring a waveform uses one of the three FFmpeg processes described below, and asks `ffprobe` about the file first as playback does. Workbench keeps the levels of the last 32 files while it runs and measures a file again when it changes.
+Measuring a waveform uses one of the three FFmpeg processes described below, and asks `ffprobe` about the file first as playback does. When you close the player or play another track, FFmpeg stops measuring the earlier track's waveform within a quarter of a second, so skipping through long mixes does not keep the processes from the track you play. Workbench keeps the levels of the last 32 files while it runs and measures a file again when it changes.
 
 **Install FFmpeg.** Both `ffmpeg` and `ffprobe` are needed; the usual packages contain both.
 

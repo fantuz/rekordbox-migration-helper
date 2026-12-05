@@ -104,14 +104,14 @@ def register_waveform(app, open_file, open_decoded=None):
         @app.get('/api/playback/preview/<identity>/decoded/waveform')
         def decoded_preview_waveform(identity):
             """Levels of FFmpeg's decoded audio, for a file the browser cannot decode."""
-            with open_decoded(identity) as (tools, layout, source, check, stream, stat, slot):
+            with open_decoded(identity) as (tools, layout, source, check, wanted, stream, stat, slot):
                 key = ('decoded', *file_fingerprint(stat))
                 peaks = cached(key)
                 if not peaks:
                     from ffmpeg_decoder import waveform as decoded_waveform
                     with slot():
                         try:
-                            peaks = decoded_waveform(tools, layout, source, check=check)
+                            peaks = decoded_waveform(tools, layout, source, check=check, wanted=wanted)
                             if file_fingerprint(fstat(stream.fileno())) != key[1:]:
                                 peaks = []
                         except OSError:
