@@ -556,7 +556,11 @@ class FakeProcess:
         self.terminated = self.killed = 0
         # Set once the fake has "opened its input": just before its first output, or its end without output.
         self.opened = threading.Event()
-        self.writer = os.fdopen(write_end, 'wb')
+        # Unbuffered, so closing it has nothing to flush. Windows raised ValueError when a buffered writer
+        # was closed by this thread and the writer thread at once, and could leave the pipe open, so the
+        # reader never saw its end.
+        self.writer = os.fdopen(write_end, 'wb', buffering=0)
+        self.closing = threading.Lock()
         self.thread = threading.Thread(target=self.write, args=(data, stall, delay), daemon=True)
         self.thread.start()
         FakeProcess.instances.append(self)
@@ -565,9 +569,9 @@ class FakeProcess:
         try:
             time.sleep(delay)
             self.opened.set()
-            for offset in range(0, len(data), 4096):
-                self.writer.write(data[offset : offset + 4096])
-                self.writer.flush()
+            view = memoryview(data)
+            while view:
+                view = view[self.writer.write(view[:4096]) :]
             if stall:
                 while self.returncode is None:
                     time.sleep(0.01)
@@ -575,12 +579,18 @@ class FakeProcess:
             pass
         finally:
             try:
+                self.close_writer()
+            finally:
+                self.opened.set()
+                if self.returncode is None:
+                    self.returncode = 0
+
+    def close_writer(self):
+        with self.closing:
+            try:
                 self.writer.close()
-            except OSError:
+            except (OSError, ValueError):
                 pass
-            self.opened.set()
-            if self.returncode is None:
-                self.returncode = 0
 
     def poll(self):
         return self.returncode
@@ -588,11 +598,7 @@ class FakeProcess:
     def terminate(self):
         self.terminated += 1
         self.returncode = -15
-        try:
-            self.writer.close()
-        except (OSError, ValueError):
-            # On Windows, closing the writer while its thread is writing can raise ValueError.
-            pass
+        self.close_writer()
 
     def kill(self):
         self.killed += 1
@@ -819,7 +825,7 @@ class PipeTests(unittest.TestCase):
             def wait(self, timeout=None):
                 if not self.killed:
                     raise subprocess.TimeoutExpired('ffmpeg', timeout)
-                self.writer.close()
+                self.close_writer()
                 return super().wait(timeout)
 
         process = Stubborn(b'', stall=True)
