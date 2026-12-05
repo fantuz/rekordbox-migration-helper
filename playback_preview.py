@@ -138,7 +138,10 @@ class PlaybackPreviews:
                 layout, codec = inspect(stream, suffix, opened.st_size)
                 if tools and codec in ffmpeg_decoder.NAMED_CODECS:
                     # The page plays these through FFmpeg at once, so find out now whether FFmpeg can.
-                    decoded = (ffmpeg_decoder.probe(tools, suffix, stream, path),)
+                    try:
+                        decoded = (ffmpeg_decoder.probe(tools, suffix, stream, path, check=self.identity_check(grant)),)
+                    except OSError:
+                        raise ValueError('This track is no longer available for local preview') from None
             if layout:
                 grant = replace(grant, layout=layout)
                 size = WavView(None, layout).size
@@ -226,6 +229,20 @@ class PlaybackPreviews:
         with self.open_grant(identity, self.authorize(identity)) as opened:
             yield opened
 
+    def take_decode_slot(self, identity):
+        """A decode slot for a new stream of this grant, and the callable that gives it back once.
+
+        The browser plays one stream per grant. When no slot is free, the grant's older streams are stopped
+        first: while seeking, a superseded request can keep its slot until the server notices the client left.
+        """
+        if not self.decode_slots.acquire(blocking=False):
+            with self.lock:
+                older = list(self.views.get(identity, ()))
+            self.stop_views([older])
+            if not self.decode_slots.acquire(timeout=DECODE_WAIT):
+                abort(503, 'Too many audio decodes. Try again.')
+        return self.decode_slots.release
+
     @contextmanager
     def decode_slot(self):
         if not self.decode_slots.acquire(timeout=DECODE_WAIT):
@@ -241,28 +258,42 @@ class PlaybackPreviews:
             abort(404, 'This preview is unavailable')
         return tools
 
+    @staticmethod
+    def identity_check(grant):
+        """On Windows, a check that the grant's path is still the verified file; None elsewhere.
+
+        Windows cannot hand the open file to FFmpeg, so FFmpeg opens the path. The check runs once FFmpeg or
+        ffprobe has read the file; a file replaced and put back before then is not detected.
+        """
+        if os.name != 'nt':
+            return None
+
+        def check():
+            current = grant.path.lstat()
+            if not local_regular_file(current) or file_fingerprint(current) != grant.fingerprint:
+                raise OSError('Audio file changed')
+
+        return check
+
     def decoded_source(self, identity, grant, tools, stream):
-        """The decoded layout and input of the open, verified file; 415 when FFmpeg cannot read it."""
+        """The decoded layout, input and identity check of the open, verified file; 415 when FFmpeg cannot read it."""
         suffix = grant.path.suffix.lower()
+        check = self.identity_check(grant)
         with self.lock:
             known = identity in self.decodings
             layout = self.decodings.get(identity)
         if not known:
-            layout = ffmpeg_decoder.probe(tools, suffix, stream, grant.path)
+            try:
+                layout = ffmpeg_decoder.probe(tools, suffix, stream, grant.path, check=check)
+            except OSError:
+                abort(404, 'The audio file changed. Start the preview again.')
             with self.lock:
                 if self.grants.get(identity) is grant:
                     self.decodings[identity] = layout
         if layout is None:
             abort(415, 'FFmpeg cannot decode this audio file')
-
-        def check():
-            # On Windows FFmpeg opens the path: check that it is still the verified file once FFmpeg runs.
-            current = grant.path.lstat()
-            if not local_regular_file(current) or file_fingerprint(current) != grant.fingerprint:
-                raise OSError('Audio file changed')
-
         source = ffmpeg_decoder.prepared_source(tools, suffix, stream, grant.path)
-        return layout, source, check if os.name == 'nt' else None
+        return layout, source, check
 
     @contextmanager
     def open_decoded(self, identity):
@@ -292,12 +323,14 @@ class PlaybackPreviews:
             mimetype = MEDIA_TYPES[grant.path.suffix.lower()]
             if decoded:
                 layout, source, check = self.decoded_source(identity, grant, tools, stream)
-                view = ffmpeg_decoder.DecodedView(tools, layout, source, check=check)
+                seeks = ffmpeg_decoder.exact_seek(grant.path.suffix)
+                view = ffmpeg_decoder.DecodedView(tools, layout, source, check=check, seeks=seeks)
                 if request.method != 'HEAD':
-                    lease.enter_context(self.decode_slot())
-                    # Closed before the file: FFmpeg ends first, then its descriptor.
+                    # Closed before the file: FFmpeg ends first, then its descriptor. Closing the view, here or
+                    # when a newer stream of the grant takes over, gives its decode slot back.
                     lease.callback(view.close)
                     lease.callback(self.untrack, identity, view)
+                    view.release = self.take_decode_slot(identity)
                     self.track(identity, view)
                 stream, mimetype, size = view, 'audio/wav', view.size
             elif grant.layout:

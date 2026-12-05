@@ -356,6 +356,70 @@ class ProbeTests(unittest.TestCase):
                 self.assertIsNone(ffmpeg_decoder.probe(tools(), '.m4a', stream, Path(__file__)))
             self.assertIsNone(ffmpeg_decoder.probe(tools(), '.exe', stream, Path(__file__)))
 
+    def test_the_file_is_checked_again_after_ffprobe_has_read_it(self):
+        audio = {'codec_type': 'audio', 'sample_rate': '44100', 'channels': 2, 'duration': '1'}
+        result = subprocess.CompletedProcess([], 0, stdout=json.dumps({'streams': [audio]}).encode(), stderr=b'')
+        events = []
+
+        def run(command, **options):
+            events.append('ffprobe')
+            return result
+
+        def changed():
+            events.append('check')
+            raise OSError('Audio file changed')
+
+        with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', side_effect=run):
+            self.assertEqual(ffmpeg_decoder.probe(tools(), '.wma', stream, Path(__file__), check=list).frames, 44100)
+            with self.assertRaises(OSError):
+                ffmpeg_decoder.probe(tools(), '.wma', stream, Path(__file__), check=changed)
+        self.assertEqual(events, ['ffprobe', 'ffprobe', 'check'])
+
+    def test_mp3_and_adts_lengths_are_counted_from_their_packets(self):
+        # Without a Xing header, or for ADTS AAC, ffprobe estimates the duration from the bit rate: a VBR file
+        # would be cut. The packets' durations add up to the decoded length.
+        audio = {'codec_type': 'audio', 'sample_rate': '44100', 'channels': 2, 'time_base': '1/14112000'}
+        report = json.dumps({'streams': [{**audio, 'duration': '54.87'}], 'format': {'duration': '54.87'}}).encode()
+        packets = b'\n'.join([b'368640'] * 2298) + b'\n'
+        calls = []
+
+        def run(command, **options):
+            calls.append((command, options))
+            output = packets if 'packet=duration' in command else report
+            return subprocess.CompletedProcess(command, 0, stdout=output, stderr=b'')
+
+        for suffix in ('.mp3', '.aac'):
+            with self.subTest(suffix), open(__file__, 'rb') as stream:
+                calls.clear()
+                with patch('ffmpeg_decoder.subprocess.run', side_effect=run):
+                    layout = ffmpeg_decoder.probe(tools(), suffix, stream, Path(__file__))
+                self.assertEqual(layout.frames, round(2298 * 368640 / 14112000 * 44100))
+                command, options = calls[-1]
+                self.assertIn('-protocol_whitelist', command)
+                self.assertEqual(command[command.index('-f') + 1], ffmpeg_decoder.demuxer(suffix))
+                self.assertLessEqual(options['timeout'], ffmpeg_decoder.PROBE_TIMEOUT)
+                self.assertEqual(options['stdin'], subprocess.DEVNULL)
+        # Other formats keep the length in their headers.
+        with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', side_effect=run):
+            calls.clear()
+            self.assertEqual(
+                ffmpeg_decoder.probe(tools(), '.flac', stream, Path(__file__)).frames, round(54.87 * 44100)
+            )
+        self.assertEqual(len(calls), 1)
+        # Without a countable length in time, the file is refused rather than cut.
+        for failure in (b'368640\nN/A\n', b'', subprocess.TimeoutExpired(['ffprobe'], 1)):
+            with self.subTest(failure), open(__file__, 'rb') as stream:
+
+                def failing(command, **options):
+                    if 'packet=duration' not in command:
+                        return subprocess.CompletedProcess(command, 0, stdout=report, stderr=b'')
+                    if isinstance(failure, Exception):
+                        raise failure
+                    return subprocess.CompletedProcess(command, 0, stdout=failure, stderr=b'')
+
+                with patch('ffmpeg_decoder.subprocess.run', side_effect=failing):
+                    self.assertIsNone(ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__)))
+
     def test_output_keeps_the_source_rate_up_to_96_khz_and_at_most_two_channels(self):
         self.assertEqual(output_layout(44100, 1, 2.0), PcmLayout(1, 44100, 2, 88200, 0, False, False))
         self.assertEqual(output_layout(96000, 6, 1.0), PcmLayout(2, 96000, 2, 96000, 0, False, False))
@@ -373,18 +437,22 @@ class FakeProcess:
 
     instances = []
 
-    def __init__(self, data, stall=False):
+    def __init__(self, data, stall=False, delay=0):
         self.read_end, write_end = os.pipe()
         self.stdout = os.fdopen(self.read_end, 'rb')
         self.returncode = None
         self.terminated = self.killed = 0
+        # Set once the fake has "opened its input": just before its first output, or its end without output.
+        self.opened = threading.Event()
         self.writer = os.fdopen(write_end, 'wb')
-        self.thread = threading.Thread(target=self.write, args=(data, stall), daemon=True)
+        self.thread = threading.Thread(target=self.write, args=(data, stall, delay), daemon=True)
         self.thread.start()
         FakeProcess.instances.append(self)
 
-    def write(self, data, stall):
+    def write(self, data, stall, delay):
         try:
+            time.sleep(delay)
+            self.opened.set()
             for offset in range(0, len(data), 4096):
                 self.writer.write(data[offset : offset + 4096])
                 self.writer.flush()
@@ -398,6 +466,7 @@ class FakeProcess:
                 self.writer.close()
             except OSError:
                 pass
+            self.opened.set()
             if self.returncode is None:
                 self.returncode = 0
 
@@ -430,16 +499,16 @@ class DecodedViewTests(unittest.TestCase):
         self.expected = self.header + self.pcm
         self.commands = []
 
-    def view(self, produce=None, stall=False):
+    def view(self, produce=None, stall=False, delay=0, **options):
         produce = produce or (lambda frame: self.pcm[frame * 4 :])
 
         def spawn(command, keep):
             self.commands.append(command)
             frame = round(float(command[command.index('-ss') + 1]) * 8000) if '-ss' in command else 0
-            return FakeProcess(produce(frame), stall)
+            return FakeProcess(produce(frame), stall, delay)
 
         source = ['-protocol_whitelist', 'fd', '-fd', '3', '-f', 'wav', '-i', 'fd:']
-        view = DecodedView(tools(), self.layout, lambda: (source, ()), spawn=spawn)
+        view = DecodedView(tools(), self.layout, lambda: (source, ()), spawn=spawn, **options)
         self.addCleanup(view.close)
         return view
 
@@ -527,6 +596,43 @@ class DecodedViewTests(unittest.TestCase):
         timer.join()
         self.assertIsNotNone(FakeProcess.instances[-1].poll())
 
+    def test_without_exact_seeking_ffmpeg_starts_at_the_beginning_and_the_skipped_audio_is_dropped(self):
+        # FFmpeg's seek in WMA (ASF) lands up to 0.1 s away from the requested time.
+        view = self.view(seeks=False)
+        head = len(self.header)
+        for first, last in ((head + 4001, head + 9002), (head + 10, head + 13), (head - 5, head + 6)):
+            with self.subTest((first, last)):
+                self.assertEqual(self.read(view, first, last), self.expected[first : last + 1])
+        self.assertTrue(self.commands)
+        self.assertFalse(any('-ss' in command for command in self.commands))
+        self.assertTrue(ffmpeg_decoder.exact_seek('.m4a'))
+        self.assertFalse(ffmpeg_decoder.exact_seek('.WMA'))
+
+    def test_the_file_is_checked_again_once_ffmpeg_has_read_it(self):
+        # On Windows FFmpeg opens the path; the check must follow FFmpeg's first output, not its start.
+        seen = []
+        view = self.view(delay=0.2, check=lambda: seen.append(FakeProcess.instances[-1].opened.is_set()))
+        head = len(self.header)
+        self.assertEqual(self.read(view, 0, head - 1), self.header)
+        self.assertEqual(seen, [])
+        self.assertEqual(self.read(view, head, head + 99), self.expected[head : head + 100])
+        self.assertEqual(self.read(view, head + 100, head + 199), self.expected[head + 100 : head + 200])
+        self.assertEqual(seen, [True])
+        self.assertEqual(self.read(view, head + 8000, head + 8003), self.expected[head + 8000 : head + 8004])
+        self.assertEqual(seen, [True, True])
+
+    def test_a_failed_check_sends_nothing_and_stops_ffmpeg(self):
+        def changed():
+            raise OSError('Audio file changed')
+
+        view = self.view(delay=0.1, check=changed)
+        view.seek(len(self.header))
+        with self.assertRaises(OSError):
+            view.read(100)
+        self.assertIsNotNone(FakeProcess.instances[-1].poll())
+        self.assertEqual(view.read(100), b'')
+        self.assertEqual(len(FakeProcess.instances), 1)
+
 
 class PipeTests(unittest.TestCase):
     def test_reads_whole_counts_and_ends(self):
@@ -538,6 +644,16 @@ class PipeTests(unittest.TestCase):
         self.assertEqual(pipe.read(10), b'')
         pipe.close()
         self.assertIsNotNone(process.poll())
+
+    def test_skipping_drops_output_without_keeping_it(self):
+        process = FakeProcess(bytes(range(256)) * 4096)
+        with patch('ffmpeg_decoder.spawn', return_value=process):
+            pipe = Pipe(['ffmpeg'], ())
+        self.addCleanup(pipe.close)
+        self.assertEqual(pipe.skip(1000003), 1000003)
+        self.assertLessEqual(len(pipe.buffer), 4 * ffmpeg_decoder.CHUNK)
+        self.assertEqual(pipe.read(2), bytes([1000003 % 256, 1000004 % 256]))
+        self.assertEqual(pipe.skip(10**7), 256 * 4096 - 1000005)
 
     def test_a_process_that_ignores_terminate_is_killed(self):
         class Stubborn(FakeProcess):
@@ -578,6 +694,20 @@ class WaveformTests(unittest.TestCase):
         self.assertEqual(command[command.index('-ac') + 1], '1')
         self.assertEqual(command[command.index('-ar') + 1], str(ffmpeg_decoder.WAVEFORM_RATE))
         self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+
+    def test_waveform_checks_the_file_once_ffmpeg_has_read_it(self):
+        layout = PcmLayout(1, 8000, 2, 8000, 0, False, False)
+        seen = []
+
+        def changed():
+            seen.append(FakeProcess.instances[-1].opened.is_set())
+            raise OSError('Audio file changed')
+
+        with patch('ffmpeg_decoder.spawn', side_effect=lambda command, keep: FakeProcess(b'\1\0' * 8000, delay=0.2)):
+            with self.assertRaises(OSError):
+                ffmpeg_decoder.waveform(tools(), layout, lambda: ([], ()), check=changed)
+        self.assertEqual(seen, [True])
+        self.assertIsNotNone(FakeProcess.instances[-1].poll())
 
     def test_waveform_gives_up_at_its_deadline(self):
         layout = PcmLayout(1, 8000, 2, 8000 * 600, 0, False, False)

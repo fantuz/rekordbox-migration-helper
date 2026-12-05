@@ -59,6 +59,13 @@ DEMUXERS = {
 }
 # Demuxer options that keep the input to this one file.
 DEMUXER_OPTIONS = {'mov': ['-enable_drefs', '0']}
+# Demuxers whose duration ffprobe may estimate from the bit rate (MP3 without a Xing header, ADTS AAC): the length
+# is counted from the packets instead, so a variable bit rate file is not cut short.
+COUNTED_DEMUXERS = ('mp3', 'aac')
+# A packet listing longer than this (about six hours of 96 kHz AAC) is not read.
+MAX_PACKET_LISTING = 32 * 1024 * 1024
+# ASF timestamps are too coarse for an exact seek: FFmpeg starts at the beginning and the skipped audio is dropped.
+INEXACT_SEEK = ('asf',)
 # Codecs the server names that most browsers cannot play: probed when the grant is made.
 NAMED_CODECS = ('alac', 'wma', 'aifc')
 
@@ -223,6 +230,11 @@ def demuxer(suffix):
     return DEMUXERS.get(suffix.lower())
 
 
+def exact_seek(suffix):
+    """Whether FFmpeg's input seek lands on the exact sample for this file type."""
+    return demuxer(suffix) not in INEXACT_SEEK
+
+
 def source_arguments(tools, suffix, stream, path):
     """FFmpeg input options for the verified open file: (arguments ending with ``-i URL``, descriptors to pass)."""
     name = demuxer(suffix)
@@ -299,10 +311,8 @@ def output_layout(rate, channels, duration):
     return None
 
 
-def probe(tools, suffix, stream, path):
-    """The PCM layout FFmpeg's output will have, from ``ffprobe`` on the verified file; None when refused."""
-    if demuxer(suffix) is None:
-        return None
+def ffprobe(tools, suffix, stream, path, entries, output, timeout):
+    """The standard output of one ``ffprobe`` run on the verified file, or None when it fails."""
     arguments, keep = prepared_source(tools, suffix, stream, path)()
     command = [
         tools.ffprobe,
@@ -313,9 +323,9 @@ def probe(tools, suffix, stream, path):
         '-select_streams',
         'a:0',
         '-show_entries',
-        'stream=codec_type,sample_rate,channels,duration,duration_ts,time_base:format=duration',
+        entries,
         '-of',
-        'json',
+        output,
         *arguments[-2:],
     ]
     options = {'pass_fds': keep} if os.name != 'nt' else {}
@@ -325,13 +335,64 @@ def probe(tools, suffix, stream, path):
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=PROBE_TIMEOUT,
+            timeout=timeout,
             **options,
             **process_options(),
         )
-        report = json.loads(result.stdout[: 1024 * 1024]) if result.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def counted_seconds(tools, suffix, stream, path, time_base, timeout):
+    """The total of the audio packets' durations, in seconds; None when one is unknown or counting is too slow."""
+    if time_base is None or timeout <= 0:
+        return None
+    listing = ffprobe(tools, suffix, stream, path, 'packet=duration', 'csv=p=0', timeout)
+    if not listing or len(listing) > MAX_PACKET_LISTING:
+        return None
+    total = 0
+    for line in listing.split():
+        if not line.isdigit():
+            return None
+        total += int(line)
+    return total * time_base
+
+
+def probe(tools, suffix, stream, path, *, check=None):
+    """The PCM layout FFmpeg's output will have, from ``ffprobe`` on the verified file; None when refused.
+
+    ``check`` runs once ``ffprobe`` has read the file and raises OSError when it is no longer the verified file.
+    """
+    if demuxer(suffix) is None:
+        return None
+    started = time.monotonic()
+    output = ffprobe(
+        tools,
+        suffix,
+        stream,
+        path,
+        'stream=codec_type,sample_rate,channels,duration,duration_ts,time_base:format=duration',
+        'json',
+        PROBE_TIMEOUT,
+    )
+    try:
+        report = json.loads(output[: 1024 * 1024]) if output is not None else None
+    except ValueError:
+        report = None
+    layout = described_layout(report)
+    if layout and demuxer(suffix) in COUNTED_DEMUXERS:
+        audio = report['streams'][0]
+        remaining = PROBE_TIMEOUT - (time.monotonic() - started)
+        seconds = counted_seconds(tools, suffix, stream, path, number(audio.get('time_base')), remaining)
+        layout = output_layout(layout.rate, layout.channels, seconds) if seconds and seconds <= MAX_SECONDS else None
+    if check:
+        check()
+    return layout
+
+
+def described_layout(report):
+    """The output layout for the first audio stream of ``ffprobe``'s JSON report, or None for absurd values."""
     if not isinstance(report, dict):
         return None
     streams = report.get('streams')
@@ -443,6 +504,16 @@ class Pipe:
         del self.buffer[:count]
         return data
 
+    def skip(self, count, deadline=None):
+        """Drop ``count`` bytes, a few chunks at a time; returns how many were dropped."""
+        dropped = 0
+        while dropped < count:
+            data = self.read(min(4 * CHUNK, count - dropped), deadline)
+            if not data:
+                break
+            dropped += len(data)
+        return dropped
+
     def close(self):
         self.stopping.set()
         stop(self.process)
@@ -453,15 +524,24 @@ class DecodedView:
 
     ``source`` gives the input options before each process starts. A seek only
     records the position; the next read starts FFmpeg at that frame when the
-    running process is elsewhere.
+    running process is elsewhere. Without an exact seek (``seeks=False``), FFmpeg
+    starts at the beginning and the audio before the position is dropped.
+
+    ``check``, when given, runs once each process has written its first output
+    (FFmpeg has opened its input by then) and raises OSError when the file is no
+    longer the verified one; the view then sends nothing more. ``release`` runs
+    once when the view is closed.
     """
 
-    def __init__(self, tools, layout, source, *, spawn=None, check=None):
+    def __init__(self, tools, layout, source, *, spawn=None, check=None, seeks=True):
         self.tools = tools
         self.layout = layout
         self.source = source
         self.spawn = spawn
         self.check = check
+        self.seeks = seeks
+        self.unchecked = False
+        self.release = None
         self.header = wav_header(layout)
         self.size = len(self.header) + layout.frames * layout.block
         self.position = 0
@@ -469,6 +549,7 @@ class DecodedView:
         self.pipe_position = 0
         self.closed = False
         self.lock = Lock()
+        self.closing = Lock()
 
     def seekable(self):
         return True
@@ -503,6 +584,13 @@ class DecodedView:
             if self.pipe is None or self.pipe_position != offset:
                 self.restart(offset)
             data = self.pipe.read(length)
+            if self.unchecked:
+                self.unchecked = False
+                try:
+                    self.check()
+                except OSError:
+                    self.close()
+                    raise
             self.pipe_position += length
         # FFmpeg ended before the announced length: the rest is silence.
         return data + b'\0' * (length - len(data))
@@ -510,17 +598,17 @@ class DecodedView:
     def restart(self, offset):
         self.stop()
         head, block = len(self.header), self.layout.block
-        frame = (offset - head) // block
+        frame = (offset - head) // block if self.seeks else 0
         arguments, keep = self.source()
         self.pipe = Pipe(decode_command(self.tools, arguments, self.layout, frame), keep, self.spawn)
         if self.closed:
             self.pipe.close()
-        if self.check:
-            self.check()
+        self.unchecked = self.check is not None
         self.pipe_position = head + frame * block
         skip = offset - self.pipe_position
         if skip:
-            self.pipe.read(skip)
+            self.pipe.skip(skip)
+            # Output that ended early leaves the rest silent, at the requested position.
             self.pipe_position = offset
 
     def stop(self):
@@ -533,6 +621,10 @@ class DecodedView:
         pipe = self.pipe
         if pipe:
             pipe.close()
+        with self.closing:
+            release, self.release = self.release, None
+        if release:
+            release()
 
 
 def waveform(tools, layout, source, *, check=None):
@@ -548,19 +640,22 @@ def waveform(tools, layout, source, *, check=None):
     position = 0
     late = False
 
+    unchecked = check is not None
+
     def read(first, size):
-        nonlocal position, late
+        nonlocal position, late, unchecked
         if first > position:
-            skipped = pipe.read((first - position) * 2, deadline)
-            position += len(skipped) // 2
+            position += pipe.skip((first - position) * 2, deadline) // 2
         data = pipe.read(size * 2, deadline) if position == first else b''
         position += len(data) // 2
         late = late or time.monotonic() >= deadline
+        if unchecked:
+            # FFmpeg has opened its input once it writes: only now does a check of the file mean anything.
+            unchecked = False
+            check()
         return data
 
     try:
-        if check:
-            check()
         peaks = levels(read, count, 1, 2)
     finally:
         pipe.close()

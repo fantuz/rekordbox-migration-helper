@@ -19,7 +19,9 @@ from io import BytesIO
 import ffmpeg_decoder
 
 from collection_sources import resolve
-from playback_preview import PREVIEW_TTL, ROUTE
+from playback_preview import PREVIEW_TTL, ROUTE, PlaybackPreviews, PreviewGrant, file_fingerprint
+from preview_formats import PcmLayout
+from test_ffmpeg_decoder import FakeProcess
 from track_playback import register
 from workbench_store import Store, insert_snapshot, snapshot_record
 from test_preview_formats import aiff, mp4, view
@@ -309,6 +311,96 @@ class PlaybackPreviewTests(TestCase):
                                  self.client.get(url + '/waveform').json)
 
 
+class DecodedStreamTests(TestCase):
+    """The decoded routes with a stand-in FFmpeg, on every system: slots, superseded streams and the Windows check."""
+
+    use = PlaybackPreviewTests.use
+
+    def ffmpeg(self):
+        return ffmpeg_decoder.Tools('ffmpeg', 'ffprobe', True)
+
+    def setUp(self):
+        FakeProcess.instances = []
+        self.layout = PcmLayout(2, 8000, 2, 80000, 0, False, False)
+        self.pcm = bytes(range(256)) * (80000 * 4 // 256)
+        for target, value in (('ffmpeg_decoder.MAX_PROCESSES', 1), ('playback_preview.DECODE_WAIT', 0)):
+            patcher = patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        PlaybackPreviewTests.setUp(self)
+        for target, options in (
+            ('ffmpeg_decoder.probe', {'return_value': self.layout}),
+            ('ffmpeg_decoder.spawn', {'side_effect': self.spawn}),
+        ):
+            patcher = patch(target, **options)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def spawn(self, command, keep):
+        frame = round(float(command[command.index('-ss') + 1]) * 8000) if '-ss' in command else 0
+        process = FakeProcess(self.pcm[frame * 4 :], stall=True)
+        self.addCleanup(lambda: process.poll() is None and process.terminate())
+        return process
+
+    def grant(self):
+        response = self.client.post(ROUTE, json=self.source, headers=self.headers)
+        self.assertEqual(response.json.get('decoder'), 'ffmpeg')
+        return f'{ROUTE}/{response.json["id"]}'
+
+    def test_a_new_stream_of_the_same_grant_takes_over_the_decode_slot(self):
+        # A browser plays one stream per grant. While seeking, a superseded request can hold its slot until the
+        # server notices the client left; the newest request of the grant must not wait for that.
+        url = self.grant() + '/decoded'
+        first = self.client.get(url, buffered=False)
+        self.assertEqual(first.status_code, 200)
+        next(first.response)
+        self.assertEqual(len(FakeProcess.instances), 1)
+        again = self.client.get(url, headers={'Range': 'bytes=160044-160047'}, buffered=True)
+        self.assertEqual(again.status_code, 206)
+        self.assertEqual(again.data, self.pcm[160000:160004])
+        self.assertIsNotNone(FakeProcess.instances[0].poll())
+        first.close()
+        # Another grant still finds the slot taken by a stream it does not own.
+        held = self.client.get(url, buffered=False)
+        next(held.response)
+        other = self.grant() + '/decoded'
+        self.assertEqual(self.client.get(other).status_code, 503)
+        self.assertEqual(self.client.head(other).status_code, 200)
+        held.close()
+        self.assertEqual(self.client.get(other, headers={'Range': 'bytes=0-47'}).status_code, 206)
+
+    def test_the_windows_check_follows_the_verified_file(self):
+        preview = PlaybackPreviews(lambda: None, lambda workspace: True)
+        path = self.use('Track.wma', b'w' * 4096)
+        grant = PreviewGrant(path, file_fingerprint(path.lstat()), None, time.monotonic() + 60)
+        self.assertIsNone(preview.identity_check(grant))
+        with patch('playback_preview.os.name', 'nt'):
+            check = preview.identity_check(grant)
+        self.assertIsNotNone(check)
+        check()
+        replacement = self.root / 'replacement.wma'
+        replacement.write_bytes(b'x' * 4096)
+        replacement.replace(path)
+        with self.assertRaises(OSError):
+            check()
+
+    def test_a_failed_windows_check_ends_the_stream_and_its_waveform(self):
+        def changed():
+            raise OSError('Audio file changed')
+
+        url = self.grant() + '/decoded'
+        with patch('playback_preview.PlaybackPreviews.identity_check', return_value=changed):
+            self.assertEqual(self.client.get(url + '/waveform').json, {'peaks': []})
+            self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+            # The first audio bytes are never sent: the response fails (the server then closes the connection).
+            with self.assertRaises(OSError):
+                self.client.get(url, headers={'Range': 'bytes=44-'}, buffered=False)
+        self.assertTrue(FakeProcess.instances)
+        self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+        # The slot is free again.
+        self.assertEqual(self.client.get(url, headers={'Range': 'bytes=0-47'}).status_code, 206)
+
+
 REAL_FFMPEG = ffmpeg_decoder.locate()
 ffmpeg_decoder.reset()
 
@@ -351,11 +443,12 @@ class FFmpegPreviewTests(TestCase):
         return all(process.poll() is not None for process in processes)
 
     def test_named_codecs_are_decoded_to_exact_wav_with_ranges_seeks_and_a_waveform(self):
-        # How far, in sample values, a seek may differ from decoding from the start: none for ALAC; for IMA
+        # How far, in sample values, a seek may differ from decoding from the start: none for ALAC, and none for
+        # WMA, whose seek starts FFmpeg at the beginning because ASF timestamps land up to 0.1 s away; for IMA
         # ADPCM the decoder state differs a little, far below the 1,200 that one sample of misalignment of
-        # this loud 220 Hz tone would make; nothing is compared for lossy WMA.
+        # this loud 220 Hz tone would make.
         cases = (('Lossless.m4a', 'alac', 'alac', 44100, 2, 0),
-                 ('Windows.wma', 'wmav2', 'wma', 44100, 2, None),
+                 ('Windows.wma', 'wmav2', 'wma', 44100, 2, 0),
                  ('Compressed.aifc', 'adpcm_ima_qt', 'aifc', 22050, 1, 128))
         processes = self.watch_processes()
         for name, encoder, codec, rate, channels, tolerance in cases:
@@ -395,8 +488,7 @@ class FFmpegPreviewTests(TestCase):
                 sought = memoryview(part.data[aligned:]).cast('h')
                 expected = memoryview(whole.data[first + aligned :]).cast('h')
                 self.assertGreater(max(abs(value) for value in sought[: rate // 2]), 10000)
-                if tolerance is not None:
-                    self.assertLessEqual(max(abs(a - b) for a, b in zip(sought, expected)), tolerance)
+                self.assertLessEqual(max(abs(a - b) for a, b in zip(sought, expected)), tolerance)
                 invalid = self.client.get(url, headers={'Range': f'bytes={size}-'})
                 self.assertEqual((invalid.status_code, invalid.headers['Content-Range']), (416, f'bytes */{size}'))
 
@@ -421,6 +513,26 @@ class FFmpegPreviewTests(TestCase):
             self.assertEqual(self.client.head(url + '/decoded').content_length, 44 + 88200 * 4)
             self.assertEqual(self.client.head(url + '/decoded').content_length, 44 + 88200 * 4)
             self.assertEqual(probe.call_count, 1)
+
+    def test_a_variable_bit_rate_mp3_without_a_length_header_is_not_cut(self):
+        # Without a Xing header ffprobe estimates the duration from the first frames' bit rate; this file is
+        # quiet for ten seconds and then loud, so the estimate falls seconds short of its 20 seconds.
+        path = self.root / 'Variable.mp3'
+        tone = 'aevalsrc=(0.01+0.6*gte(t\\,10))*sin(2*PI*220*t)*sin(2*PI*3000*t):s=44100:d=20'
+        encoded = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f',
+                                  'lavfi', '-i', tone, '-c:a', 'libmp3lame', '-q:a', '9', '-write_xing', '0',
+                                  str(path)], timeout=60)
+        if encoded.returncode:
+            self.skipTest('This FFmpeg has no MP3 encoder')
+        self.use(path.name, path.read_bytes())
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        whole = self.client.get(f'{ROUTE}/{grant["id"]}/decoded', buffered=True)
+        self.assertEqual(whole.status_code, 200)
+        with wave.open(BytesIO(whole.data)) as reader:
+            self.assertAlmostEqual(reader.getnframes() / 44100, 20, delta=0.1)
+            reader.setpos(reader.getnframes() - 44100)
+            last_second = memoryview(reader.readframes(22050)).cast('h')
+        self.assertGreater(max(abs(value) for value in last_second), 3000)
 
     def test_a_file_ffmpeg_cannot_read_is_refused(self):
         grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
@@ -472,21 +584,33 @@ class FFmpegPreviewTests(TestCase):
 
     def test_concurrent_decodes_are_bounded(self):
         self.use('Lossless.m4a', generate(self.root / 'Lossless.m4a', 'alac', seconds=30))
-        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
-        url = f'{ROUTE}/{grant["id"]}/decoded'
+        processes = self.watch_processes()
+
+        def decoded_url():
+            grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+            return f'{ROUTE}/{grant["id"]}/decoded'
+
         open_responses = []
         with patch('playback_preview.DECODE_WAIT', 0):
+            # One stream for each of three players (grants) holds every slot.
             for _ in range(ffmpeg_decoder.MAX_PROCESSES):
-                response = self.client.get(url, buffered=False)
+                response = self.client.get(decoded_url(), buffered=False)
                 self.assertEqual(response.status_code, 200)
                 next(response.response)
                 open_responses.append(response)
+            url = decoded_url()
             busy = self.client.get(url)
             self.assertEqual(busy.status_code, 503)
             # Header requests start no process.
             self.assertEqual(self.client.head(url).status_code, 200)
+            # A seek in the first player stops its previous stream and takes over its slot.
+            first = open_responses[0].request.path
+            seek = self.client.get(first, headers={'Range': 'bytes=1000000-1000003'}, buffered=True)
+            self.assertEqual(seek.status_code, 206)
+            self.assertIsNotNone(processes[0].poll())
             open_responses.pop().close()
             again = self.client.get(url, headers={'Range': 'bytes=0-43'}, buffered=True)
             self.assertEqual(again.status_code, 206)
         for response in open_responses:
             response.close()
+        self.assertTrue(self.ended(processes))
