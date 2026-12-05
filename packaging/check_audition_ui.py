@@ -70,12 +70,30 @@ def theme(page, value):
     )
 
 
-def language(page, value):
+def language(page, value, seek_to=None):
+    held = []
+    if seek_to is not None:
+        # Hold the view's reload, which comes after the page has saved its form values.
+        page.route('**/api/insights/tracks?*', lambda route: held.append(route))
     page.evaluate(
         """value => {const select=document.querySelector('#language');select.value=value;
         select.dispatchEvent(new Event('change',{bubbles:true}));}""",
         value,
     )
+    audio = page.locator('#audition-audio')
+    if seek_to is not None:
+        page.wait_for_function('document.documentElement.dataset.languageBusy==="true"')
+        for _ in range(500):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        assert held, 'the language change did not reload the track table'
+        before = audio.evaluate('player => player.currentTime')
+        assert abs(before - seek_to) > 1, before
+        page.evaluate(SEEK_TO, seek_to)
+        page.unroute('**/api/insights/tracks?*')
+        for route in held:
+            route.continue_()
     # The page then reloads its views and, when that is done, puts back the field values and focus it
     # had when the language changed, including the seek bar's. Wait for that, so it does not undo a
     # later step: in a slower browser it can finish after a cue key or click.
@@ -83,6 +101,12 @@ def language(page, value):
         'value => document.documentElement.lang===value && document.documentElement.dataset.languageBusy!=="true"',
         arg=value,
     )
+    if seek_to is not None:
+        # A seek during a language change keeps its place: the handle follows the audio.
+        assert abs(audio.evaluate('player => player.currentTime') - seek_to) < 0.01
+        handle = page.locator('#audition-seek').evaluate('slider => Number(slider.value)')
+        assert abs(handle - seek_to) < 0.01, ('seek handle restored after a language change', handle, seek_to)
+        page.evaluate(SEEK_TO, before)
 
 
 def fit_dock(page, width):
@@ -101,10 +125,94 @@ def wait_seconds(page, value):
     )
 
 
+# Pixels of the seek handle: those that differ both from the handle at the start and near the end of
+# the track. The filled part of the track differs from only one of them, and the rest from neither.
+# The centre is weighted by how much each pixel differs, so anti-aliased edges count in part.
+HANDLE_PIXELS = """async images => {
+  const [shown,first,last]=await Promise.all(images.map(async data=>{
+    const bytes=Uint8Array.from(atob(data),character=>character.charCodeAt(0));
+    const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+    const canvas=document.createElement('canvas');
+    canvas.width=bitmap.width;canvas.height=bitmap.height;
+    const context=canvas.getContext('2d');
+    context.drawImage(bitmap,0,0);
+    return context.getImageData(0,0,bitmap.width,bitmap.height);
+  }));
+  const {width,height}=shown;
+  const distance=(other,at)=>Math.abs(shown.data[at]-other.data[at])+
+    Math.abs(shown.data[at+1]-other.data[at+1])+Math.abs(shown.data[at+2]-other.data[at+2]);
+  let top=Infinity,bottom=-Infinity,weight=0,moment=0;
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const at=4*(y*width+x),differs=Math.min(distance(first,at),distance(last,at));
+    if(differs<=12)continue;
+    if(differs>48){top=Math.min(top,y);bottom=Math.max(bottom,y+1);}
+    weight+=differs;moment+=differs*(x+.5);
+  }
+  return {imageWidth:width,center:weight?moment/weight:null,top,bottom};
+}"""
+
+
+SEEK_TO = """async value => {
+  const audio=document.querySelector('#audition-audio'),seek=document.querySelector('#audition-seek');
+  if(audio.currentTime!==value){
+    const seeked=new Promise(resolve=>audio.addEventListener('seeked',resolve,{once:true}));
+    audio.currentTime=value;
+    await seeked;
+  }
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  return Number(seek.value);
+}"""
+
+
+def seek_handles(page, seconds):
+    """Measure where the browser draws the seek handle at each time, in viewport pixels.
+
+    The handle belongs to the range input, so it is found in screenshots, not in the DOM. The player
+    moves it as it does during playback: by setting the audio position.
+    """
+    from base64 import b64encode
+    from math import ceil, floor
+
+    seek = page.locator('#audition-seek')
+    audio = page.locator('#audition-audio')
+    box = seek.evaluate("""slider => {const box=slider.getBoundingClientRect();
+        return {left:box.left,right:box.right,top:box.top,bottom:box.bottom};}""")
+    resume, duration = audio.evaluate('player => [player.currentTime, player.duration]')
+
+    def shot(value):
+        assert abs(page.evaluate(SEEK_TO, value) - value) < 0.01, ('seek handle not moved', value)
+        data = seek.screenshot(animations='disabled', caret='hide')
+        assert abs(seek.evaluate('slider => Number(slider.value)') - value) < 0.01, ('seek handle moved', value)
+        return b64encode(data).decode()
+
+    # Just before the end, so the player does not finish the track.
+    ends = [shot(0), shot(duration - 0.05)]
+    handles = []
+    try:
+        for at in seconds:
+            found = page.evaluate(HANDLE_PIXELS, [shot(at), *ends])
+            # Element screenshots cover the smallest whole-pixel rectangle around the element.
+            left, top = floor(box['left'] + 1e-3), floor(box['top'] + 1e-3)
+            assert found['imageWidth'] == ceil(box['right'] - 1e-3) - left, (found, box)
+            assert found['center'] is not None and found['bottom'] > found['top'], ('no seek handle', at, found, box)
+            handles.append(
+                {
+                    'center': left + found['center'],
+                    'height': found['bottom'] - found['top'],
+                    'top': top + found['top'],
+                    'bottom': top + found['bottom'],
+                }
+            )
+    finally:
+        page.evaluate(SEEK_TO, resume)
+    return handles
+
+
 def check_cue_markers(page, dock, output, expect):
     """Cues drawn on the waveform: flags, triangles, loop span, seeking, RTL, themes and widths."""
     audio = page.locator('#audition-audio')
     seconds = (3, 5, 9, 10.5)
+    measured = []
 
     def aligned(label):
         geometry = page.evaluate(CUE_GEOMETRY)
@@ -121,6 +229,20 @@ def check_cue_markers(page, dock, output, expect):
             if cue['kind'] == 'hot':
                 assert abs(cue['line']['center'] - expected) <= 1.5, (label, cue, expected)
             assert wave['top'] - 1 <= cue['top'] and cue['bottom'] <= wave['bottom'] + 1, (label, cue, wave)
+        # The cue at each time lines up with the seek handle the browser draws at that time. The waveform
+        # is inset by half the handle: the handle is round, so its height is its width. (Its middle rows
+        # cannot be told from a filled track of the same colour, so its width is not measured.)
+        handles = seek_handles(page, seconds)
+        offsets = []
+        for cue, at, handle in zip(geometry['cues'], seconds, handles):
+            anchor = cue['flag']['center'] if cue['flag'] else cue['shape']['center']
+            inset = wave['left'] - geometry['seek']['left']
+            assert abs(handle['height'] - 2 * inset) <= 1, ('seek handle size', label, handle, inset)
+            assert abs(anchor - handle['center']) <= 1.5, ('cue away from the seek handle', label, cue, at, handle)
+            offsets.append(round(anchor - handle['center'], 2))
+        measured.append(
+            {'label': label, 'handle': sorted({handle['height'] for handle in handles}), 'cue_offsets': offsets}
+        )
         [loop] = geometry['loops']
         for edge, at in (('left', 5), ('right', 7)):
             expected = wave['left'] + wave['width'] * at / geometry['duration']
@@ -181,6 +303,12 @@ def check_cue_markers(page, dock, output, expect):
             dock.locator('#audition-cues .audition-cue').nth(2).evaluate('node => getComputedStyle(node).outlineColor')
         )
         assert focus_ring == system[2], (focus_ring, system)
+        # The seek handle keeps its size and place in system colours.
+        [handle] = seek_handles(page, (9,))
+        inset = geometry['wave']['left'] - geometry['seek']['left']
+        assert abs(handle['height'] - 2 * inset) <= 1, ('forced colours', handle, inset)
+        assert abs(geometry['cues'][2]['flag']['center'] - handle['center']) <= 1.5, ('forced colours', handle)
+        dock.screenshot(path=str(output / 'audition-cues-forced-colours.png'))
     page.emulate_media(forced_colors='none')
 
     # Clicking a flag seeks to its cue; [ and ] move between cues while focus is in the dock.
@@ -220,7 +348,7 @@ def check_cue_markers(page, dock, output, expect):
     # Light and dark themes, Arabic right to left, and the narrow layout.
     screenshots = []
     for code in ('en', 'ar'):
-        language(page, code)
+        language(page, code, seek_to=6 if code == 'ar' else None)
         for selected in ('light', 'dark'):
             theme(page, selected)
             for width in (1440, 390):
@@ -248,6 +376,7 @@ def check_cue_markers(page, dock, output, expect):
         'bracket_keys': True,
         'roving_focus': True,
         'rtl_alignment': True,
+        'handle_alignment': measured,
         'themes': ['light', 'dark'],
         'forced_colours': forced,
         'screenshots': screenshots,
