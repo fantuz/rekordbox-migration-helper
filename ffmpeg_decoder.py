@@ -36,7 +36,8 @@ WAVEFORM_TIMEOUT = 15
 # Files up to this long are decoded in order for the waveform (about 3 seconds for a 320 kbps MP3 on a laptop).
 ORDERED_SECONDS = 600
 # Longer files are sampled: one process after another decodes a short window at each of SAMPLES evenly spaced
-# times, so the time taken does not depend on the length (about 4 seconds for a one-hour MP3).
+# times (about 4 seconds for a FLAC file of any length). To land on the exact time, FFmpeg reads an MP3 from the
+# start up to each window: about 7 seconds for one hour at 320 kbps and 14 seconds for three hours.
 SAMPLES = 60
 SAMPLE_SECONDS = 1
 # A waveform that nobody waits for any more is given up within this many seconds.
@@ -441,11 +442,12 @@ def described_layout(report):
     return output_layout(round(rate), int(channels), duration)
 
 
-def decode_command(tools, source, layout, frame, *, channels=None, rate=None, seconds=None, fast=False):
+def decode_command(tools, source, layout, frame, *, channels=None, rate=None, seconds=None):
     """FFmpeg arguments writing raw PCM from ``frame`` (input seeking, so it starts at once) to standard output.
 
-    ``seconds`` limits the output; ``fast`` lets the demuxer seek by estimate (an MP3 is not scanned up to the
-    time), which is close enough for a waveform.
+    ``seconds`` limits the output. FFmpeg's fast seek (``-fflags +fastseek``) is not used: in a variable bit rate
+    MP3 it seeks by the Xing table or the bit rate and can land minutes away from the time, and in the other
+    supported formats it changed neither the output nor the time taken.
     """
     seek = ['-ss', f'{frame / layout.rate:.6f}'] if frame else []
     return [
@@ -455,7 +457,6 @@ def decode_command(tools, source, layout, frame, *, channels=None, rate=None, se
         '-loglevel',
         'error',
         *source[:-2],
-        *(['-fflags', '+fastseek'] if fast else []),
         *seek,
         *source[-2:],
         *(['-t', f'{seconds:.6f}'] if seconds else []),
@@ -745,7 +746,6 @@ def sampled_waveform(tools, layout, source, *, check=None, wanted=None):
             channels=1,
             rate=WAVEFORM_RATE,
             seconds=SAMPLE_SECONDS,
-            fast=True,
         )
         pipe = Pipe(command, keep)
         try:

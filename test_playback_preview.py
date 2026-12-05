@@ -653,6 +653,23 @@ class FFmpegPreviewTests(TestCase):
             self.assertEqual(self.client.get(url).json['peaks'], peaks)
             self.assertEqual(len(processes), ffmpeg_decoder.SAMPLES)
 
+    def test_the_sampled_waveform_of_a_variable_bit_rate_mp3_without_a_header_is_in_place(self):
+        # 20 minutes of 8 kHz VBR MP3 without a Xing header, quiet for the first 10 minutes. Seeking by the bit
+        # rate (FFmpeg's fast seek) put the first loud bar at 27 instead of 30.
+        path = self.root / 'Headerless.mp3'
+        tone = 'aevalsrc=(0.05+0.55*gte(t\\,600))*sin(2*PI*220*t):s=8000:d=1200'
+        encoded = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f',
+                                  'lavfi', '-i', tone, '-c:a', 'libmp3lame', '-q:a', '6', '-write_xing', '0',
+                                  str(path)], timeout=120)
+        if encoded.returncode:
+            self.skipTest('This FFmpeg has no MP3 encoder')
+        self.use(path.name, path.read_bytes())
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        peaks = self.client.get(f'{ROUTE}/{grant["id"]}/decoded/waveform').json['peaks']
+        half = ffmpeg_decoder.SAMPLES // 2
+        self.assertEqual(len(peaks), ffmpeg_decoder.SAMPLES)
+        self.assertGreater(min(peaks[half:]), 4 * max(peaks[:half]), peaks)
+
     def test_every_supported_format_is_probed_to_the_length_ffmpeg_decodes(self):
         # (file, encoder options, largest difference in seconds). Opus, WMA and AAC in MP4 report lengths up to
         # a few hundredths of a second from what FFmpeg decodes; the stream pads or cuts the difference.

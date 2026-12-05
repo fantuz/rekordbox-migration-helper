@@ -849,7 +849,8 @@ class WaveformTests(unittest.TestCase):
             self.assertLess(command.index('-ss'), command.index('-i'))
             self.assertEqual(command[command.index('-t') + 1], f'{ffmpeg_decoder.SAMPLE_SECONDS:.6f}')
             self.assertEqual((command[command.index('-ac') + 1], command[command.index('-ar') + 1]), ('1', str(rate)))
-            self.assertLess(command.index('-fflags'), command.index('-i'))
+            # No fast seek: in a variable bit rate MP3 it lands minutes away from the time.
+            self.assertNotIn('-fflags', command)
         # Up to the limit, the file is decoded in order by one process.
         commands.clear()
         short = PcmLayout(2, 44100, 2, 44100 * ffmpeg_decoder.ORDERED_SECONDS, 0, False, False)
