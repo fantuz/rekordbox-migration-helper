@@ -15,9 +15,14 @@ REPORT_ROW_LIMIT_SETTING = 'report_row_limit'
 # runs each on 4 cores. Each kept finding took 1,482 bytes of database (source insights) to 2,177 bytes (STEMS
 # eligibility). The seconds are typical values ("about"): saving the list, and the slowest page view, a search
 # sorted by title or detail. At 50,000 findings saving took 1.0-1.3 s at a 1-minute load of 0.7-2.9 and
-# 1.3-1.9 s at 5-10, the slowest view 0.15-0.24 s; at 500,000, 11.3-13.6 s and 1.3-2.0 s. Peak memory did not
-# change with the limit; reading the library sets it.
+# 1.3-1.9 s at 5-10, the slowest view 0.15-0.24 s; at 500,000, 11.3-13.6 s and 1.3-2.0 s.
 FINDING_BYTES = (1_482, 2_177)
+# A check holds the findings it keeps in memory until the report is saved. Resident memory per kept finding,
+# from the difference between two limits on the same invented data, three runs each: STEMS eligibility 489-490
+# bytes, Native source insights 568-569, provider chunk sets 1,028-1,049 and provider manifest entries
+# 2,216-2,230. For Native source insights and STEMS eligibility of a 200,000-track library this did not raise the
+# peak, which reading the library sets; a check of folders or ZIPs reads less, and there it does.
+FINDING_MEMORY_BYTES = (490, 2_230)
 REPORT_ROW_LIMIT_COSTS = {
     50_000: {'save_seconds': 1.5, 'view_seconds': 0.2},
     100_000: {'save_seconds': 2.5, 'view_seconds': 0.3},
@@ -39,6 +44,7 @@ def row_limit_choices():
             'limit': limit,
             'default': limit == REPORT_ROW_LIMIT,
             'disk_bytes': [FINDING_BYTES[0] * limit, FINDING_BYTES[1] * limit],
+            'memory_bytes': [FINDING_MEMORY_BYTES[0] * limit, FINDING_MEMORY_BYTES[1] * limit],
             **REPORT_ROW_LIMIT_COSTS[limit],
         }
         for limit in REPORT_ROW_LIMITS

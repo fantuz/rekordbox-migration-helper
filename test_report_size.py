@@ -110,6 +110,11 @@ class ReportLimitSettingTests(AppTestCase):
             low, high = choice['disk_bytes']
             # Measured on invented reports: 1.4 to 2.3 KB of database per finding kept.
             self.assertTrue(1_400 * choice['limit'] <= low <= high <= 2_300 * choice['limit'], choice)
+            # A check holds the findings it keeps until they are saved. Measured as resident memory on invented
+            # libraries and caches: 490 bytes (STEMS eligibility) to 2,230 (provider manifest entries) per finding.
+            low, high = choice['memory_bytes']
+            self.assertTrue(450 * choice['limit'] <= low < high, choice)
+            self.assertTrue(2_200 * choice['limit'] <= high <= 2_300 * choice['limit'], choice)
             self.assertGreater(choice['save_seconds'], 0)
             self.assertGreater(choice['view_seconds'], 0)
         # Folder checks keep their per-file findings whatever the limit; the setting names the inventory bound.

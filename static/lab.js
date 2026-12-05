@@ -186,8 +186,9 @@ function labLimitRender() {
   const box=$('#lab-report-limit-choices'),focused=box.contains(document.activeElement)?document.activeElement.value:null;
   box.innerHTML=choices.map(c=>'<label class="lab-limit-choice"><input type="radio" name="lab-report-limit" value="'+esc(c.limit)+'"'+(c.limit===current?' checked':'')+'><span><b>'+
     esc(I18n.t('{count} findings',{count:num(c.limit)}))+'</b>'+(c.default?' <span class="lab-limit-default">'+esc(I18n.t('Default'))+'</span>':'')+'<br><span class="subtle">'+
-    esc(I18n.t('Each list that reaches this limit takes {low} to {high} on disk and about {save} s to save. Sorting or searching that many findings takes about {view} s.',
-      {low:bytes(c.disk_bytes[0]),high:bytes(c.disk_bytes[1]),save:num(c.save_seconds),view:num(c.view_seconds)}))+'</span></span></label>').join('');
+    esc(I18n.t('Each list that reaches this limit takes {low} to {high} on disk, {memoryLow} to {memoryHigh} of memory while the check runs, and about {save} s to save. Sorting or searching that many findings takes about {view} s.',
+      {low:bytes(c.disk_bytes[0]),high:bytes(c.disk_bytes[1]),memoryLow:bytes(c.memory_bytes[0]),memoryHigh:bytes(c.memory_bytes[1]),
+        save:num(c.save_seconds),view:num(c.view_seconds)}))+'</span></span></label>').join('');
   $('#lab-report-limit-scope').textContent=I18n.t('The limit applies to each list a check keeps: Native source insights, STEMS eligibility and provider cache evidence. Checks of folders and ZIPs also keep findings for the files and folders they inspect and for missing analysis folders, whatever the limit; they read at most {files} files.',{files:num(labInfo.inventory_file_limit)});
   if(focused)box.querySelector('input[value="'+CSS.escape(focused)+'"]')?.focus();
 }

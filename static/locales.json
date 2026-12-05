@@ -37040,20 +37040,6 @@
       "pt-PT": "{list}: {kept} de {total} guardados, {count} não guardados (limite {limit}).",
       "pt-BR": "{list}: {kept} de {total} mantidos, {count} não mantidos (limite {limit})."
     },
-    "Each list that reaches this limit takes {low} to {high} on disk and about {save} s to save. Sorting or searching that many findings takes about {view} s.": {
-      "de": "Jede Liste, die dieses Limit erreicht, belegt {low} bis {high} auf dem Datenträger, und das Speichern dauert etwa {save} s. Sortieren oder Suchen in so vielen Befunden dauert etwa {view} s.",
-      "fr": "Chaque liste qui atteint cette limite occupe de {low} à {high} sur le disque, et son enregistrement prend environ {save} s. Trier ou rechercher parmi autant de résultats prend environ {view} s.",
-      "it": "Ogni elenco che raggiunge questo limite occupa da {low} a {high} su disco e il salvataggio richiede circa {save} s. Ordinare o cercare tra tanti risultati richiede circa {view} s.",
-      "es": "Cada lista que alcanza este límite ocupa de {low} a {high} en disco y guardarla tarda unos {save} s. Ordenar o buscar entre tantos hallazgos tarda unos {view} s.",
-      "el": "Κάθε λίστα που φτάνει αυτό το όριο καταλαμβάνει από {low} έως {high} στον δίσκο και η αποθήκευσή της διαρκεί περίπου {save} s. Η ταξινόμηση ή η αναζήτηση σε τόσα ευρήματα διαρκεί περίπου {view} s.",
-      "pl": "Każda lista, która osiąga ten limit, zajmuje od {low} do {high} na dysku, a jej zapis trwa około {save} s. Sortowanie lub wyszukiwanie w tylu wynikach trwa około {view} s.",
-      "cs": "Každý seznam, který dosáhne tohoto limitu, zabere na disku {low} až {high} a jeho uložení trvá asi {save} s. Řazení nebo hledání v tolika nálezech trvá asi {view} s.",
-      "ru": "Каждый список, достигший этого предела, занимает на диске от {low} до {high}, а его сохранение — около {save} с. Сортировка или поиск среди такого числа результатов занимает около {view} с.",
-      "ja": "この上限に達したリストは 1 つにつきディスク上で {low}～{high} を使い、保存に約 {save} 秒かかります。この件数の検出結果の並べ替えや検索には約 {view} 秒かかります。",
-      "ar": "تشغل كل قائمة تبلغ هذا الحد من {low} إلى {high} على القرص، ويستغرق حفظها نحو {save} ث. ويستغرق فرز هذا العدد من النتائج أو البحث فيه نحو {view} ث.",
-      "pt-PT": "Cada lista que atinge este limite ocupa de {low} a {high} em disco e guardá-la demora cerca de {save} s. Ordenar ou pesquisar tantos resultados demora cerca de {view} s.",
-      "pt-BR": "Cada lista que atinge este limite ocupa de {low} a {high} em disco e salvá-la leva cerca de {save} s. Ordenar ou pesquisar tantos resultados leva cerca de {view} s."
-    },
     "The limit applies to each list a check keeps: Native source insights, STEMS eligibility and provider cache evidence. Checks of folders and ZIPs also keep findings for the files and folders they inspect and for missing analysis folders, whatever the limit; they read at most {files} files.": {
       "de": "Das Limit gilt für jede Liste, die eine Prüfung behält: Einblicke in die native Quelle, STEMS-Eignung und Anbieter-Cache-Nachweise. Prüfungen von Ordnern und ZIP-Dateien behalten unabhängig vom Limit auch Befunde zu den untersuchten Dateien und Ordnern und zu fehlenden Analyseordnern; sie lesen höchstens {files} Dateien.",
       "fr": "La limite s’applique à chaque liste qu’un contrôle conserve : analyse de la source native, admissibilité STEMS et éléments du cache fournisseur. Quelle que soit la limite, les contrôles de dossiers et de ZIP conservent aussi des résultats pour les fichiers et dossiers qu’ils inspectent et pour les dossiers d’analyse manquants ; ils lisent au plus {files} fichiers.",
@@ -37067,20 +37053,6 @@
       "ar": "ينطبق الحد على كل قائمة يحتفظ بها الفحص: تحليل المصدر الأصلي، وأهلية STEMS، وأدلة ذاكرة الموفر المؤقتة. وأيًّا كان الحد، تحتفظ فحوص المجلدات وملفات ZIP أيضًا بنتائج للملفات والمجلدات التي تفحصها ولمجلدات التحليل المفقودة؛ وتقرأ {files} ملف على الأكثر.",
       "pt-PT": "O limite aplica-se a cada lista que uma verificação guarda: análise da fonte nativa, elegibilidade STEMS e evidências da cache do fornecedor. Seja qual for o limite, as verificações de pastas e ZIP também guardam resultados para os ficheiros e pastas que inspecionam e para as pastas de análise em falta; leem no máximo {files} ficheiros.",
       "pt-BR": "O limite vale para cada lista que uma verificação mantém: análise da fonte nativa, elegibilidade STEMS e evidências do cache do fornecedor. Qualquer que seja o limite, as verificações de pastas e ZIP também mantêm resultados para os arquivos e pastas que inspecionam e para as pastas de análise ausentes; leem no máximo {files} arquivos."
-    },
-    "A new limit applies to reports saved after you change it. Saved reports keep their findings. While a report is being saved, it needs about as much disk space again, and other changes wait until the save ends. The limit does not change peak memory.": {
-      "de": "Ein neues Limit gilt für Berichte, die nach der Änderung gespeichert werden. Gespeicherte Berichte behalten ihre Befunde. Während ein Bericht gespeichert wird, braucht er noch einmal etwa so viel Speicherplatz, und andere Änderungen warten, bis das Speichern endet. Das Limit ändert den höchsten Arbeitsspeicherbedarf nicht.",
-      "fr": "Une nouvelle limite s’applique aux rapports enregistrés après la modification. Les rapports enregistrés gardent leurs résultats. Pendant l’enregistrement d’un rapport, il faut à peu près autant d’espace disque en plus, et les autres modifications attendent la fin de l’enregistrement. La limite ne change pas le pic d’utilisation de la mémoire.",
-      "it": "Un nuovo limite vale per i rapporti salvati dopo la modifica. I rapporti salvati mantengono i loro risultati. Mentre un rapporto viene salvato, serve all’incirca altrettanto spazio su disco in più e le altre modifiche attendono la fine del salvataggio. Il limite non cambia il picco di memoria.",
-      "es": "Un límite nuevo se aplica a los informes guardados después del cambio. Los informes guardados conservan sus hallazgos. Mientras se guarda un informe, necesita aproximadamente el mismo espacio en disco otra vez, y los demás cambios esperan a que termine. El límite no cambia el pico de memoria.",
-      "el": "Ένα νέο όριο ισχύει για αναφορές που αποθηκεύονται μετά την αλλαγή. Οι αποθηκευμένες αναφορές κρατούν τα ευρήματά τους. Όσο αποθηκεύεται μια αναφορά, χρειάζεται περίπου άλλο τόσο χώρο στον δίσκο, και οι άλλες αλλαγές περιμένουν να τελειώσει η αποθήκευση. Το όριο δεν αλλάζει τη μέγιστη χρήση μνήμης.",
-      "pl": "Nowy limit dotyczy raportów zapisanych po zmianie. Zapisane raporty zachowują swoje wyniki. Podczas zapisu raport potrzebuje mniej więcej drugie tyle miejsca na dysku, a inne zmiany czekają na koniec zapisu. Limit nie zmienia szczytowego zużycia pamięci.",
-      "cs": "Nový limit platí pro zprávy uložené po změně. Uložené zprávy si ponechají své nálezy. Během ukládání potřebuje zpráva zhruba stejně místa na disku navíc a ostatní změny čekají, než ukládání skončí. Limit nemění nejvyšší využití paměti.",
-      "ru": "Новый предел действует для отчётов, сохранённых после изменения. Сохранённые отчёты сохраняют свои результаты. Пока отчёт сохраняется, ему нужно примерно столько же места на диске ещё раз, а другие изменения ждут окончания сохранения. Предел не меняет пиковый расход памяти.",
-      "ja": "新しい上限は、変更後に保存するレポートに適用されます。保存済みのレポートの検出結果は変わりません。レポートの保存中は、そのサイズとほぼ同じディスク容量がさらに必要になり、ほかの変更は保存が終わるまで待ちます。上限はメモリ使用量のピークを変えません。",
-      "ar": "ينطبق الحد الجديد على التقارير المحفوظة بعد تغييره. تحتفظ التقارير المحفوظة بنتائجها. أثناء حفظ التقرير يحتاج إلى مساحة إضافية على القرص تقارب حجمه، وتنتظر التغييرات الأخرى حتى ينتهي الحفظ. لا يغيّر الحد ذروة استخدام الذاكرة.",
-      "pt-PT": "Um novo limite aplica-se aos relatórios guardados depois da alteração. Os relatórios guardados mantêm os seus resultados. Enquanto um relatório é guardado, precisa de cerca do mesmo espaço em disco outra vez, e as outras alterações esperam que termine. O limite não altera o pico de uso de memória.",
-      "pt-BR": "Um novo limite vale para relatórios salvos depois da alteração. Os relatórios salvos mantêm seus resultados. Enquanto um relatório é salvo, ele precisa de cerca do mesmo espaço em disco outra vez, e as outras alterações esperam até o fim do salvamento. O limite não altera o pico de uso de memória."
     },
     "New reports keep up to {count} findings in each list.": {
       "de": "Neue Berichte behalten bis zu {count} Befunde pro Liste.",
@@ -37179,6 +37151,34 @@
       "ar": "النتائج المحفوظة في كل قائمة: {count}",
       "pt-PT": "Resultados guardados por lista: {count}",
       "pt-BR": "Resultados mantidos por lista: {count}"
+    },
+    "Each list that reaches this limit takes {low} to {high} on disk, {memoryLow} to {memoryHigh} of memory while the check runs, and about {save} s to save. Sorting or searching that many findings takes about {view} s.": {
+      "de": "Jede Liste, die dieses Limit erreicht, belegt {low} bis {high} auf dem Datenträger und {memoryLow} bis {memoryHigh} Arbeitsspeicher, solange die Prüfung läuft, und das Speichern dauert etwa {save} s. Sortieren oder Suchen in so vielen Befunden dauert etwa {view} s.",
+      "fr": "Chaque liste qui atteint cette limite occupe de {low} à {high} sur le disque et de {memoryLow} à {memoryHigh} de mémoire pendant la vérification, et son enregistrement prend environ {save} s. Trier ou rechercher parmi autant de résultats prend environ {view} s.",
+      "it": "Ogni elenco che raggiunge questo limite occupa da {low} a {high} su disco e da {memoryLow} a {memoryHigh} di memoria durante il controllo, e il salvataggio richiede circa {save} s. Ordinare o cercare tra tanti risultati richiede circa {view} s.",
+      "es": "Cada lista que alcanza este límite ocupa de {low} a {high} en disco y de {memoryLow} a {memoryHigh} de memoria mientras se ejecuta la comprobación, y guardarla tarda unos {save} s. Ordenar o buscar entre tantos hallazgos tarda unos {view} s.",
+      "el": "Κάθε λίστα που φτάνει αυτό το όριο καταλαμβάνει από {low} έως {high} στον δίσκο και από {memoryLow} έως {memoryHigh} μνήμης όσο εκτελείται ο έλεγχος, και η αποθήκευσή της διαρκεί περίπου {save} s. Η ταξινόμηση ή η αναζήτηση σε τόσα ευρήματα διαρκεί περίπου {view} s.",
+      "pl": "Każda lista, która osiąga ten limit, zajmuje od {low} do {high} na dysku i od {memoryLow} do {memoryHigh} pamięci podczas sprawdzania, a jej zapis trwa około {save} s. Sortowanie lub wyszukiwanie w tylu wynikach trwa około {view} s.",
+      "cs": "Každý seznam, který dosáhne tohoto limitu, zabere na disku {low} až {high} a během kontroly {memoryLow} až {memoryHigh} paměti a jeho uložení trvá asi {save} s. Řazení nebo hledání v tolika nálezech trvá asi {view} s.",
+      "ru": "Каждый список, достигший этого предела, занимает на диске от {low} до {high} и от {memoryLow} до {memoryHigh} памяти во время проверки, а его сохранение — около {save} с. Сортировка или поиск среди такого числа результатов занимает около {view} с.",
+      "ja": "この上限に達したリストは 1 つにつきディスク上で {low}～{high}、チェック中はメモリを {memoryLow}～{memoryHigh} 使い、保存に約 {save} 秒かかります。この件数の検出結果の並べ替えや検索には約 {view} 秒かかります。",
+      "ar": "تشغل كل قائمة تبلغ هذا الحد من {low} إلى {high} على القرص ومن {memoryLow} إلى {memoryHigh} من الذاكرة أثناء الفحص، ويستغرق حفظها نحو {save} ث. ويستغرق فرز هذا العدد من النتائج أو البحث فيه نحو {view} ث.",
+      "pt-PT": "Cada lista que atinge este limite ocupa de {low} a {high} em disco e de {memoryLow} a {memoryHigh} de memória durante a verificação, e guardá-la demora cerca de {save} s. Ordenar ou pesquisar tantos resultados demora cerca de {view} s.",
+      "pt-BR": "Cada lista que atinge este limite ocupa de {low} a {high} em disco e de {memoryLow} a {memoryHigh} de memória durante a verificação, e salvá-la leva cerca de {save} s. Ordenar ou pesquisar tantos resultados leva cerca de {view} s."
+    },
+    "A new limit applies to reports saved after you change it. Saved reports keep their findings. While a report is being saved, it needs about as much disk space again, and other changes wait until the save ends.": {
+      "de": "Ein neues Limit gilt für Berichte, die nach der Änderung gespeichert werden. Gespeicherte Berichte behalten ihre Befunde. Während ein Bericht gespeichert wird, braucht er noch einmal etwa so viel Speicherplatz, und andere Änderungen warten, bis das Speichern endet.",
+      "fr": "Une nouvelle limite s’applique aux rapports enregistrés après la modification. Les rapports enregistrés gardent leurs résultats. Pendant l’enregistrement d’un rapport, il faut à peu près autant d’espace disque en plus, et les autres modifications attendent la fin de l’enregistrement.",
+      "it": "Un nuovo limite vale per i rapporti salvati dopo la modifica. I rapporti salvati mantengono i loro risultati. Mentre un rapporto viene salvato, serve all’incirca altrettanto spazio su disco in più e le altre modifiche attendono la fine del salvataggio.",
+      "es": "Un límite nuevo se aplica a los informes guardados después del cambio. Los informes guardados conservan sus hallazgos. Mientras se guarda un informe, necesita aproximadamente el mismo espacio en disco otra vez, y los demás cambios esperan a que termine.",
+      "el": "Ένα νέο όριο ισχύει για αναφορές που αποθηκεύονται μετά την αλλαγή. Οι αποθηκευμένες αναφορές κρατούν τα ευρήματά τους. Όσο αποθηκεύεται μια αναφορά, χρειάζεται περίπου άλλο τόσο χώρο στον δίσκο, και οι άλλες αλλαγές περιμένουν να τελειώσει η αποθήκευση.",
+      "pl": "Nowy limit dotyczy raportów zapisanych po zmianie. Zapisane raporty zachowują swoje wyniki. Podczas zapisu raport potrzebuje mniej więcej drugie tyle miejsca na dysku, a inne zmiany czekają na koniec zapisu.",
+      "cs": "Nový limit platí pro zprávy uložené po změně. Uložené zprávy si ponechají své nálezy. Během ukládání potřebuje zpráva zhruba stejně místa na disku navíc a ostatní změny čekají, než ukládání skončí.",
+      "ru": "Новый предел действует для отчётов, сохранённых после изменения. Сохранённые отчёты сохраняют свои результаты. Пока отчёт сохраняется, ему нужно примерно столько же места на диске ещё раз, а другие изменения ждут окончания сохранения.",
+      "ja": "新しい上限は、変更後に保存するレポートに適用されます。保存済みのレポートの検出結果は変わりません。レポートの保存中は、そのサイズとほぼ同じディスク容量がさらに必要になり、ほかの変更は保存が終わるまで待ちます。",
+      "ar": "ينطبق الحد الجديد على التقارير المحفوظة بعد تغييره. تحتفظ التقارير المحفوظة بنتائجها. أثناء حفظ التقرير يحتاج إلى مساحة إضافية على القرص تقارب حجمه، وتنتظر التغييرات الأخرى حتى ينتهي الحفظ.",
+      "pt-PT": "Um novo limite aplica-se aos relatórios guardados depois da alteração. Os relatórios guardados mantêm os seus resultados. Enquanto um relatório é guardado, precisa de cerca do mesmo espaço em disco outra vez, e as outras alterações esperam que termine.",
+      "pt-BR": "Um novo limite vale para relatórios salvos depois da alteração. Os relatórios salvos mantêm seus resultados. Enquanto um relatório é salvo, ele precisa de cerca do mesmo espaço em disco outra vez, e as outras alterações esperam até o fim do salvamento."
     }
   }
 }

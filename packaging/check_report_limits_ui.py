@@ -159,7 +159,11 @@ def check_report_limits_ui(browser, base, store, output):
             assert text.startswith(count + ' findings'), texts
             assert 'Each list that reaches this limit takes ' in text and 'Sorting or searching that many findings' in text, text
         assert 'Default' in texts[0] and all('Default' not in text for text in texts[1:]), texts
-        assert ' to 1 GiB on disk and about 13 s to save' in texts[3], texts[3]
+        # Memory is part of the cost: a check holds the findings it keeps until the report is saved.
+        assert ' to 103.8 MiB on disk, 23.4 MiB to 106.3 MiB of memory while the check runs, and about 1.5 s to save' \
+            in texts[0], texts[0]
+        assert ' to 1 GiB on disk, 233.7 MiB to 1 GiB of memory while the check runs, and about 13 s to save' in texts[3], texts[3]
+        assert 'peak memory' not in page.locator('#lab-report-limit fieldset').inner_text()
         scope = page.locator('#lab-report-limit-scope').inner_text()
         assert scope.startswith('The limit applies to each list a check keeps:') and 'at most 300,000 files' in scope, scope
         # The keyboard moves the choice; the new limit is saved, announced and keeps focus.
