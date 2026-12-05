@@ -37151,6 +37151,34 @@
       "ar": "تستخدمه هذه اللقطات المنقّحة: {names}",
       "pt-PT": "Usado por estas capturas limpas: {names}",
       "pt-BR": "Usado por estes instantâneos limpos: {names}"
+    },
+    "This report kept {kept} findings. Some lists stopped at their limit:": {
+      "de": "Dieser Bericht hat {kept} Befunde behalten. Einige Listen haben an ihrem Limit aufgehört:",
+      "fr": "Ce rapport a conservé {kept} résultats. Certaines listes se sont arrêtées à leur limite :",
+      "it": "Questo rapporto ha conservato {kept} risultati. Alcuni elenchi si sono fermati al loro limite:",
+      "es": "Este informe conservó {kept} hallazgos. Algunas listas se detuvieron en su límite:",
+      "el": "Αυτή η αναφορά κράτησε {kept} ευρήματα. Ορισμένες λίστες σταμάτησαν στο όριό τους:",
+      "pl": "Ten raport zachował {kept} wyników. Niektóre listy zatrzymały się na swoim limicie:",
+      "cs": "Tato zpráva uchovala {kept} nálezů. Některé seznamy se zastavily na svém limitu:",
+      "ru": "В этом отчёте сохранено {kept} результатов. Некоторые списки остановились на своём пределе:",
+      "ja": "このレポートは {kept} 件の検出結果を保持しました。一部のリストは上限で保持を止めました:",
+      "ar": "احتفظ هذا التقرير بـ {kept} نتيجة. توقفت بعض القوائم عند حدها:",
+      "pt-PT": "Este relatório guardou {kept} resultados. Algumas listas pararam no seu limite:",
+      "pt-BR": "Este relatório manteve {kept} resultados. Algumas listas pararam no limite:"
+    },
+    "{list}: {kept} kept, at least {count} not kept (limit {limit}).": {
+      "de": "{list}: {kept} behalten, mindestens {count} nicht behalten (Limit {limit}).",
+      "fr": "{list} : {kept} conservés, au moins {count} non conservés (limite {limit}).",
+      "it": "{list}: {kept} conservati, almeno {count} non conservati (limite {limit}).",
+      "es": "{list}: {kept} conservados, al menos {count} no conservados (límite {limit}).",
+      "el": "{list}: κρατήθηκαν {kept}, δεν κρατήθηκαν τουλάχιστον {count} (όριο {limit}).",
+      "pl": "{list}: zachowano {kept}, nie zachowano co najmniej {count} (limit {limit}).",
+      "cs": "{list}: uchováno {kept}, neuchováno nejméně {count} (limit {limit}).",
+      "ru": "{list}: сохранено {kept}, не сохранено не менее {count} (предел {limit}).",
+      "ja": "{list}: {kept} 件を保持、少なくとも {count} 件は保持せず (上限 {limit})。",
+      "ar": "{list}: احتُفظ بـ {kept}، ولم يُحتفظ بـ {count} على الأقل (الحد {limit}).",
+      "pt-PT": "{list}: {kept} guardados, pelo menos {count} não guardados (limite {limit}).",
+      "pt-BR": "{list}: {kept} mantidos, pelo menos {count} não mantidos (limite {limit})."
     }
   }
 }

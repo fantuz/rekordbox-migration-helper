@@ -31,9 +31,57 @@ def save_stems_reports(store):
     return current['id'], earlier['id']
 
 
+def save_earlier_provider_reports(store):
+    """Invented STEMS reports shaped as 1.3.18 saved them. Its provider list kept at most 10,000 findings and recorded
+    neither that limit nor how many findings there were: only the chunk sets it counted and whether the list was complete.
+    """
+    chunks_capped = store.save_report('stems', [], {
+        'format_inspection': {'provider_cache': {'chunk_sets_present': 12_000, 'chunk_sets_incomplete': 500,
+                                                 'findings_complete': False}},
+        'stems_eligibility': {'tracks': 30, 'retained_findings': 30, 'findings_complete': True, 'profile': {}},
+    }, stems_rows({'stems_cache_chunk': 10_000, 'stems_eligibility': 30, 'asset_missing': 2}))
+    manifests_capped = store.save_report('stems', [], {
+        'format_inspection': {'provider_cache': {'chunk_sets_present': 4_000, 'manifest_associations_consistent': 6_000,
+                                                 'findings_complete': False}},
+        'stems_eligibility': {'tracks': 25_000, 'retained_findings': 10_000, 'findings_complete': False, 'profile': {}},
+    }, stems_rows({'stems_cache_chunk': 4_000, 'stems_preparation': 6_000, 'stems_eligibility': 10_000}))
+    # Stopped by the time budget, not by the limit: no list stopped at its limit, so there is no notice.
+    deadline = store.save_report('stems', [], {
+        'format_inspection': {'provider_cache': {'chunk_sets_present': 300, 'findings_complete': False}},
+        'stems_eligibility': {'tracks': 12, 'retained_findings': 12, 'findings_complete': True, 'profile': {}},
+    }, stems_rows({'stems_cache_chunk': 300, 'stems_eligibility': 12}))
+    return chunks_capped['id'], manifests_capped['id'], deadline['id']
+
+
+def check_earlier_provider_notices(page, notice, reports):
+    """A provider list that 1.3.18 stopped at 10,000 findings is named, with the findings it is known not to have kept."""
+    chunks_capped, manifests_capped, deadline = reports
+    page.select_option('#lab-report-select', chunks_capped)
+    page.wait_for_function('()=>document.querySelector(".lab-limit-notice p")?.textContent.startsWith("This report kept 10,032 ")')
+    assert notice.locator('p').inner_text() == 'This report kept 10,032 findings. Some lists stopped at their limit:'
+    assert notice.locator('li').all_inner_texts() == ['Provider cache evidence: 10,000 kept, at least 2,500 not kept (limit 10,000).']
+    page.select_option('#lab-report-select', manifests_capped)
+    page.wait_for_function('()=>document.querySelector(".lab-limit-notice p")?.textContent.startsWith("This report kept 20,000 ")')
+    assert notice.locator('li').all_inner_texts() == ['Provider cache evidence: 10,000 kept, at least 1 not kept (limit 10,000).',
+                                                     'STEMS eligibility: 10,000 of 25,000 kept, 15,000 not kept (limit 10,000).']
+    page.select_option('#lab-report-select', deadline)
+    page.wait_for_function('()=>document.querySelector("#lab-report-count").textContent.startsWith("312 findings")')
+    assert notice.count() == 0
+    return {'earlier_provider_notice': True}
+
+
+def remove_reports(store, identities):
+    with sqlite3.connect(store.path) as db:
+        for identity in identities:
+            for table in ('report_rows', 'report_facets'):
+                db.execute('DELETE FROM ' + table + ' WHERE report_id=?', (identity,))
+            db.execute('DELETE FROM reports WHERE id=?', (identity,))
+
+
 def check_list_notices(page, base, store, output):
     """A report with several capped lists counts what it kept from its stored rows and names each list that stopped."""
     current, earlier = save_stems_reports(store)
+    earlier_provider = save_earlier_provider_reports(store)
     notice = page.locator('.lab-limit-notice')
     try:
         page.goto(base, wait_until='networkidle')
@@ -53,14 +101,12 @@ def check_list_notices(page, base, store, output):
         # 1.3.18 kept 10,000 STEMS eligibility rows at most and recorded no limit; a list that stopped kept exactly that.
         page.select_option('#lab-report-select', earlier)
         page.wait_for_function('()=>document.querySelector(".lab-limit-notice p")?.textContent.startsWith("This report kept 15 ")')
+        assert notice.locator('p').inner_text() == 'This report kept 15 findings. Some lists stopped at their limit and counted the rest:'
         assert notice.locator('li').all_inner_texts() == ['STEMS eligibility: 10 of 25 kept, 15 not kept (limit 10).']
+        earlier_provider_notice = check_earlier_provider_notices(page, notice, earlier_provider)
     finally:
-        with sqlite3.connect(store.path) as db:
-            for identity in (current, earlier):
-                for table in ('report_rows', 'report_facets'):
-                    db.execute('DELETE FROM ' + table + ' WHERE report_id=?', (identity,))
-                db.execute('DELETE FROM reports WHERE id=?', (identity,))
-    return {'list_notices': True, 'earlier_list_notice': True}
+        remove_reports(store, (current, earlier, *earlier_provider))
+    return {'list_notices': True, 'earlier_list_notice': True, **earlier_provider_notice}
 
 
 def no_overflow(page):

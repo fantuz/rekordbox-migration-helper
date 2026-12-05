@@ -195,9 +195,23 @@ function labLimitRender() {
 // (name ''); a STEMS or Formats report has two, beside rows that no limit caps. A summary saved before 1.3.19
 // gives no row_limit: a list that stopped then kept exactly its limit.
 const labLimitedLists={provider:()=>I18n.t('Provider cache evidence'),eligibility:()=>I18n.t('STEMS eligibility')};
-function labOmitted(summary) {
+// Before 1.3.19 the provider list kept at most 10,000 findings and recorded neither that limit nor how many findings
+// there were. Its chunk-set counters went on past the limit, so they give a lower bound of what it did not keep.
+const labEarlierProviderLimit=10000;
+function labEarlierProvider(part,sections) {
+  if(!part || typeof part.retained_findings==='number' || part.findings_complete!==false)return null;
+  const count=section=>sections.find(row=>row.section===section)?.count||0;
+  const chunks=count('stems_cache_chunk'),kept=chunks+count('stems_preparation');
+  const sets=['present','incomplete','unknown'].reduce((sum,state)=>sum+(Number(part['chunk_sets_'+state])||0),0);
+  // Fewer findings kept than the limit, with every chunk set kept: the time budget stopped the list, not the limit.
+  if(sets<=chunks && kept<labEarlierProviderLimit)return null;
+  return {name:'provider',kept,limit:labEarlierProviderLimit,omitted:Math.max(sets-chunks,1),lowerBound:true};
+}
+function labOmitted(summary,sections) {
   const lists=[];
   for(const [name,part] of [['',summary],['provider',summary?.format_inspection?.provider_cache],['eligibility',summary?.stems_eligibility]]){
+    const earlier=name==='provider'?labEarlierProvider(part,sections):null;
+    if(earlier){lists.push(earlier);continue;}
     if(!part || typeof part.retained_findings!=='number')continue;
     const total=typeof part.findings==='number'?part.findings:part.tracks;
     if(typeof total!=='number' || total<=part.retained_findings)continue;
@@ -210,9 +224,13 @@ function labOmitted(summary) {
 function labOmittedNotice(lists,sections) {
   const kept=num(sections.reduce((sum,row)=>sum+row.count,0));
   if(lists.length===1 && !lists[0].name)return '<p>'+esc(I18n.t('This report kept {kept} findings and did not keep {count} more.',{kept,count:num(lists[0].omitted)}))+'</p>';
-  return '<p>'+esc(I18n.t('This report kept {kept} findings. Some lists stopped at their limit and counted the rest:',{kept}))+'</p><ul>'+
-    lists.filter(list=>labLimitedLists[list.name]).map(list=>'<li>'+esc(I18n.t('{list}: {kept} of {total} kept, {count} not kept (limit {limit}).',
-      {list:labLimitedLists[list.name](),kept:num(list.kept),total:num(list.total),count:num(list.omitted),limit:num(list.limit)}))+'</li>').join('')+'</ul>';
+  const heading=lists.some(list=>list.lowerBound)?I18n.t('This report kept {kept} findings. Some lists stopped at their limit:',{kept}):
+    I18n.t('This report kept {kept} findings. Some lists stopped at their limit and counted the rest:',{kept});
+  return '<p>'+esc(heading)+'</p><ul>'+lists.filter(list=>labLimitedLists[list.name]).map(list=>{
+    const values={list:labLimitedLists[list.name](),kept:num(list.kept),total:num(list.total),count:num(list.omitted),limit:num(list.limit)};
+    return '<li>'+esc(list.lowerBound?I18n.t('{list}: {kept} kept, at least {count} not kept (limit {limit}).',values):
+      I18n.t('{list}: {kept} of {total} kept, {count} not kept (limit {limit}).',values))+'</li>';
+  }).join('')+'</ul>';
 }
 async function labLoadReport() {
   const id=$('#lab-report-select').value;if(!id){labClearReport();return;}
@@ -242,7 +260,7 @@ async function labLoadReport() {
   if(summary.format_inspection?.provider_cache)$('#lab-report-summary').insertAdjacentHTML('beforeend','<div class="stems-summary"><h3>'+esc(I18n.t('Provider cache evidence'))+'</h3>'+labSummary(summary.format_inspection.provider_cache)+'</div>');
   if(summary.stems_eligibility)$('#lab-report-summary').insertAdjacentHTML('beforeend','<div class="stems-summary"><h3>'+esc(I18n.t('STEMS session evidence'))+'</h3>'+labSummary(summary.stems_eligibility)+'<p>'+esc(I18n.t('Session settings are declared; cache consistency does not establish native preparation.'))+'</p><details><summary>'+esc(I18n.t('Show evidence'))+'</summary><pre>'+esc(JSON.stringify(summary.stems_eligibility.profile,null,2))+'</pre></details></div>');
   if(summary.scope_warnings?.length)$('#lab-report-summary').insertAdjacentHTML('beforeend',summary.scope_warnings.map(w=>'<p class="subtle">'+esc(labScopeWarning(w))+'</p>').join(''));
-  const omitted=labOmitted(summary);
+  const omitted=labOmitted(summary,labReport.sections);
   if(omitted.length)$('#lab-report-summary').insertAdjacentHTML('beforeend','<div class="callout lab-limit-notice"><div>'+labOmittedNotice(omitted,labReport.sections)+
     '</div><button class="button secondary" type="button" data-lab-limit-open>'+esc(I18n.t('Raise the limit for new reports'))+'</button></div>');
   $('#lab-report-section').innerHTML=("<option value=\"\">"+esc(I18n.t("All findings"))+"</option>")+labReport.sections.map(r=>'<option value="'+esc(r.section)+'">'+esc(labFindingName(r.section))+' · '+num(r.count)+'</option>').join('');$('#lab-report-section').value=section;
