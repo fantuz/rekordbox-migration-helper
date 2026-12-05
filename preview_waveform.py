@@ -82,9 +82,43 @@ def aiff_waveform(stream, size):
     return levels(read, layout.frames, layout.channels, layout.width, layout.floating)
 
 
-def register_waveform(app, open_file):
+def register_waveform(app, open_file, open_decoded=None):
     cache = OrderedDict()
     lock = Lock()
+
+    def cached(key):
+        with lock:
+            if key in cache:
+                cache.move_to_end(key)
+                return cache[key]
+        return []
+
+    def keep(key, peaks):
+        with lock:
+            cache[key] = peaks
+            cache.move_to_end(key)
+            if len(cache) > CACHE_LIMIT:
+                cache.popitem(last=False)
+
+    if open_decoded:
+        @app.get('/api/playback/preview/<identity>/decoded/waveform')
+        def decoded_preview_waveform(identity):
+            """Levels of FFmpeg's decoded audio, for a file the browser cannot decode."""
+            with open_decoded(identity) as (tools, layout, source, check, wanted, stream, stat, slot):
+                key = ('decoded', *file_fingerprint(stat))
+                peaks = cached(key)
+                if not peaks:
+                    from ffmpeg_decoder import waveform as decoded_waveform
+                    with slot():
+                        try:
+                            peaks = decoded_waveform(tools, layout, source, check=check, wanted=wanted)
+                            if file_fingerprint(fstat(stream.fileno())) != key[1:]:
+                                peaks = []
+                        except OSError:
+                            peaks = []
+                    if peaks and stat.st_ino:
+                        keep(key, peaks)
+            return jsonify(peaks=peaks)
 
     @app.get('/api/playback/preview/<identity>/waveform')
     def preview_waveform(identity):
