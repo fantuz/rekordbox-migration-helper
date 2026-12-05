@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.20 — 2026-12-05
+
 - **Refresh** under **Cloud library locations** is now a protected action. It used a plain page request that clears the remembered locations, which any website could have triggered in your browser. Every request that changes something now needs the token of the open Workbench page, as `SECURITY.md` states.
 
 ## 1.3.19 — 2026-12-05
