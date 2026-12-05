@@ -4,7 +4,7 @@ from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass, replace
 import hmac
 from pathlib import Path
-from threading import BoundedSemaphore, RLock
+from threading import BoundedSemaphore, Lock, RLock
 import os
 import re
 import secrets
@@ -85,6 +85,21 @@ def open_without_recalling(path):
     except OSError:
         close_handle(handle)
         raise
+
+
+class Slot:
+    """One taken slot of a semaphore, given back once."""
+
+    def __init__(self, semaphore):
+        self.semaphore = semaphore
+        self.lock = Lock()
+        self.held = True
+
+    def release(self):
+        with self.lock:
+            held, self.held = self.held, False
+        if held:
+            self.semaphore.release()
 
 
 class PlaybackPreviews:
@@ -197,16 +212,21 @@ class PlaybackPreviews:
         return grant
 
     @contextmanager
-    def open_grant(self, identity, grant):
-        with self.read_grant(grant) as opened:
+    def open_grant(self, identity, grant, slot=None):
+        with self.read_grant(grant, slot) as opened:
             if not self.current(identity, grant):
                 abort(404, 'This preview is unavailable')
             yield opened
 
-    @contextmanager
-    def read_grant(self, grant):
+    def read_slot(self):
         if not self.read_slots.acquire(blocking=False):
             abort(503, 'Too many active audio reads. Try again.')
+        return Slot(self.read_slots)
+
+    @contextmanager
+    def read_grant(self, grant, slot=None):
+        """The verified open file, holding a read slot until the block ends (``slot``: one already taken)."""
+        slot = slot or self.read_slot()
         try:
             try:
                 before = grant.path.lstat()
@@ -221,7 +241,7 @@ class PlaybackPreviews:
                     abort(404, 'The audio file changed. Start the preview again.')
                 yield stream, grant.path.name, info
         finally:
-            self.read_slots.release()
+            slot.release()
 
     @contextmanager
     def open_file(self, identity):
@@ -230,7 +250,7 @@ class PlaybackPreviews:
             yield opened
 
     def take_decode_slot(self, identity):
-        """A decode slot for a new stream of this grant, and the callable that gives it back once.
+        """An FFmpeg slot for a new stream of this grant.
 
         The browser plays one stream per grant. When no slot is free, the grant's older streams are stopped
         first: while seeking, a superseded request can keep its slot until the server notices the client left.
@@ -241,7 +261,7 @@ class PlaybackPreviews:
             self.stop_views([older])
             if not self.decode_slots.acquire(timeout=DECODE_WAIT):
                 abort(503, 'Too many audio decodes. Try again.')
-        return self.decode_slots.release
+        return Slot(self.decode_slots)
 
     @contextmanager
     def decode_slot(self):
@@ -317,7 +337,15 @@ class PlaybackPreviews:
         grant = self.authorize(identity)
         tools = self.decoder() if decoded else None
         lease = ExitStack()
-        stream, _, info = lease.enter_context(self.open_grant(identity, grant))
+        # A decoded stream gives its read slot back as soon as its view is closed, even while a browser keeps
+        # the superseded connection open without reading it.
+        slot = self.read_slot() if decoded and request.method != 'HEAD' else None
+        try:
+            stream, _, info = lease.enter_context(self.open_grant(identity, grant, slot))
+        except BaseException:
+            if slot:
+                slot.release()
+            raise
         size = info.st_size
         try:
             mimetype = MEDIA_TYPES[grant.path.suffix.lower()]
@@ -325,12 +353,18 @@ class PlaybackPreviews:
                 layout, source, check = self.decoded_source(identity, grant, tools, stream)
                 seeks = ffmpeg_decoder.exact_seek(grant.path.suffix)
                 view = ffmpeg_decoder.DecodedView(tools, layout, source, check=check, seeks=seeks)
-                if request.method != 'HEAD':
+                if slot:
                     # Closed before the file: FFmpeg ends first, then its descriptor. Closing the view, here or
-                    # when a newer stream of the grant takes over, gives its decode slot back.
+                    # when a newer stream of the grant takes over, gives its FFmpeg and read slots back.
                     lease.callback(view.close)
                     lease.callback(self.untrack, identity, view)
-                    view.release = self.take_decode_slot(identity)
+                    process = self.take_decode_slot(identity)
+
+                    def release():
+                        process.release()
+                        slot.release()
+
+                    view.release = release
                     self.track(identity, view)
                 stream, mimetype, size = view, 'audio/wav', view.size
             elif grant.layout:

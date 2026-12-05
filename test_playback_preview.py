@@ -369,6 +369,25 @@ class DecodedStreamTests(TestCase):
         held.close()
         self.assertEqual(self.client.get(other, headers={'Range': 'bytes=0-47'}).status_code, 206)
 
+    def test_superseded_streams_give_back_their_read_slots_and_send_nothing_more(self):
+        # A browser may keep a superseded connection open without reading it, so its server thread can stay
+        # blocked. Stopping its stream must free both its FFmpeg slot and its read slot, or a drag across the
+        # seek bar uses up the eight read slots and the next request gets 503.
+        url = self.grant() + '/decoded'
+        responses = []
+        for index in range(12):
+            response = self.client.get(url, headers={'Range': f'bytes={44 + index * 4000}-'}, buffered=False)
+            self.assertEqual(response.status_code, 206, index)
+            responses.append(response)
+        self.assertEqual(self.client.head(url).status_code, 200)
+        for index, response in enumerate(responses[:-1]):
+            # A stopped stream ends after the chunk the test client already took: no silence follows.
+            first = (index * 4000) // 4 * 4
+            self.assertEqual(b''.join(response.response), self.pcm[first : first + 64 * 1024])
+            response.close()
+        self.assertEqual(len(next(responses[-1].response)), 64 * 1024)
+        responses[-1].close()
+
     def test_the_windows_check_follows_the_verified_file(self):
         preview = PlaybackPreviews(lambda: None, lambda workspace: True)
         path = self.use('Track.wma', b'w' * 4096)

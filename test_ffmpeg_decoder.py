@@ -591,7 +591,8 @@ class DecodedViewTests(unittest.TestCase):
         timer.start()
         started = time.monotonic()
         view.seek(len(self.header))
-        view.read(100)
+        # A stopped view sends nothing more, not even the silence that pads output that ended early.
+        self.assertEqual(view.read(100), b'')
         self.assertLess(time.monotonic() - started, 5)
         timer.join()
         self.assertIsNotNone(FakeProcess.instances[-1].poll())

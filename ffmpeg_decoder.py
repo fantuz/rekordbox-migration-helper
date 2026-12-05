@@ -584,6 +584,9 @@ class DecodedView:
             if self.pipe is None or self.pipe_position != offset:
                 self.restart(offset)
             data = self.pipe.read(length)
+            if self.closed:
+                # Stopped while reading, by the player or a newer stream: send nothing more, not even silence.
+                return b''
             if self.unchecked:
                 self.unchecked = False
                 try:
