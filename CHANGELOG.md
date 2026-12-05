@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- The player bar shows a waveform for MP3 tracks of any size or length. Until now, an MP3 larger than 12 MB or longer than 10 minutes, such as a 320 kbps track of more than about 5 minutes or a long mix, showed no waveform. Workbench now reads 120 short pieces spread over the file, at most 2.8 MiB in all whatever the file size, and measures the level of each. On a test machine, the waveform of a 12.6 MB 320 kbps MP3 and of an 11-minute MP3 appeared within a second of pressing Play. FLAC, M4A and other files larger than 12 MB or longer than 10 minutes still show no waveform (see `docs/TRACK-PLAYBACK.md`).
-- A track with cues but no waveform now shows its cues on a dashed line. Since 1.3.20 they sat on a solid line that looked like the waveform of a silent track.
+- The player bar shows a waveform for MP3 tracks of any size or length. Until now, an MP3 larger than 12 MiB or longer than 10 minutes, such as a 320 kbps track of more than about 5 minutes or a long mix, showed no waveform. Workbench now reads 120 short pieces spread over the time of the track, at most 2.8 MiB in all whatever the file size, and measures the level of each. For a variable-bitrate MP3 it uses the table the encoder writes at the start of the file, so a quiet intro or breakdown appears at its time and the waveform lines up with the cues. On a test machine, the waveform of a 12.6 MB 320 kbps MP3 and of an 11-minute MP3 appeared about a second after pressing Play. FLAC, M4A and other files larger than 12 MiB or longer than 10 minutes still show no waveform (see `docs/TRACK-PLAYBACK.md`).
+- When a track has no waveform, the player bar now says **No waveform for this file**, and its cues sit on a dashed line. Since 1.3.20 a track with cues but no waveform showed only a solid line, which looked like the waveform of a silent track.
 
 ## 1.3.20 — 2026-12-05
 

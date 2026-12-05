@@ -12,18 +12,20 @@ opened in the default media player. The seek control is available when a wavefor
 
 | File | Waveform |
 | --- | --- |
-| PCM WAV, uncompressed AIFF and AIFF-C | measured by Workbench, at any size |
-| MP3 | at any size and length: decoded whole up to 12 MB and 10 minutes, sampled above that |
-| FLAC, AAC (.m4a), Ogg, Opus and other formats the browser plays | up to 12 MB and 10 minutes, decoded whole in the browser |
+| Integer PCM WAV, uncompressed AIFF and AIFF-C | measured by Workbench, at any size |
+| MP3 | at any size and length: decoded whole up to 12 MiB (12,582,912 bytes) and 10 minutes, sampled above that |
+| FLAC, AAC (.m4a), Ogg, Opus, 32-bit float WAV and other formats the browser plays | up to 12 MiB and 10 minutes, decoded whole in the browser |
 | Larger or longer files in those formats | none in this version |
 
-Most FLAC files are larger than 12 MB, so most FLAC tracks show no waveform.
+Most FLAC files are larger than 12 MiB, so most FLAC tracks show no waveform.
 
-A large or long MP3 is sampled. Workbench reads 120 short pieces of the file, 24 KiB each, spread evenly from the first audio frame to the end of the file. It skips an ID3v2 tag at the start, which can hold megabytes of artwork, using the size written in the tag's first 10 bytes. Each piece is decoded on its own and gives the level at its point in the track; the bars between two pieces take the levels between them. The waveform therefore reads at most 2,949,120 bytes (2.8 MiB) plus the 10-byte tag header, whatever the size of the file, in 121 requests with at most three at a time. This comes on top of the audio the player streams. A piece holds about 0.6 seconds of a 320 kbps track and 3 seconds of a 64 kbps one, so the waveform shows the shape of the track, not every short break. A piece that cannot be decoded is left out and its neighbours fill the gap. Starting another track stops the reads at once.
+A large or long MP3 is sampled. Workbench reads 120 short pieces of the file, 24 KiB each, spread evenly over the time of the track. It first reads 4 KiB at the start of the file. If the file starts with an ID3v2 tag, which can hold megabytes of artwork, Workbench skips it using the size written in the tag's first 10 bytes and reads 4 KiB at the first audio frame. Encoders write a table in that frame, the Xing, Info or VBRI header, that says where each part of the track lies in the file. A variable-bitrate MP3 spends few bytes on quiet passages, such as an intro or a breakdown, so Workbench uses the table to read each piece at its time and to place its level at that time; the waveform then lines up with the cues and the playhead. The table also gives the end of the audio, so tags after it are not read as audio. When the first frame has no table, Workbench takes the bytes to be spread evenly over the time, as in a constant-bitrate file, and reads the last 160 bytes of the file to leave out an APEv2 or ID3v1 tag at the end.
 
-On a 4-core test machine in Chromium, a synthetic 5.5-minute 320 kbps MP3 of 12.6 MB and an 11-minute 64 kbps MP3 of 5.3 MB each read 2,949,130 bytes for the waveform, and the waveform appeared 0.4 to 0.8 seconds after Play was pressed over three runs. The automated browser checks play the same files in Firefox and WebKit as well, and require a rising waveform and the same byte limit there.
+Each piece is decoded on its own and gives the level at its time; the bars between two pieces take the levels between them. The waveform therefore reads at most 2,957,472 bytes (2.8 MiB), whatever the size of the file: the 120 pieces, two reads of 4 KiB at the start and 160 bytes at the end, in at most 123 requests with at most three at a time. This comes on top of the audio the player streams. A piece holds about 0.6 seconds of a 320 kbps track and 3 seconds of a 64 kbps one, so the waveform shows the shape of the track, not every short break. A piece that cannot be decoded is left out and its neighbours fill the gap. Starting another track stops the reads at once.
 
-When a track has no waveform, its cues sit on a dashed line across the middle of the waveform row. The dashed line is a time scale, not a silent waveform. It is also shown while the waveform is still being measured. A track without cues and without a waveform shows only the seek bar.
+On a 4-core test machine in Chromium, the waveform appeared 0.6 to 0.8 seconds after Play was pressed for a synthetic 5.5-minute 320 kbps MP3 of 12.6 MB, and 0.9 to 1.3 seconds for an 11-minute 64 kbps MP3 of 5.3 MB and for an 11-minute variable-bitrate MP3, over three runs, one of them while other tests used the processors. Each of these files has an ID3v2 tag and read 2,957,312 bytes for the waveform. The automated browser checks play the same files in Firefox and WebKit as well. They require a rising waveform, the same byte limit, and for the variable-bitrate file and a constant-bitrate file with 2 MiB of tags at its end, a waveform whose level steps up at half the width, where the level of the audio steps up. A FLAC file larger than 12 MiB must make no reads for the waveform and show the note below; a browser that cannot play FLAC skips that part.
+
+When Workbench knows that a track has no waveform, the waveform row says **No waveform for this file**. If the track has cues, they sit on a dashed line across the middle of the row: a time scale, not a silent waveform. While the waveform is still being measured, the dashed line shows without the note.
 
 ### Formats in the player
 
