@@ -245,11 +245,75 @@
   outline:2px solid var(--accent);
   outline-offset:2px;
 }
+/* The seek handle is drawn here, round and the same size in every browser, so the waveform and cues
+   inset by half of it line up with it. Native handles differ: 16 pixels in Chromium, 20 in Firefox and
+   WebKit on Linux. The filled part of the track ends under the handle. */
 #audition-seek {
+  --audition-seek-fill:calc(var(--audition-thumb-half) + (100% - 2 * var(--audition-thumb-half)) * var(--audition-seek-progress,0));
   display:block;
   grid-row:2;
   width:100%;
   min-height:20px;
+  padding:0;
+  border:0;
+  -webkit-appearance:none;
+  appearance:none;
+  background:transparent;
+  cursor:pointer;
+}
+#audition-seek:disabled {
+  cursor:default;
+  opacity:.5;
+}
+#audition-seek::-webkit-slider-runnable-track {
+  height:8px;
+  border-radius:4px;
+  background:linear-gradient(var(--accent),var(--accent)) 0 0/var(--audition-seek-fill) 100% no-repeat var(--panel2);
+  box-shadow:inset 0 0 0 1px var(--muted);
+}
+#audition-seek::-moz-range-track {
+  height:8px;
+  border:0;
+  border-radius:4px;
+  background:var(--panel2);
+  box-shadow:inset 0 0 0 1px var(--muted);
+}
+#audition-seek::-moz-range-progress {
+  height:8px;
+  border:0;
+  border-radius:4px;
+  background:var(--accent);
+}
+#audition-seek::-webkit-slider-thumb {
+  -webkit-appearance:none;
+  appearance:none;
+  box-sizing:border-box;
+  width:calc(2 * var(--audition-thumb-half));
+  height:calc(2 * var(--audition-thumb-half));
+  margin-top:calc(4px - var(--audition-thumb-half));
+  border:0;
+  border-radius:50%;
+  background:var(--accent);
+}
+#audition-seek::-moz-range-thumb {
+  box-sizing:border-box;
+  width:calc(2 * var(--audition-thumb-half));
+  height:calc(2 * var(--audition-thumb-half));
+  border:0;
+  border-radius:50%;
+  background:var(--accent);
+}
+@media (forced-colors:active) {
+  #audition-seek {forced-color-adjust:none;}
+  #audition-seek::-webkit-slider-runnable-track {
+    background:linear-gradient(Highlight,Highlight) 0 0/var(--audition-seek-fill) 100% no-repeat Canvas;
+    box-shadow:inset 0 0 0 1px CanvasText;
+  }
+  #audition-seek::-moz-range-track {background:Canvas;box-shadow:inset 0 0 0 1px CanvasText;}
+  #audition-seek::-moz-range-progress {background:Highlight;}
+  #audition-seek::-webkit-slider-thumb {background:CanvasText;}
+  #audition-seek::-moz-range-thumb {background:CanvasText;}
+  #audition-seek:focus-visible {outline-color:Highlight;}
 }
 #audition-volume {
   width:clamp(2.5rem,6vw,4.5rem);

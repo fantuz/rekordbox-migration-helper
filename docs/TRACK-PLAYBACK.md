@@ -28,7 +28,7 @@ When you play an `.m4a`, `.wma` or AIFF file, Workbench reads its container head
 
 ## Cue points on the waveform
 
-The waveform above the seek bar shows the track's saved cues at their positions. For a track with cues, the waveform is 40 pixels tall; a track without cues keeps the smaller waveform of earlier versions. The waveform and the cues line up with the handle of the seek bar.
+The waveform above the seek bar shows the track's saved cues at their positions. For a track with cues, the waveform is 40 pixels tall; a track without cues keeps the smaller waveform of earlier versions. The waveform and the cues line up with the handle of the seek bar. Browsers draw their own seek handles in different sizes (16 pixels wide in Chromium, 20 in Firefox and in WebKit on Linux), so Workbench draws the handle itself, 16 pixels wide in every browser. The browser checks measure the handle on screen in Chromium, Firefox and WebKit: at each cue's time, the cue is within 1.5 pixels of the handle's centre, in the light and dark themes, right to left and in the narrow layout.
 
 - A **hot cue** is a line across the waveform with its letter, A to H (or up to P for a library with 16 hot cues), on a flag at the top.
 - A **memory cue** is a filled triangle on the bottom edge. A cue of a kind Workbench does not recognize is an outlined triangle.

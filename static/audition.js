@@ -67,12 +67,18 @@ window.TrackAudition=(()=>{
     }
   }
 
+  // The filled part of the seek track, for browsers without a pseudo-element for it.
+  function fillSeek(){
+    seek.style.setProperty('--audition-seek-progress',String(Number(seek.value)/Number(seek.max)||0));
+  }
+
   function updateTime(){
     const audio=active?.audio;
     const dur=Number.isFinite(audio?.duration)?audio.duration:0;
     const now=audio?.currentTime || 0;
     seek.max=String(dur||1);
     seek.value=String(now);
+    fillSeek();
     time.textContent=clock(now)+' / '+clock(dur);
     seek.setAttribute('aria-valuetext',t('{elapsed} of {duration}',{elapsed:clock(now),duration:clock(dur)}));
     drawWaveform();
@@ -408,6 +414,7 @@ window.TrackAudition=(()=>{
     }
   });
   seek.addEventListener('input',()=>{
+    fillSeek();
     if(active&&!seek.disabled)active.audio.currentTime=Number(seek.value);
   });
   cues.addEventListener('click',event=>{
