@@ -589,6 +589,41 @@ class FFmpegPreviewTests(TestCase):
                 peaks = self.client.get(url + '/waveform').json['peaks']
                 self.assertGreater(min(peaks[115:175]), 4 * max(peaks[:100]))
 
+    def test_a_long_mix_gets_a_sampled_waveform_within_seconds(self):
+        # One hour of 8 kHz mono MP3 (about 5 seconds to encode): quiet for the first half hour, then loud.
+        path = self.root / 'Mix.mp3'
+        tone = 'aevalsrc=(0.05+0.55*gte(t\\,1800))*sin(2*PI*220*t):s=8000:d=3600'
+        encoded = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f',
+                                  'lavfi', '-i', tone, '-c:a', 'libmp3lame', '-b:a', '32k', str(path)], timeout=120)
+        if encoded.returncode:
+            self.skipTest('This FFmpeg has no MP3 encoder')
+        self.use(path.name, path.read_bytes())
+        processes, overlapping = [], []
+        real = ffmpeg_decoder.spawn
+
+        def spawn(command, keep):
+            overlapping.extend(process for process in processes if process.poll() is None)
+            process = real(command, keep)
+            processes.append(process)
+            return process
+
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        url = f'{ROUTE}/{grant["id"]}/decoded/waveform'
+        with patch('ffmpeg_decoder.spawn', side_effect=spawn):
+            started = time.monotonic()
+            peaks = self.client.get(url).json['peaks']
+            elapsed = time.monotonic() - started
+            half = ffmpeg_decoder.SAMPLES // 2
+            self.assertEqual(len(peaks), ffmpeg_decoder.SAMPLES)
+            self.assertGreater(min(peaks[half:]), 4 * max(peaks[:half]))
+            self.assertLess(elapsed, ffmpeg_decoder.WAVEFORM_TIMEOUT)
+            # One FFmpeg at a time, each stopped before the next starts.
+            self.assertEqual((len(processes), overlapping), (ffmpeg_decoder.SAMPLES, []))
+            self.assertTrue(self.ended(processes))
+            # The levels are kept for the file.
+            self.assertEqual(self.client.get(url).json['peaks'], peaks)
+            self.assertEqual(len(processes), ffmpeg_decoder.SAMPLES)
+
     def test_every_supported_format_is_probed_to_the_length_ffmpeg_decodes(self):
         # (file, encoder options, largest difference in seconds). Opus, WMA and AAC in MP4 report lengths up to
         # a few hundredths of a second from what FFmpeg decodes; the stream pads or cuts the difference.

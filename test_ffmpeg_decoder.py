@@ -815,6 +815,72 @@ class WaveformTests(unittest.TestCase):
             self.assertEqual(ffmpeg_decoder.waveform(tools(), layout, lambda: ([], ())), [])
         self.assertLess(time.monotonic() - started, 5)
 
+    def test_a_long_file_is_sampled_at_evenly_spaced_times_one_process_after_another(self):
+        # Decoding a whole long mix in order takes too long: FFmpeg decodes a short window at each of a bounded
+        # number of times instead, and each window gives one bar.
+        seconds = 3600
+        layout = PcmLayout(2, 44100, 2, 44100 * seconds, 0, False, False)
+        rate, size = ffmpeg_decoder.WAVEFORM_RATE, ffmpeg_decoder.SAMPLE_SECONDS * ffmpeg_decoder.WAVEFORM_RATE
+        commands, overlapping, checks = [], [], []
+
+        def spawn(command, keep):
+            overlapping.append([process for process in FakeProcess.instances if process.poll() is None])
+            commands.append(command)
+            if '-ss' not in command:
+                return FakeProcess(b'\1\0' * ffmpeg_decoder.ORDERED_SECONDS * rate)
+            level = 1000 if float(command[command.index('-ss') + 1]) < seconds / 2 else 4000
+            # More output than the window asks for is never read.
+            return FakeProcess(struct.pack('<h', level) * size * 2, stall=True)
+
+        source = ['-protocol_whitelist', 'fd', '-fd', '3', '-f', 'mp3', '-i', 'fd:']
+        with patch('ffmpeg_decoder.spawn', side_effect=spawn):
+            peaks = ffmpeg_decoder.waveform(tools(), layout, lambda: (source, ()), check=lambda: checks.append(1))
+        samples = ffmpeg_decoder.SAMPLES
+        self.assertEqual(len(commands), samples)
+        self.assertEqual(peaks, [0.25] * (samples // 2) + [1.0] * (samples // 2))
+        self.assertEqual(overlapping, [[]] * samples)
+        self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+        self.assertEqual(checks, [1])
+        starts = [float(command[command.index('-ss') + 1]) for command in commands]
+        span = seconds / samples
+        for index, start in enumerate(starts):
+            self.assertAlmostEqual(start, span * (index + 0.5) - ffmpeg_decoder.SAMPLE_SECONDS / 2, delta=0.001)
+        for command in commands:
+            self.assertLess(command.index('-ss'), command.index('-i'))
+            self.assertEqual(command[command.index('-t') + 1], f'{ffmpeg_decoder.SAMPLE_SECONDS:.6f}')
+            self.assertEqual((command[command.index('-ac') + 1], command[command.index('-ar') + 1]), ('1', str(rate)))
+            self.assertLess(command.index('-fflags'), command.index('-i'))
+        # Up to the limit, the file is decoded in order by one process.
+        commands.clear()
+        short = PcmLayout(2, 44100, 2, 44100 * ffmpeg_decoder.ORDERED_SECONDS, 0, False, False)
+        with patch('ffmpeg_decoder.spawn', side_effect=spawn):
+            self.assertEqual(len(ffmpeg_decoder.waveform(tools(), short, lambda: (source, ()))), 180)
+        self.assertEqual(len(commands), 1)
+        self.assertNotIn('-ss', commands[0])
+
+    def test_sampling_gives_up_at_its_deadline_or_on_a_window_without_audio(self):
+        layout = PcmLayout(1, 8000, 2, 8000 * 7200, 0, False, False)
+        size = ffmpeg_decoder.SAMPLE_SECONDS * ffmpeg_decoder.WAVEFORM_RATE
+        spawned = []
+
+        def slow(command, keep):
+            spawned.append(command)
+            return FakeProcess(b'\1\0' * size, delay=0.1)
+
+        with patch('ffmpeg_decoder.spawn', side_effect=slow), patch('ffmpeg_decoder.WAVEFORM_TIMEOUT', 0.5):
+            started = time.monotonic()
+            self.assertEqual(ffmpeg_decoder.waveform(tools(), layout, lambda: ([], ())), [])
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertLess(len(spawned), ffmpeg_decoder.SAMPLES)
+        self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
+
+        def empty_at_the_end(command, keep):
+            last = float(command[command.index('-ss') + 1]) > 7000
+            return FakeProcess(b'' if last else b'\1\0' * size)
+
+        with patch('ffmpeg_decoder.spawn', side_effect=empty_at_the_end):
+            self.assertEqual(ffmpeg_decoder.waveform(tools(), layout, lambda: ([], ())), [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -31,7 +31,14 @@ from preview_formats import PcmLayout, wav_header
 ENVIRONMENT = 'WORKBENCH_FFMPEG'
 VERSION_TIMEOUT = 5
 PROBE_TIMEOUT = 10
-WAVEFORM_TIMEOUT = 30
+# The waveform of a file is given up, and the page falls back, when FFmpeg takes longer than this.
+WAVEFORM_TIMEOUT = 15
+# Files up to this long are decoded in order for the waveform (about 3 seconds for a 320 kbps MP3 on a laptop).
+ORDERED_SECONDS = 600
+# Longer files are sampled: one process after another decodes a short window at each of SAMPLES evenly spaced
+# times, so the time taken does not depend on the length (about 4 seconds for a one-hour MP3).
+SAMPLES = 60
+SAMPLE_SECONDS = 1
 # A running decode that writes nothing for this long is stopped; the rest of the stream is silence.
 STALL_TIMEOUT = 20
 # Recheck a missing FFmpeg after this long, so one installed while Workbench runs is found.
@@ -432,8 +439,12 @@ def described_layout(report):
     return output_layout(round(rate), int(channels), duration)
 
 
-def decode_command(tools, source, layout, frame, *, channels=None, rate=None):
-    """FFmpeg arguments writing raw PCM from ``frame`` (input seeking, so it starts at once) to standard output."""
+def decode_command(tools, source, layout, frame, *, channels=None, rate=None, seconds=None, fast=False):
+    """FFmpeg arguments writing raw PCM from ``frame`` (input seeking, so it starts at once) to standard output.
+
+    ``seconds`` limits the output; ``fast`` lets the demuxer seek by estimate (an MP3 is not scanned up to the
+    time), which is close enough for a waveform.
+    """
     seek = ['-ss', f'{frame / layout.rate:.6f}'] if frame else []
     return [
         tools.ffmpeg,
@@ -442,8 +453,10 @@ def decode_command(tools, source, layout, frame, *, channels=None, rate=None):
         '-loglevel',
         'error',
         *source[:-2],
+        *(['-fflags', '+fastseek'] if fast else []),
         *seek,
         *source[-2:],
+        *(['-t', f'{seconds:.6f}'] if seconds else []),
         '-map',
         '0:a:0',
         '-vn',
@@ -655,9 +668,14 @@ class DecodedView:
 
 
 def waveform(tools, layout, source, *, check=None):
-    """Levels for the waveform from mono PCM at a low rate, read in order; [] when FFmpeg is too slow."""
+    """Levels for the waveform from mono PCM at a low rate; [] when FFmpeg is too slow or fails.
+
+    A file up to ``ORDERED_SECONDS`` long is decoded in order; a longer one is sampled.
+    """
     from preview_waveform import levels
 
+    if layout.frames / layout.rate > ORDERED_SECONDS:
+        return sampled_waveform(tools, layout, source, check=check)
     count = round(layout.frames / layout.rate * WAVEFORM_RATE)
     if count <= 0:
         return []
@@ -687,3 +705,43 @@ def waveform(tools, layout, source, *, check=None):
     finally:
         pipe.close()
     return [] if late else peaks
+
+
+def sampled_waveform(tools, layout, source, *, check=None):
+    """One level for each of ``SAMPLES`` short windows at evenly spaced times, decoded one after another.
+
+    [] when the windows take longer than ``WAVEFORM_TIMEOUT`` together, or one gives no audio.
+    """
+    from preview_waveform import squared_amplitudes
+
+    seconds = layout.frames / layout.rate
+    size = SAMPLE_SECONDS * WAVEFORM_RATE * 2
+    deadline = time.monotonic() + WAVEFORM_TIMEOUT
+    result = []
+    for index in range(SAMPLES):
+        start = seconds * (index + 0.5) / SAMPLES - SAMPLE_SECONDS / 2
+        arguments, keep = source()
+        command = decode_command(
+            tools,
+            arguments,
+            layout,
+            max(0, round(start * layout.rate)),
+            channels=1,
+            rate=WAVEFORM_RATE,
+            seconds=SAMPLE_SECONDS,
+            fast=True,
+        )
+        pipe = Pipe(command, keep)
+        try:
+            data = pipe.read(size, deadline)
+        finally:
+            pipe.close()
+        if check and index == 0:
+            # FFmpeg has opened its input once it writes: only now does a check of the file mean anything.
+            check()
+        if time.monotonic() >= deadline or len(data) < 2:
+            return []
+        power, count = squared_amplitudes(data, 2)
+        result.append((power / count) ** 0.5)
+    peak = max(result)
+    return [round(level / peak, 4) for level in result] if peak else result
