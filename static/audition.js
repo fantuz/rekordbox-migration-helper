@@ -132,7 +132,8 @@ window.TrackAudition=(()=>{
 
   // Cues closer together than a click target keep their own flag or triangle. The hot cue line stays at
   // the cue's time and the flag moves aside, joined to the line; a memory cue's triangle moves along the
-  // bottom edge, joined to a tick at its time. Each row keeps 24 px between targets where it has room.
+  // bottom edge, joined to a tick at its time. Each row keeps 24 px between targets where it has room; the
+  // rows are spread separately because hot cue targets fill the top 24 px of the layer and the others the bottom.
   function spreadCues(){
     const entry=active,width=cues.getBoundingClientRect().width,duration=entry?.cueDuration;
     if(!width||!duration||!entry.visibleCues)return;

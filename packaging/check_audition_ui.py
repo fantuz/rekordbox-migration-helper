@@ -103,7 +103,7 @@ def check_cue_markers(page, dock, output, expect):
     def aligned(label):
         geometry = page.evaluate(CUE_GEOMETRY)
         wave = geometry['wave']
-        assert wave['width'] > 100 and abs(wave['bottom'] - wave['top'] - 40) <= 1, (label, wave)
+        assert wave['width'] > 100 and abs(wave['bottom'] - wave['top'] - 48) <= 1, (label, wave)
         # Waveform and cues are inset by half a seek thumb, so a cue lines up with the thumb at its time.
         for box in (wave, geometry['layer']):
             assert abs(box['left'] - geometry['seek']['left'] - 8) <= 1, (label, box, geometry['seek'])
@@ -137,7 +137,7 @@ def check_cue_markers(page, dock, output, expect):
     assert hot_a['flag']['text'] == 'A' and hot_b['flag']['text'] == 'B'
     assert hot_a['flag']['colour'] == 'rgb(29, 78, 216)' and hot_b['flag']['colour'] == 'rgb(255, 230, 0)'
     assert hot_a['flag']['ink'] == 'rgb(255, 255, 255)' and hot_b['flag']['ink'] == 'rgb(0, 0, 0)'
-    assert hot_a['line']['colour'] == 'rgb(29, 78, 216)' and abs(hot_a['line']['height'] - 40) <= 1
+    assert hot_a['line']['colour'] == 'rgb(29, 78, 216)' and abs(hot_a['line']['height'] - 48) <= 1
     for cue in (hot_a, hot_b):
         assert cue['flag']['halo'] != 'none' and cue['line']['halo'] != 'none', cue
         assert abs(cue['top'] - geometry['wave']['top']) <= 1
@@ -248,10 +248,13 @@ def check_cue_markers(page, dock, output, expect):
     }
 
 
-# A 10-minute track with cues half a second apart: two hot cues, two memory cues, and two hot
-# cues at the end of the track, where the flags cannot move further to the right.
+# A 10-minute track with cues half a second apart: two hot cues with a memory cue between them,
+# two memory cues, and two hot cues at the end of the track, where the flags cannot move further to
+# the right. The memory cue at 120.25 seconds stays at its time while the hot cue flags above it
+# move to either side, so a moved flag's target must not reach into the memory cue's target.
 CLOSE_CUES = [
     {'seconds': 120, 'kind': 'hot', 'letter': 'A', 'color': '#e11d48', 'name': 'Invented build'},
+    {'seconds': 120.25, 'kind': 'memory', 'name': 'Invented riser'},
     {'seconds': 120.5, 'kind': 'hot', 'letter': 'B'},
     {'seconds': 420, 'kind': 'memory', 'name': 'Invented break'},
     {'seconds': 420.5, 'kind': 'memory'},
@@ -285,6 +288,7 @@ CUE_TARGETS = """() => {
     const lead=document.querySelector('#audition-cues .audition-cue-lead[data-index="'+node.dataset.index+'"]');
     const leadBox=lead?.getBoundingClientRect(),tick=lead&&getComputedStyle(lead,'::before');
     return {index:Number(node.dataset.index),kind:node.dataset.kind,text:node.textContent,
+      shift:parseFloat(node.style.getPropertyValue('--cue-shift'))||0,shifted:node.hasAttribute('data-shifted'),
       mark:{left:mark.left,right:mark.right,top:mark.top,bottom:mark.bottom,center:middle,level},
       full:corners.every(([x,y])=>owner(x,y)===node),strip,
       line:stroke&&{center:center(stroke.getBoundingClientRect()),colour:getComputedStyle(stroke).backgroundColor},
@@ -314,8 +318,12 @@ def check_close_cues(page, dock, output, expect):
             # The flag or triangle stays on the waveform and moves no further than it needs to.
             assert layer['left'] - 8 <= target['mark']['left'] and target['mark']['right'] <= layer['right'] + 8
             assert abs(target['mark']['center'] - expected) <= 24.5, (label, target, expected)
+            assert abs(target['mark']['center'] - expected - target['shift']) <= 1, (label, target, expected)
+            # The page counts a cue as moved from half a pixel, as audition.js does; a smaller shift
+            # is drawn without a joining bar.
+            moved = abs(target['shift']) >= 0.5
+            assert target['shifted'] == moved, (label, target)
             # The cue's time is still marked where it is: a hot cue line, or a tick under a moved triangle.
-            moved = abs(target['mark']['center'] - expected) > 1
             marked = target['line'] if cue['kind'] == 'hot' else target['tick'] if moved else target['mark']
             assert marked and abs(marked['center'] - expected) <= 1.5, (label, target, expected)
             # A short line joins a moved flag or triangle to that mark.
@@ -360,8 +368,9 @@ def check_close_cues(page, dock, output, expect):
                 screenshots.append(name)
     assert page.evaluate('document.documentElement.dir') == 'rtl'
     rtl = page.evaluate(CUE_TARGETS)
-    assert [target['text'] for target in rtl if target['kind'] == 'hot'] == ['A', 'B', 'C', 'D']
-    assert rtl[0]['mark']['center'] < rtl[1]['mark']['center'] < rtl[4]['mark']['center']
+    hot = [target for target in rtl if target['kind'] == 'hot']
+    assert [target['text'] for target in hot] == ['A', 'B', 'C', 'D']
+    assert hot[0]['mark']['center'] < hot[1]['mark']['center'] < hot[2]['mark']['center']
     language(page, 'en')
 
     # The keys still reach every cue in time order.
@@ -369,10 +378,10 @@ def check_close_cues(page, dock, output, expect):
     page.keyboard.press('Enter')
     wait_seconds(page, 120)
     page.keyboard.press(']')
-    wait_seconds(page, 120.5)
+    wait_seconds(page, 120.25)
     expect(markers.nth(1)).to_be_focused()
     page.keyboard.press('End')
-    expect(markers.nth(5)).to_be_focused()
+    expect(markers.nth(len(CLOSE_CUES) - 1)).to_be_focused()
     page.keyboard.press('Enter')
     wait_seconds(page, 599.5)
 
@@ -388,11 +397,15 @@ def check_close_cues(page, dock, output, expect):
           probe.remove();
           return colour;
         }""")
-        for target in page.evaluate(CUE_TARGETS):
-            colours = {(target['line'] or target['tick'])['colour']}
-            if target['lead']:
-                colours.add(target['lead']['colour'])
-            assert colours == {text}, (target, text)
+        targets = page.evaluate(CUE_TARGETS)
+        # Every hot cue line, and every moved triangle's tick and joining bar, is drawn.
+        assert all(target['line'] for target in targets if target['kind'] == 'hot'), targets
+        assert all(
+            target['lead'] and (target['kind'] == 'hot' or target['tick']) for target in targets if target['shifted']
+        ), targets
+        for target in targets:
+            colours = {target[part]['colour'] for part in ('line', 'tick', 'lead') if target[part]}
+            assert colours <= {text}, (target, text)
     page.emulate_media(forced_colors='none')
     page.set_viewport_size({'width': 1440, 'height': 1050})
     return {'close_cues': len(CLOSE_CUES), 'each_clickable': True, 'forced_colours': forced, 'screenshots': screenshots}
@@ -776,8 +789,6 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         close.click()
         expect(dock).to_be_hidden()
 
-        # A refused preview remains usable through the explicit external
-        # action, with no automatic operating-system launch.
         phase = 'spread cues half a second apart'
         start_audition('long')
         toggle.click()
@@ -802,6 +813,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         close.click()
         expect(dock).to_be_hidden()
 
+        # A refused preview remains usable through the explicit external
+        # action, with no automatic operating-system launch.
         phase = 'verify external fallback'
         held = []
         page.route('**/api/playback/preview', lambda route: held.append(route))

@@ -61,9 +61,11 @@
   grid-template-rows:23px 20px;
   min-inline-size:0;
 }
-/* A track with cues gets a taller waveform row from the start, so the dock does not grow later. */
+/* A track with cues gets a taller waveform row from the start, so the dock does not grow later. It holds
+   two 24px rows of cue targets, hot cue flags above memory cue triangles, so a flag moved aside never
+   reaches into a triangle's target. */
 .audition-scrubber[data-cues] {
-  grid-template-rows:40px 20px;
+  grid-template-rows:48px 20px;
 }
 /* Cues sit on the waveform, in the same left-to-right time scale in every language. The waveform
    and cues are inset by half the seek thumb, so a cue lines up with the thumb at its time. */
@@ -104,8 +106,9 @@
 .audition-cue:focus-visible {
   z-index:1;
 }
-/* A 24px target around the small flag or triangle, kept off the seek bar below. Cues closer than
-   24px are moved apart by --cue-shift, so their targets do not overlap where the waveform has room. */
+/* A 24px target around the small flag or triangle, kept off the seek bar below: hot cue targets fill the
+   top 24px of the cue layer and the other targets the bottom 24px. Cues closer than 24px in a row are
+   moved apart by --cue-shift, so their targets do not overlap where the waveform has room. */
 .audition-cue::after {
   content:"";
   position:absolute;
@@ -252,7 +255,7 @@
   cursor:pointer;
 }
 .audition-scrubber[data-cues] .audition-waveform {
-  height:40px;
+  height:48px;
 }
 .audition-time {
   font-size:11px;
