@@ -76,7 +76,13 @@ def language(page, value):
         select.dispatchEvent(new Event('change',{bubbles:true}));}""",
         value,
     )
-    page.wait_for_function('value => document.documentElement.lang===value', arg=value)
+    # The page then reloads its views and, when that is done, puts back the field values and focus it
+    # had when the language changed, including the seek bar's. Wait for that, so it does not undo a
+    # later step: in a slower browser it can finish after a cue key or click.
+    page.wait_for_function(
+        'value => document.documentElement.lang===value && document.documentElement.dataset.languageBusy!=="true"',
+        arg=value,
+    )
 
 
 def fit_dock(page, width):
@@ -276,6 +282,9 @@ DENSE_CUES = [
 CUE_TARGETS = """() => {
   const owner=(x,y)=>document.elementFromPoint(x,y)?.closest?.('.audition-cue');
   const center=box=>(box.left+box.right)/2;
+  // What a click reaches instead, so a failure names the element in the way.
+  const named=node=>node?node.localName+(node.id?'#'+node.id:'')+[...node.classList].map(name=>'.'+name).join('')
+    +(node.dataset?.index?'['+node.dataset.index+']':''):'nothing';
   return [...document.querySelectorAll('#audition-cues .audition-cue')].map(node=>{
     const box=node.getBoundingClientRect(),hot=node.dataset.kind==='hot';
     const mark=(node.querySelector('.audition-cue-flag')||node.querySelector('svg')).getBoundingClientRect();
@@ -283,14 +292,18 @@ CUE_TARGETS = """() => {
     const corners=[[middle,top+12],[middle-10.5,top+1.5],[middle+10.5,top+1.5],[middle-10.5,top+22.5],
       [middle+10.5,top+22.5]];
     let strip=0;
-    for(let x=middle-10.5;x<=middle+10.5;x++)if(owner(x,level)===node)strip++;
+    const misses=[];
+    for(const [x,y,inStrip] of [...corners,...Array.from({length:22},(_,step)=>[middle-10.5+step,level,true])]){
+      if(owner(x,y)===node)strip+=Boolean(inStrip);
+      else misses.push([+x.toFixed(2),+y.toFixed(2),named(document.elementFromPoint(x,y))]);
+    }
     const stroke=document.querySelector('#audition-cues .audition-cue-line[data-index="'+node.dataset.index+'"]');
     const lead=document.querySelector('#audition-cues .audition-cue-lead[data-index="'+node.dataset.index+'"]');
     const leadBox=lead?.getBoundingClientRect(),tick=lead&&getComputedStyle(lead,'::before');
     return {index:Number(node.dataset.index),kind:node.dataset.kind,text:node.textContent,
       shift:parseFloat(node.style.getPropertyValue('--cue-shift'))||0,shifted:node.hasAttribute('data-shifted'),
       mark:{left:mark.left,right:mark.right,top:mark.top,bottom:mark.bottom,center:middle,level},
-      full:corners.every(([x,y])=>owner(x,y)===node),strip,
+      full:corners.every(([x,y])=>owner(x,y)===node),strip,misses,
       line:stroke&&{center:center(stroke.getBoundingClientRect()),colour:getComputedStyle(stroke).backgroundColor},
       lead:leadBox?.width?{left:leadBox.left,right:leadBox.right,top:leadBox.top,bottom:leadBox.bottom,
         colour:getComputedStyle(lead).backgroundColor}:null,
@@ -514,6 +527,16 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
             time:player.currentTime, error:player.error ? [player.error.code,player.error.message] : null
           });
         },true);
+        // Where pointer events land, for a failure report.
+        window.auditionPointerEvents=[];
+        for(const type of ['pointerdown','mousedown','pointerup','mouseup','click']){
+          window.addEventListener(type, event=>{
+            const node=event.target;
+            window.auditionPointerEvents.push([type, node.id || node.getAttribute?.('class') || node.localName,
+              Math.round(event.clientX), Math.round(event.clientY)]);
+            window.auditionPointerEvents.splice(0, window.auditionPointerEvents.length-12);
+          },true);
+        }
     """)
     page = context.new_page()
     dock = page.locator('#audition-dock')
@@ -864,8 +887,16 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
             status: document.querySelector('#audition-status').textContent,
             observedMediaErrors: window.auditionMediaErrors
         })""")
+        layout = page.evaluate("""() => {
+          const close=document.querySelector('#audition-close').getBoundingClientRect();
+          const x=(close.left+close.right)/2,y=(close.top+close.bottom)/2,hit=document.elementFromPoint(x,y);
+          const named=node=>node&&(node.id||node.getAttribute('class')||node.localName);
+          return {viewport:[innerWidth,innerHeight],close:[x,y],atClose:named(hit),focused:named(document.activeElement),
+            seek:document.querySelector('#audition-seek').value,pointer:window.auditionPointerEvents};
+        }""")
         raise AssertionError(
-            f'Audition phase {phase}; media state {state}; responses {media_responses[-12:]}'
+            f'Audition phase {phase}; media state {state}; layout {layout}; page errors {errors}; '
+            f'responses {media_responses[-12:]}'
         ) from error
     finally:
         try:
