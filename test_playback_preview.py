@@ -704,7 +704,8 @@ class FFmpegPreviewTests(TestCase):
                 encoded = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
                                           '-f', 'lavfi', '-i', tone, '-ac', '2', *options, str(path)], timeout=60)
                 if encoded.returncode:
-                    continue
+                    # Shown as a skipped subtest, so a missing encoder is not mistaken for a pass.
+                    self.skipTest(f'This FFmpeg cannot encode {name}')
                 self.use(name, path.read_bytes())
                 grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
                 self.assertEqual(grant['decoder'], 'ffmpeg')
