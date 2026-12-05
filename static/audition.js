@@ -295,8 +295,9 @@ window.TrackAudition=(()=>{
     if(!response||active!==entry)return;
     if([403,404,410].includes(response.status)){
       showStatus('This preview expired or the audio file changed. Retry the preview.');
-    }else if((response.ok||response.status===415)&&(decodeFailed||entry.decoded)){
-      // 415: FFmpeg cannot read the file either.
+    }else if(entry.decoded?response.status===415:response.ok&&decodeFailed){
+      // Every browser decodes FFmpeg's WAV: only a 415 says that FFmpeg cannot read the file either. Any other
+      // failure of the decoded stream, such as a 503 while all FFmpeg processes are busy, stays retryable.
       entry.retryable=false;
       showStatus('This browser could not decode the audio. Open it in your default media player.');
       render();

@@ -21,6 +21,7 @@ WMA_MESSAGE = 'Windows Media Audio cannot be played in a browser. Open it in you
 AIFC_MESSAGE = ('This AIFF-C encoding cannot be played in this browser. '
                 'Safari may play it, or open it in your default media player.')
 DECODE_MESSAGE = 'This browser could not decode the audio. Open it in your default media player.'
+UNAVAILABLE_MESSAGE = 'Audio preview unavailable'
 
 
 def write_aiff(path, duration, frequency, rate=16000):
@@ -303,6 +304,31 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
                 expect(dock.locator('#audition-external')).to_be_enabled()
                 page.unroute(refused)
                 decoded['undecodable'] = 'general message'
+
+                phase = 'keep a busy decoder retryable'
+                # All FFmpeg slots are taken: the stream is refused with 503 while its headers still answer 200.
+                # That is no decode failure: the bar keeps the general message and Retry, as in 1.3.20.
+                def busy(route):
+                    if route.request.method == 'GET':
+                        route.fulfill(status=503, body='Too many audio decodes. Try again.')
+                    else:
+                        route.continue_()
+
+                page.route(refused, busy)
+                open_audition('alac')
+                expect(status).to_have_text(UNAVAILABLE_MESSAGE)
+                expect(toggle).to_be_enabled()
+                page.unroute(refused)
+                with page.expect_response(lambda response: response.url == grant_url
+                                          and response.request.method == 'POST'):
+                    toggle.click()
+                page.wait_for_function("""() => {const player=document.querySelector('#audition-audio');
+                    return player.currentSrc.endsWith('/decoded') && !player.paused && player.currentTime>0;}""")
+                expect(status).to_have_text('')
+                # Close the dock, so the next check starts a new preview of this track.
+                dock.locator('#audition-close').click()
+                expect(dock).to_be_hidden()
+                decoded['busy'] = 'retryable'
 
             # The same files on a computer without FFmpeg: the page names them at once, as in 1.3.20.
             page.route(grant_url, without_decoder)
