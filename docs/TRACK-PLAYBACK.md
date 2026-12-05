@@ -5,10 +5,25 @@ A small play button accompanies local track titles in DJ insight tables and thei
 Select Play beside an accessible local track to audition it in Workbench. The player stays at the bottom as you navigate. It shows the title, artist, elapsed time, seek and volume controls. The transport icon switches between Play and Pause. Cue points are drawn on the waveform when the selected library contains their positions; see [Cue points on the waveform](#cue-points-on-the-waveform). Older captures that saved only cue counts can be captured again to show positions. Starting another track replaces the current one. The bar stays visible while paused and closes when the track finishes or you close it.
 
 The player shows loading until audio starts, and buffering if playback
-needs more data. Workbench starts the waveform after playback begins. It
-samples compatible PCM WAV and uncompressed AIFF files and can decode small, supported files in the
-browser. Retry an expired preview from the bar. An unsupported format can be
+needs more data. Workbench starts the waveform after playback begins; see [Which files show a waveform](#which-files-show-a-waveform). Retry an expired preview from the bar. An unsupported format can be
 opened in the default media player. The seek control is available when a waveform is unavailable. Only the active track is read for playback or its waveform.
+
+### Which files show a waveform
+
+| File | Waveform |
+| --- | --- |
+| PCM WAV, uncompressed AIFF and AIFF-C | measured by Workbench, at any size |
+| MP3 | at any size and length: decoded whole up to 12 MB and 10 minutes, sampled above that |
+| FLAC, AAC (.m4a), Ogg, Opus and other formats the browser plays | up to 12 MB and 10 minutes, decoded whole in the browser |
+| Larger or longer files in those formats | none in this version |
+
+Most FLAC files are larger than 12 MB, so most FLAC tracks show no waveform.
+
+A large or long MP3 is sampled. Workbench reads 120 short pieces of the file, 24 KiB each, spread evenly from the first audio frame to the end of the file. It skips an ID3v2 tag at the start, which can hold megabytes of artwork, using the size written in the tag's first 10 bytes. Each piece is decoded on its own and gives the level at its point in the track; the bars between two pieces take the levels between them. The waveform therefore reads at most 2,949,120 bytes (2.8 MiB) plus the 10-byte tag header, whatever the size of the file, in 121 requests with at most three at a time. This comes on top of the audio the player streams. A piece holds about 0.6 seconds of a 320 kbps track and 3 seconds of a 64 kbps one, so the waveform shows the shape of the track, not every short break. A piece that cannot be decoded is left out and its neighbours fill the gap. Starting another track stops the reads at once.
+
+On a 4-core test machine in Chromium, a synthetic 5.5-minute 320 kbps MP3 of 12.6 MB and an 11-minute 64 kbps MP3 of 5.3 MB each read 2,949,130 bytes for the waveform, and the waveform appeared 0.6 to 0.7 seconds after Play was pressed. The automated browser checks play the same files in Firefox and WebKit as well, and require a rising waveform and the same byte limit there.
+
+When a track has no waveform, its cues sit on a dashed line across the middle of the waveform row. The dashed line is a time scale, not a silent waveform. It is also shown while the waveform is still being measured. A track without cues and without a waveform shows only the seek bar.
 
 ### Formats in the player
 

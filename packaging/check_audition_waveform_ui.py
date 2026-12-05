@@ -1,9 +1,15 @@
-"""Draw the player waveform for an MP3, which the server does not measure and the page decodes itself."""
+"""Draw the player waveform for an MP3, which the server does not measure and the page decodes itself.
+
+A small MP3 is decoded whole. A large or long one is sampled with byte ranges, and the check counts
+the bytes those ranges read.
+"""
 
 from copy import deepcopy
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import time
 
 from ui_navigation import select_collection
 from metadata_export import track
@@ -30,13 +36,14 @@ DIAGNOSE = """async ({path, size}) => {
   return result;
 }"""
 
+# Painted pixels in each column of the waveform canvas: the height of the bar drawn there.
 DRAWN = """() => {
   const canvas = document.querySelector('#audition-waveform');
-  if (canvas.hidden || !canvas.width || !canvas.height) return 0;
+  if (canvas.hidden || !canvas.width || !canvas.height) return [];
   const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-  let painted = 0;
-  for (let index = 3; index < pixels.length; index += 4) painted += pixels[index] > 0;
-  return painted;
+  const columns = new Array(canvas.width).fill(0);
+  for (let index = 3; index < pixels.length; index += 4) columns[((index - 3) / 4) % canvas.width] += pixels[index] > 0;
+  return columns;
 }"""
 
 # The line the cues sit on when there is no waveform. Shown for a moment, within one task, so nothing repaints.
@@ -50,6 +57,9 @@ BASELINE = """() => {
   canvas.hidden = hidden;
   return result;
 }"""
+
+# Sampling reads at most 120 ranges of 24 KiB and a 10-byte tag header, three at a time.
+SAMPLED_BYTES_LIMIT = 120 * 24 * 1024 + 10
 
 
 def rgb(colour):
@@ -146,6 +156,38 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     grant_url = base + '/api/playback/preview'
+    stream_url = re.compile(re.escape(grant_url) + r'/[a-f0-9]{48}')
+    # Requests the page makes with fetch for the waveform. The media element's own requests have
+    # the resource type "media" and are not counted.
+    reads = {'requests': 0, 'bytes': 0, 'whole': 0, 'refused': 0, 'open': 0, 'most_open': 0}
+
+    def waveform_read(request):
+        return request.resource_type == 'fetch' and stream_url.fullmatch(request.url) and request.method == 'GET'
+
+    def read_started(request):
+        if waveform_read(request):
+            reads['requests'] += 1
+            reads['open'] += 1
+            reads['most_open'] = max(reads['most_open'], reads['open'])
+
+    def read_ended(request):
+        if waveform_read(request):
+            reads['open'] -= 1
+
+    def read_answered(response):
+        if not waveform_read(response.request):
+            return
+        if response.status == 206:
+            reads['bytes'] += int(response.headers['content-length'])
+        elif response.status == 200:
+            reads['whole'] += 1
+        else:
+            reads['refused'] += 1
+
+    page.on('request', read_started)
+    page.on('requestfinished', read_ended)
+    page.on('requestfailed', read_ended)
+    page.on('response', read_answered)
     phase = 'load collection'
     preview = None
     results = {}
@@ -165,6 +207,8 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
             phase = 'draw the waveform of ' + identity
             button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
             button.scroll_into_view_if_needed()
+            reads.update(requests=0, bytes=0, whole=0, refused=0, most_open=0)
+            started = time.monotonic()
             with page.expect_response(lambda r: r.url == grant_url and r.request.method == 'POST') as grant:
                 button.click()
             assert grant.value.ok, grant.value.status
@@ -178,13 +222,25 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
                 assert line['content'] not in ('none', 'normal') and line['style'] == 'dashed', line
                 assert line['width'] == '1px' and line['colour'] == rgb(line['muted']), line
             page.wait_for_function('!document.querySelector("#audition-waveform").hidden', timeout=20000)
+            seconds = time.monotonic() - started
             waveform = dock.locator('#audition-waveform')
             expect(waveform).to_be_visible()
             assert abs(waveform.bounding_box()['height'] - height) <= 1, waveform.bounding_box()
-            painted = page.evaluate(DRAWN)
-            assert painted > 0, 'The waveform canvas is visible but empty'
+            columns = page.evaluate(DRAWN)
+            assert sum(columns) > 0, 'The waveform canvas is visible but empty'
+            # The synthetic level rises from 0.1 to 0.9, so the last quarter of the bars stands much
+            # higher than the first quarter.
+            quarter = len(columns) // 4
+            early, late = sum(columns[:quarter]) / quarter, sum(columns[-quarter:]) / quarter
+            assert late > 2 * early > 0, (identity, early, late)
             dock.screenshot(path=str(output / f'audition-waveform-{identity}.png'))
-            results[identity] = 'drawn'
+            results[identity] = {'seconds': round(seconds, 1), 'rise': round(late / early, 1)}
+            if identity in ('mp3-large', 'mp3-long'):
+                # Sampled with byte ranges: never the whole file, within the stated byte limit.
+                assert reads['whole'] == 0 and reads['refused'] == 0, reads
+                assert 0 < reads['bytes'] <= SAMPLED_BYTES_LIMIT, reads
+                assert reads['most_open'] <= 3, reads
+                results[identity].update(bytes=reads['bytes'], requests=reads['requests'], most_open=reads['most_open'])
             dock.locator('#audition-toggle').click()
             page.wait_for_function('document.querySelector("#audition-audio").paused')
 

@@ -292,7 +292,7 @@ window.TrackAudition=(()=>{
   }
 
   async function updateWaveform(entry){
-    const {url,size}=entry,signal=entry.waveformRequest.signal;
+    const {url,size,mediaType}=entry,signal=entry.waveformRequest.signal;
     let peaks=[];
     try{
       const result=await api(url+'/waveform',{feedback:false,signal});
@@ -303,7 +303,7 @@ window.TrackAudition=(()=>{
     if(!peaks.length&&window.AuditionWaveform){
       if(signal.aborted||active!==entry)return;
       try{
-        peaks=usablePeaks(await window.AuditionWaveform.read(url,entry.audio.duration,size,signal));
+        peaks=usablePeaks(await window.AuditionWaveform.read(url,entry.audio.duration,size,signal,mediaType));
       }catch{
         return;
       }
@@ -373,6 +373,7 @@ window.TrackAudition=(()=>{
       entry.title=data.title || data.filename || '';
       entry.artist=data.artist || '';
       entry.size=data.size;
+      entry.mediaType=typeof data.media_type==='string'?data.media_type:'';
       if(Array.isArray(data.cues))entry.cues=data.cues.slice(0,128).filter(cue=>
         Number.isFinite(cue?.seconds)&&cue.seconds>=0&&['hot','memory','cue'].includes(cue.kind)).map(cue=>({
         seconds:cue.seconds,kind:cue.kind,
