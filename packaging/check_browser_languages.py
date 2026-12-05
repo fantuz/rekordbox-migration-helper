@@ -91,6 +91,8 @@ def main():
                 report['audition_formats_ui']=check_audition_formats_ui(browser,base,store,root,args.output,sid)
                 from check_audition_waveform_ui import check_audition_waveform_ui
                 report['audition_waveform_ui']=check_audition_waveform_ui(browser,base,store,root,args.output,sid)
+                from check_playback_hints_ui import check_playback_hints_ui
+                report['playback_hints_ui']=check_playback_hints_ui(browser,base,store,root,args.output,sid)
                 from check_nearby_keys_ui import check_nearby_keys_ui
                 report['nearby_keys_ui']=check_nearby_keys_ui(browser,base,store,args.output,sid)
                 page.evaluate('()=>Journeys.load()')

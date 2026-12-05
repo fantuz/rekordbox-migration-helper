@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import os
 import time
 
-from track_playback import available_audio,recorded_path,open_audio,inspect_audio
+from track_playback import available_audio,recorded_path,open_audio,inspect_audio,playback_file_type
 from file_status_cache import inspect as cached_inspect
 from workbench_store import Store
 
@@ -131,3 +131,45 @@ class PlaybackTests(TestCase):
             with patch('track_playback.open_audio') as launch:
                 self.assertEqual(client.post('/api/playback/open',json=data,headers=headers).status_code,400);launch.assert_not_called()
             self.assertEqual(saved.snapshot(sid),before)
+
+    def test_file_type_is_read_from_recorded_text_and_must_agree(self):
+        self.assertEqual(playback_file_type({'current_path':'/Music/Set/Intro.WMA'}),'.wma')
+        self.assertEqual(playback_file_type({'xml_location':'file://localhost/Music/A%20b.alac'}),'.alac')
+        self.assertEqual(playback_file_type({'current_path':'C:\\Music\\Edit.flac','original_path':'/Old/Edit.flac'}),'.flac')
+        # Different recorded types leave the type unknown, unless the file found on disk decides.
+        mixed={'current_path':'/Music/Converted.mp3','original_path':'/Music/Converted.wma'}
+        self.assertIsNone(playback_file_type(mixed))
+        self.assertEqual(playback_file_type(mixed,'/Music/Converted.mp3'),'.mp3')
+        for track in ({},{'current_path':'/Music/notes.txt'},{'current_path':'/Music/.mp3/folder'},None):
+            self.assertIsNone(playback_file_type(track))
+
+    def test_availability_names_file_types_and_only_whether_ffmpeg_was_found(self):
+        import app
+        import ffmpeg_decoder
+        with TemporaryDirectory() as temp,patch.object(app,'DATA',Path(temp)):
+            folder=Path(temp)
+            for name in ('windows.wma','tone.mp3'):(folder/name).write_bytes(b'synthetic')
+            saved=Store(folder/'workbench-sidecar.sqlite3')
+            sid=saved.save_snapshot({'scope_key':'synthetic','tracks':[
+                {'id':'wma','current_path':str(folder/'windows.wma')},{'id':'mp3','current_path':str(folder/'tone.mp3')},
+                {'id':'gone','current_path':str(folder/'gone.wma')}]},'Synthetic')['id']
+            client=workspace_client(app);headers={'X-Workbench-Token':app.TOKEN}
+            def availability(ids,found):
+                tools=ffmpeg_decoder.Tools('/private/tools/ffmpeg','/private/tools/ffprobe',True) if found else None
+                with patch('track_playback.ffmpeg_decoder.locate',return_value=tools) as locate:
+                    response=client.post('/api/playback/availability',json={'snapshot':sid,'track_ids':ids},headers=headers)
+                self.assertEqual(response.status_code,200,response.json)
+                return response,locate
+            response,_=availability(['wma','mp3','gone'],False)
+            self.assertEqual(response.json['formats'],{'wma':'.wma','mp3':'.mp3'})
+            self.assertIs(response.json['ffmpeg'],False)
+            response,_=availability(['wma'],True)
+            self.assertIs(response.json['ffmpeg'],True)
+            self.assertNotIn('/private/tools',response.get_data(as_text=True))
+            # Without a track found on this computer, FFmpeg is not looked for.
+            response,locate=availability(['gone'],True)
+            self.assertNotIn('formats',response.json);self.assertNotIn('ffmpeg',response.json)
+            locate.assert_not_called()
+            refused=client.post('/api/playback/availability',json={'snapshot':sid,'track_ids':['wma']},headers=headers,
+                                environ_overrides={'REMOTE_ADDR':'192.0.2.1'})
+            self.assertEqual(refused.status_code,400)

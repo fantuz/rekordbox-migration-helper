@@ -1,5 +1,6 @@
 """Open a captured audio path through the local desktop's default association."""
 from collections import OrderedDict
+import ffmpeg_decoder
 import ipaddress
 from itertools import islice
 import os
@@ -45,6 +46,29 @@ def recorded_path(value):
     if os.name=='nt' and ':' in str(path)[2:]:return None  # No alternate data streams.
     if path.suffix.lower() not in AUDIO_EXTENSIONS:return None
     return path
+
+
+def file_type(value):
+    """The lowercase audio suffix a recorded location names, read from the text alone."""
+    if not isinstance(value,str):return None
+    if value.lower().startswith('file:'):
+        try:value=unquote(urlsplit(value).path)
+        except ValueError:return None
+    suffix=os.path.splitext(re.split(r'[\\/]',value)[-1])[1].lower()
+    return suffix if suffix in AUDIO_EXTENSIONS else None
+
+
+def playback_file_type(track, observed_path=None):
+    """The file type the player would receive, without touching the file.
+
+    The path last found on disk decides. Otherwise every recorded location
+    must name the same audio type; when they differ, the type is unknown.
+    """
+    if observed_path:
+        return file_type(str(observed_path))
+    if not isinstance(track,dict):return None
+    types={file_type(track.get(key)) for key in PATH_FIELDS if track.get(key)}-{None}
+    return types.pop() if len(types)==1 else None
 
 
 def _located_candidates(track, mappings=None):
@@ -445,6 +469,13 @@ def register(owner):
         now = time.time()
         fields=('logical_size','observed_location','checked_at','modified_at',
                 'read_only','hidden','online_only','observed_path')
+        # File types of the tracks found on this computer, so the page can mark those this browser cannot play.
+        formats={i:kind for i in ids if statuses[i]=='playable' and not details[i].get('playback_cloud')
+                 and (kind:=playback_file_type(source.get(i),details[i].get('observed_path')))}
+        extra={}
+        if formats:
+            # Only whether FFmpeg was found, never where. The answer is remembered; a missing one for a minute.
+            extra=dict(formats=formats,ffmpeg=ffmpeg_decoder.locate() is not None)
         response=jsonify(tracks={i:statuses[i]=='playable' for i in ids},
                        statuses=statuses,cached=hits,
                        fresh_for_ms={i:fresh_for_ms(statuses[i],details[i],now,TTL) for i in ids},
@@ -452,7 +483,7 @@ def register(owner):
                                  'state':details.get(i,{}).get('cloud_state','unknown')}
                               for i in ids if details.get(i,{}).get('playback_cloud')},
                        evidence={i:{field:details[i][field] for field in fields if field in details[i]}
-                                 for i in ids if details[i]})
+                                 for i in ids if details[i]},**extra)
         response.headers['Cache-Control']='no-store'
         return response
     @app.post('/api/playback/open')
