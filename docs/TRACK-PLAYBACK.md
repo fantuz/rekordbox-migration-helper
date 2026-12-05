@@ -17,7 +17,7 @@ What plays in the bar depends on the browser's own decoders. Workbench does not 
 | Format | Chrome and Edge | Firefox | Safari |
 | --- | --- | --- | --- |
 | MP3, AAC (.m4a), WAV, FLAC | plays | plays | plays |
-| Uncompressed AIFF and AIFF-C | plays, sent as WAV | plays, sent as WAV | plays, sent as WAV |
+| Uncompressed AIFF and AIFF-C | plays, sent as WAV | plays, sent as WAV (16-bit stereo checked) | plays, sent as WAV (16-bit stereo checked) |
 | Apple Lossless (ALAC) in .m4a | named at once | named at once | plays |
 | WMA | named at once | named at once | named at once |
 
