@@ -1,0 +1,188 @@
+"""Draw the player waveform for an MP3, which the server does not measure and the page decodes itself."""
+
+from copy import deepcopy
+from pathlib import Path
+import shutil
+import subprocess
+
+from ui_navigation import select_collection
+from metadata_export import track
+
+# Repeat the steps of AuditionWaveform.read, so a failure says which one stopped.
+DIAGNOSE = """async ({path, size}) => {
+  const result = {size, duration: document.querySelector('#audition-audio').duration,
+                  offline: typeof OfflineAudioContext};
+  try {
+    const response = await fetch(path, {cache: 'no-store', credentials: 'same-origin'});
+    result.status = response.status;
+    result.contentLength = response.headers.get('Content-Length');
+    const data = await response.arrayBuffer();
+    result.bytes = data.byteLength;
+    try {
+      const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(data);
+      result.decoded = {duration: audio.duration, channels: audio.numberOfChannels, rate: audio.sampleRate};
+    } catch (error) {
+      result.decodeError = String(error);
+    }
+  } catch (error) {
+    result.fetchError = String(error);
+  }
+  return result;
+}"""
+
+DRAWN = """() => {
+  const canvas = document.querySelector('#audition-waveform');
+  if (canvas.hidden || !canvas.width || !canvas.height) return 0;
+  const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  let painted = 0;
+  for (let index = 3; index < pixels.length; index += 4) painted += pixels[index] > 0;
+  return painted;
+}"""
+
+
+def write_mp3(path, seconds, bitrate='128k'):
+    """A stereo MP3 whose level rises over time, so the waveform has a shape."""
+    ffmpeg = shutil.which('ffmpeg')
+    if not ffmpeg:
+        raise RuntimeError('FFmpeg is needed to make the synthetic MP3 for the waveform check')
+    tone = f"aevalsrc='(0.1+0.8*t/{seconds})*sin(2*PI*330*t)|(0.1+0.8*t/{seconds})*sin(2*PI*331*t)':s=44100:d={seconds}"
+    subprocess.run(
+        [
+            ffmpeg,
+            '-nostdin',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-f',
+            'lavfi',
+            '-i',
+            tone,
+            '-c:a',
+            'libmp3lame',
+            '-b:a',
+            bitrate,
+            str(path),
+        ],
+        check=True,
+    )
+
+
+def check_audition_waveform_ui(browser, base, store, root, output, original_sid):
+    from playwright.sync_api import expect
+
+    folder = root / 'audition-waveform'
+    folder.mkdir()
+    # Typical DJ files: a 320 kbps track larger than 12 MB, and an 11-minute mix. The page's own decoder
+    # used to skip both, so they showed no waveform, only the flat cue baseline.
+    files = {
+        'mp3': folder / 'Synthetic rising tone.mp3',
+        'mp3-cues': folder / 'Synthetic rising tone with cues.mp3',
+        'mp3-large': folder / 'Synthetic large mix.mp3',
+        'mp3-long': folder / 'Synthetic long mix.mp3',
+    }
+    durations = {'mp3': 20, 'mp3-cues': 20, 'mp3-large': 330, 'mp3-long': 660}
+    for identity, path in files.items():
+        write_mp3(
+            path,
+            durations[identity],
+            '320k' if identity == 'mp3-large' else '64k' if identity == 'mp3-long' else '128k',
+        )
+    original_audio = {path: path.read_bytes() for path in files.values()}
+    tracks = [
+        track(
+            {
+                'id': identity,
+                'title': 'Synthetic ' + identity,
+                'artist': 'Invented waveform artist',
+                'current_path': str(path),
+                'genre': 'Synthetic',
+                'duration': durations[identity],
+                'bpm': 120,
+                'play_count': 1,
+            }
+        )
+        for identity, path in files.items()
+    ]
+    for index in (1, 2, 3):
+        tracks[index]['playback_cues'] = [
+            {'seconds': 4, 'kind': 'memory', 'name': 'Invented intro'},
+            {'seconds': 12, 'kind': 'hot', 'letter': 'A', 'color': '#1d4ed8', 'name': 'Drop'},
+        ]
+    snapshot = {
+        'schema': 1,
+        'scope_key': 'synthetic:audition-waveform',
+        'source_kind': 'Synthetic audition waveform',
+        'tracks': tracks,
+        'playlists': [],
+        'capabilities': {},
+    }
+    sid = store.save_snapshot(snapshot, 'Audition waveform synthetic collection')['id']
+    original_snapshot = deepcopy(store.snapshot(sid))
+
+    context = browser.new_context(locale='en-US', viewport={'width': 1440, 'height': 1000})
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');")
+    page = context.new_page()
+    dock = page.locator('#audition-dock')
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    grant_url = base + '/api/playback/preview'
+    phase = 'load collection'
+    preview = None
+    results = {}
+    try:
+        page.goto(base, wait_until='networkidle')
+        page.evaluate('() => Journeys.load()')
+        page.evaluate('(id) => Journeys.selectContext("snapshot:" + id, true)', sid)
+        page.locator('.nav[data-view="insights"]').click()
+        page.wait_for_selector('#dj-snapshot option[value="' + sid + '"]', state='attached')
+        select_collection(page, '#dj-snapshot', sid)
+        page.select_option('#dj-perspective', 'all')
+        page.locator('#dj-filter-form button[type="submit"]').click()
+        page.wait_for_selector('#dj-tracks [data-insight-open="mp3"]')
+
+        assert files['mp3-large'].stat().st_size > 12 * 1024 * 1024
+        for identity, height in (('mp3', 23), ('mp3-cues', 40), ('mp3-large', 40), ('mp3-long', 40)):
+            phase = 'draw the waveform of ' + identity
+            button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
+            button.scroll_into_view_if_needed()
+            with page.expect_response(lambda r: r.url == grant_url and r.request.method == 'POST') as grant:
+                button.click()
+            assert grant.value.ok, grant.value.status
+            preview = grant.value.json()
+            expect(dock).to_be_visible()
+            page.wait_for_function('() => !document.querySelector("#audition-audio").paused')
+            # The server measures only WAV and AIFF, so this waveform comes from the page's own decoder.
+            page.wait_for_function('!document.querySelector("#audition-waveform").hidden', timeout=20000)
+            waveform = dock.locator('#audition-waveform')
+            expect(waveform).to_be_visible()
+            assert abs(waveform.bounding_box()['height'] - height) <= 1, waveform.bounding_box()
+            painted = page.evaluate(DRAWN)
+            assert painted > 0, 'The waveform canvas is visible but empty'
+            dock.screenshot(path=str(output / f'audition-waveform-{identity}.png'))
+            results[identity] = 'drawn'
+            dock.locator('#audition-toggle').click()
+            page.wait_for_function('document.querySelector("#audition-audio").paused')
+
+        assert not errors, errors
+        assert store.snapshot(sid) == original_snapshot
+        assert all(Path(path).read_bytes() == before for path, before in original_audio.items())
+        return results
+    except Exception as error:
+        page.screenshot(path=str(output / 'audition-waveform-failure.png'))
+        diagnosis = None
+        if preview:
+            try:
+                diagnosis = page.evaluate(
+                    DIAGNOSE, {'path': '/api/playback/preview/' + preview['id'], 'size': preview.get('size')}
+                )
+            except Exception as problem:  # noqa: BLE001 - the diagnosis must not hide the failure
+                diagnosis = 'diagnosis failed: ' + str(problem)
+        raise AssertionError(
+            f'Audition waveform phase {phase}; page decoding steps {diagnosis}; page errors {errors}'
+        ) from error
+    finally:
+        try:
+            if not page.is_closed():
+                page.evaluate('(id) => Journeys.selectContext("snapshot:" + id, true)', original_sid)
+        finally:
+            context.close()
