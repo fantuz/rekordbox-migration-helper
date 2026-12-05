@@ -39,6 +39,26 @@ DRAWN = """() => {
   return painted;
 }"""
 
+# The line the cues sit on when there is no waveform. Shown for a moment, within one task, so nothing repaints.
+BASELINE = """() => {
+  const canvas = document.querySelector('#audition-waveform'), hidden = canvas.hidden;
+  canvas.hidden = true;
+  const line = getComputedStyle(document.querySelector('#audition-cues'), '::before');
+  const result = {content: line.content, style: line.borderTopStyle, width: line.borderTopWidth,
+                  colour: line.borderTopColor,
+                  muted: getComputedStyle(document.querySelector('#audition-dock')).getPropertyValue('--muted').trim()};
+  canvas.hidden = hidden;
+  return result;
+}"""
+
+
+def rgb(colour):
+    """A CSS hex colour as the rgb() text that getComputedStyle reports."""
+    value = colour.lstrip('#')
+    if len(value) == 3:
+        value = ''.join(digit * 2 for digit in value)
+    return 'rgb({}, {}, {})'.format(*(int(value[at : at + 2], 16) for at in (0, 2, 4)))
+
 
 def write_mp3(path, seconds, bitrate='128k'):
     """A stereo MP3 whose level rises over time, so the waveform has a shape."""
@@ -152,6 +172,11 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
             expect(dock).to_be_visible()
             page.wait_for_function('() => !document.querySelector("#audition-audio").paused')
             # The server measures only WAV and AIFF, so this waveform comes from the page's own decoder.
+            if identity == 'mp3-cues':
+                # Without a waveform the cues sit on a dashed, muted line, not a flat waveform.
+                line = page.evaluate(BASELINE)
+                assert line['content'] not in ('none', 'normal') and line['style'] == 'dashed', line
+                assert line['width'] == '1px' and line['colour'] == rgb(line['muted']), line
             page.wait_for_function('!document.querySelector("#audition-waveform").hidden', timeout=20000)
             waveform = dock.locator('#audition-waveform')
             expect(waveform).to_be_visible()

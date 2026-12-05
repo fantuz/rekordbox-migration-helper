@@ -77,11 +77,13 @@
 .audition-cues[hidden] {
   display:none;
 }
+/* Without a waveform, the cues sit on a dashed time line. A flat solid line would read as the
+   waveform of a silent track. */
 .audition-waveform[hidden] + .audition-cues::before {
   content:"";
   position:absolute;
   inset:50% 0 auto;
-  border-block-start:1px solid var(--line);
+  border-block-start:1px dashed var(--muted);
 }
 .audition-cue {
   --cue-color:var(--text);
@@ -194,6 +196,7 @@
   }
   .audition-cues .audition-cue[data-kind=cue] path {fill:Canvas;}
   .audition-cues .audition-cue:focus-visible {outline-color:Highlight;}
+  .audition-waveform[hidden] + .audition-cues::before {border-block-start-color:GrayText;}
 }
 .audition-visually-hidden {
   position:absolute;
