@@ -7,7 +7,7 @@ Select Play beside an accessible local track to audition it in Workbench. The pl
 The player shows loading until audio starts, and buffering if playback
 needs more data. Workbench starts the waveform after playback begins. It
 samples compatible PCM WAV and uncompressed AIFF files and can decode small, supported files in the
-browser. Retry an expired preview from the bar. An unsupported format can be
+browser. With FFmpeg installed, every file FFmpeg can read shows a waveform; see [Decoding with FFmpeg](#decoding-with-ffmpeg). Retry an expired preview from the bar. An unsupported format can be
 opened in the default media player. The seek control is available when a waveform is unavailable. Only the active track is read for playback or its waveform.
 
 ### Formats in the player
@@ -33,7 +33,15 @@ With [FFmpeg](https://ffmpeg.org/) installed on the computer, the player bar als
 - **At once** for Apple Lossless, WMA and an AIFF-C encoding that Workbench does not convert, when the browser has no decoder for it. Workbench asks FFmpeg's `ffprobe` about the file when you press Play; if FFmpeg cannot read it, the bar names the format as it does without FFmpeg.
 - **As a retry** for any other file the browser fails to decode, for example AAC in a Firefox on Linux without the system's FFmpeg libraries, or a WAV file in an encoding the browser does not know. The browser is given the file first; after its decode error, the bar tries once more with FFmpeg's output and shows the general message only if that fails too.
 
-FFmpeg decodes the file to 16-bit PCM and Workbench streams it to the browser as WAV: at the file's own sample rate from 8 to 96 kHz (a lower rate is raised to 8 kHz; a higher rate, or a file too long for one WAV file at its rate, is sent at 48 kHz) and with at most two channels (more channels are mixed down to stereo). The length comes from `ffprobe`, so the bar shows the duration and the seek bar works from the start. Each seek starts FFmpeg again at that time. The waveform is sampled from FFmpeg's mono output at 4 kHz; a file that takes FFmpeg longer than 30 seconds to read shows no waveform. Hot cues and loops are drawn as for any other file.
+FFmpeg decodes the file to 16-bit PCM and Workbench streams it to the browser as WAV: at the file's own sample rate from 8 to 96 kHz (a lower rate is raised to 8 kHz; a higher rate, or a file too long for one WAV file at its rate, is sent at 48 kHz) and with at most two channels (more channels are mixed down to stereo). The length comes from `ffprobe`, so the bar shows the duration and the seek bar works from the start. Each seek starts FFmpeg again at that time. Hot cues and loops are drawn as for any other file.
+
+**Waveform.** With FFmpeg installed, every file FFmpeg can read shows a waveform, including the files the browser plays itself. Workbench measures WAV and uncompressed AIFF itself; for any other file the page asks FFmpeg before it tries to decode the file in the browser, which it does only for files up to 12 MB and 10 minutes. So a large MP3 or FLAC file, or a long mix, gets its waveform from FFmpeg. FFmpeg decodes a mono signal at 4 kHz:
+
+- A file up to 10 minutes long is decoded in order and drawn as 180 bars. A 10-minute 320 kbps MP3 took about 3 seconds on the 4-core Linux machine used for the checks.
+- A longer file is sampled: FFmpeg decodes a one-second window at each of 60 evenly spaced times, one process after another, and each window gives one bar. A one-hour 320 kbps MP3 or FLAC file took about 4 seconds; decoding it in order took 16 seconds for the MP3. FFmpeg seeks by estimate here, so in a variable bit rate MP3 without a Xing header a bar can sit a little away from its time.
+- A waveform that takes FFmpeg more than 15 seconds, or a window that gives no audio, is given up. The page then decodes the file itself if it is small enough, and otherwise shows no waveform.
+
+Measuring a waveform uses one of the three FFmpeg processes described below, and asks `ffprobe` about the file first as playback does. Workbench keeps the levels of the last 32 files while it runs and measures a file again when it changes.
 
 **Install FFmpeg.** Both `ffmpeg` and `ffprobe` are needed; the usual packages contain both.
 
@@ -61,11 +69,11 @@ A program found there is used only if `ffmpeg -version` and `ffprobe -version` a
 **Limits.**
 
 - If FFmpeg's output ends before the length `ffprobe` gave, the rest plays as silence; longer output is cut at that length. Lossy formats such as WMA can end a few milliseconds early.
-- For MP3 and `.aac` (ADTS) files, which FFmpeg decodes only after the browser fails on them, `ffprobe` may estimate the length from the bit rate. Workbench counts it from the file's audio packets instead, less the encoder delay and padding that a gapless (LAME or Xing) header marks, so a variable bit rate file is neither cut short nor padded with silence; a file whose packets cannot be counted within those 10 seconds is not decoded.
+- For MP3 and `.aac` (ADTS) files, which FFmpeg decodes only after the browser fails on them or for their waveform, `ffprobe` may estimate the length from the bit rate. Workbench counts it from the file's audio packets instead, less the encoder delay and padding that a gapless (LAME or Xing) header marks, so a variable bit rate file is neither cut short nor padded with silence; a file whose packets cannot be counted within those 10 seconds is not decoded.
 - WMA timestamps are too coarse for an exact seek, so every seek in a WMA file decodes it from the start and drops the audio before that point. Seeking far into a long WMA file therefore takes a moment, about a second or two for a ten-minute file. Seeks in the other formats start FFmpeg at that time.
 - Files longer than six hours are not decoded.
 - FFmpeg 6.0 or later reads the open file directly. On macOS and Linux an older FFmpeg reads it through `/dev/fd`.
-- The automated browser checks decode synthetic Apple Lossless, WMA and IMA ADPCM AIFF-C files with the Ubuntu FFmpeg package on Linux, in Chromium, Firefox and WebKit, and retry a Microsoft ADPCM WAV file that the browser fails to decode. WebKit on Linux may not report such a failure, and then there is nothing to retry. Decoding with a real FFmpeg on Windows and macOS has not been checked.
+- The automated browser checks decode synthetic Apple Lossless, WMA and IMA ADPCM AIFF-C files with the Ubuntu FFmpeg package on Linux, in Chromium, Firefox and WebKit, and retry a Microsoft ADPCM WAV file that the browser fails to decode. They also play a 6-minute, 14 MB synthetic MP3 and require its waveform from FFmpeg, and, without FFmpeg, that the page does not ask for it. WebKit on Linux may not report such a failure, and then there is nothing to retry. Decoding with a real FFmpeg on Windows and macOS has not been checked.
 
 ## Cue points on the waveform
 
