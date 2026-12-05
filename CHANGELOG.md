@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The browser checks play, seek and draw the waveform of 8-, 24- and 32-bit integer, 32-bit float and six-channel AIFF in Chromium, Firefox and WebKit, as they did for 16-bit stereo. `docs/TRACK-PLAYBACK.md` no longer says these formats were checked in Chrome only.
+
 ## 1.3.20 — 2026-12-05
 
 - **Refresh** under **Cloud library locations** is now a protected action. It used a plain page request that clears the remembered locations, which any website could have triggered in your browser. Every request that changes something now needs the token of the open Workbench page, as `SECURITY.md` states.

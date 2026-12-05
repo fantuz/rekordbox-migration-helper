@@ -1,11 +1,10 @@
 """Audition synthetic AIFF as WAV, and name ALAC, compressed AIFF-C and WMA at once."""
 
-from array import array
 from copy import deepcopy
-from math import pi, sin
 from pathlib import Path
 import struct
-from sys import byteorder
+
+import numpy as np
 
 from ui_navigation import select_collection
 from localization import catalogues
@@ -18,19 +17,62 @@ AIFC_MESSAGE = ('This AIFF-C encoding cannot be played in this browser. '
                 'Safari may play it, or open it in your default media player.')
 
 
-def write_aiff(path, duration, frequency, rate=16000):
-    """Stereo 16-bit big-endian AIFF: a quiet first half, then a loud second half."""
-    period = [sin(2 * pi * frequency * index / rate) for index in range(rate)]
-    second = {level: array('h', (int(level * sample) for sample in period for _ in range(2))) for level in (1500, 12500)}
-    if byteorder == 'little':
-        for samples in second.values():
-            samples.byteswap()
-    sound = second[1500].tobytes() * (duration // 2) + second[12500].tobytes() * (duration - duration // 2)
+# Sample layouts Workbench sends as WAV, by track: (bits, channels, floating point, seconds).
+# Besides 16-bit stereo, each browser plays 8-, 24- and 32-bit integer, 32-bit float and six channels,
+# which the server sends with WAVE_FORMAT_EXTENSIBLE.
+AIFF_LAYOUTS = {
+    'aiff': (16, 2, False, 8),
+    'aiff8': (8, 2, False, 6),
+    'aiff24': (24, 2, False, 6),
+    'aiff32': (32, 2, False, 6),
+    'aiff-float': (32, 2, True, 6),
+    'aiff-6ch': (16, 6, False, 6),
+}
+
+
+def layout_name(identity):
+    bits, channels, floating, _ = AIFF_LAYOUTS[identity]
+    return f'{bits}-bit {"float" if floating else "integer"} {channels}-channel AIFF'
+
+
+def write_aiff(path, duration, frequency, rate=16000, bits=16, channels=2, floating=False):
+    """Big-endian AIFF, or AIFF-C 'fl32' for float samples: a quiet first half, then a loud second half.
+
+    Every channel carries the same tone.
+    """
+    frames = rate * duration
+    index = np.arange(frames)
+    level = np.where(index < rate * (duration // 2), 1500 / 32768, 12500 / 32768)
+    tone = np.repeat((level * np.sin(2 * np.pi * frequency * index / rate))[:, None], channels, axis=1)
+    if floating:
+        sound = tone.astype('>f4').tobytes()
+    else:
+        # Signed samples, left-aligned in four big-endian bytes, keep their leading bytes.
+        width = (bits + 7) // 8
+        scaled = np.round(tone * (2 ** (bits - 1) - 1)).astype(np.int64) << (32 - bits)
+        sound = scaled.astype('>i4').view(np.uint8).reshape(-1, 4)[:, :width].tobytes()
     exponent = rate.bit_length() - 1
-    common = struct.pack('>hIh', 2, rate * duration, 16) + struct.pack('>HQ', 16383 + exponent, rate << (63 - exponent))
-    chunks = (b'COMM' + struct.pack('>I', len(common)) + common +
+    common = struct.pack('>hIh', channels, frames, bits) + struct.pack('>HQ', 16383 + exponent, rate << (63 - exponent))
+    if floating:
+        name = b'32-bit floating point'
+        common += b'fl32' + bytes([len(name)]) + name + b'\0' * (len(name) % 2 == 0)
+    chunks = (b'COMM' + struct.pack('>I', len(common)) + common + b'\0' * (len(common) & 1) +
               b'SSND' + struct.pack('>III', len(sound) + 8, 0, 0) + sound)
-    path.write_bytes(b'FORM' + struct.pack('>I', 4 + len(chunks)) + b'AIFF' + chunks)
+    kind = b'AIFC' if floating else b'AIFF'
+    path.write_bytes(b'FORM' + struct.pack('>I', 4 + len(chunks)) + kind + chunks)
+
+
+def wav_format(header):
+    """(extensible, sample format tag, channels, rate, bits, data bytes) from the start of a WAV stream."""
+    assert header[:4] == b'RIFF' and header[8:16] == b'WAVEfmt ', header[:16]
+    length = int.from_bytes(header[16:20], 'little')
+    tag, channels, rate, _, _, bits = struct.unpack('<HHIIHH', header[20:36])
+    extensible = tag == 0xFFFE
+    if extensible:
+        tag = int.from_bytes(header[44:46], 'little')
+    data = 20 + length
+    assert header[data : data + 4] == b'data', header
+    return extensible, tag, channels, rate, bits, int.from_bytes(header[data + 4 : data + 8], 'little')
 
 
 def write_ima4_aifc(path, packets=64):
@@ -63,13 +105,18 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
     folder.mkdir()
     files = {'aiff': folder / 'Synthetic tone 日本語.aiff', 'alac': folder / 'Synthetic lossless.m4a',
              'wma': folder / 'Synthetic windows.wma', 'aifc': folder / 'Synthetic compressed.aifc'}
-    write_aiff(files['aiff'], 8, 220)
+    durations = {}
+    for identity, (bits, channels, floating, seconds) in AIFF_LAYOUTS.items():
+        files.setdefault(identity, folder / f'Synthetic {identity}.{"aifc" if floating else "aiff"}')
+        write_aiff(files[identity], seconds, 220, bits=bits, channels=channels, floating=floating)
+        durations[identity] = seconds
     write_alac_m4a(files['alac'])
     write_ima4_aifc(files['aifc'])
     files['wma'].write_bytes(bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c') + b'\0' * 64)
     original_audio = {path: path.read_bytes() for path in files.values()}
     tracks = [track({'id': identity, 'title': 'Synthetic ' + identity, 'artist': 'Invented format artist',
-                     'current_path': str(path), 'genre': 'Synthetic', 'duration': 8, 'bpm': 120, 'play_count': 1})
+                     'current_path': str(path), 'genre': 'Synthetic', 'duration': durations.get(identity, 8),
+                     'bpm': 120, 'play_count': 1})
               for identity, path in files.items()]
     snapshot = {'schema': 1, 'scope_key': 'synthetic:audition-formats', 'source_kind': 'Synthetic audition formats',
                 'tracks': tracks, 'playlists': [], 'capabilities': {}}
@@ -105,6 +152,68 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         expect(dock).to_be_visible()
         return grant.value.json()
 
+    def play_aiff_as_wav(identity, bits, channels, floating, seconds):
+        """Play, read, seek and draw one AIFF sample layout, which the server sends as WAV."""
+        nonlocal phase
+        name = layout_name(identity)
+        phase = f'play {name} as WAV in {browser.browser_type.name}'
+        with page.expect_response(lambda response: response.url.endswith('/waveform')) as waveform:
+            preview = open_audition(identity)
+            stream = grant_url + '/' + preview['id']
+            assert (preview['codec'], preview['media_type']) == ('pcm', 'audio/wav'), preview
+            outcome = page.wait_for_function("""src => {
+                const player=document.querySelector('#audition-audio');
+                if(player.currentSrc!==src)return false;
+                if(player.error)return {error:[player.error.code,player.error.message]};
+                return player.readyState>=2 && !player.paused && player.currentTime>0 && {playing:true};
+            }""", arg=stream).json_value()
+        # A browser without a decoder for this WAV layout fails here by name, without waiting for a timeout.
+        assert outcome.get('playing'), f'{browser.browser_type.name} cannot play {name} sent as WAV: {outcome}'
+        expect(status).to_have_text('')
+        duration = page.evaluate('document.querySelector("#audition-audio").duration')
+        assert abs(duration - seconds) < 0.1, (name, duration)
+
+        phase = f'read {name} as WAV'
+        head = context.request.head(stream)
+        assert head.status == 200 and head.headers['content-type'] == 'audio/wav', head.headers
+        assert int(head.headers['content-length']) == preview['size'], (head.headers, preview)
+        part = context.request.get(stream, headers={'Range': 'bytes=0-79'})
+        assert part.status == 206 and part.headers['content-range'] == f'bytes 0-79/{preview["size"]}'
+        width = (bits + 7) // 8
+        expected = (channels > 2, 3 if floating else 1, channels, 16000, width * 8, 16000 * seconds * channels * width)
+        assert wav_format(part.body()) == expected, (name, wav_format(part.body()), expected)
+        if identity == 'aiff':
+            # 16-bit stereo: a plain 44-byte header in place of the 54-byte AIFF header.
+            assert preview['size'] == len(original_audio[files['aiff']]) - 54 + 44
+            part = context.request.get(stream, headers={'Range': 'bytes=36-47'})
+            assert part.status == 206 and part.headers['content-range'] == f'bytes 36-47/{preview["size"]}'
+            assert part.body()[:4] == b'data'
+
+        phase = f'waveform of the {name}'
+        assert waveform.value.ok
+        peaks = waveform.value.json()['peaks']
+        assert len(peaks) >= 8 and max(peaks[-len(peaks) // 4:]) > 2 * max(peaks[:len(peaks) // 4]) > 0, (name, peaks)
+        page.wait_for_function('!document.querySelector("#audition-waveform").hidden')
+        expect(dock.locator('#audition-waveform')).to_be_visible()
+
+        phase = f'seek within the {name}'
+        target = seconds / 2
+        before = page.evaluate('document.querySelector("#audition-audio").currentTime')
+        assert before < target - 1, (name, before)
+        dock.locator('#audition-seek').evaluate("""(slider, target) => {
+          slider.value=String(target);
+          slider.dispatchEvent(new Event('input',{bubbles:true}));
+        }""", target)
+        page.wait_for_function("""target => {const player=document.querySelector('#audition-audio');
+            return !player.seeking && player.currentTime>target-.1;}""", arg=target)
+        # Playback goes on from the new position.
+        page.wait_for_function('target => document.querySelector("#audition-audio").currentTime>target+.3', arg=target)
+        if identity == 'aiff':
+            dock.screenshot(path=str(output / 'audition-aiff-dock.png'))
+        toggle.click()
+        page.wait_for_function('document.querySelector("#audition-audio").paused')
+        return name
+
     def check_undecodable(identity, codec, media_type, message):
         before = len(requests)
         preview = open_audition(identity)
@@ -133,43 +242,9 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         page.locator('#dj-filter-form button[type="submit"]').click()
         page.wait_for_selector('#dj-tracks [data-insight-open="aiff"]')
 
-        phase = 'play AIFF as WAV'
-        with page.expect_response(lambda response: response.url.endswith('/waveform')) as waveform:
-            preview = open_audition('aiff')
-            stream = grant_url + '/' + preview['id']
-            assert (preview['codec'], preview['media_type']) == ('pcm', 'audio/wav'), preview
-            page.wait_for_function("""src => {
-                const player=document.querySelector('#audition-audio');
-                return player.currentSrc===src && player.readyState>=2 && !player.paused && player.currentTime>0;
-            }""", arg=stream)
-        expect(status).to_have_text('')
-        duration = page.evaluate('document.querySelector("#audition-audio").duration')
-        assert abs(duration - 8) < 0.1, duration
-        head = context.request.head(stream)
-        assert head.status == 200 and head.headers['content-type'] == 'audio/wav', head.headers
-        assert int(head.headers['content-length']) == preview['size'] == len(original_audio[files['aiff']]) - 54 + 44
-        part = context.request.get(stream, headers={'Range': 'bytes=36-47'})
-        assert part.status == 206 and part.headers['content-range'] == f'bytes 36-47/{preview["size"]}'
-        assert part.body()[:4] == b'data'
-
-        phase = 'waveform of the AIFF'
-        assert waveform.value.ok
-        peaks = waveform.value.json()['peaks']
-        assert len(peaks) >= 8 and max(peaks[-len(peaks) // 4:]) > 2 * max(peaks[:len(peaks) // 4]) > 0, peaks
-        page.wait_for_function('!document.querySelector("#audition-waveform").hidden')
-        expect(dock.locator('#audition-waveform')).to_be_visible()
-
-        phase = 'seek within the AIFF'
-        dock.locator('#audition-seek').evaluate("""slider => {
-          slider.value=String(Number(slider.max)*.75);
-          slider.dispatchEvent(new Event('input',{bubbles:true}));
-        }""")
-        page.wait_for_function("""() => {const player=document.querySelector('#audition-audio');
-            return !player.seeking && player.currentTime>5.9;}""")
-        page.wait_for_function('document.querySelector("#audition-audio").currentTime>6.3')
-        dock.screenshot(path=str(output / 'audition-aiff-dock.png'))
-        toggle.click()
-        page.wait_for_function('document.querySelector("#audition-audio").paused')
+        played = {}
+        for identity, (bits, channels, floating, seconds) in AIFF_LAYOUTS.items():
+            played[identity] = play_aiff_as_wav(identity, bits, channels, floating, seconds)
 
         phase = 'name Apple Lossless at once'
         alac = check_undecodable('alac', 'alac', 'audio/mp4; codecs="alac"', ALAC_MESSAGE)
@@ -203,7 +278,7 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         assert not errors, errors
         assert store.snapshot(sid) == original_snapshot
         assert all(path.read_bytes() == before for path, before in original_audio.items())
-        return {'aiff_as_wav': True, 'aiff_range': True, 'aiff_waveform': True, 'aiff_seek': True,
+        return {'aiff_as_wav': list(played.values()), 'aiff_range': True, 'aiff_waveform': True, 'aiff_seek': True,
                 'alac': alac, 'aifc': aifc, 'wma': wma}
     except Exception as error:
         page.screenshot(path=str(output / 'audition-formats-failure.png'))
