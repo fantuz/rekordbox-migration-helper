@@ -10,6 +10,7 @@ from uuid import uuid4
 from werkzeug.exceptions import Conflict
 
 from metadata_concurrency import revision
+from stored_json import unpack
 from workbench_store import encoded, insert_snapshot, snapshot_record
 
 
@@ -35,9 +36,13 @@ def _inputs(parent, report, selected):
 
 def _source(db, parent):
     record = db.execute('SELECT digest,payload FROM snapshots WHERE id=?', (parent,)).fetchone()
-    if not record or sha256(record['payload'].encode()).hexdigest() != record['digest']:
+    try:
+        document = unpack(record['payload']) if record else None
+    except ValueError:
+        document = None
+    if document is None or sha256(document.encode()).hexdigest() != record['digest']:
         raise Conflict('The original recovery snapshot is unavailable or failed its integrity check')
-    source = json.loads(record['payload'])
+    source = json.loads(document)
     if source.get('id') != parent or not isinstance(source.get('scope_key'), str) or not source['scope_key']:
         raise ValueError('This source has insufficient snapshot identity evidence')
     if source.get('cleanup_lineage') or source['scope_key'].startswith('cleanup:'):
@@ -118,7 +123,7 @@ def _preview_record(db, token, parent, report, selected):
 
 
 def _result(db, result_id, parent):
-    row = db.execute('''SELECT id,label,digest,created,json_array_length(payload,'$.tracks') AS tracks
+    row = db.execute('''SELECT id,label,digest,created,json_array_length(stored_text(payload),'$.tracks') AS tracks
                         FROM snapshots WHERE id=?''', (result_id,)).fetchone()
     if not row:
         raise Conflict('This cleanup copy has already been archived. Find it in Saved investigations.')

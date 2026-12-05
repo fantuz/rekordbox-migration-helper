@@ -5,6 +5,7 @@ listing happens on Browse/Preview, and never downloads music or changes the
 provider desktop application's synchronization policy.
 """
 import json
+import stored_json
 from functools import lru_cache
 from pathlib import Path
 import platform
@@ -53,8 +54,7 @@ def _stamp(owner,source,*,saved=None,db=None):
     else:
         folder=owner.DATA/'analyzers'/source[8:]
         if folder.is_symlink() or folder.is_junction():raise ValueError('Choose an ordinary saved source capture.')
-        metadata=folder/'comparison.json'
-        if not metadata.is_file():metadata=folder/'metadata.json'
+        metadata=stored_json.find(folder,'comparison.json','metadata.json') or folder/'metadata.json'
         values=[]
         for path in (metadata,folder/'report.json'):
             if not path.is_file() or path.is_symlink():raise ValueError('Choose an existing saved source capture.')

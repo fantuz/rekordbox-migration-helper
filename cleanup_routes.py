@@ -13,6 +13,7 @@ from collection_sources import resolve
 from file_health import local_request, selected_source
 from onetagger_catalog_ids import catalog_ids_for_tracks
 from track_identity import library_id_query
+from stored_json import unpack
 from workbench_store import Store, encoded
 
 
@@ -48,9 +49,13 @@ def _body():
 def _read_snapshot(store, identity):
     with store.connection() as db:
         record = db.execute('SELECT payload,digest FROM snapshots WHERE id=?', (identity,)).fetchone()
-    if not record or sha256(record['payload'].encode()).hexdigest() != record['digest']:
+    try:
+        document = unpack(record['payload']) if record else None
+    except ValueError:
+        document = None
+    if document is None or sha256(document.encode()).hexdigest() != record['digest']:
         raise ValueError('This snapshot is unavailable or has changed. Select the source again.')
-    return json.loads(record['payload']), record['digest']
+    return json.loads(document), record['digest']
 
 
 def _size_bound(args, field):

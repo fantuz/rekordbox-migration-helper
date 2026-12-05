@@ -25,6 +25,7 @@ from onetagger_catalog_ids import catalog_ids_for_tracks
 from track_identity import beatport_id_query,library_id_query
 from onetagger_results import IDENTITY,MAX_BYTES,decode_report,validate_report,FIELDS as V1_FIELDS,EXTENDED_FIELDS
 from track_playback import available_audio
+from stored_json import unpack
 from workbench_store import Store,encoded,now
 
 FIELDS=EXTENDED_FIELDS
@@ -281,7 +282,7 @@ def register(owner,unlocked):
                     )''',(requested_scope,)).fetchone()
         if row is not None:
             choice=dict(row)
-            snapshot=json.loads(choice.pop('payload'))
+            snapshot=json.loads(unpack(choice.pop('payload')))
             identity=choice['id']
             if identity!=requested:offset=0
             if not any(item['id']==identity for item in choices):choices.append(choice)
@@ -465,7 +466,7 @@ def register(owner,unlocked):
                 copies={};before={};unreadable={}
                 for number,(path,expected) in enumerate(states.items(),1):
                     amount=30*(number-1)/len(states)
-                    def checkpoint():progress(amount,'Copying selected audio for OneTagger')
+                    def checkpoint(amount=amount):progress(amount,'Copying selected audio for OneTagger')
                     copy=audio/(f'{number:04d}'+path.suffix.lower())
                     copy_audio(path,copy,expected,checkpoint)
                     try:before[path]=read_tags(copy)[0]

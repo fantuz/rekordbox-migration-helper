@@ -1,5 +1,6 @@
 """Real HTTP/SQLite STEMS acceptance using generated metadata, without inference."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from hashlib import sha256
 from pathlib import Path
 import json
@@ -47,7 +48,7 @@ def check_stems_workflows_ui(browser,base,store,root,output):
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
     context.add_init_script("if(location.protocol==='http:')localStorage.setItem('library-workbench.language.v1','en')")
     context.tracing.start(screenshots=True,snapshots=True,sources=True)
-    page=context.new_page();errors=[];external=[]
+    page=context.new_page();errors=[];external=[];watch=RequestWatch(page)
     page.on('pageerror',lambda error:errors.append(str(error)))
     origin=urlsplit(base)
     context.on('request',lambda r:external.append(r.url) if urlsplit(r.url).scheme not in ('data','blob','file') and
@@ -136,8 +137,30 @@ def check_stems_workflows_ui(browser,base,store,root,output):
         with page.expect_download() as pending:page.locator('#lab-report-download').click()
         downloaded=output/'stems-filtered-report.json';pending.value.save_as(downloaded)
         assert json.loads(downloaded.read_text())['rows']==blocked['rows']
+        # The server sorts every matching row before it takes a page, so page 2 continues the sorted order.
+        sorting=page.locator('#lab-report-rows [data-table-sort="lab-report"] select')
+        with page.expect_response(lambda r:'/api/lab/reports/' in r.url and 'sort=title' in r.url) as pending:
+            sorting.nth(0).select_option('title')
+        assert pending.value.ok
+        with page.expect_response(lambda r:'/api/lab/reports/' in r.url and 'direction=desc' in r.url) as pending:
+            sorting.nth(1).select_option('desc')
+        assert pending.value.ok
+        ordered=download()['rows'];titles=[row['title'] for row in ordered]
+        assert len(ordered)==63 and titles==sorted(titles,key=str.casefold,reverse=True),titles[:3]
+        title_cells=page.locator('#lab-report-rows tbody tr td:nth-child(2) strong')
+        expect(title_cells.first).to_have_text(titles[0])
+        with page.expect_response(lambda r:'/api/lab/reports/' in r.url and 'offset=50' in r.url) as pending:
+            page.locator('#lab-report-next').click()
+        assert pending.value.ok;expect(title_cells).to_have_count(13)
+        expect(title_cells.first).to_have_text(titles[50]);expect(title_cells.last).to_have_text(titles[62])
+        with page.expect_response(lambda r:'/api/lab/reports/' in r.url and 'sort=&' in r.url) as pending:
+            sorting.nth(0).select_option('')
+        assert pending.value.ok
+        eligibility=page.locator('.stems-summary').filter(has_text='STEMS session evidence').locator('.lab-summary > div')
+        expect(eligibility.filter(has_text='row limit').locator('b')).to_have_text('50000')
+        expect(eligibility.filter(has_text='retained findings').locator('b')).to_have_text('125')
         # No scan is necessary to reopen a persisted report.
-        page.reload(wait_until='networkidle');page.locator('.nav[data-view="lab"]').click()
+        watch.reload(wait_until='networkidle');page.locator('.nav[data-view="lab"]').click()
         page.select_option('#lab-report-select',identity)
         expect(page.locator('#lab-report-download')).to_have_attribute('href',re.compile('/'+identity+'/download'))
         assert download()['summary']==summary

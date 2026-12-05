@@ -1,6 +1,6 @@
 """Real HTTP acceptance for format/STEMS inspection, native insights and report filters."""
-from ui_navigation import select_collection, open_collection_picker
-from copy import deepcopy
+from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from hashlib import sha256
 import re
 from urllib.parse import parse_qs,urlsplit
@@ -30,7 +30,7 @@ def check_format_insights_ui(browser,base,store,root,output):
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
     context.add_init_script("if(location.protocol==='http:')localStorage.setItem('library-workbench.language.v1','en')")
     context.tracing.start(screenshots=True,snapshots=True,sources=True)
-    page=context.new_page();errors=[]
+    page=context.new_page();errors=[];watch=RequestWatch(page)
     page.on('pageerror',lambda error:errors.append(str(error)))
     def report(kind):
         previous=page.locator('#lab-report-select').input_value()
@@ -99,7 +99,7 @@ def check_format_insights_ui(browser,base,store,root,output):
         stems=filter_report('section','stems_cache')
         assert len(stems['rows'])==2 and all(r['format']=='recordbox_stems_v1' for r in stems['rows'])
         # Saved reports survive navigation/reload; opening one causes no fresh disk scan.
-        page.reload(wait_until='networkidle');page.locator('.nav[data-view="lab"]').click()
+        watch.reload(wait_until='networkidle');page.locator('.nav[data-view="lab"]').click()
         page.select_option('#lab-report-select',format_id)
         expect(page.locator('#lab-report-download')).to_have_attribute('href',re.compile('/'+format_id+'/download'))
         expect(page.locator('#lab-report-rows [data-phrase-section]')).to_have_count(2)

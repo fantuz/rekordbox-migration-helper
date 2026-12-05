@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import time
 
 from metadata_export import script_json
 
@@ -10,6 +11,19 @@ def embedded_data(document):
     match=re.search(r'window\.METADATA_SNAPSHOT=(.*?);</script>',document,re.S)
     assert match,'Standalone HTML has no metadata payload'
     return json.loads(match.group(1))
+
+
+def wait_offline(page,expression,arg=None,timeout=30):
+    """Wait until expression is true on an offline export page.
+
+    The export's Content Security Policy has no 'unsafe-eval'. wait_for_function runs a string predicate through
+    eval, which Chromium allows only on its first check, so a condition that became true later failed with
+    EvalError. evaluate() is not affected, so poll with it.
+    """
+    deadline=time.monotonic()+timeout
+    while not page.evaluate(expression,arg):
+        assert time.monotonic()<deadline,f'Timed out waiting for {expression}'
+        page.wait_for_timeout(50)
 
 
 def check_sharing_ui(page,base,sid,output):
@@ -58,7 +72,7 @@ def check_sharing_ui(page,base,sid,output):
         assert offline.locator('#offline-bubble-note').inner_text()
         assert offline.locator('#offline-bubble-legend span').count()>0
         offline.locator('#offline-bubble-map [role="button"]').first.click()
-        offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("view")==="artists"')
+        wait_offline(offline,'new URLSearchParams(location.hash.slice(1)).get("view")==="artists"')
         offline.wait_for_selector('#navigation [data-view="artists"][aria-current="page"]',state='attached')
         assert offline.locator('#metadata-table tbody tr').count()>0
         offline.screenshot(path=str(Path(output)/'public-summary.png'))
@@ -81,7 +95,7 @@ def check_sharing_ui(page,base,sid,output):
         offline.select_option('#page-size','100')
         assert circle.evaluate('node=>node.isConnected && node===document.querySelector("#offline-bubble-map circle")')
         offline.locator('#offline-bubble-map [role="button"]').first.press('Enter')
-        offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("view")==="artists"')
+        wait_offline(offline,'new URLSearchParams(location.hash.slice(1)).get("view")==="artists"')
         # The address changes before the hashchange handler renders the view.
         offline.wait_for_selector('#navigation [data-view="artists"][aria-current="page"]',state='attached')
         # A page change draws only the new rows, retaining the result header and metrics.
@@ -141,8 +155,9 @@ def check_sharing_ui(page,base,sid,output):
         offline.wait_for_selector('#offline-bubble-map',state='hidden')
         offline.fill('#search','')
         offline.locator('#offline-bubble-map [aria-label^="Other ·"]').click()
-        offline.wait_for_function('new URLSearchParams(location.hash.slice(1)).get("genre")==="v:other"')
-        assert offline.locator('#metadata-table tbody').inner_text()=='Other'
+        wait_offline(offline,'new URLSearchParams(location.hash.slice(1)).get("genre")==="v:other"')
+        # The address changes before the table is drawn again, so wait for the filtered rows.
+        wait_offline(offline,'document.querySelector("#metadata-table tbody").innerText.trim()==="Other"')
 
         title_path=private_path.with_name('synthetic-title-only.html')
         payload={**private,'columns':['title'],'rows':[[f'Synthetic title {i:02}'] for i in range(62)],'track_count':62}

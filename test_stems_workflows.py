@@ -19,7 +19,7 @@ from stems_eligibility import context,cache_profile
 from stems_report import stems_report
 from task_control import OperationCancelled
 from test_asset_formats import stems_bytes
-from test_stems_followup import MODEL,KEY,OTHER_KEY,ni_bytes,manifest,write_cache
+from test_stems_followup import MODEL,KEY,OTHER_KEY,manifest,write_cache
 from test_support import workspace_client
 from workbench_store import Store
 

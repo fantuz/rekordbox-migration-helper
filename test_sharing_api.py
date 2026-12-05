@@ -88,6 +88,15 @@ class SharingApiTests(unittest.TestCase):
         self.assertEqual(record['data_state'],'working')
         self.assertNotIn('scope_key',json.loads((folder/'metadata.json').read_text()))
 
+    def test_compressed_analyzer_metadata_is_exported_like_the_plain_form(self):
+        import stored_json
+        source='c'*32;folder=self.data/'analyzers'/source
+        stored_json.save(folder,'metadata.json',dict(capture_catalog(self.catalog),scope_key='capture:'+source))
+        choices={'source':source,'preset':'private','fields':['genre']}
+        preview=self.preview(choices);record,data=self.generate(choices)
+        self.assertEqual(data['rows'][0],['House']);self.assertEqual(preview['track_count'],data['track_count'])
+        self.assertEqual([p.name for p in folder.iterdir()],['metadata.json.gz'])
+
     def test_saved_lab_source_and_selected_allowlist_do_not_disclose_other_fields(self):
         snapshot=capture_catalog(self.catalog);snapshot['scope_key']='saved'
         identity=self.store.save_snapshot(snapshot,'Saved')['id']

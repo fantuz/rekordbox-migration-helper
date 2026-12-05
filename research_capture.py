@@ -1,7 +1,5 @@
 """Evidence snapshots for comparisons, captured only from detached working data."""
 from collections import defaultdict
-from copy import deepcopy
-from datetime import datetime,timezone
 from hashlib import sha256
 import json
 import sqlite3

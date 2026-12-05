@@ -32,6 +32,8 @@ let token = "", session = null, filter = "all", offset = 0, total = 0, selected 
 let searchTimer;
 let currentGroup=null, groupMode=false;
 let pairLoadRevision=0;
+// The rows of the loaded page and its offset in the filtered result.
+let pageRows=[],pageStart=0;
 let workspace=null,analyzerInfo=null,storageAudit=null,storageOffset=0;
 let resumeTarget=null,uploadAttempt=null;
 const activeUploads=new Set();
@@ -208,6 +210,7 @@ async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=nul
 }
 function renderSession() {
   $('#report-download').href='/api/report?'+new URLSearchParams({workspace:session?.id||''});
+  forgetXmlOnlyMerges();
   if (!session) return;
   const c=session.counts;
   $("#dataset-name").textContent=session.name || session.metadata.name;
@@ -229,6 +232,9 @@ async function refresh() {
   const state=await api("/api/status"); token=state.token;session=state.session;
   $(".version").textContent=I18n.t('Version')+' · '+(state.version || 'development');
   renderSession();
+  // A saved workspace can be resumed while Prepare export is open. Its notice is read before the other views.
+  const xmlOnlyMerges=$("#view-exports").hidden?null:loadXmlOnlyMerges();
+  xmlOnlyMerges?.catch(()=>{});
   $("#stop-desktop").hidden=!state.desktop;$("#progress-stop").hidden=!state.desktop;
   $("#load-example").hidden=!state.example_available;
   if ($("#empty-example")) $("#empty-example").hidden=!state.example_available;
@@ -241,7 +247,8 @@ async function refresh() {
     loadPresets(),
     loadWorkspace(),
     loadAnalyzer().then(loadStorageInfo),
-    loadQuickExports()
+    loadQuickExports(),
+    xmlOnlyMerges
   ]);
   if (typeof loadLab === 'function') await loadLab();
   if (window.Journeys) await Journeys.load();
@@ -287,6 +294,7 @@ function renderWorkflow() {
   $("#export-pair").disabled=!session || busy || !acknowledged || !nativeVersion;
   $("#export-zip").disabled=!session || busy || !acknowledged || !nativeVersion;
   $("#export-xml").disabled=!session || busy || !acknowledged;
+  $("#xml-only-merges-undo").disabled=!session || busy;
   $("#backup-ack").checked=acknowledged;
   $("#backup-ack").disabled=!session || busy;
   $("#backup-ack-state").textContent=acknowledged?I18n.t("Acknowledged for this workspace ·")+" "+new Date(session.backup_acknowledged).toLocaleString(I18n.language):session?I18n.t("Acknowledge your separate backup to enable export. This records your statement; it does not verify restorability."):I18n.t("Load a workspace to acknowledge your backup.");
@@ -320,14 +328,20 @@ async function loadWorkspace() {
   $("#export-history").innerHTML=history;
   bindExportCopies();renderWorkflow();
 }
-async function loadPairs(reveal) {
+// When the selected candidate is not on the loaded page, the row at `entry` is selected: the first by default,
+// -1 for the last, or the place the candidate had before a decision removed it from a filtered list.
+async function loadPairs(reveal,entry=0) {
   if (!session || window.NativeCollection?.active()) return;
   const revision=++pairLoadRevision,workspaceId=session.id;
   const scope=new URLSearchParams({...scopeValues(),filter,offset,view:groupMode?"groups":"pairs",...CollectionSort.args("pairs")});
   const result=await api("/api/pairs?"+scope);
   if(revision!==pairLoadRevision || session?.id!==workspaceId || window.NativeCollection?.active())return;
+  // Decisions can empty the last page of a filtered list while earlier pages still hold candidates:
+  // the last page that exists is opened at its last row.
+  const lastPage=Math.floor((result.total-1)/40)*40;
+  if (!result.rows.length && result.total>0 && lastPage<offset) {offset=lastPage;return loadPairs(reveal,-1);}
   CollectionSort.list("#pair-list","pairs",["title","artist","category"],async()=>{offset=0;await loadPairs();});
-  total=result.total;
+  total=result.total;pageRows=result.rows;pageStart=offset;
   renderEvidence(result.facets);
   $("#workload").innerHTML=[
     [result.groups,I18n.t("Duplicate groups")],[result.tracks,I18n.t("Track records")],[result.pair_count || result.total,I18n.t("Pair comparisons")],
@@ -340,22 +354,34 @@ async function loadPairs(reveal) {
     const label={get ready(){return I18n.t("Ready");},get auto(){return I18n.t("Auto cues");},get review(){return I18n.t("Review");},get staged(){return I18n.t("Staged");},get skip(){return I18n.t("Skipped");}}[state];
     const cues=groupMode?r.track_count+" "+I18n.t("siblings"):r.cue_equal?I18n.t("Same cue set"):r.cue_a.total+" ↔ "+r.cue_b.total+" "+I18n.t("cues");
     return '<button class="pair-row '+((groupMode?currentGroup?.id:selected?.id)===r.id?"selected":"")+'" data-pair="'+esc(r.id)+'"><div style="min-width:0"><div class="pair-title">'+esc(r.title || I18n.t("Untitled"))+'</div><div class="pair-artist">'+esc(r.artist || I18n.t("Artist unknown"))+'</div></div><span class="cue-evidence">'+esc(cues)+'</span><span class="badge '+state+'">'+label+'</span></button>';
-  }).join("") || ("<div class=\"empty-state\"><h3>"+esc(I18n.t("A clear view."))+"</h3><p>"+esc(I18n.t("No candidate pairs match these filters."))+"</p>"+
+  }).join("") || ("<div class=\"empty-state\" tabindex=\"-1\"><h3>"+esc(I18n.t("A clear view."))+"</h3><p>"+esc(I18n.t("No candidate pairs match these filters."))+"</p>"+
     // The server explains a workspace with no candidates at all, for example a backup without analysis files.
     // Like the activity log, the explanation is shown as the server wrote it.
     (session?.counts?.pairs===0 && session.duplicate_notice?"<p class=\"callout\">"+esc(session.duplicate_notice)+"</p>":"")+"</div>");
   ResultNavigation.commit($("#pair-list"),'workspace:'+workspaceId);
   reveal?.($("#pair-list"),{reset:true,label:'Duplicate review'});
   $$("#pair-list [data-pair]").forEach(b=>b.onclick=wrap(async()=>{await (groupMode?selectGroup(result.rows.find(r=>r.id===b.dataset.pair)):selectPair(b.dataset.pair));ReviewWorkspace.present($("#view-review .review-layout"),b);}));
-  const previous=groupMode?currentGroup?.id:selected?.id;
+  const previous=groupMode?currentGroup?.id:selected?.id,fallback=result.rows.at(entry) || result.rows.at(-1);
   if (groupMode && result.rows.length) {
-    await selectGroup(result.rows.find(r=>r.id===previous) || result.rows[0]);
+    await selectGroup(result.rows.find(r=>r.id===previous) || fallback);
   } else if (result.rows.length && !result.rows.some(r=>r.id===previous)) {
-    await selectPair(result.rows[0].id);
+    await selectPair(fallback.id);
   } else if (!result.rows.length) {
     selected=null;currentGroup=null;
     $("#detail-panel").innerHTML=("<div class=\"detail-empty\"><h3>"+esc(I18n.t("No pair in this scope"))+"</h3><p>"+esc(I18n.t("Adjust the filters to choose another recording."))+"</p></div>");
     ReviewWorkspace.refresh($("#view-review .review-layout"),$("#detail-panel"),[],false);
+  }
+  renderPosition();
+}
+// A candidate is a pair or, in group view, a recording group.
+function candidateIndex() {return pageRows.findIndex(row=>row.id===(groupMode?currentGroup?.id:selected?.id));}
+// "Candidate 120 of 3,340" counts the whole filtered result, not the page. The drawer of a narrow layout covers
+// the list, so the heading bar of the comparison repeats the position; the style sheet shows it only in the drawer.
+function renderPosition() {
+  const at=candidateIndex(),place={position:pageStart+at+1,total};
+  for (const node of $$("#review-position,#detail-panel .review-drawer-position")) {
+    node.hidden=at<0;
+    if (at>=0 && node.dataset.i18nParams!==JSON.stringify(place)) I18n.text(node,"Candidate {position} of {total}",place);
   }
 }
 async function selectPair(id,preferredKeeper=null) {
@@ -363,6 +389,7 @@ async function selectPair(id,preferredKeeper=null) {
   chosen=selected.tracks.some(track=>track.track_id===preferredKeeper)?preferredKeeper:selected.decision?.keeper || selected.keeper;
   renderDetail();
   $$(".pair-row").forEach(b=>b.classList.toggle("selected",b.dataset.pair===(groupMode?currentGroup?.id:id)));
+  renderPosition();
 }
 function lane(track, index) {
   const duration=Math.max(1,track.duration_seconds*1000);
@@ -424,22 +451,153 @@ function renderDetail() {
     el.onkeydown=e=>{if (e.target===el && (e.key==="Enter" || e.key===" ")) {e.preventDefault();choose();}};
   });
   $$("[data-ref]").forEach(el=>el.onclick=()=>{const t=r.tracks.find(t=>t.track_id===el.dataset.ref);$("#reference-track").value=t.track_id;$("#reference-uri").value=t.xml_location || "";showView("reference");});
-  $("#stage-pair").onclick=wrap(()=>saveDecision("merge"));
-  $("#skip-pair").onclick=wrap(()=>saveDecision("skip"));
-  if ($("#undo-pair")) $("#undo-pair").onclick=wrap(()=>saveDecision("undo"));
+  // A decision belongs to the comparison drawn here: its pair, keeper and options are read when the button is pressed.
+  const decide=action=>wrap(()=>{
+    const request={pair:r.id,action,keeper:chosen,prefer_auto:$("#accept-auto")?.checked || false,prefer_rating:$("#accept-rating")?.checked || false};
+    return reviewDecision(selected===r,()=>saveDecision(request));
+  });
+  $("#stage-pair").onclick=decide("merge");
+  $("#skip-pair").onclick=decide("skip");
+  if ($("#undo-pair")) $("#undo-pair").onclick=decide("undo");
   const verify=document.createElement("button");verify.className="text-button verify-local-file";verify.textContent=I18n.t("Verify local file bytes");
   verify.onclick=wrap(async()=>{const job=await api("/api/inventory/verify",{method:"POST",body:JSON.stringify({pair:r.id})});const result=await poll(job.job);notify(result.same_file_bytes?I18n.t("The local file bytes are identical"):I18n.t("The local file bytes differ"));await selectPair(r.id);});
   $("#detail-panel").append(verify);
   if (r.media_verification) {const note=document.createElement("p");note.className="hash-evidence";note.textContent=r.media_verification.same_file_bytes?I18n.t("Verified identical local file bytes"):I18n.t("Local file hashes differ");$("#detail-panel").append(note);}
   if (groupMode && currentGroup) renderGroupControls();
+  markReviewKeys();
   ReviewWorkspace.refresh($("#view-review .review-layout"),$("#detail-panel"),[".detail-actions .action-row","#stage-group",".verify-local-file"]);
+  const place=document.createElement("span");place.className="review-drawer-position";
+  $("#detail-panel .review-panel-heading h3").after(place);renderPosition();
 }
-async function saveDecision(action) {
-  const result=await api("/api/decision",{method:"POST",body:JSON.stringify({pair:selected.id,action,keeper:chosen,prefer_auto:$("#accept-auto")?.checked || false,prefer_rating:$("#accept-rating")?.checked || false})});
-  session=result.session;renderSession();await loadPairs();await selectPair(selected.id);
-  notify(action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
+async function saveDecision(request) {
+  const at=candidateIndex();
+  const result=await api("/api/decision",{method:"POST",body:JSON.stringify(request)});
+  // A filtered list can lose the decided candidate: the row now in its place is selected, and an emptied list has none.
+  session=result.session;renderSession();await loadPairs(null,Math.max(0,at));if (selected) await selectPair(selected.id);
+  notify(request.action==="undo"?I18n.t("Decision undone"):I18n.t("Decision saved to this workspace"));
 }
-function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false}={}) {
+// Review keys, without modifier keys. Chromium, Firefox and Safari give an unmodified letter no action of their own,
+// and a screen reader takes its single-letter navigation before the page receives the key. J and K are the usual
+// next and previous; M, S, U and G are the initials of Merge, Skip, Undo and Group. The keys that scroll or activate
+// (arrows, Space, Enter, Page Up and Down, Home, End, Tab, Escape) and Firefox's quick find (/ and ') keep their meaning.
+const reviewKeyMoves={j:1,k:-1};
+const reviewKeyButtons={m:"#stage-pair",s:"#skip-pair",u:"#undo-pair",g:"#stage-group"};
+let reviewKeysEnabled=preferences.get("workbench-review-keys")!=="off";
+// One review step at a time, in the order asked for: a decision reloads the list and the comparison, and a move
+// begun before that has finished would be undone by it. After a failed step the moves typed behind it are dropped.
+// The review workspace is marked busy until the last step asked for has finished.
+let reviewSteps=Promise.resolve(),reviewStepsPending=0,reviewStepFailures=0;
+function reviewStep(step) {
+  const failures=reviewStepFailures,layout=$("#view-review .review-layout");
+  reviewStepsPending++;layout.dataset.reviewBusy="true";
+  const run=reviewSteps.then(async()=>{
+    const refocus=reviewFocus();
+    try {if (failures===reviewStepFailures) await step();}
+    catch (error) {reviewStepFailures++;throw error;}
+    finally {if (!--reviewStepsPending) delete layout.dataset.reviewBusy;refocus();}
+  });
+  reviewSteps=run.catch(()=>{});
+  return run;
+}
+// A decision is taken for the comparison on screen when it is asked for, never for one that a step still loading
+// will show. While a move or another decision is loading, and while the list reloads with the old comparison still
+// drawn, the decision keys and buttons do nothing. Moves can be typed ahead; decisions cannot.
+function reviewDecision(drawn,decision) {
+  if (drawn && !reviewStepsPending) return reviewStep(decision);
+}
+// A step redraws the list or the comparison, and with it the focused row or control. Focus on a row follows the
+// selection, or goes to the message of an emptied list. Focus in the comparison returns to the same control of the
+// comparison now drawn, or to its heading. Focus counts from where the reader last put it, also while the step ran:
+// focus moved to a control of the comparison meanwhile is kept there, and focus moved elsewhere is left alone.
+function reviewFocus() {
+  const list=$("#pair-list"),panel=$("#detail-panel");
+  let last,inList,inPanel;
+  const follow=node=>{last=node;inList=list.contains(node);inPanel=panel.contains(node);};
+  const moved=event=>follow(event.target);
+  follow(document.activeElement);
+  document.addEventListener("focusin",moved,true);
+  // The first target that takes focus: a control of a closed drawer or a disabled one does not.
+  const place=(...targets)=>targets.some(target=>{target?.focus({preventScroll:true});return target && document.activeElement===target;});
+  return ()=>{
+    document.removeEventListener("focusin",moved,true);
+    if (!inList && !inPanel) return;
+    const now=document.activeElement,lost=!last.isConnected && (!now || now===document.body || now.contains(panel));
+    const same=inPanel && last.id?panel.querySelector("#"+CSS.escape(last.id)):null;
+    const row=()=>[list.querySelector(".pair-row.selected"),list.querySelector(".empty-state")];
+    if (inList && (lost || list.contains(now))) place(...row());
+    else if (inPanel && lost) place(same && !same.disabled?same:null,panel.querySelector(".review-panel-heading h3"),...row());
+  };
+}
+function markReviewKeys() {
+  for (const [key,selector] of Object.entries(reviewKeyButtons)) {
+    const button=$(selector);
+    if (button && reviewKeysEnabled) button.setAttribute("aria-keyshortcuts",key.toUpperCase());
+    else button?.removeAttribute("aria-keyshortcuts");
+  }
+}
+// The drawer of a narrow layout holds the comparison itself; any other open dialog takes the keys.
+function reviewKeysReady() {
+  const panel=$("#detail-panel");
+  return reviewKeysEnabled && session && !busy && !$("#view-review").hidden && !window.NativeCollection?.active() &&
+    ![...document.querySelectorAll("dialog[open]")].some(dialog=>!dialog.contains(panel));
+}
+// J and K. Past the last row of a page the next page opens at its first row; before the first row the previous
+// page opens at its last row. The page is counted from the rows on screen, because a page asked for with the mouse
+// may still be loading. The review workspace and the selected row come into view.
+async function moveCandidate(step) {
+  if (!reviewKeysReady()) return;
+  const list=$("#pair-list"),at=candidateIndex(),row=at<0?null:pageRows[at+step];
+  if (row) await (groupMode?selectGroup(row):selectPair(row.id));
+  else if (step>0?at>=0 && pageStart+40<total:pageStart>0) {offset=Math.max(0,pageStart+step*40);await loadPairs(null,step>0?0:-1);}
+  else return;
+  list.closest(".review-layout").scrollIntoView({block:"nearest",behavior:"instant"});
+  list.querySelector(".pair-row.selected")?.scrollIntoView({block:"nearest",behavior:"instant"});
+}
+// A decision key presses its button, so it decides what that button would: the comparison drawn on screen, and
+// only while the button is enabled. It never decides for a comparison that is out of sight. The first press then
+// brings the comparison into view: a narrow layout opens its drawer, a wide one scrolls to the review workspace.
+function pressReviewButton(button) {
+  if (!button || button.disabled) return;
+  const seen=()=>{const box=button.getBoundingClientRect();return box.width>0 && box.bottom>0 && box.top<innerHeight;};
+  const layout=$("#view-review .review-layout");
+  if (seen()) button.click();
+  else if (!button.getClientRects().length) ReviewWorkspace.present(layout,$("#pair-list .pair-row.selected"));
+  else {
+    layout.scrollIntoView({block:"nearest",behavior:"instant"});
+    if (!seen()) button.scrollIntoView({block:"nearest",behavior:"instant"});
+  }
+}
+// Heard at the window, before the page's own key handlers: a play button and the File view button keep every key
+// from spreading, and focus rests on them after a click.
+window.addEventListener("keydown",event=>{
+  // Key code 229 marks a key that an input method takes, also where the browser does not set isComposing.
+  if (event.isComposing || event.keyCode===229 || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.getModifierState?.("AltGraph")) return;
+  // A layout without Latin letters, such as Greek, Russian, Arabic or Thai, uses the same physical keys. Such a key
+  // can type a letter or a combining mark: on a Thai keyboard J and U type tone and vowel marks.
+  const key=/^[a-z]$/i.test(event.key)?event.key.toLowerCase():
+    /^(?!\p{Script=Latin})[\p{L}\p{M}]$/u.test(event.key) && /^Key[A-Z]$/.test(event.code)?event.code.slice(3).toLowerCase():"";
+  const move=Object.hasOwn(reviewKeyMoves,key);
+  if (!(move || Object.hasOwn(reviewKeyButtons,key)) || !reviewKeysReady()) return;
+  // Text fields and selects use letters themselves. A checkbox, a slider, a button or a row does not.
+  const target=event.target;
+  if (target.isContentEditable || target.closest?.("textarea,select,input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range])")) return;
+  // A held key repeats a move only as fast as the list answers, and never repeats a decision.
+  if (event.repeat && (reviewStepsPending || !move)) return;
+  event.preventDefault();
+  if (move) void wrap(()=>reviewStep(()=>moveCandidate(reviewKeyMoves[key])))();
+  else pressReviewButton($(reviewKeyButtons[key]));
+},true);
+$("#review-keys").checked=reviewKeysEnabled;
+$("#review-keys").onchange=event=>{
+  reviewKeysEnabled=event.target.checked;
+  if (reviewKeysEnabled) preferences.remove("workbench-review-keys");else preferences.set("workbench-review-keys","off");
+  markReviewKeys();
+};
+// The review workspace is mounted when the candidates of a loaded workspace are first drawn, also while another view
+// is on screen: with a comparison, or with no candidate in scope. Until then the empty review takes its narrow
+// layout from its own width.
+ReviewWorkspace.watch($("#view-review .review-layout"));
+function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false,keepPosition=false}={}) {
   const reads=[];
   const read=promise=>{if(promise)reads.push(promise);};
   if(chosen && $('#view-'+view)?.hidden)Activity.leavePage();
@@ -476,6 +634,7 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   if (view==="intelligence") read(Intelligence.load());
   if (refreshJourneys && (view==="files" || view==="start") && window.Journeys)read(Journeys.load());
   if (refreshWorkspace && (view==="files" || view==="exports"))read(loadWorkspace());
+  if (view==="exports") read(loadXmlOnlyMerges());
   $("#collection-metrics").hidden=["start","files","analyzer","storage","inventory","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
   $(".dataset-bar").hidden=["start","analyzer","storage","quick","lab","musicbrainz","onetagger","dropbox","google-drive","cloud-connect","history","insights","bubbles","tonality","intelligence","file-health","collection-cleanup"].includes(view);
   $("#page-title").textContent={get start(){return I18n.t("Workflow map");},get files(){return I18n.t("Library preparation");},get analyzer(){return I18n.t("Source analysis");},get storage(){return I18n.t("Cloud and local storage");},get quick(){return I18n.t("Offline metadata export");},get review(){return I18n.t("Duplicate review");},get reference(){return I18n.t("File references");},get activity(){return I18n.t("Activity and reports");},get statistics(){return I18n.t("Collection statistics");},get inventory(){return I18n.t("Media inventory");},get exports(){return I18n.t("Library export");}}[view];
@@ -499,7 +658,8 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   const collection=window.NativeCollection;
   read(view==='review' && stalePaths ? collection?.openStalePaths(stalePaths) : collection?.update(view));
   Activity.loadView(document.getElementById('view-'+view),reads).catch(notifyError);
-  if(!ResultNavigation.restore(view)){
+  // keepPosition: the view is already on screen, and the person may have moved the window in it.
+  if(!keepPosition && !ResultNavigation.restore(view)){
     // A narrow layout stacks the navigation above the content. After a chosen
     // view change, show and focus its heading instead of returning to the menu.
     const heading=$('#page-title');
@@ -647,6 +807,38 @@ async function generateExport(format) {
     await refresh();notify(format==="pair"?I18n.t("XML + ZIP validated and saved together"):I18n.t("Export validated and saved"));
   } finally {renderWorkflow();}
 }
+// Staged merges that a native backup export refuses. The server counts them from the same merge results as that refusal.
+// A library without native export has nothing to refuse, so nothing is asked or shown for it.
+let xmlOnlyMergeRead=0,xmlOnlyMergeWorkspace;
+// The notice and its button belong to one workspace. When another is loaded, the notice is hidden at once and a
+// count still on its way is dropped, so the button never unstages merges whose titles are not on screen.
+function forgetXmlOnlyMerges() {
+  if (xmlOnlyMergeWorkspace===session?.id) return;
+  xmlOnlyMergeWorkspace=session?.id;xmlOnlyMergeRead++;$("#xml-only-merges").hidden=true;
+}
+async function loadXmlOnlyMerges() {
+  const box=$("#xml-only-merges"),turn=++xmlOnlyMergeRead,workspaceId=session?.id;
+  let found={count:0};
+  try {if (String(session?.metadata?.version || "").split(".")[0]==="7") found=await api("/api/merges/xml-only-cues");}
+  catch (error) {if (turn===xmlOnlyMergeRead) box.hidden=true;throw error;}
+  if (turn!==xmlOnlyMergeRead || session?.id!==workspaceId) return;
+  box.hidden=!found.count;
+  if (!found.count) return;
+  I18n.text($("#xml-only-merges-count"),"Staged merges with XML-only cues: {count}",{count:found.count});
+  $("#xml-only-merges-titles").innerHTML=found.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
+}
+$("#xml-only-merges-undo").onclick=wrap(async event=>{
+  if (!session || busy) return;
+  event.currentTarget.disabled=true;
+  try {
+    const result=await api("/api/merges/undo",{method:"POST",body:JSON.stringify({selection:"xml_only_cues"})});
+    session=result.session;renderSession();
+    await Promise.all([loadXmlOnlyMerges(),loadPairs()]);
+    // The open comparison may be one of the merges that were unstaged.
+    if (selected?.decision && !groupMode) await selectPair(selected.id);
+    notify(I18n.t("Merges with XML-only cues unstaged: {count}",{count:result.count}));
+  } finally {renderWorkflow();}
+});
 $("#export-pair").onclick=wrap(async()=>generateExport("pair"));
 $("#export-xml").onclick=wrap(async()=>generateExport("xml"));
 
@@ -667,13 +859,19 @@ async function renderStatistics(reveal) {
   const preferenceHost=$('#stats-display-preferences');
   if(preferenceHost&&!preferenceHost.children.length){preferenceHost.innerHTML=preferences.controls({keys:false,sidecars:true});$('#stats-apply').before(preferenceHost);preferences.sync();}
   const native=window.NativeCollection?.active();
-  if (!session && !native){for(const id of ['stats-cards','length-histogram','added-histogram','release-histogram','genre-histogram','stats-omitted'])$('#'+id).innerHTML='';window.CollectionStorage.render(null);if($('#stats-source-note'))$('#stats-source-note').hidden=true;if($('#statistics-release-order'))$('#statistics-release-order').disabled=true;$('#stats-cohort').disabled=false;return;}
+  if (!session && !native){for(const id of ['stats-cards','length-histogram','added-histogram','release-histogram','genre-histogram','stats-omitted'])$('#'+id).innerHTML='';window.CollectionStorage.render(null);window.QualityUpgrades.show('');if($('#stats-source-note'))$('#stats-source-note').hidden=true;if($('#statistics-release-order'))$('#statistics-release-order').disabled=true;$('#stats-cohort').disabled=false;return;}
   const params=new URLSearchParams({min:$("#stats-min").value || "0",max:$("#stats-max").value,cohort:$("#stats-cohort").value,provider:$('#stats-provider').value,...preferences.args()});
   const selectedSource=window.NativeCollection?.source();
   const workspaceId=session?.id;
   if(native)params.set('source',selectedSource);
   $('#stats-cohort').disabled=!!native;
-  const data=await api((native?'/api/collection/statistics?':'/api/statistics?')+params);
+  if(!native)window.QualityUpgrades.show('');
+  const pending=api((native?'/api/collection/statistics?':'/api/statistics?')+params);
+  // The upgrade list covers the whole selected capture or snapshot, whatever the length range above. It reads
+  // the same collection as the statistics, so it is requested once that request has settled, not beside it.
+  const upgrades=()=>{if(native&&revision===statsRevision&&selectedSource===window.NativeCollection?.source())void window.QualityUpgrades.show(selectedSource);};
+  pending.then(upgrades,upgrades);
+  const data=await pending;
   if(revision!==statsRevision || selectedSource!==window.NativeCollection?.source() || !native&&workspaceId!==session?.id)return;
   CloudAnalysis.statisticsPaint(data);
   window.CollectionStorage.render(data.storage, native ? selectedSource : '', {
@@ -789,7 +987,9 @@ async function openSavedSessions() {
 }
 for(const button of $$("[data-open-sessions]"))button.onclick=wrap(openSavedSessions);
 $("#review-mode").onchange=wrap(async e=>{
-  groupMode=e.target.value==="groups";currentGroup=null;selected=null;offset=0;await loadPairs();
+  groupMode=e.target.value==="groups";currentGroup=null;selected=null;offset=0;
+  $$("[data-review-group-key]").forEach(node=>node.hidden=!groupMode);
+  await loadPairs();
 });
 async function selectGroup(group) {
   const sameGroup=currentGroup?.id===group.id;
@@ -835,11 +1035,17 @@ function renderGroupControls() {
   $("#group-comparison").onchange=wrap(async e=>selectPair(e.target.value));
   box.querySelectorAll('[data-group-donor]').forEach(input=>input.onchange=wrap(async()=>{if(input.checked)group.excluded.delete(input.dataset.groupDonor);else group.excluded.add(input.dataset.groupDonor);await refreshGroupPlan(group,box);}));
   for(const [id,field] of [['group-auto','prefer_auto'],['group-rating','prefer_rating']])box.querySelector('#'+id).onchange=wrap(async e=>{group[field]=e.target.checked;await refreshGroupPlan(group,box);});
-  $("#stage-group").onclick=wrap(async()=>{
-    const result=await api("/api/group/stage",{method:"POST",body:JSON.stringify(groupRequest(group))});
-    session=result.session;renderSession();await loadPairs();notify(result.count+" "+I18n.t("siblings staged ·")+" "+Object.keys(result.held).length+" "+I18n.t("held for review"));
+  // The button is enabled while the plan of this group is shown, and stages the group as that plan shows it.
+  $("#stage-group").onclick=wrap(()=>{
+    const request=groupRequest(group);
+    return reviewDecision(currentGroup===group,()=>stageGroup(request));
   });
   refreshGroupPlan(group,box).catch(error=>{if(box.isConnected)box.querySelector('#group-plan-summary').textContent=error.message;});
+}
+async function stageGroup(request) {
+  const at=candidateIndex();
+  const result=await api("/api/group/stage",{method:"POST",body:JSON.stringify(request)});
+  session=result.session;renderSession();await loadPairs(null,Math.max(0,at));notify(result.count+" "+I18n.t("siblings staged ·")+" "+Object.keys(result.held).length+" "+I18n.t("held for review"));
 }
 
 $('#stop-desktop').onclick=wrap(()=>openCleanupDialog());

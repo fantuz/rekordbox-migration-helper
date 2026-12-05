@@ -1,8 +1,6 @@
 """Explainable comparisons and quality/coverage checks on immutable snapshots."""
 from collections import Counter,defaultdict
 from datetime import datetime,timezone
-from difflib import SequenceMatcher
-import re
 import unicodedata
 
 from engine import path_key

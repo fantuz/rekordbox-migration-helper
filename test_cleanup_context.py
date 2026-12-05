@@ -155,7 +155,7 @@ class CleanupContextTests(unittest.TestCase):
         self.assertEqual(holds(), {'0':{'keep_separate'}, '1':{'keep_separate'}})
         self.owner.app = Flask(__name__)
         register(self.owner)
-        with patch('collection_views.resolve', return_value=self.snapshot):
+        with patch('collection_views.shared', return_value=self.snapshot):
             response = self.owner.app.test_client().post('/api/collection/duplicates/' + group + '/review',
                  json={'source':'workspace','status':'unreviewed','basis':'metadata'})
         self.assertEqual(response.status_code, 200)

@@ -14,6 +14,8 @@ Playlist membership is a separate capability from playlist ordering. If a native
   Hide unknown excludes missing values independently in each histogram. Unknown fields remain unverified.
   Relationship counts cover the whole captured source, regardless of length filters.
   Storage figures follow the active track filters.
+  **Quality upgrade candidates** list low-bitrate tracks in frequent use; see
+  the section below.
 - **Play history:** native history sessions and recorded entry order, including
   repeats and entries absent from the active collection. An additional Library lab
   snapshot is optional for these views. History dates are not individual play times.
@@ -59,6 +61,74 @@ Cloud-referenced totals sum the known recorded sizes of tracks with provider
 path hints. A record with multiple provider hints counts once in that subtotal.
 Online-only placeholders have separate evidence. Streaming references can carry
 a recorded size even where the audio has no local file size to measure.
+
+## Find quality upgrade candidates
+
+**Collection statistics** shows **Quality upgrade candidates** for the selected
+capture or snapshot, below the four distribution charts. The list names the
+files to buy or rip again first: tracks in a lossy format with a low recorded
+bitrate that you play often. It reads saved metadata only. No audio file is
+opened, and a listed track is not checked for presence on disk.
+
+A track is listed when all three conditions hold:
+
+- Its format is not lossless. FLAC, WAV, AIFF and ALAC records are skipped and
+  counted. M4A and MP4 files can hold AAC or Apple Lossless. AAC is not stored
+  above 512 kbps, so an M4A or MP4 record above that rate is counted as
+  lossless and skipped, whatever the limit. At or below 512 kbps it is judged
+  by its recorded bitrate. An Apple Lossless file with an unusually low bitrate
+  can therefore appear once **Bitrate maximum** is raised that far.
+- Its recorded bitrate is at most **Bitrate maximum**. The default is 256 kbps;
+  values from 1 to 2000 are accepted.
+- Its saved play count is at least **Minimum plays**. The default is 10; values
+  from 0 to 1,000,000 are accepted. A minimum of 0 lists every low-bitrate
+  track, including tracks with an unknown play count.
+
+A track without a recorded bitrate, or with a recorded bitrate of zero, cannot
+be judged. It is counted and never treated as low quality. An unknown play
+count is not counted as use.
+
+Candidates are ranked by plays, then rating, then the number of distinct
+playlist names saved with the track. Unknown values rank after known values.
+Where the capture recorded no playlist membership, a track without saved
+playlist names shows Unknown playlists, not 0, and the CSV cell is empty.
+Remaining ties are ordered by title, artist and track ID, so the pages stay the
+same between requests. Plays and ratings are the captured values; staged star
+edits are not applied. The table shows 50 tracks per page with track, format,
+bitrate, plays, rating and playlists. The line above the table gives the number
+of tracks considered, the lossless tracks skipped and the tracks without a
+recorded bitrate.
+
+The table has a bounded height: the rows of a page scroll inside it and the
+column headings stay in view, so the section keeps its size and the paging
+controls stay next to the limits. The Track column keeps a minimum width. In a
+narrow window the table scrolls sideways to reach the other columns. A table
+that scrolls can be focused with the Tab key and scrolled with the arrow keys.
+**Update counters** requests the list again; a page that did not change keeps
+its scroll position.
+
+The list covers the whole selected collection. The length range, cloud location
+and sidecar options of the counters do not change it. It needs a saved capture
+or snapshot. While the loaded XML + ZIP workspace is selected, the section is
+hidden; choose **Save a snapshot for insight tools** to list its candidates.
+
+**Download tracks CSV** returns every candidate for the applied limits, not only
+the visible page. Its columns are `id`, `title`, `artist`, `format`,
+`bitrate_kbps`, `play_count`, `rating` and `playlists`. Recorded file paths are
+not included. A saved tag that a spreadsheet would read as a formula gets a
+leading apostrophe, as in the offline explorer and the DJ insights CSV.
+
+The read route `/api/collection/quality-upgrades` also accepts an optional
+`min_rating` from 1 to 5. A track with at least that many stars is then listed
+whatever its play count. The page has no control for this limit.
+
+The page requests the list after the statistics of the same collection have
+arrived, because both read the whole collection. The server ranks a list once
+for a collection and its limits. Every page and the CSV download are cut from
+that ranking, which is kept in memory for the two most recent lists and is
+ranked again after the capture or snapshot changes or the application
+restarts. Pages are not written to the shared collection result cache.
+**Clear result and provider caches** also discards the rankings in memory.
 
 ## Cloud path analysis
 

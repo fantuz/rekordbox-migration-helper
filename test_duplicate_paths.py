@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from duplicate_paths import relative_groups, review_path_reader, review_root, root_summary, validate_review_roots
+from duplicate_paths import _shared_path, relative_groups, review_path_reader, review_root, root_summary, validate_review_roots
 
 
 def records(*paths):
@@ -72,6 +72,42 @@ class DuplicatePathTests(unittest.TestCase):
                                                       'c:/MUSIC/ALBUM/TRACK.WAV'))), [])
         self.assertEqual(root_summary([{'current_path': 'https://example.org/track.wav',
                                         'original_path': 'D:/Music/track.wav'}]), [])
+
+    def test_paths_under_one_recorded_root_share_its_path_object(self):
+        # Grouping hashes the root of every track. A pure path derives its hash from its
+        # text once per object, so one object per root keeps that work off each track.
+        reader = review_path_reader(['E:/Sets'])
+        for first, second, root, stripped in (
+                ('D:/Label/One.wav', 'D:/Other/Deep/Two.wav', 'D:/', 'D:/'),
+                ('D:/Music/Label/One.wav', 'D:/Music/Other/Two.wav', 'D:/', 'D:/Music'),
+                ('C:/Users/Alex/Music/Label/One.wav', 'C:/Users/Alex/Music/Two/Three.wav', 'C:/Users/Alex', 'C:/Users/Alex/Music'),
+                ('/home/alex/Label/One.wav', '/home/alex/Other/Two.wav', '/home/alex', '/home/alex'),
+                ('/Volumes/USB/Music/Label/One.wav', '/Volumes/USB/Music/Two/Three.wav', '/Volumes/USB', '/Volumes/USB/Music'),
+                ('/Contents/Label/One.wav', '/Contents/Other/Two.wav', '/Contents', '/Contents'),
+                ('E:/Sets/Label/One.wav', 'E:/Sets/Other/Two.wav', 'E:/Sets', 'E:/Sets')):
+            with self.subTest(root=root):
+                one, two = reader(first), reader(second)
+                self.assertEqual((one.root.as_posix(), one.stripped_root.as_posix()), (root, stripped))
+                self.assertIs(one.root, two.root)
+                self.assertIs(one.stripped_root, two.stripped_root)
+        self.assertEqual(reader('D:/Label/One.wav').root, reader('d:/LABEL/Two.wav').root)
+        self.assertNotEqual(reader('/Volumes/USB/Label/One.wav').root, reader('/Volumes/usb/Label/One.wav').root)
+
+    def test_a_root_label_keeps_the_spelling_of_its_own_record(self):
+        # Windows paths compare without case, so a root shared by comparison would show the
+        # spelling of whichever library was read first.
+        for spellings in (('C:/Users/Bob/Music/House/Deep/', 'c:/users/bob/Music/House/Deep/'),
+                          ('D:/Music/Label/Deep/', 'd:/Music/Label/Deep/')):
+            for order in (spellings, spellings[::-1]):
+                with self.subTest(order=order):
+                    _shared_path.cache_clear()
+                    read = [review_root(folder + 'track.flac') for folder in order]
+                    self.assertEqual(read[0].root, read[1].root)
+                    for folder, path in zip(order, read):
+                        for label in (path.root.as_posix().rstrip('/') + '/', path.stripped_root.as_posix() + '/'):
+                            self.assertEqual(label, folder[:len(label)])
+                        self.assertEqual(path.stripped_root.name.casefold(), 'music')
+                        self.assertIs(review_root(folder + 'other/track.flac').stripped_root, path.stripped_root)
 
     def test_prefix_validation_rejects_invalid_or_unbounded_inputs(self):
         self.assertEqual(validate_review_roots([]), [])

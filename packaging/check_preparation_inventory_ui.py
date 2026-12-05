@@ -1,5 +1,6 @@
 """Real HTTP preparation, native/paired inputs and scoped inventory; no API stubs."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
@@ -51,7 +52,7 @@ def check_preparation_inventory_ui(browser, base, store, root, output):
     context = browser.new_context(locale='en-US', viewport={'width':1550, 'height':1080})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
     context.tracing.start(screenshots=True, snapshots=True, sources=True)
-    page = context.new_page();errors=[];scans=[];searches=[]
+    page = context.new_page();errors=[];scans=[];searches=[]; watch = RequestWatch(page)
     page.on('pageerror', lambda error: errors.append(str(error)))
     def request_sent(request):
         if request.method == 'POST' and request.url.endswith('/api/file-health/scan'):
@@ -193,7 +194,7 @@ def check_preparation_inventory_ui(browser, base, store, root, output):
         assert page.locator('#scan-media').is_disabled()
         assert page.locator('[data-inventory-ref="a"]').is_visible()
         page.locator('#add-media-root').click();page.locator('.media-folder').fill(str(music))
-        page.reload(wait_until='networkidle')
+        watch.reload(wait_until='networkidle')
         expect(page.locator('.media-folder')).to_have_value(str(music))
         # The shared snapshot does not silently change the inventory's library.
         select_collection(page,'#journey-context-source', 'snapshot:' + saved)

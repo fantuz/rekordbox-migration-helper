@@ -1,6 +1,8 @@
 """Anonymized USB-name fixtures for captured duplicate review."""
 import unittest
+from unittest.mock import patch
 
+import duplicate_usb
 from duplicate_usb import usb_candidates, usb_record_links
 
 
@@ -67,6 +69,30 @@ class UsbDuplicateTests(unittest.TestCase):
         originals = [track(str(i), f'/media/dj/Source{i}/{TRACK_C}.mp3', size=i)
                      for i in range(1, 70)]
         self.assertEqual(list(usb_candidates([usb, *originals])), [])
+
+    def test_a_library_without_export_folders_is_not_described_file_by_file(self):
+        # Every group is anchored on an exported copy, so without one there is nothing to compare.
+        described = []
+        original = duplicate_usb._Reference.from_path.__func__
+
+        def describing(cls, track, path):
+            described.append(track['id'])
+            return original(cls, track, path)
+
+        library = [track(str(n), f'D:/Music/Artist {n % 7}/{TRACK_C} {n}.mp3', size=n + 1) for n in range(40)]
+        library.append(track('folder-only', '/Volumes/Contents/My contents_ list.mp3'))
+        with patch.object(duplicate_usb._Reference, 'from_path', classmethod(describing)):
+            self.assertEqual(list(usb_candidates(library)), [])
+            self.assertEqual(described, [])
+            # One exported copy is enough to compare every file, whatever its place and spelling.
+            for export in (f'{CONTENTS}/{TRACK_C_CUT}(2).mp3', f'file://localhost/E:/CONTENT%53_9/{TRACK_C_CUT}(2).mp3',
+                           f'/mnt/Player/Content\u017f_x/Album/{TRACK_C_CUT}(2).mp3'):
+                del described[:]
+                usb = track('usb', export, size=30)
+                [(_, members, rules)] = list(usb_candidates([*library[:35], usb, *library[35:]]))
+                self.assertEqual(({row['id'] for row in members}, rules['usb'][:2]),
+                                 ({'usb', '29'}, ['collision_suffix', 'truncated_name']))
+                self.assertEqual(len(described), 42)
 
     def test_explicit_original_for_single_track_is_separate_evidence(self):
         usb = track('usb', f'{CONTENTS}/{TRACK_C_CUT}(2).mp3',

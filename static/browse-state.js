@@ -55,7 +55,7 @@ window.BrowseState=(()=>{
     restore(viewElement(view));
     if(!restoring){writeHash(view,sameView);set('view',view);}
   }
-  function showLocation(options,fallback='start'){
+  function showLocation(options,fallback='start',startup=false){
     const fragment=location.hash.slice(1),delimiter=fragment.indexOf('?');
     const requested=delimiter===-1?fragment:fragment.slice(0,delimiter);
     const view=isView(requested)?requested:!fragment && isView(fallback)?fallback:'start';
@@ -65,13 +65,16 @@ window.BrowseState=(()=>{
       const filters=raw.length<=4096?Object.fromEntries(new URLSearchParams(raw)):{};
       bookmark.apply(allowedFilters(bookmark,filters));
     }
+    // A view chosen while the Workbench was starting is already on screen when start-up ends. It is shown again,
+    // so that it reads what start-up has loaded, but the window stays where the person has moved it.
+    const keepPosition=startup && view===active;
     restoring=true;
-    try{showView(view,options);}
+    try{showView(view,{...options,keepPosition});}
     finally{restoring=false;}
     writeHash(view,true);
     set('view',view);
   }
-  function start(options){restore();showLocation(options,data.view);}
+  function start(options){restore();showLocation(options,data.view,true);}
   const restoreLocation=()=>{if(seenHash!==null && seenHash!==location.hash)showLocation();};
   addEventListener('popstate',restoreLocation);
   addEventListener('hashchange',restoreLocation);

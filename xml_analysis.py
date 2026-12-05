@@ -10,6 +10,7 @@ from engine import parse_xml,path_key,is_auto
 from media import file_record
 from metadata_export import track
 from migration_readiness import finite
+import stored_json
 from track_playback import xml_playback_cue_times
 from track_tags import xml_colour,xml_colour_support
 
@@ -76,7 +77,9 @@ def analyze_xml(source,output,progress,display_name=None):
               'cleanup_coverage':{'version':1,'scope':'xml','complete':not unresolved and not unsupported_keys,
                                   'gaps':['unresolved_playlist_links'] if unresolved or unsupported_keys else []},
               'cue_basis':'Counts of exported XML markers only; absence in XML does not establish absence in the native library.'}
-    for name in ('metadata.json','comparison.json'):(output/name).write_text(json.dumps(metadata,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+    # One compressed document. An XML source has no separate comparison document: readers that
+    # look for one fall back to this.
+    stored_json.save(output,'metadata.json',metadata)
     counters={'tracks':len(tracks),'artists':len({t['artist'].casefold() for t in tracks if t['artist']}),'albums':len({t['album'].casefold() for t in tracks if t['album']}),
               'genres':len({t['genre'].casefold() for t in tracks if t['genre']}),'playlists':sum(not p['folder'] for p in playlists),
               'bpm_known':sum(t['bpm'] is not None for t in tracks),'duration_known':sum(t['duration'] is not None for t in tracks),

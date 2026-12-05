@@ -15,6 +15,8 @@ from storage_sizes import byte_count
 
 PATH_FIELDS = ('current_path', 'xml_location', 'original_path')
 COLLISION_SUFFIX = re.compile(r'\s*\([1-9][0-9]*\)$')
+# The start of every export folder name, to rule out a path before its folders are compared.
+CONTENT_NAME = re.compile('contents_', re.I)
 TRUNCATION_LENGTHS = range(32, 49)
 # Broad prefixes and repeated generic names cannot identify one reliable
 # candidate. Mark an overflowing bucket ambiguous without comparing all pairs.
@@ -36,7 +38,7 @@ class _Reference:
     def from_path(cls, track, path):
         if path is None or not path.suffix or is_name_sidecar(path.name):
             return None
-        exported = any(CONTENT_FOLDER.fullmatch(part) for part in path.parts[1:-1])
+        exported = _exported(path)
         # Keep punctuation and mix/version words in original names.
         stem = unicodedata.normalize('NFC', path.stem).casefold()
         stripped = COLLISION_SUFFIX.sub('', stem) if exported else stem
@@ -58,10 +60,14 @@ class _Reference:
         return self.extension, self.stem
 
 
-def _primary_reference(track):
+def _exported(path):
+    return any(CONTENT_FOLDER.fullmatch(part) for part in path.parts[1:-1])
+
+
+def _primary_path(track):
     for field in PATH_FIELDS:
         if (path := recorded_path(track.get(field))) is not None:
-            return _Reference.from_path(track, path)
+            return path
     return None
 
 
@@ -104,9 +110,18 @@ def _original_matches(export, originals, *, needs_corroboration):
 
 def usb_candidates(tracks):
     """Yield anchored groups of recorded USB copies linked to one original path."""
-    exports, originals = [], []
+    located, any_export = [], False
     for track in tracks:
-        if (ref := _primary_reference(track)) is not None:
+        if (path := _primary_path(track)) is not None:
+            located.append((track, path))
+            any_export = any_export or (CONTENT_NAME.search(str(path)) is not None and _exported(path))
+    if not any_export:
+        # Every group is anchored on an exported copy. Most libraries record none, and
+        # describing each of their files would be the slowest part of counting candidates.
+        return
+    exports, originals = [], []
+    for track, path in located:
+        if (ref := _Reference.from_path(track, path)) is not None:
             (exports if ref.exported else originals).append(ref)
 
     exact_names = {ref.name for ref in exports if ref.collision}

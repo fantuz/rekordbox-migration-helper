@@ -132,6 +132,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Distinguish desktop libraries from USB/device exports; device detection does not imply conversion.
 - Load matching XML and Backup Library ZIP inputs for duplicate review and copy preparation.
 - Check native Hot Cue Bank links before exporting a duplicate merge. Workbench identifies the merge to unstage if a bank uses a retiring track or an affected cue. [Native export checks](docs/EXPORT-VERIFICATION.md#hot-cue-banks-and-duplicate-merges)
+- See on **Prepare export** how many staged merges go into keepers with cues that exist only in the collection XML, which a native ZIP cannot include, and unstage those merges in one step. [XML-only cues](docs/EXPORT-VERIFICATION.md#xml-only-cues-and-duplicate-merges)
 
 **Library exploration and preparation**
 
@@ -141,6 +142,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Keep immutable metadata snapshots in a separate local SQLite store. Saved editions record a timezone-aware creation time, displayed with local date, time of day and zone in snapshot selectors; older date-only evidence stays date-only.
 - Compare snapshots using recorded identity evidence and inspect changes in tags and collection distributions.
 - Open **Library integrity check** in Library journeys to review backup, file reference, duplicate, metadata and export readiness evidence for the selected collection.
+- Check a library from cron or Windows Task Scheduler with `python health_check.py`: the Quick integrity checklist runs without a browser or a web server, writes a JSON report of statuses and counts, and returns an exit status the scheduler can act on. The command runs from a source checkout. See the [scheduled health check](docs/HEALTH-CHECK.md).
 - Bookmark supported Duplicate review and File references filters. Workbench keeps searches and local library details out of the link.
 - Run a bounded SHA-256 comparison of locally accessible audio in a saved duplicate group. Review cue and playlist evidence alongside the saved result.
 - Browse playlists, captured order, repeated entries and missing track metadata.
@@ -156,6 +158,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Compare release-year and saved-genre histograms alongside addition dates and track length. Hide unknown values independently per chart, with excluded counts and known zero values retained.
 - Optionally **Hide metadata sidecars** by known filename patterns across statistics, DJ insights, bubbles, tonality, captured duplicate/reference views, File health and Dropbox results. The shared display choice starts off, reports excluded counts and never removes files or records. Real `contents_*` audio folders stay visible.
 - Inspect Dropbox and Google Drive path counters in Collection statistics, and reuse cloud-location filters in statistics, DJ insights, bubbles, tonality and captured collection review. These classify recorded or mapped references; cloud presence and local access remain separate checks.
+- List **Quality upgrade candidates** in Collection statistics: low-bitrate lossy tracks that you play often, ranked by plays, rating and playlists, with adjustable limits and a CSV download. See the [guide](docs/NATIVE-COLLECTION-VIEWS.md#find-quality-upgrade-candidates).
 - Use one compact Bubble filter panel for all criteria, with active summaries and automatic collapse after successful Apply.
 - Use one compact toolbar for the orange Collection context and pink Collection snapshot controls, temporary-copy notice, library input choices, language, saved sessions and theme. Collection controls start collapsed; the toolbar wraps on smaller screens.
 - Bubble labels prioritize category names at a consistent 12-pixel size, wrapping up to four lines. Counts remain in the category table and accessible labels; circle areas still represent the chosen metric.
@@ -178,7 +181,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Edit personal stars directly in live track rows, including duplicate comparisons, insight tables, playlist contents and the Lab editor. Click a star, clear to Unrated or reset a staged change; unknown captured ratings stay distinct. Aggregate charts continue to describe captured evidence.
 - Stage metadata edits in a private sidecar; quick comments, stars and colours remain separate from the original files.
 - Play available recorded audio files in the computer's default media player from live track views.
-- Save bounded evidence reports for later inspection.
+- Save bounded evidence reports for later inspection. Each list in a report keeps up to 50,000 findings, or up to 500,000 if you choose; checks of folders also keep findings for every file and folder they inspect. Delete a report you no longer need.
 - Enrich the current loaded XML/ZIP library or a connected Rekordbox source, preparing local metadata within the workflow. New MusicBrainz batches default to playable audio, with an explicit override for unavailable files. Category lists show loading and retry feedback; queued and recent batches remain visible with a sticky progress notice.
 
 **Library health, redundancy and storage**
@@ -188,6 +191,7 @@ The objective is long-term library maintainability: distinguish redundant record
 - Cache local file-access evidence in the private SQLite sidecar and display **Accessible**, **Missing**, **Inaccessible**, or **Unverified** in native duplicate comparisons. Accessible requires a nonempty readable file; decoding and playback remain unverified. Playback checks its path live, and the existing `playable` API key remains compatible.
 - Reuse bounded case/Unicode directory lookups for mounted Windows libraries, invalidating indexes when entries change and holding replaced volumes or ambiguous names.
 - Explore **File health** across a saved snapshot with an explicit, cancellable scan, counts and global SQLite search, status filtering and sorting. Unchecked records remain distinct from inconclusive Unverified scans.
+- From File health, **Find missing files** checks up to 50 unresolved tracks on the current page against their recorded paths and the saved **Audio folders** mappings. The read-only preview shows the recorded, expected and observed path with size evidence and check time, keeps an online-only placeholder apart from a missing file, and offers Advanced relocate when the snapshot belongs to the loaded XML/ZIP workspace. [Recovery guide](docs/RECOVERY.md)
 - Open **Collection cleanup** to inspect references by drive or volume. Use a preset or combine evidence, protection and recorded size filters. On the original Windows or macOS computer, review up to 25 eligible local omissions and create a separate Workbench snapshot. Linux supports the full report. [Collection cleanup guide](docs/COLLECTION-CLEANUP.md)
 - Filter that full scan by colored Dropbox/Google Drive path evidence. OS-reported placeholders and absent cloud paths remain separate from proven local deletion; scans do not open audio. Opening cloud-managed tracks requires a fresh single-track confirmation. See [cloud file health and metadata API findings](docs/CLOUD-FILE-HEALTH.md).
 - Connect Dropbox and Google Drive through browser OAuth/PKCE and explicitly check remote file existence without downloading audio. Reachable cloud paths remain separate from local access and audio identity. Compare Dropbox byte counts with captured library sizes when available. Keep both providers attached, with separate account, source and folder evidence. Download only one selected absent file to its verified destination after fresh confirmation, then refresh that track's local evidence and Play controls automatically; see [Dropbox setup](docs/DROPBOX-CONNECTOR.md), [Google Drive setup](docs/GOOGLE-DRIVE-CONNECTOR.md) and [connection guidance](docs/CLOUD-CONNECTIONS.md).
@@ -198,9 +202,10 @@ The objective is long-term library maintainability: distinguish redundant record
 - Review captured-library duplicates in a wider, denser candidate list with compact comparison cards and Save review above the records; retain full paths, ratings and cue counts.
 - Compare automatic/manual cue labels, saved waveforms, grids, usage and path evidence.
 - Stage compatible merges, retain unresolved conflicts and undo batch decisions.
+- Work through Duplicate review of an XML+ZIP workspace from the keyboard: **J**/**K** for the next and previous candidate across pages, **M** stage, **S** skip, **U** undo and **G** stage a recording group, with a position counter such as “Candidate 120 of 3,340”. Decisions act only on the comparison on screen. See the [interface guide](docs/INTERFACE.md#keyboard-shortcuts-in-duplicate-review).
 - Filter candidates by tags, duration, cue category, BPM, bitrate, playlist and media availability.
 - Scan selected music folders for relocation candidates and stage reference corrections.
-- Use opt-in [Advanced relocate](docs/RECOVERY.md) to find renamed audio through tags and duration, review unique candidates, filter unresolved entries, and download a recovery report with backup guidance. Incomplete and conflicting evidence stays in review.
+- Use opt-in [Advanced relocate](docs/RECOVERY.md) to find renamed audio through tags and duration, review unique candidates, filter unresolved entries, and download a recovery report with backup guidance. Files already reachable through saved Audio folders mappings count as available, and another track's claim on such a file goes to review. Incomplete and conflicting evidence stays in review.
 - Perform optional SHA-256 verification when explicitly requested.
 - Audit local and cloud-synced folders for logical size, local allocation, placeholders and possible extra copies.
 - Distinguish several records referring to one file from several physical copies; account for overlapping roots and hard links.

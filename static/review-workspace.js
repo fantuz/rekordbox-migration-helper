@@ -40,9 +40,23 @@ window.ReviewWorkspace=(()=>{
       spare-=need;heads[index].style.width=Math.ceil(widths[index]+need)+'px';
     }
   }
+  // At this width or less, the list and the comparison are stacked.
+  const NARROW=930;
+  // refresh() mounts a workspace. Duplicate review calls it when it first draws the candidates of a loaded
+  // workspace: with a comparison, or with no candidate in scope. Until then the root follows its own width:
+  // data-review-narrow stacks the empty list above the comparison panel, as data-review-compact does once mounted.
+  // Set before the frame is painted, it changes the columns but not the root's own size, whose height the
+  // workspace style fixes.
+  const unmounted=new ResizeObserver(records=>{
+    for(const {target} of records){
+      const width=target.getBoundingClientRect().width,narrow=String(width<=NARROW);
+      if(width && target.dataset.reviewNarrow!==narrow)target.dataset.reviewNarrow=narrow;
+    }
+  });
+  function watch(root){if(root && !entries.has(root))unmounted.observe(root);}
   function layout(entry){
     const width=entry.root.getBoundingClientRect().width;if(!width)return;
-    entry.compact=width<=930;entry.root.dataset.reviewCompact=String(entry.compact);
+    entry.compact=width<=NARROW;entry.root.dataset.reviewCompact=String(entry.compact);
     entry.root.dataset.reviewSelection=String(entry.ready);
     if(!entry.compact && entry.drawer.open)closeDrawer(entry,false);
     if(!entry.drawer.open)entry.panel.hidden=resting(entry);
@@ -63,6 +77,7 @@ window.ReviewWorkspace=(()=>{
   }
   function mount(root,panel){
     if(entries.has(root))return entries.get(root);
+    unmounted.unobserve(root);delete root.dataset.reviewNarrow;
     const home=document.createComment('review panel position');panel.before(home);
     const drawer=document.createElement('dialog');drawer.className='review-drawer';
     drawer.dataset.i18nAria='Duplicate review';I18n.apply(drawer);root.append(drawer);
@@ -136,5 +151,5 @@ window.ReviewWorkspace=(()=>{
   window.addEventListener('workbench-context',closeAll);
   // Translated headings have other lengths; measure again once the new text is in place.
   window.addEventListener('workbench-language',()=>requestAnimationFrame(()=>{for(const entry of entries.values())layout(entry);}));
-  return {refresh,present,closeAll,dispose};
+  return {watch,refresh,present,closeAll,dispose};
 })();

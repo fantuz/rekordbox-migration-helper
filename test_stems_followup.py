@@ -3,7 +3,6 @@ from copy import deepcopy
 from pathlib import Path
 import errno
 import json
-import math
 import os
 import struct
 import tempfile

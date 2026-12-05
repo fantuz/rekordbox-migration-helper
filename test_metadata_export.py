@@ -3,7 +3,6 @@ from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 import json
-import re
 import tempfile
 import unittest
 from unittest.mock import patch

@@ -1,6 +1,5 @@
 """GitHub-only synthetic UI verification and reproducible README screenshots."""
-from ui_navigation import select_collection, open_collection_picker
-from copy import deepcopy
+from ui_navigation import select_collection
 import json
 import wave
 
@@ -102,7 +101,6 @@ def check_enrichment_ui(page,base,original_id,output,store,root):
     page.locator('#serato-ack').check()
     with page.expect_download() as download:page.locator('#serato-export').click()
     target=output/'synthetic-serato-draft.zip';download.value.save_as(target)
-    from io import BytesIO
     import zipfile
     with zipfile.ZipFile(target) as archive:
         manifest=json.loads(archive.read('manifest.json'))

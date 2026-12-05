@@ -12,7 +12,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs,urlsplit
 
 from google_drive_auth import GoogleDriveConnection,CredentialVault,SCOPES,SETTING
-from google_drive_http import GoogleDriveError,GoogleDriveTransport,DownloadResponse,JSON_LIMIT
+from google_drive_http import GoogleDriveError,GoogleDriveTransport,JSON_LIMIT
 from workbench_store import Store
 
 CLIENT='123456-inventeddesktopclient.apps.googleusercontent.com'

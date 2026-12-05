@@ -11,6 +11,7 @@ from threading import RLock
 from uuid import uuid4
 
 from flask import jsonify, request
+from stored_json import unpack
 from workbench_store import Store, encoded, now
 
 ID = re.compile(r'^[a-f0-9]{32}$')
@@ -166,7 +167,7 @@ def register(owner):
                     if fingerprint and kind == 'reports':
                         refs = [str(s) for s in json.loads(row['sources'])]
                     if fingerprint and kind == 'snapshots' and str(row.get('scope_key')).startswith('cleanup:'):
-                        lineage = json.loads(row['payload']).get('cleanup_lineage', {})
+                        lineage = json.loads(unpack(row['payload'])).get('cleanup_lineage', {})
                         refs = ['snapshot:' + lineage.get('parent_snapshot_id',''), 'reports:' + lineage.get('report_id','')]
                     if fingerprint and kind == 'batches':
                         refs = ['snapshot:' + row['snapshot_id']]
@@ -308,6 +309,7 @@ def register(owner):
                             rollback.callback(dst.rename, src)
                             writer.add('file', r['kind'], r['id'])
                     cleanup_previews = db.execute("SELECT 1 FROM sqlite_schema WHERE name='collection_cleanup_previews'").fetchone()
+                    report_facets = db.execute("SELECT 1 FROM sqlite_schema WHERE name='report_facets'").fetchone()
                     if fresh:
                         for table in ('overrides', 'override_history'):
                             writer.move_rows(table)
@@ -319,6 +321,10 @@ def register(owner):
                         if kind in TABLES:
                             for table, field in [TABLES[kind], *RELATED.get(kind, [])]:
                                 writer.move_rows(table, field, item)
+                        if kind == 'reports' and report_facets:
+                            # Facets are derived. They are not archived, so an earlier version can restore
+                            # this archive; the next reading of a restored report computes them again.
+                            db.execute('DELETE FROM report_facets WHERE report_id=?', (item,))
                         if kind == 'journeys':
                             writer.add('plan', item, plans.pop(item))
                         if kind in ('captures', 'snapshots'):

@@ -4,13 +4,13 @@ from collections import OrderedDict
 from contextlib import closing
 from copy import deepcopy
 import json
+import stored_json
 import os
 from threading import Event,RLock
 
 from flask import abort,jsonify,request
 from werkzeug.exceptions import Conflict
 from file_health import local_request
-from engine import open_master
 from workbench_store import Store,encoded,now
 from research_capture import capture_private_database,capture_workspace,open_capture
 from library_checks import compare_snapshots,metadata_consistency,collection_coverage
@@ -20,8 +20,10 @@ from migration_readiness import export_readiness,tempo_key_review
 from source_insights import source_insights
 from stems_report import stems_report
 from stems_eligibility import context as stems_context
-from stems_formats import REPORT_FILTERS
-from result_order import ordered,page_result,scan_statuses,with_status,TRACK_FIELDS
+from report_limits import INVENTORY_FILE_LIMIT,REPORT_ROW_LIMIT_SETTING,chosen_row_limit,offered_row_limit,row_limit_choices
+from report_pages import report_download,report_page
+from report_removal import confirm as confirm_deletion,delete_report,deletion_preview
+from result_order import ordered,page_result,scan_statuses,TRACK_FIELDS
 from history_browser import list_history,history_session
 from audio_paths import mappings_for
 from onetagger_catalog_ids import catalog_ids,catalog_ids_for_tracks
@@ -64,6 +66,10 @@ def register(owner):
     owner.cancel_lab_jobs=cancel_all
     owner.lab_jobs_active=lambda: bool(cancellations)
     def snapshot(body):return store().snapshot(body.get('snapshot',''))
+    def reading(identity):
+        # Tables and details only read the captured rows; working edits are merged into their own rows.
+        from collection_sources import shared
+        return shared(owner,'snapshot:'+identity)
     def unlocked(s):
         if s['scope_key'] not in edit_unlocked:raise ValueError('Metadata is read-only. Unlock edits for this snapshot first.')
     def body():
@@ -87,7 +93,9 @@ def register(owner):
     def lab_info():
         sources=[]
         for p in (owner.DATA/'analyzers').glob('*/report.json'):
-            if not (p.parent/'comparison.json').is_file() and not (p.parent/'snapshot/master.db').is_file():continue
+            # A collection XML analysed by this version has one compressed document that serves as both.
+            if (not stored_json.find(p.parent,'comparison.json') and not (p.parent/('metadata.json'+stored_json.SUFFIX)).is_file()
+                    and not (p.parent/'snapshot/master.db').is_file()):continue
             try:
                 r=json.loads(p.read_text(encoding='utf-8'));sources.append({'id':r['id'],'created':r['created'],'label':str(r.get('name') or r.get('source','Source capture'))})
             except (OSError,ValueError,KeyError):continue
@@ -100,7 +108,16 @@ def register(owner):
             if row:snapshots.append(dict(row))
         return jsonify(snapshots=snapshots,reports=saved.reports(exclude_kind=None if local_request() else 'collection cleanup'),sources=sources,
                        workspace=current['id'] if current else None,musicbrainz_enabled=enabled(),
-                       musicbrainz_forced_off=os.environ.get('LIBRARY_WORKBENCH_MUSICBRAINZ')=='0',speeds=SPEEDS,fields=[f for f in FIELDS if f not in FREE_FIELDS])
+                       musicbrainz_forced_off=os.environ.get('LIBRARY_WORKBENCH_MUSICBRAINZ')=='0',speeds=SPEEDS,fields=[f for f in FIELDS if f not in FREE_FIELDS],
+                       report_row_limit=chosen_row_limit(saved),report_row_limits=row_limit_choices(),
+                       inventory_file_limit=INVENTORY_FILE_LIMIT)
+
+    @app.post('/api/lab/report-limit')
+    def lab_report_limit():
+        # Only an offered limit is kept; it applies to reports saved after this.
+        limit=offered_row_limit(body().get('limit'))
+        store().set_setting(REPORT_ROW_LIMIT_SETTING,limit)
+        return jsonify(report_row_limit=limit)
 
     @app.post('/api/lab/snapshots')
     def lab_capture():
@@ -117,12 +134,12 @@ def register(owner):
         else:
             if not isinstance(source,str) or not owner.re_uuid(source):raise ValueError('Choose a saved source capture')
             private=owner.DATA/'analyzers'/source/'snapshot/master.db';scope='capture:'+source
-            comparison=owner.DATA/'analyzers'/source/'comparison.json'
-            metadata=owner.DATA/'analyzers'/source/'metadata.json'
-            if not private.is_file() and not comparison.is_file() and not metadata.is_file():raise ValueError('Capture this source folder with Source analyzer first')
+            comparison=stored_json.find(owner.DATA/'analyzers'/source,'comparison.json')
+            metadata=stored_json.find(owner.DATA/'analyzers'/source,'metadata.json')
+            if not private.is_file() and not comparison and not metadata:raise ValueError('Capture this source folder with Source analyzer first')
         def work(progress):
             progress(10,'Reading the already detached private database copy')
-            if source!='session' and comparison.is_file():s=json.loads(comparison.read_text(encoding='utf-8'))
+            if source!='session' and comparison:s=stored_json.load(comparison)
             elif private.is_file():
                 with closing(open_capture(private.resolve())) as db:s=capture_private_database(db,scope)
             elif source!='session':
@@ -148,15 +165,17 @@ def register(owner):
         working=store().effective(s,state['overrides']) if b.get('working') is True else s
         edit_revision=state['edit_revision']
         if kind=='stems':stems_context(b.get('profile'))
+        # One limit for every capped job of this check, read once when the check starts.
+        limit=chosen_row_limit(store())
         def work(progress):
             if kind=='consistency':summary,rows=metadata_consistency(working)
             elif kind=='coverage':summary,rows=collection_coverage(working,b.get('min_cues',1),b.get('min_manual',0),b.get('require_analysis',True) is True)
-            elif kind=='assets':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True)
-            elif kind=='formats':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True,inspect=True)
+            elif kind=='assets':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True,max_rows=limit)
+            elif kind=='formats':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True,inspect=True,max_rows=limit)
             elif kind=='stems':
                 summary,rows=stems_report(s,b.get('paths') or b.get('path',''),b.get('profile'),progress,
-                                          b.get('verify') is True,recordbox_sources=b.get('recordbox_sources'))
-            elif kind=='source_insights':summary,rows=source_insights(s,progress)
+                                          b.get('verify') is True,recordbox_sources=b.get('recordbox_sources'),max_rows=limit)
+            elif kind=='source_insights':summary,rows=source_insights(s,progress,max_rows=limit)
             elif kind=='backup':summary,rows=backup_manifest(s,b.get('path',''),progress,b.get('verify') is True)
             elif kind=='readiness':summary,rows=export_readiness(working,b.get('profile','generic'),b.get('filesystem','not_checked'))
             elif kind=='tempo':summary,rows=tempo_key_review(working)
@@ -166,24 +185,47 @@ def register(owner):
             return store().save_report(kind,[s['id']],summary,rows)
         return jsonify(job=owner.launch(work,'Checking '+str(kind)))
 
-    @app.get('/api/lab/reports/<identity>')
-    @app.get('/api/lab/reports/<identity>/download')
-    def lab_report(identity):
-        saved=store()
+    def local_cleanup_report(saved,identity):
         if not local_request():
             with saved.connection() as db:
                 if db.execute('SELECT 1 FROM reports WHERE id=? AND kind=?',(identity,'collection cleanup')).fetchone():
                     abort(403,'Open this cleanup report on the computer running Library Workbench.')
-        result=saved.report(identity,request.args.get('offset',0),request.args.get('section',''),request.args.get('q',''),True,
-                              severity=request.args.get('severity',''),validation=request.args.get('validation',''),
-                              **{field:request.args.get(field,'') for field in REPORT_FILTERS})
-        result=page_result(result,request.args,('section','severity','validation','title','artist','detail','track_id',*REPORT_FILTERS),full=request.path.endswith('/download'))
-        if request.path.endswith('/download'):return download(result,'library-lab-report.json')
-        return jsonify(result)
+
+    @app.get('/api/lab/reports/<identity>')
+    @app.get('/api/lab/reports/<identity>/download')
+    def lab_report(identity):
+        saved=store()
+        local_cleanup_report(saved,identity)
+        # A page reads only its own rows; a download is streamed one piece at a time.
+        if request.path.endswith('/download'):
+            db,pieces=report_download(saved.path,identity,request.args)
+            response=app.response_class(pieces,mimetype='application/json',
+                                        headers={'Content-Disposition':'attachment; filename="library-lab-report.json"'})
+            response.call_on_close(db.close)
+            return response
+        return jsonify(report_page(saved.path,identity,request.args))
+
+    @app.post('/api/lab/reports/<identity>/delete-preview')
+    def lab_report_delete_preview(identity):
+        saved=store();local_cleanup_report(saved,identity)
+        return jsonify(deletion_preview(saved.path,identity))
+
+    @app.post('/api/lab/reports/<identity>/delete')
+    def lab_report_delete(identity):
+        # Only a person's confirmed choice deletes a report; nothing deletes one on its own.
+        saved=store();local_cleanup_report(saved,identity)
+        kind=confirm_deletion(saved.path,identity,body());token=body()['token'];stop=Event()
+        shutdown=getattr(owner,'shutdown',None)
+        class Stop:
+            def is_set(self):return stop.is_set() or bool(shutdown and shutdown.requested.is_set())
+        def work(progress):
+            return delete_report(saved.path,identity,token,progress,Stop(),lambda:owner.lab_jobs_active())
+        return jsonify(job=owner.launch(work,'Deleting a saved Library lab report',cancel_event=stop,
+                                        local_only=kind=='collection cleanup'))
 
     @app.get('/api/lab/tracks')
     def lab_tracks():
-        saved=store();s=saved.snapshot(request.args.get('snapshot',''));state=saved.edit_state(s['scope_key']);edits=state['overrides']
+        saved=store();s=reading(request.args.get('snapshot',''));state=saved.edit_state(s['scope_key']);edits=state['overrides']
         query=request.args.get('q','').strip().casefold();library_id=library_id_query(query)
         assignments=None
         if library_id is not None:
@@ -209,16 +251,16 @@ def register(owner):
 
     @app.get('/api/lab/history')
     def lab_history():
-        from collection_sources import history_source
-        s=history_source(owner, request.args)
+        from collection_sources import history_source,shared
+        s=history_source(owner, request.args, shared)
         return jsonify(page_result(list_history(s,request.args.get('q',''),request.args.get('year',''),all_rows=True),
                                    request.args,('name','date','tracks'),page_size=30))
 
     @app.get('/api/lab/history/<identity>')
     @app.get('/api/lab/history/<identity>/download')
     def lab_history_session(identity):
-        from collection_sources import history_source
-        s=history_source(owner, request.args);full=request.path.endswith('/download')
+        from collection_sources import history_source,shared
+        s=history_source(owner, request.args, shared);full=request.path.endswith('/download')
         result=page_result(history_session(s,identity,request.args.get('q',''),all_rows=True),
                            request.args,('position','missing_from_active_collection',*TRACK_FIELDS),statuses=scan_statuses(store(),s),full=full)
         if full:return download(result,'saved-play-history.json')
@@ -249,7 +291,7 @@ def register(owner):
 
     @app.get('/api/lab/track')
     def lab_track_detail():
-        saved=store();s=saved.snapshot(request.args.get('snapshot',''));identity=request.args.get('track_id','')
+        saved=store();s=reading(request.args.get('snapshot',''));identity=request.args.get('track_id','')
         t=next((t for t in s['tracks'] if t['id']==identity),None)
         if t is None:raise ValueError('Choose a track in this snapshot')
         fields=('id',*FIELDS,'bpm','duration','tonality','color_name','color_hex','color_status','color_basis','play_count','manual_cues','auto_cues','analysed')

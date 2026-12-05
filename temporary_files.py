@@ -10,6 +10,17 @@ import shutil
 import time
 
 OWNER='LibraryWorkbench temporary analysis v1'
+MARKS=('.lock','owner.json')
+
+
+def remove_marked(path):
+    """Remove a marked folder with its marks last: a removal cut short by a kill is still recognised and finished later."""
+    with os.scandir(path) as listing:entries=list(listing)
+    for entry in entries:
+        if entry.name in MARKS:continue
+        if entry.is_dir(follow_symlinks=False) and not entry.is_junction():shutil.rmtree(entry.path)
+        else:os.unlink(entry.path)
+    shutil.rmtree(path)
 
 
 def file_lock(path):
@@ -50,7 +61,7 @@ class TemporaryWorkspace:
                 if identity!={'owner':OWNER,'id':path.name}:continue
                 lock=file_lock(path/'.lock')
                 if lock is None:continue
-                lock.close();shutil.rmtree(path);recovered.append(path.name)
+                lock.close();remove_marked(path);recovered.append(path.name)
             except (OSError,ValueError):continue
         return recovered
 
@@ -92,7 +103,7 @@ class TemporaryWorkspace:
             self.closing=True
         if self.lock:self.lock.close();self.lock=None
         for attempt in range(4):
-            try:shutil.rmtree(self.path);self.cleaned=True;return
+            try:remove_marked(self.path);self.cleaned=True;return
             except FileNotFoundError:self.cleaned=True;return
             except OSError:
                 if attempt==3:raise

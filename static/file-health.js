@@ -4,6 +4,8 @@
  */
 window.FileHealth=(()=>{
   let source='',offset=0,sort='artist',direction='asc',revision=0,contextSource=null,requested=null;
+  let recoveryPage=null,recoveryJob=null;
+  let sourceScopes=new Map();
   const states=['playable','missing','inaccessible','unverified'];
   const label=key=>I18n.t(key),stateNames={playable:'Accessible',missing:'Missing',inaccessible:'Inaccessible',unverified:'Unverified'};
   const node=id=>document.getElementById('file-health-'+id);
@@ -49,6 +51,111 @@ window.FileHealth=(()=>{
     const rank=cloudPresenceOrder.findIndex(status=>statuses.includes(status));
     return rank===-1?'':rank;
   }
+  const unresolved=track=>track.status!=='playable'||['online_only','not_local'].includes(track.cloud_state);
+  const seenSize=value=>Number.isSafeInteger(value)&&value>=0?bytes(value):label('Unknown');
+  const recoverySizes={match:'Size matches',different:'Size differs',unknown:'Size unknown'};
+  const whereObserved={mapped:'Mapped path',current:'Current path',alternate:'Alternate path',placeholder:'Online-only placeholder'};
+  function recoveryOutcome(row){
+    if(row.cloud_state==='online_only')return ['Online-only placeholder','Only a cloud placeholder was found at this path.'];
+    if(row.status==='playable')return ['Accessible',row.observed_location==='mapped'?'Accessible through a saved folder mapping.':'Accessible at a recorded path.'];
+    if(row.status==='inaccessible')return ['Inaccessible','The checked file could not be accessed.'];
+    if(row.cloud_state==='not_local')return ['Not available locally','The recorded cloud path was not available on this computer.'];
+    if(row.status==='missing')return ['Missing','No file was found at the checked exact paths.'];
+    return ['Unverified','The recorded or mapped location could not be verified.'];
+  }
+  function recoveryPath(name,value){
+    return value?'<div><small class="subtle">'+esc(label(name))+'</small><code dir="auto">'+esc(value)+'</code></div>':'';
+  }
+  function recoveryReferences(row){
+    const references=(row.references||[]).map(ref=>
+      '<li>'+recoveryPath('Recorded path',ref.recorded)+recoveryPath('Recorded folder',ref.recorded_root)+
+      recoveryPath('Folder on this computer',ref.local_root)+recoveryPath('Relative path',ref.relative_path)+
+      recoveryPath('Expected path',ref.expected_path)+'</li>').join('');
+    return references?'<details><summary>'+esc(label('Checked paths'))+'</summary><ul>'+references+'</ul></details>':'';
+  }
+  function renderRecovery(rows,page){
+    const headings=['Track','File status','Local file evidence','Cloud presence','Last checked'];
+    const rendered=rows.map(row=>{
+      const [state,reason]=recoveryOutcome(row);
+      const cloud=row.cloud_state==='online_only'||row.cloud_state==='not_local';
+      const badge=cloud?'<span class="file-status file-status-cloud">'+esc(label(state))+'</span>':statusBadge(row.status);
+      const observed=whereObserved[row.observed_location]||'Observed path';
+      const size=label('Library size')+' · '+seenSize(row.recorded_size)+' · '+
+        label('Observed file size')+' · '+seenSize(row.logical_size);
+      const shown=page.tracks.get(String(row.track_id));
+      return '<tr data-recovery-track="'+esc(row.track_id)+'"><td><strong dir="auto">'+esc(row.title||shown?.title||label('Untitled'))+
+        '</strong><div class="subtle" dir="auto">'+esc(row.artist||shown?.artist||'')+'</div></td><td>'+badge+
+        '<p class="subtle">'+esc(label(reason))+'</p></td><td>'+recoveryPath(observed,row.observed_path)+
+        '<small class="subtle">'+esc(size)+' · '+esc(label(recoverySizes[row.size_evidence]||'Size unknown'))+'</small>'+
+        recoveryReferences(row)+'</td><td>'+cloudPresence(shown||{})+'</td><td>'+esc(cloudMoment(row.checked_at))+'</td></tr>';
+    }).join('');
+    node('recovery-results').innerHTML=rendered?'<div class="native-table"><table><thead><tr>'+
+      headings.map(name=>'<th scope="col">'+esc(label(name))+'</th>').join('')+'</tr></thead><tbody>'+rendered+'</tbody></table></div>':'';
+    for(const button of node('recovery-results').querySelectorAll('[data-file-cloud-view]'))
+      button.onclick=()=>openCloud(button.dataset.fileCloudView);
+  }
+  const matchingWorkspace=page=>{
+    const scope=sourceScopes.get(page?.source),context=window.Journeys?.context?.();
+    return Boolean(session?.id&&(scope || (context?.source===page?.source?context.scope_key:''))==='session:'+session.id);
+  };
+  function recoveryControls(){
+    const page=recoveryPage,active=recoveryJob?.page===page&&Boolean(page);
+    const complete=Array.isArray(page?.result);
+    node('recovery').hidden=!page;
+    node('recovery-find').disabled=!page?.tracks.size||Boolean(recoveryJob);
+    node('recovery-refresh').hidden=!complete;
+    node('recovery-refresh').disabled=Boolean(recoveryJob);
+    node('recovery-progress').hidden=!active;
+    node('recovery-cancel').hidden=!active||!recoveryJob?.id;
+    if(!active)node('recovery-cancel').disabled=true;
+    node('recovery-advanced').hidden=!page?.result?.some(unresolved)||!matchingWorkspace(page);
+    node('recovery-results').setAttribute('aria-busy',String(active));
+  }
+  function setRecoveryPage(data){
+    recoveryPage=data?{
+      source:data.source,revision,
+      tracks:new Map(data.rows.filter(unresolved).slice(0,50).map(row=>[String(row.track_id),row]))
+    }:null;
+    node('recovery-results').replaceChildren();
+    node('recovery-state').textContent=recoveryPage?(recoveryPage.tracks.size?
+      label('Unresolved tracks on this page')+' · '+num(recoveryPage.tracks.size):label('No unresolved tracks on this page.')):'';
+    recoveryControls();
+  }
+  async function findMissingFiles(refresh=false){
+    const page=recoveryPage;
+    if(recoveryJob||!page?.tracks.size||page.source!==chosen()||page.revision!==revision)return;
+    const job=recoveryJob={page,id:null};
+    const current=()=>recoveryPage===page&&revision===page.revision&&page.source===chosen()&&
+      !node('recovery').closest('.view').hidden;
+    const progress=node('recovery-progress'),cancel=node('recovery-cancel');
+    progress.value=0;
+    node('recovery-state').textContent=label('Checking exact local paths');
+    recoveryControls();
+    try{
+      const started=await api('/api/file-health/recovery',{method:'POST',feedback:false,
+        body:JSON.stringify({source:page.source,track_ids:[...page.tracks.keys()],refresh})});
+      if(started.source!==page.source)throw new Error(label('The collection changed. Start the check again.'));
+      job.id=started.job;
+      if(current()){cancel.disabled=false;recoveryControls();}
+      const result=await poll(job.id,null,Symbol(),{scoped:true,cancelButton:cancel,onProgress:state=>{
+        if(!current())return;
+        progress.value=state.progress||0;
+        // A waiting job's message names the job ahead of it, so it is shown as the server wrote it.
+        node('recovery-state').textContent=state.queued?state.message:label(state.message||'Checking exact local paths');
+      }});
+      if(!current())return;
+      if(result.source!==page.source||!Array.isArray(result.rows))
+        throw new Error(label('The collection changed. Start the check again.'));
+      page.result=result.rows.filter(row=>page.tracks.has(String(row.track_id)));
+      renderRecovery(page.result,page);
+      node('recovery-state').textContent=label('Checked')+' · '+num(page.result.length)+' '+label('tracks');
+    }catch(error){
+      if(current())node('recovery-state').textContent=error.message;
+    }finally{
+      recoveryJob=null;
+      recoveryControls();
+    }
+  }
   function renderProviders(data){
     node('providers').innerHTML=Object.entries(providerNames).map(([value,name])=>'<button type="button" class="cloud-provider cloud-provider-'+value+'" data-file-provider="'+value+'" aria-pressed="'+(node('provider').value===value)+'">'+esc(['dropbox','google_drive'].includes(value)?name:label(name))+' · '+num(data.provider_counts?.[value]||0)+'</button>').join('');
     for(const button of node('providers').querySelectorAll('[data-file-provider]'))button.onclick=event=>{node('provider').value=button.dataset.fileProvider;window.BrowseState?.set('file-health-provider',button.dataset.fileProvider);offset=0;void loadResults(ResultNavigation.after(event));};
@@ -93,6 +200,7 @@ window.FileHealth=(()=>{
   async function loadResults(reveal){
     const request=++revision,selected=chosen();
     source=selected;
+    setRecoveryPage(null);
     await AudioPaths.load(node('audio-paths'),selected);
     if(request!==revision || selected!==chosen())return;
     node('scan').disabled=!selected;
@@ -102,7 +210,7 @@ window.FileHealth=(()=>{
     try{
       const r=await api('/api/file-health?'+args,{feedback:false});
       if(request!==revision || selected!==chosen())return;
-      renderCounts(r);renderProviders(r);renderCloudChecks(r);renderRows(r);
+      renderCounts(r);renderProviders(r);renderCloudChecks(r);renderRows(r);setRecoveryPage(r);
       const time=r.scan_time?snapshotMoment(new Date(r.scan_time*1000).toISOString()):label('Not checked');
       node('state').textContent=label('Scan local files')+': '+label(r.scan_state)+' · '+label('Last checked')+': '+time+(r.sidecars?.enabled?' · '+DisplayPreferences.sidecarNote(r):'');
       ResultNavigation.commit(node('results'),selected);
@@ -111,9 +219,11 @@ window.FileHealth=(()=>{
   }
   async function load(){
     const request=++revision;
+    setRecoveryPage(null);
     const info=await api('/api/journeys',{feedback:false});
     if(request!==revision)return;
     const options=info.sources.filter(s=>/^(?:snapshot|capture):[0-9a-f]{32}$/u.test(s.id));
+    sourceScopes=new Map(options.map(s=>[s.id,s.scope_key]));
     const old=node('source').value || window.BrowseState?.value('file-health-source');
     const current=window.Journeys?.context?.()?.source;
     node('source').innerHTML='<option value="">'+esc(label('Choose a saved collection snapshot'))+'</option>'+options.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.label)+' · '+esc(snapshotMoment(s.created))+'</option>').join('');
@@ -138,6 +248,14 @@ window.FileHealth=(()=>{
   node('provider').onchange=apply;
   node('find').onclick=apply;
   node('search').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void apply(event);}};
+  node('recovery-find').onclick=()=>findMissingFiles();
+  node('recovery-refresh').onclick=()=>findMissingFiles(true);
+  node('recovery-advanced').onclick=()=>{
+    if(recoveryPage?.source!==chosen()||!matchingWorkspace(recoveryPage))return;
+    showView('inventory',{chosen:true});
+    $('#media-advanced').focus({preventScroll:true});
+    $('#inventory-settings').scrollIntoView({block:'nearest'});
+  };
   node('prev').onclick=wrap(async()=>{offset=Math.max(0,offset-50);await loadResults();});
   node('next').onclick=wrap(async()=>{offset+=50;await loadResults();});
   node('scan').onclick=wrap(async event=>{

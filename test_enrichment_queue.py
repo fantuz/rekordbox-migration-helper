@@ -1,6 +1,5 @@
 from test_support import workspace_client
 """Use the real launch wrapper and serial worker; never call a provider."""
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
 import threading
@@ -10,7 +9,7 @@ from unittest.mock import patch
 
 import app
 from musicbrainz_pilot import create_batch, batch_record
-from workbench_store import Store, encoded
+from workbench_store import Store
 
 
 class EnrichmentQueueTests(unittest.TestCase):

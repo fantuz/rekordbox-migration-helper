@@ -1,7 +1,7 @@
 """Compare captured paths without accessing audio, volumes, or cloud providers."""
 from collections import defaultdict
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from unicodedata import normalize
 
@@ -47,19 +47,32 @@ def _explicit_roots(roots):
     return sorted(paths, key=lambda path: -len(path.parts))
 
 
+@lru_cache(maxsize=4096)
+def _shared_path(kind, *segments):
+    """One path object per recorded root, for each spelling of it.
+
+    Grouping reads the parts of each track's root and adds it to a set. A pure
+    path derives its parts and its hash from its text once per object, so the
+    tracks under one root share that work instead of repeating it. Segments
+    are text, never paths: two spellings of one Windows root are equal as
+    paths, and each must keep the spelling its own records show.
+    """
+    return kind(*segments)
+
+
 def _inferred_root(path):
     parts = path.parts
     if isinstance(path, PureWindowsPath):
         if len(parts) > 3 and parts[1].casefold() == 'users':
-            return type(path)(*parts[:3])
+            return _shared_path(type(path), *parts[:3])
     elif isinstance(path, PurePosixPath):
         if len(parts) > 3 and parts[1] in ('Users', 'home'):
-            return type(path)(*parts[:3])
+            return _shared_path(type(path), *parts[:3])
         if len(parts) > 2:
             first = parts[1].casefold()
             if first == 'contents' or (first.startswith('contents_') and recorded_content_prefix(path)):
-                return type(path)(*parts[:2])
-    return type(path)(path_volume(path))
+                return _shared_path(type(path), *parts[:2])
+    return _shared_path(type(path), path_volume(path))
 
 
 def _review_path(value, explicit):
@@ -73,11 +86,13 @@ def _review_path(value, explicit):
             return ReviewPath(prefix, prefix, tail) if tail else None
 
     root = _inferred_root(path)
-    tail = parts[len(root.parts):]
+    root_parts = root.parts
+    tail = parts[len(root_parts):]
     if not tail:
         return None
     if len(tail) > 2 and tail[0].casefold() == 'music':
-        return ReviewPath(root, root / tail[0], tail[1:])
+        # Keyed by text: a Windows root compares without case, and a label keeps its own spelling.
+        return ReviewPath(root, _shared_path(type(root), *root_parts, tail[0]), tail[1:])
     return ReviewPath(root, root, tail)
 
 

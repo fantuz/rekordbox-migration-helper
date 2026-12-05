@@ -1,5 +1,6 @@
 """Real HTTP results exchange: synthetic ID3 files, explicit review and persistence."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -29,7 +30,7 @@ def check_onetagger_results_ui(browser,base,store,root,output):
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
     context.add_init_script("if(location.protocol==='http:')localStorage.setItem('library-workbench.language.v1','en')")
     context.tracing.start(screenshots=True,snapshots=True,sources=True)
-    page=context.new_page();errors=[];external=[];origin=urlsplit(base)
+    page=context.new_page();errors=[];external=[];origin=urlsplit(base);watch=RequestWatch(page)
     page.on('pageerror',lambda e:errors.append(str(e)))
     context.on('request',lambda r:external.append(r.url) if urlsplit(r.url).scheme not in ('data','blob','file') and
                (urlsplit(r.url).scheme,urlsplit(r.url).netloc)!=(origin.scheme,origin.netloc) else None)
@@ -130,17 +131,11 @@ def check_onetagger_results_ui(browser,base,store,root,output):
         expect(page.locator('#onetagger-report-summary')).to_contain_text('Review is outdated')
         expect(page.locator('#onetagger-stage')).to_be_disabled()
         assert page.locator('#onetagger-review input').evaluate_all('nodes=>nodes.every(n=>n.disabled)')
-        # Reload after the next scheduled poll finishes, rather than while
-        # WebKit is aborting its fetch during document teardown. The CI trace
-        # showed a tick()->batches fetch error 10 ms after this reload began.
-        # Waiting for the natural poll also leaves its next timer a full
-        # interval away; do not suppress page errors or fake API responses.
-        background=page.wait_for_event('response',predicate=lambda response:
-            response.url==base+'/api/lab/musicbrainz/batches' and response.request.method=='GET')
-        assert background.ok,background.text()
-        assert background.finished() is None
-        page.wait_for_load_state('networkidle')
-        page.reload(wait_until='networkidle');page.locator('.nav[data-view="onetagger"]').click()
+        # Reload just after the next scheduled poll, rather than while WebKit is
+        # aborting its fetch during document teardown. The CI trace showed a
+        # tick()->batches fetch error 10 ms after this reload began. Do not
+        # suppress page errors or fake API responses.
+        watch.reload(wait_until='networkidle');page.locator('.nav[data-view="onetagger"]').click()
         select_collection(page,'#onetagger-snapshot',sid)
         page.wait_for_selector('#onetagger-selections option[value="'+identity+'"]',state='attached')
         page.select_option('#onetagger-selections',identity)

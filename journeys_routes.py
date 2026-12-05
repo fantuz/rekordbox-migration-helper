@@ -2,21 +2,21 @@
 from collections import OrderedDict
 from copy import deepcopy
 import json
+import stored_json
 import re
 from threading import RLock
 
 from flask import jsonify, request
 
 from analysis_audit import audit_assets
-from collection_sources import capture_files, capture_label
+from collection_sources import capture_label, shared, stamp as source_stamp
 from journeys import STEPS, context, integrity, new_plan, update_plan
 from journey_templates import TEMPLATES
 from journey_integrity import backup_confirmation, captured_counts, file_evidence, latest_report
 from library_preparation import latest_snapshot
 from library_checks import compare_snapshots
-from research_capture import capture_workspace
 from workbench_store import Store, now
-from result_cache import cached_collection, file_stamp
+from result_cache import cached_collection
 from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
 
 
@@ -47,22 +47,7 @@ def register(owner):
     def resolve(source):
         from collection_sources import resolve as resolve_collection
         return resolve_collection(owner, source)
-    def stamp(source, saved):
-        """Identify the saved evidence behind a source cheaply; None when it cannot be identified."""
-        try:
-            if isinstance(source, str) and source.startswith('snapshot:'):
-                with saved.connection() as db:
-                    row = db.execute('SELECT digest FROM snapshots WHERE id=?', (source[9:],)).fetchone()
-                return ('snapshot', row['digest']) if row and row['digest'] else None
-            if isinstance(source, str) and re.fullmatch(r'capture:[a-f0-9]{32}', source):
-                files = capture_files(owner, source)
-                marks = tuple(file_stamp(path) for path in files) if files else ()
-                return ('capture',) + marks if marks and all(marks) else None
-        except (OSError, ValueError):
-            # Let the normal source reader report unavailable or changing evidence.
-            pass
-        return None
-    def summary(source, saved):
+    def summary(source):
         """The context of saved evidence, decoded once for as long as that evidence is unchanged.
 
         The header asks for this on most view changes, and decoding a snapshot
@@ -71,16 +56,17 @@ def register(owner):
         its two files.
         """
         key = (str(owner.DATA), source)
-        mark = stamp(source, saved)
+        mark = source_stamp(owner, source)
         if mark is not None:
             with context_lock:
                 kept = contexts.get(key)
                 if kept and kept[0] == mark:
                     contexts.move_to_end(key)
                     return deepcopy(kept[1])
-        result = context(resolve(source), source=source)
+        # The context only counts and names; the first view to open then finds the library already decoded.
+        result = context(shared(owner, source), source=source)
         # Keep the result only if the evidence was the same before and after the read.
-        if mark is not None and stamp(source, saved) == mark:
+        if mark is not None and source_stamp(owner, source) == mark:
             with context_lock:
                 contexts[key] = (mark, deepcopy(result))
                 contexts.move_to_end(key)
@@ -96,7 +82,7 @@ def register(owner):
                         'capabilities': {'cue_positions': True}}
             result = context(snapshot, source=source)
         else:
-            result = summary(source, saved)
+            result = summary(source)
         # Working edits change without the evidence changing, so they are counted each time.
         with saved.connection() as db:
             result['working_override_fields'] = db.execute(
@@ -124,7 +110,7 @@ def register(owner):
         sources = [{**row, 'id': 'snapshot:' + row['id']} for row in saved.snapshots()]
         captures = []
         for path in (owner.DATA / 'analyzers').glob('*/report.json'):
-            if not re.fullmatch('[a-f0-9]{32}', path.parent.name) or not (path.parent / 'metadata.json').is_file():
+            if not re.fullmatch('[a-f0-9]{32}', path.parent.name) or not stored_json.find(path.parent, 'metadata.json'):
                 continue
             try:
                 r = json.loads(path.read_text(encoding='utf-8'))

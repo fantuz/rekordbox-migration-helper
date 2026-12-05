@@ -1,5 +1,5 @@
 """Real-server acceptance and bounded-table performance on synthetic snapshots."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 from hashlib import sha256
 from time import perf_counter
 import math

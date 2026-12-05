@@ -11,9 +11,9 @@ import unittest
 from unittest.mock import patch
 
 import app as application
-from dj_insights import InsightIndex,tonalities,bubbles,ranking
+from dj_insights import InsightIndex,tonalities,bubbles
 from metadata_export import capture_database,payload,track
-from metadata_overrides import validate,plan
+from metadata_overrides import validate
 from track_tags import native_colour,xml_colour,rgb
 from workbench_store import Store
 

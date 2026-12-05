@@ -8,12 +8,24 @@ from threading import RLock
 
 from flask import jsonify,request
 
+from collection_sources import shared
 from onetagger_catalog_ids import catalog_ids_for_tracks
 from track_identity import beatport_id_query
-from result_order import ordered,scan_statuses
+from result_order import scan_statuses
 from dj_insights import InsightIndex,ranking,bubbles,tonalities
 from workbench_store import Store
 import cloud_analysis
+import shared_library
+
+
+def spreadsheet_cell(value):
+    """Return a CSV cell that a spreadsheet shows as text. The offline explorer applies the same rule in the browser."""
+    if value is None:return ''
+    if isinstance(value,str):
+        plain=value.lstrip()
+        while plain and (plain[0].isspace() or unicodedata.category(plain[0]) in ('Cc','Cf')):plain=plain[1:]
+        if plain.startswith(('=','+','-','@')) or value.startswith(('\t','\r','\n')):return "'"+value
+    return value
 
 
 def register(owner):
@@ -29,7 +41,10 @@ def register(owner):
         cloud=cloud_analysis.context(owner,'snapshot:'+identity,{'scope_key':r['scope_key']},working)
         key=(str(owner.DATA.resolve()),identity,r[0],cloud_analysis.signature(cloud))
         with guard:
-            if key not in cache:cache[key]=InsightIndex(working.snapshot(identity),cloud)
+            # The index is a projection built by reading; the library itself stays shared.
+            # Its rows all stay alive, so the cycle collector waits until they are built.
+            if key not in cache:
+                with shared_library.collector_paused():cache[key]=InsightIndex(shared(owner,'snapshot:'+identity),cloud)
             cache.move_to_end(key)
             while len(cache)>2:cache.popitem(last=False)
             return cache[key]
@@ -88,14 +103,7 @@ def register(owner):
         columns=('id','title','artist','album','genre','family','year','tonality','color_name','color_hex','color_status','bpm','rating','duration','size','format',
                  'plays','play_count','manual_cues','auto_cues','analysed','date_added','evidence_last_date','reason')
         stream=StringIO(newline='');writer=csv.writer(stream);writer.writerow((*columns,'usage_evidence'))
-        def safe(value):
-            if value is None:return ''
-            if isinstance(value,str):
-                plain=value.lstrip()
-                while plain and (plain[0].isspace() or unicodedata.category(plain[0]) in ('Cc','Cf')):plain=plain[1:]
-                if plain.startswith(('=','+','-','@')) or value.startswith(('\t','\r','\n')):return "'"+value
-            return value
-        for row in result['rows']:writer.writerow([safe(row.get(field)) for field in columns]+[result['context']['basis_label']])
+        for row in result['rows']:writer.writerow([spreadsheet_cell(row.get(field)) for field in columns]+[result['context']['basis_label']])
         return app.response_class('\ufeff'+stream.getvalue(),mimetype='text/csv',headers={'Content-Disposition':'attachment; filename="dj-insights.csv"'})
 
     @app.post('/api/insights/report')

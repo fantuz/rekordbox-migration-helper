@@ -9,7 +9,9 @@ import sqlite3
 from uuid import uuid4
 from metadata_overrides import validate,baseline,comparable
 from metadata_concurrency import revision, require_revision
+from report_pages import FacetTally
 from stems_formats import REPORT_FILTERS
+from stored_json import pack, unpack
 
 _INTERNAL_EDIT = object()
 
@@ -25,7 +27,7 @@ def snapshot_record(payload, label, identity=None):
     label = str(label).strip()[:160] or 'Library snapshot'
     raw = encoded(dict(payload, id=identity, label=label, saved_at=created))
     return dict(id=identity, label=label, created=created, source_kind=payload.get('source_kind'),
-                scope_key=payload.get('scope_key', identity), digest=sha256(raw.encode()).hexdigest(), payload=raw)
+                scope_key=payload.get('scope_key', identity), digest=sha256(raw.encode()).hexdigest(), payload=pack(raw))
 
 
 def insert_snapshot(db, record):
@@ -42,6 +44,7 @@ class Store:
               CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,kind TEXT,created TEXT,sources TEXT,summary TEXT);
               CREATE TABLE IF NOT EXISTS report_rows(report_id TEXT,ordinal INTEGER,section TEXT,severity TEXT,track_id TEXT,search_text TEXT,payload TEXT,PRIMARY KEY(report_id,ordinal));
               CREATE INDEX IF NOT EXISTS report_sections ON report_rows(report_id,section,ordinal);
+              CREATE TABLE IF NOT EXISTS report_facets(report_id TEXT PRIMARY KEY,facets TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS overrides(scope_key TEXT,track_id TEXT,field TEXT,value TEXT,baseline TEXT,origin TEXT,updated TEXT,PRIMARY KEY(scope_key,track_id,field));
               CREATE TABLE IF NOT EXISTS override_history(id TEXT PRIMARY KEY,scope_key TEXT,track_id TEXT,field TEXT,previous TEXT,current TEXT,created TEXT);
               CREATE TABLE IF NOT EXISTS override_revisions(scope_key TEXT PRIMARY KEY,revision INTEGER NOT NULL);
@@ -95,6 +98,8 @@ class Store:
     def connection(self, *, timeout=30):
         with closing(sqlite3.connect(self.path, timeout=timeout)) as db:
             db.row_factory = sqlite3.Row
+            # Lets SQL read one key of a snapshot payload whichever way it is stored.
+            db.create_function('stored_text', 1, unpack, deterministic=True)
             db.execute('PRAGMA journal_mode=WAL')
             with db:
                 yield db
@@ -107,19 +112,24 @@ class Store:
         with self.connection() as db:insert_snapshot(db,record)
         return {**{key:record[key] for key in ('id','label','created','digest')},'tracks':len(payload['tracks'])}
 
-    def snapshot(self,identity):
+    def snapshot(self,identity,decode=None):
+        """A private, mutable copy of a saved library; ``decode`` replaces the plain JSON decoder."""
         with self.connection() as db:r=db.execute('SELECT payload FROM snapshots WHERE id=?',(identity,)).fetchone()
         if not r:raise ValueError('Choose a saved Library lab snapshot')
-        return json.loads(r[0])
+        return (decode or json.loads)(unpack(r[0]))
 
     def save_report(self,kind,sources,summary,rows):
-        identity=uuid4().hex;created=now()
+        identity=uuid4().hex;created=now();tally=FacetTally()
+        def records():
+            for n, row in enumerate(rows):
+                tally.add(row)
+                yield (identity, n, row.get('section', 'info'), row.get('severity', 'info'),
+                       str(row.get('track_id', '')), str(row).casefold(), encoded(row))
+        # Rows and their counts are written in one transaction: a failed save leaves no part of the report.
         with self.connection() as db:
             db.execute('INSERT INTO reports VALUES (?,?,?,?,?)',(identity,kind,created,encoded(sources),encoded(summary)))
-            records = ((identity, n, row.get('section', 'info'), row.get('severity', 'info'),
-                        str(row.get('track_id', '')), str(row).casefold(), encoded(row))
-                       for n, row in enumerate(rows))
-            db.executemany('INSERT INTO report_rows VALUES (?,?,?,?,?,?,?)', records)
+            db.executemany('INSERT INTO report_rows VALUES (?,?,?,?,?,?,?)', records())
+            db.execute('INSERT INTO report_facets VALUES (?,?)', (identity, encoded(tally.document(db, identity))))
         return {"id":identity,"kind":kind,"created":created,"summary":summary,"rows":len(rows)}
 
     def reports(self, exclude_kind=None):

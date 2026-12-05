@@ -8,12 +8,10 @@ from time import monotonic
 from uuid import uuid4
 import json
 import os
-import sqlite3
-import struct
 import zipfile
 from xml.etree import ElementTree
 
-from engine import decision_map, open_master, position
+from engine import decision_map, position
 from hot_cue_banks import check_bank_merges
 from metadata_overrides import plan as override_plan,apply_native,change_summary
 

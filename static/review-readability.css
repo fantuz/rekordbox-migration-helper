@@ -1,5 +1,11 @@
 /* Review controls stay readable without changing any keeper or export rules. */
-#view-review{container:duplicate-review / inline-size}
+/* #view-review is no size container: a decision replaces the evidence criteria and the workload inside it, and
+   WebKit could then lay the page out once without them and pull the window up to the end of the shorter page.
+   The narrow layout follows the workspace's own width instead, at 930 px or less, as review-workspace.js measures
+   it: data-review-narrow until the candidates of a loaded workspace are first drawn, with a comparison or with no
+   candidate in scope, which mounts the workspace; data-review-compact from then on.
+   flow-root keeps the margins of the first and last child inside the view, as the size container did. */
+#view-review{display:flow-root}
 #view-review .review-layout{grid-template-columns:minmax(280px,1fr) minmax(0,2.2fr);gap:16px;align-items:start}
 #view-review .review-layout>section{min-width:0}
 #view-review #detail-panel{width:100%;max-width:1100px;margin-inline:auto;container:pair-comparison / inline-size}
@@ -14,6 +20,19 @@
 #view-review .evidence-panel summary{font-size:14px;font-weight:600;line-height:1.5}
 #view-review .evidence-panel summary span{font-size:12px;margin-left:0;margin-right:12px}
 #view-review .evidence-foot{font-size:12px;line-height:1.55}
+/* Keyboard shortcuts: the switch stays visible, the key list opens beside it. */
+#view-review .review-shortcuts{display:flex;align-items:flex-start;flex-wrap:wrap;gap:4px 24px}
+#view-review .review-shortcuts>label{display:flex;align-items:center;gap:10px;min-height:40px;font-size:13px;line-height:1.5;color:var(--text);cursor:pointer}
+#view-review .review-shortcuts details{flex:1 1 260px;min-width:0}
+#view-review .review-shortcuts summary{padding-block:9px}
+#view-review .review-shortcuts dl{display:flex;flex-wrap:wrap;gap:8px 22px;margin:4px 0 10px;font-size:13px;line-height:1.5}
+#view-review .review-shortcuts dl>div{display:flex;align-items:center;gap:8px}
+#view-review .review-shortcuts dd{margin:0}
+#view-review .review-shortcuts kbd{display:inline-block;min-width:26px;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;background:var(--panel2);color:var(--text);font:600 12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-align:center}
+#view-review .review-shortcuts p{margin:0;font-size:12px;line-height:1.55}
+#view-review .review-shortcuts p+p{margin-top:4px}
+/* While a move or a decision is loading, the decision buttons take no click. */
+#view-review .review-layout[data-review-busy=true] :is(#stage-pair,#skip-pair,#undo-pair,#stage-group){cursor:progress}
 #view-review .advanced-filters{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 #view-review .advanced-filters label,#view-review .policy-control{font-size:12px}
 #view-review .advanced-filters :is(input,select),#view-review .policy-control select{font-size:13px;min-height:40px}
@@ -44,6 +63,12 @@
 #view-review .badge{font-size:11px;line-height:1.4;white-space:normal}
 #view-review .pagination{font-size:12px;gap:8px;flex-wrap:wrap}
 #view-review .pagination .icon-button{min-width:36px;min-height:36px;font-size:16px}
+/* The position in the whole filtered result sits above the page range and adds no row to the list. */
+#view-review .review-range{display:flex;flex-direction:column;gap:2px;min-width:0}
+#view-review #review-position{color:var(--text);font-variant-numeric:tabular-nums}
+/* The drawer of a narrow layout covers the list: only there the comparison repeats the position, beside its heading. */
+#view-review .review-drawer-position{display:none}
+#view-review .review-drawer .review-drawer-position:not([hidden]){display:inline;margin-inline-end:auto;font-size:12px;line-height:1.5;color:var(--muted);font-variant-numeric:tabular-nums}
 #view-review .batch-bar>span{display:block;font-size:12px;line-height:1.5}
 #view-review .batch-bar .button{font-size:12px;white-space:normal}
 
@@ -102,14 +127,11 @@
 #view-review .group-plan-summary{padding:10px;background:var(--soft-blue);border-radius:4px;font-weight:600}
 @container pair-comparison (max-width:580px){#view-review .group-options,#view-review .group-member{grid-template-columns:minmax(0,1fr)}}
 
-/* Container sizing also handles a wider sidebar without squeezing the cards. */
-@container duplicate-review (max-width:930px){
-  #view-review .review-layout{grid-template-columns:minmax(0,1fr)}
-  #view-review .pair-list{height:280px}
-}
 @container pair-comparison (max-width:580px){
   #view-review .sibling-cards{grid-template-columns:minmax(0,1fr)}
 }
+/* Until a workspace is loaded, at 930 px or less: the empty list above the comparison panel. */
+#view-review .review-layout[data-review-narrow=true]{grid-template-columns:minmax(0,1fr)}
 @media(max-width:1100px){
   #view-review .review-layout{grid-template-columns:minmax(0,1fr)}
   #view-review .pair-list{height:280px}

@@ -1,7 +1,6 @@
 from test_support import workspace_client
 """Synthetic recovery evidence, stale-candidate guards and reversible staging."""
 from io import BytesIO
-import json
 from pathlib import Path
 import struct
 import tempfile
@@ -11,6 +10,7 @@ from unittest.mock import patch
 import wave
 
 import app as application
+from audio_paths import validate as validate_audio_mappings
 from media_recovery import scan, stage_candidate, recovery_report
 
 
@@ -101,6 +101,25 @@ class RecoveryTests(unittest.TestCase):
         match = result['matches']['a']
         self.assertEqual(match['status'], 'review')
         self.assertTrue(match['shared_target'])
+        with self.assertRaises(ValueError):
+            stage_candidate(result, match)
+
+    def test_relocation_holds_candidate_accessible_through_an_audio_mapping(self):
+        recorded_root = self.root / 'previous library location'
+        existing = {**self.track, 'track_id': 'b', 'title': 'An alternate catalog title',
+                    'current_path': str(recorded_root / self.audio.name)}
+        audio_mappings = validate_audio_mappings(
+            [{'recorded_root': str(recorded_root), 'local_root': str(self.music)}], [self.root])
+        roots = [{'root': str(self.music), 'export_uri': 'file://localhost/D:/Music'}]
+        result = scan({'a': self.track, 'b': existing}, roots, lambda *_: None, audio_mappings=audio_mappings)
+
+        self.assertTrue(result['complete'])
+        self.assertEqual(result['matches']['b']['status'], 'available')
+        self.assertEqual(result['matches']['b']['recorded_status'], 'playable')
+        match = result['matches']['a']
+        self.assertEqual(match['status'], 'review')
+        self.assertTrue(match['shared_target'])
+        self.assertEqual(match['candidate_count'], 1)
         with self.assertRaises(ValueError):
             stage_candidate(result, match)
 

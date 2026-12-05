@@ -81,9 +81,9 @@ class InlineRatingTests(unittest.TestCase):
         body = {'source': self.source, 'track_id': 'one', 'captured': 2, 'value': 5, 'edit_revision': '0'}
         self.assertEqual(self.client.post('/api/ratings', json=body).status_code, 403)
         self.assertEqual(self.save(track_id='absent').status_code, 400)
-        with patch('inline_ratings.resolve') as resolve:
+        with patch('inline_ratings.shared') as shared:
             response = self.client.get('/api/ratings', query_string=[('source', self.source), *[('track_id', str(i)) for i in range(101)]])
-            self.assertEqual(response.status_code, 400); resolve.assert_not_called()
+            self.assertEqual(response.status_code, 400); shared.assert_not_called()
 
     def test_scopes_remain_separate_and_capture_files_are_unchanged(self):
         capture_id = 'a' * 32; folder = self.root / 'analyzers' / capture_id; folder.mkdir(parents=True)

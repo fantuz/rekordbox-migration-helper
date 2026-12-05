@@ -4,7 +4,6 @@ import os
 import re
 import sys
 import time
-from xml.etree import ElementTree
 from itertools import islice
 
 from platform_paths import discover_sources,location_hints,database_names

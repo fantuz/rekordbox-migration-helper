@@ -2,7 +2,6 @@
 from copy import deepcopy
 import csv
 from io import StringIO
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

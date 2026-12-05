@@ -11,6 +11,7 @@ from uuid import uuid4
 from time import monotonic
 import argparse
 import json
+import stored_json
 import mimetypes
 import os
 import secrets
@@ -19,8 +20,7 @@ import sys
 
 from report_files import save_json
 from flask import Flask, g, has_request_context, jsonify, request, send_file, send_from_directory
-from engine import Catalog, analyze, enrich_usage, decision_map, export_xml, fingerprint_notice
-from native_export import export_native
+from engine import Catalog, analyze, enrich_usage, decision_map, fingerprint_notice
 from media import scan as scan_media, verify_pair
 from file_workflow import require_contents
 from file_workflow import select_inputs, fingerprint_inputs, check_inputs, prepare_export, list_exports,pair_signature
@@ -58,6 +58,8 @@ localization.register(app,ROOT/'static')
 documentation.register(app)
 TOKEN = secrets.token_urlsafe(32)
 executor = ThreadPoolExecutor(max_workers=1)
+# Unfinished jobs of each pool, in the order they were submitted.
+pool_jobs = {}
 lock = RLock()
 sessions, tasks = {}, {}
 task_controls = {}
@@ -83,6 +85,10 @@ def clean_provider_cache():
         with closing(sqlite3.connect(path,timeout=30)) as db:
             if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='mb_cache'").fetchone():return
             db.execute('DELETE FROM mb_cache');db.commit();db.execute('VACUUM');db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+
+
+def cancel_lab_jobs():
+    """Stop Library lab lookups at shutdown. ``lab_routes.register`` replaces this with its own function."""
 
 
 shutdown=ShutdownController(TEMPORARY,lambda:cancel_lab_jobs(),clean_provider_cache,lambda:app.config['SHUTDOWN_CALLBACK']())
@@ -143,17 +149,54 @@ def task_progress(job, amount, text):
             tasks[job].pop('cloud_progress', None)
 
 
+def waiting(job):
+    """What a job that has not started is waiting for: the jobs ahead of it on its pool, or None.
+
+    Most jobs share one worker, so a job submitted during another stays at 0%
+    for as long as the other takes. Its status says so and names that job.
+    """
+    with lock:
+        task=tasks.get(job)
+        line=pool_jobs.get(task.get('_pool'),()) if task else ()
+        if not task or not task.get('_waiting') or job not in line:return None
+        ahead=line.index(job)
+        if not ahead:return None
+        return {'queued':True,'ahead':ahead,'waiting_for':tasks[line[0]]['_title']}
+
+
+def conclude(job, on_finished):
+    """Settle a job that finished, failed, or was cancelled before it started."""
+    try:
+        # Also notify owners when cancellation happens before work starts.
+        if on_finished:on_finished(tasks[job]['status'])
+    finally:
+        with lock:
+            task_controls.pop(job,None)
+            tasks[job].pop('cloud_progress',None)
+            tasks[job].pop('_waiting',None);tasks[job].pop('_future',None);tasks[job].pop('_on_finished',None)
+            line=pool_jobs.get(tasks[job].get('_pool'))
+            if line and job in line:
+                line.remove(job)
+                if not line:pool_jobs.pop(tasks[job]['_pool'],None)
+            tasks[job]['_completed_at']=monotonic()
+            prune_tasks()
+
+
 def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False):
     job = uuid4().hex
+    chosen = pool or executor
     with lock:
         if shutdown.requested.is_set():raise ValueError('The application is stopping')
         prune_tasks()
-        tasks[job] = {"id":job,"status":"running","progress":0,"message":message}
+        tasks[job] = {"id":job,"status":"running","progress":0,"message":message,
+                      "_title":str(message),"_pool":id(chosen),"_waiting":True,"_on_finished":on_finished}
         if local_only:tasks[job]['_local_only']=True
         task_controls[job] = TaskControl()
         if cancel_event is not None:task_controls[job].event=cancel_event
+        pool_jobs.setdefault(id(chosen),[]).append(job)
     def run():
         try:
+            with lock:tasks[job].pop('_waiting',None)
             task_controls[job].checkpoint()
             with TEMPORARY.operation():result=work(lambda n,s:task_progress(job,n,s))
             with lock:
@@ -165,18 +208,19 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
             with lock:
                 tasks[job].update(status="error",message=str(error),progress=0)
         finally:
-            try:
-                # Also notify owners when cancellation happens before work starts.
-                if on_finished:on_finished(tasks[job]['status'])
-            finally:
-                with lock:
-                    task_controls.pop(job,None)
-                    tasks[job].pop('cloud_progress',None)
-                    tasks[job]['_completed_at']=monotonic()
-                    prune_tasks()
-    try:(pool or executor).submit(run)
+            conclude(job,on_finished)
+    try:
+        future=chosen.submit(run)
+        with lock:
+            # Lets a job that is still waiting be withdrawn from its pool.
+            if job in tasks and tasks[job].get('_waiting'):tasks[job]['_future']=future
     except Exception:
-        with lock:tasks.pop(job,None);task_controls.pop(job,None)
+        with lock:
+            tasks.pop(job,None);task_controls.pop(job,None)
+            line=pool_jobs.get(id(chosen))
+            if line and job in line:
+                line.remove(job)
+                if not line:pool_jobs.pop(id(chosen),None)
         raise
     return job
 
@@ -331,7 +375,7 @@ def analyzer_info():
             record=json.loads(path.read_text(encoding="utf-8"))
             reports.append({**{key:record.get(key) for key in ("id","created","source","name","format","read_status")},
                             "track_paths_available":(path.parent/"track-paths.json").is_file(),
-                            "metadata_available":(path.parent/"metadata.json").is_file()})
+                            "metadata_available":stored_json.find(path.parent,"metadata.json") is not None})
         except (OSError,ValueError):continue
     discovery=discover_locations()
     return jsonify(compatibility=COMPATIBILITY,suggestions=[row["path"] for row in discovery["found"]],discovery=discovery,
@@ -443,7 +487,7 @@ def quick_export_info():
     from workbench_store import Store
     sources=[]
     for path in (DATA/"analyzers").glob("*/report.json"):
-        if not (path.parent/"metadata.json").is_file():continue
+        if not stored_json.find(path.parent,"metadata.json"):continue
         try:
             report=json.loads(path.read_text(encoding="utf-8"))
             counters=(report.get('database') or report.get('xml') or {}).get('counters',{})
@@ -468,9 +512,9 @@ def quick_snapshot(body):
     else:
         if not isinstance(source,str) or not re_uuid(source):raise ValueError('Choose a loaded workspace or saved source snapshot')
         if scope!='all':raise ValueError('XML collection scope is available only for an imported XML/ZIP workspace')
-        path=DATA/'analyzers'/source/'metadata.json'
-        if not path.is_file():raise ValueError('This report has no metadata snapshot. Run Source analyzer again to enable quick export.')
-        snapshot=json.loads(path.read_text(encoding='utf-8'))
+        path=stored_json.find(DATA/'analyzers'/source,'metadata.json')
+        if path is None:raise ValueError('This report has no metadata snapshot. Run Source analyzer again to enable quick export.')
+        snapshot=stored_json.load(path)
         if isinstance(snapshot,dict):snapshot.setdefault('scope_key','capture:'+source)
     if not isinstance(snapshot,dict) or not isinstance(snapshot.get('tracks'),list) or any(
             not isinstance(track,dict) or not isinstance(track.get('id'),str) or
@@ -648,6 +692,8 @@ def task(job):
             from file_health import local_request
             if not local_request():return jsonify(error="Open this task on the computer running Library Workbench."),403
         value={k:v for k,v in tasks[job].items() if not k.startswith('_')}
+        held=waiting(job) if value.get('status')=='running' else None
+        if held:value.update(held,message='Waiting for: '+held['waiting_for'])
         if 'cloud_progress' in value:
             from file_health import local_request
             if not local_request():value.pop('cloud_progress')
@@ -665,11 +711,23 @@ def cancel_task(job):
             from file_health import local_request
             if not local_request():return jsonify(error="Open this task on the computer running Library Workbench."),403
         control=task_controls.get(job)
+        withdrawn=False
         if control and tasks[job]['status']=='running':
             control.cancel()
             tasks[job]['cancel_requested']=True
+            # A job that has not started is taken out of its pool, so it ends now and not
+            # when the job ahead of it finishes.
+            future=tasks[job].get('_future')
+            if tasks[job].get('_waiting') and future is not None and future.cancel():
+                withdrawn=True
+                tasks[job].update(status='cancelled',message='Operation cancelled before it started')
+                finished=tasks[job].get('_on_finished')
+    if withdrawn:conclude(job,finished)
+    with lock:
+        if job not in tasks:return jsonify(status='cancelled',cancel_requested=True,message='Operation cancelled before it started')
         return jsonify(status=tasks[job]['status'],cancel_requested=tasks[job].get('cancel_requested',False),
-                       message='Cancellation takes effect at the next safe checkpoint; completed outputs are kept')
+                       message='Operation cancelled before it started' if withdrawn else
+                               'Cancellation takes effect at the next safe checkpoint; completed outputs are kept')
 
 
 def media_evidence(session,row):
@@ -764,7 +822,7 @@ def stage(session,pair_id,choice,group_state=None):
     if choice["action"] not in ("merge","skip","undo"):
         raise ValueError("Unknown decision")
     if choice["action"]=="undo":
-        old=session["decisions"].pop(pair_id,None)
+        session["decisions"].pop(pair_id,None)
         # Re-evaluate the remaining group on the next staging action.
         return
     if choice["action"]=="merge":
@@ -860,6 +918,40 @@ def undo_batch():
         session["last_batch"]=session["batches"][-1]["decisions"] if session.get("batches") and isinstance(session["batches"][-1],dict) else []
         log(session,f"Undid the last batch of {count:,} decisions")
         return jsonify(session=summary(session),count=count)
+
+
+@app.get("/api/merges/xml-only-cues")
+def xml_only_cue_merge_count():
+    """Count the staged merges a native backup export refuses, with a few keeper titles."""
+    from export_verification import keeper_titles,xml_only_cue_merges
+    with lock:
+        session=current()
+        found=xml_only_cue_merges(session["catalog"],session["decisions"])
+        return jsonify(count=len(found["pairs"]),keepers=len(found["keepers"]),titles=keeper_titles(session["catalog"],found["keepers"],5))
+
+
+@app.post("/api/merges/undo")
+@atomic_workspace
+def undo_merges():
+    """Unstage the merges that carry XML-only cues, or the listed staged merges, with one state write."""
+    from export_verification import xml_only_cue_merges
+    body=request.get_json(silent=True)
+    selection,listed=(body.get("selection"),body.get("pairs")) if isinstance(body,dict) else (None,None)
+    if (selection is None)==(listed is None) or selection not in (None,"xml_only_cues") or not (listed is None or isinstance(listed,list) and all(isinstance(i,str) for i in listed)):
+        raise ValueError("Choose the merges with XML-only cues or a list of pair IDs to unstage")
+    with lock:
+        session=current()
+        decisions=session["decisions"]
+        wanted=xml_only_cue_merges(session["catalog"],decisions)["pairs"] if listed is None else list(dict.fromkeys(listed))
+        staged=[i for i in wanted if decisions.get(i,{}).get("action")=="merge"]
+        for i in staged:decisions.pop(i)
+        missing=len(wanted)-len(staged)
+        if staged:
+            counted=lambda number,noun:f"{number:,} {noun}{'' if number==1 else 's'}"
+            text="Unstaged "+counted(len(staged),"merge")+" with XML-only cues" if listed is None else "Unstaged "+counted(len(staged),"selected merge")
+            # The only write of the request: one activity entry saves the whole state.
+            log(session,text+("; "+counted(missing,"listed pair")+" had no staged merge" if missing else ""))
+        return jsonify(session=summary(session),count=len(staged),not_staged=missing)
 
 
 @app.post("/api/policy")
@@ -959,7 +1051,9 @@ def export():
         decisions=deepcopy(session["decisions"])
         relocations=dict(session["relocations"])
         from export_references import validate_export
-        retired,_=decision_map(catalog,decisions)
+        from export_verification import require_native_merge_cues
+        retired, merge_results = decision_map(catalog, decisions)
+        require_native_merge_cues(catalog, merge_results, kind)
         validate_export(catalog,relocations,kind,retired)
         snapshot=deepcopy(summary(session,edits))
         snapshot['metadata_overrides']=deepcopy(catalog.metadata['field_overrides'])
@@ -1208,8 +1302,12 @@ def inventory_scan():
     if body.get('workspace')!=session['id']:raise ValueError('This workspace is no longer loaded')
     def work(progress):
         if advanced:
+            from audio_paths import mappings_for, signature
             from media_recovery import scan
-            result=scan(session['catalog'].tracks,mappings,progress)
+            scope = {'scope_key': 'session:' + session['id']}
+            audio_mappings = mappings_for(Store(DATA/'workbench-sidecar.sqlite3'), scope)
+            result = scan(session['catalog'].tracks, mappings, progress, audio_mappings=audio_mappings)
+            result['audio_mapping_revision'] = signature(audio_mappings)
         else:
             result=scan_media(session["catalog"].tracks,mappings,progress)
             result['scan_id']=uuid4().hex
@@ -1310,6 +1408,12 @@ def stage_inventory_reference():
             session['relocations'].pop(i)
             log(session,'Cleared inventory reference for '+session['catalog'].tracks[i]['title'])
             return jsonify(session=summary(session))
+        if inventory.get('advanced'):
+            from audio_paths import mappings_for, signature
+            scope = {'scope_key': 'session:' + session['id']}
+            audio_mappings = mappings_for(Store(DATA/'workbench-sidecar.sqlite3'), scope)
+            if inventory.get('audio_mapping_revision', signature([])) != signature(audio_mappings):
+                raise ValueError('Audio folder mappings changed. Search the selected folders again.')
         uri=stage_candidate(inventory,match)
         from export_references import validate_relocations
         validate_relocations(reference_catalog(session),{i:uri})
@@ -1454,6 +1558,8 @@ from intelligence_routes import register as register_intelligence
 register_intelligence(sys.modules[__name__])
 from collection_views import register as register_collection_views
 register_collection_views(sys.modules[__name__])
+from quality_upgrades import register as register_quality_upgrades
+register_quality_upgrades(sys.modules[__name__])
 from cleanup_routes import register as register_collection_cleanup
 register_collection_cleanup(sys.modules[__name__])
 from investigations import register as register_investigations

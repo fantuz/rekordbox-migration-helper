@@ -1,9 +1,10 @@
 """Browser regressions using a tiny, invented native SQLite collection only."""
 from ui_navigation import select_collection, open_collection_picker
+from io import StringIO
 from pathlib import Path
-import json
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
+import csv
 import wave
 
 from analyzer import analyze_folder
@@ -200,6 +201,261 @@ def check_duplicate_advice_ui(browser, base, store):
     finally:
         context.close()
         media.cleanup()
+
+
+def check_quality_upgrades_ui(browser, base, store, output):
+    """Collection statistics lists low-bitrate tracks in frequent use for the selected collection."""
+    from playwright.sync_api import expect
+    from localization import catalogues
+
+    hostile = '</script><img src=x onerror="window.upgradeExecuted=1">'
+    # Titles and artists of ordinary length: a squeezed Track column would break them every few characters.
+    mix, artist = ' (Extended Synthetic Club Mix)', 'Synthetic Artist feat. Invented Singer'
+    tracks = [{'id': f'upgrade-{index:02}', 'title': f'Upgrade {index:02}' + mix, 'artist': artist, 'format': 'MP3',
+               'bitrate': 128, 'play_count': 200 - index, 'rating': index % 6, 'playlists': ['Synthetic set'],
+               'current_path': f'/Synthetic/upgrade-{index:02}.mp3'} for index in range(55)]
+    tracks[0].update(title=hostile, artist='=1+1', playlists=['Synthetic set', 'Second set'])
+    tracks.extend([
+        {'id': 'lossless', 'title': 'Lossless', 'artist': 'Synthetic', 'format': 'FLAC', 'bitrate': None, 'play_count': 999},
+        {'id': 'unjudged', 'title': 'No bitrate', 'artist': 'Synthetic', 'format': 'MP3', 'bitrate': None, 'play_count': 999},
+        {'id': 'good', 'title': 'High bitrate', 'artist': 'Synthetic', 'format': 'MP3', 'bitrate': 320, 'play_count': 999},
+        {'id': 'rare', 'title': 'Rarely played', 'artist': 'Synthetic', 'format': '', 'bitrate': 96, 'play_count': 2,
+         'rating': None},
+    ])
+
+    def save(scope, records, label):
+        return 'snapshot:' + store.save_snapshot(
+            {'schema': 1, 'scope_key': 'synthetic:' + scope, 'source_kind': 'test', 'tracks': records,
+             'playlists': [], 'capabilities': {}}, label)['id']
+
+    source = save('quality-upgrades', tracks, 'Browser quality upgrade fixture')
+    other = save('quality-upgrades-other', [dict(tracks[1], id='only', title='Only candidate')],
+                 'Browser quality upgrade second fixture')
+    context = browser.new_context(locale='en-US', viewport={'width': 1440, 'height': 1000})
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
+    page = context.new_page()
+    errors = []
+    failures = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('response', lambda r: failures.append((r.url, r.status)) if '/api/' in r.url and r.status >= 400 else None)
+
+    def listing(response, **expected):
+        parsed = urlsplit(response.url)
+        args = parse_qs(parsed.query)
+        return (response.ok and parsed.path == '/api/collection/quality-upgrades'
+                and all(args.get(key) == [value] for key, value in expected.items()))
+
+    try:
+        page.goto(base, wait_until='networkidle')
+        select_collection(page, '#journey-context-source', source)
+        page.wait_for_function('source=>Journeys.context()?.source===source', arg=source)
+        # Both requests decode the whole collection, so the list is requested once the statistics have arrived.
+        order = []
+        watched = {'/api/collection/statistics': 'statistics', '/api/collection/quality-upgrades': 'upgrades'}
+        page.on('request', lambda r: order.append(('request', watched.get(urlsplit(r.url).path))))
+        page.on('response', lambda r: order.append(('response', watched.get(urlsplit(r.url).path))))
+        with page.expect_response(lambda response: urlsplit(response.url).path == '/api/collection/statistics'):
+            with page.expect_response(lambda response: listing(response, source=source, max_bitrate='256', min_plays='10')):
+                page.locator('.nav[data-view=statistics]').click()
+        order = [event for event in order if event[1]]
+        assert order.index(('response', 'statistics')) < order.index(('request', 'upgrades')), order
+        section = page.locator('#stats-upgrades')
+        expect(section).to_be_visible()
+        expect(section.locator('h3')).to_have_text('Quality upgrade candidates')
+        expect(section.locator('thead th')).to_have_text(['Track', 'Format', 'Bitrate', 'Plays', 'Rating', 'Playlists'])
+        # The ranking covers every page, so the table offers no sorting of the visible rows alone.
+        assert section.locator('[data-sort-column]').count() == 0
+        rows = section.locator('tbody tr')
+        expect(rows).to_have_count(50)
+        # Saved tags are shown as text: markup in a title is neither parsed nor run.
+        expect(rows.first.locator('td')).to_have_text([hostile + '=1+1', 'MP3', '128 kbps', '200', '0', '2'])
+        assert section.locator('img').count() == 0
+        assert page.evaluate('window.upgradeExecuted') is None
+        counts = section.locator('[data-upgrade-counts]')
+        expect(counts).to_have_text(
+            'Tracks considered: 59 · lossless, skipped: 1 · no recorded bitrate, not judged: 1')
+        pages = section.locator('.native-page-range')
+        expect(pages).to_have_text('1–50 of 55 results')
+
+        # The section stays compact at every width. It follows the charts instead of pushing them down, its
+        # fifty rows scroll inside a bounded table, and the Track column keeps a readable width while the
+        # other columns are reached by scrolling the table sideways, not the page.
+        region = section.locator('.native-table')
+        measure = '''() => {
+          const section = document.querySelector('#stats-upgrades'), charts = document.querySelector('.statistics-chart-grid');
+          const region = section.querySelector('.native-table'), heading = section.querySelector('thead th');
+          const rows = [...section.querySelectorAll('tbody tr')].map(row => row.getBoundingClientRect().height);
+          return {follows: Boolean(charts.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING),
+            section: section.getBoundingClientRect().height, region: region.getBoundingClientRect().height,
+            scrolls: region.scrollHeight > region.clientHeight + 1, sideways: region.scrollWidth > region.clientWidth + 1,
+            stop: region.getAttribute('tabindex') === '0', track: heading.getBoundingClientRect().width,
+            row: Math.max(...rows), page: document.documentElement.scrollWidth, width: innerWidth, height: innerHeight};
+        }'''
+        # Keyboard scrolling is animated. A key pressed during the animation, or in the frame in which it ends,
+        # can be dropped (seen in WebKit and Chromium), so the next key waits until the position has stopped changing.
+        scroll_rest = '''() => new Promise(resolve => {
+          const node = document.querySelector("#stats-upgrades .native-table");
+          let last = node.scrollTop, calm = 0;
+          const tick = () => {
+            if (node.scrollTop === last) calm += 1; else { last = node.scrollTop; calm = 0; }
+            if (calm >= 12) resolve(last); else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        })'''
+        for width, height in ((1440, 1000), (768, 1024), (390, 844)):
+            page.set_viewport_size({'width': width, 'height': height})
+            page.wait_for_function('width=>innerWidth===width', arg=width)
+            layout = page.evaluate(measure)
+            assert layout['follows'], layout
+            assert layout['scrolls'] and layout['region'] <= .62 * height, layout
+            assert layout['section'] <= 1.5 * height, layout
+            assert layout['track'] >= 200 and layout['row'] <= 100, layout
+            assert layout['page'] <= layout['width'] + 1, layout
+            assert layout['sideways'] == (width < 1440), layout
+            # A table that scrolls is in the tab order and carries the section's name; the keyboard scrolls it.
+            page.wait_for_function('document.querySelector("#stats-upgrades .native-table").tabIndex===0')
+            assert region.get_attribute('aria-labelledby') == 'stats-upgrades-title', width
+            region.focus()
+            # A reader scrolls a table they can see. After the window changed size the focused table can lie
+            # outside it, and Firefox ignores scroll keys for a focused box that is out of view.
+            region.scroll_into_view_if_needed()
+            page.keyboard.press('End')
+            page.wait_for_function('document.querySelector("#stats-upgrades .native-table").scrollTop>0')
+            bottom = page.evaluate(scroll_rest)
+            assert region.evaluate('node => node.scrollTop + node.clientHeight >= node.scrollHeight - 2'), (width, bottom)
+            # The column headings stay in view above the scrolled rows.
+            assert region.evaluate('''node => Math.abs(node.querySelector("thead th").getBoundingClientRect().top
+                - node.getBoundingClientRect().top) <= 2'''), width
+            page.keyboard.press('Home')
+            page.wait_for_function('from => document.querySelector("#stats-upgrades .native-table").scrollTop < from',
+                                   arg=bottom)
+            assert page.evaluate(scroll_rest) == 0, width
+        section.scroll_into_view_if_needed()
+        section.screenshot(path=str(output / 'quality-upgrade-candidates-390.png'))
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        page.wait_for_function('innerWidth===1440')
+        # Updating the counters above requests the list again. An unchanged page is left as it is, so the
+        # table keeps its scroll position.
+        region.evaluate('node=>{node.scrollTop=120;node.dataset.kept="1";}')
+        with page.expect_response(lambda response: listing(response, source=source, offset='0')):
+            page.locator('#stats-apply').click()
+        page.wait_for_function('!document.querySelector("#stats-upgrade-results").hasAttribute("aria-busy")')
+        assert region.evaluate('node=>node.dataset.kept==="1"&&node.scrollTop===120')
+        region.evaluate('node=>{node.scrollTop=0;}')
+        previous = section.get_by_role('button', name='Previous', exact=True)
+        following = section.get_by_role('button', name='Next', exact=True)
+        expect(previous).to_be_disabled()
+        with page.expect_response(lambda response: listing(response, offset='50')):
+            following.click()
+        expect(pages).to_have_text('51–55 of 55 results')
+        expect(rows).to_have_count(5)
+        expect(rows.last.locator('td').first).to_have_text('Upgrade 54' + mix + artist)
+        # Five rows fit: the table no longer scrolls, so it leaves the tab order.
+        page.wait_for_function('!document.querySelector("#stats-upgrades .native-table").hasAttribute("tabindex")')
+        expect(following).to_be_disabled()
+        # The replaced page keeps keyboard focus inside the pager.
+        assert page.evaluate('document.activeElement?.closest("#stats-upgrades .native-pagination")!==null')
+        with page.expect_response(lambda response: listing(response, offset='0')):
+            previous.click()
+        expect(rows).to_have_count(50)
+        section.screenshot(path=str(output / 'quality-upgrade-candidates.png'))
+        # A page that cannot be loaded replaces the list, and the pager button with it, by a message. Keyboard
+        # focus moves to the message instead of falling to the document body.
+        page.route('**/api/collection/quality-upgrades?*', lambda route: route.abort())
+        following.focus()
+        with page.expect_event('requestfailed', lambda request: '/api/collection/quality-upgrades?' in request.url):
+            page.keyboard.press('Enter')
+        page.wait_for_function('!document.querySelector("#stats-upgrade-results").hasAttribute("aria-busy")')
+        expect(section.locator('#stats-upgrade-results')).to_have_text('Quality upgrade candidates could not be loaded.')
+        focused = 'document.activeElement===document.body?"BODY":document.activeElement.closest("#stats-upgrade-results")?"message":"elsewhere"'
+        assert page.evaluate(focused) == 'message', page.evaluate(focused)
+        page.unroute('**/api/collection/quality-upgrades?*')
+
+        # Both limits narrow the list, and the download link carries exactly the applied limits.
+        section.get_by_label('Bitrate maximum · kbps').fill('96')
+        section.get_by_label('Minimum plays').fill('1')
+        with page.expect_response(lambda response: listing(response, max_bitrate='96', min_plays='1', offset='0')):
+            section.get_by_role('button', name='Apply', exact=True).click()
+        expect(rows).to_have_count(1)
+        expect(rows.first.locator('td')).to_have_text(['Rarely played' + 'Synthetic', 'Unknown', '96 kbps', '2', 'Unknown', 'Unknown'])
+        assert region.get_attribute('tabindex') is None
+        download = section.get_by_role('link', name='Download tracks CSV ↓', exact=True)
+        link = urlsplit(download.get_attribute('href'))
+        assert link.path == '/api/collection/quality-upgrades.csv'
+        assert parse_qs(link.query) == {'source': [source], 'max_bitrate': ['96'], 'min_plays': ['1']}
+        section.get_by_label('Minimum plays').fill('5000')
+        with page.expect_response(lambda response: listing(response, min_plays='5000')):
+            section.get_by_role('button', name='Apply', exact=True).click()
+        expect(section.locator('table')).to_have_count(0)
+        expect(section.get_by_role('link')).to_have_count(0)
+        expect(section).to_contain_text('No tracks match these filters.')
+        expect(counts).to_have_text(
+            'Tracks considered: 59 · lossless, skipped: 1 · no recorded bitrate, not judged: 1')
+        # A value outside the bounds is refused in the form and sends no request.
+        section.get_by_label('Bitrate maximum · kbps').fill('5000')
+        section.get_by_role('button', name='Apply', exact=True).click()
+        assert section.get_by_label('Bitrate maximum · kbps').evaluate('field=>!field.validity.valid')
+        section.get_by_label('Bitrate maximum · kbps').fill('256')
+        section.get_by_label('Minimum plays').fill('10')
+        with page.expect_response(lambda response: listing(response, max_bitrate='256', min_plays='10')):
+            section.get_by_role('button', name='Apply', exact=True).click()
+        expect(rows).to_have_count(50)
+
+        # The CSV holds every candidate, not one page, and keeps a formula-like tag as text.
+        response = context.request.get(base + download.get_attribute('href'))
+        assert response.ok and response.headers['content-type'].startswith('text/csv')
+        exported = list(csv.reader(StringIO(response.text().lstrip('\ufeff'), newline='')))
+        assert exported[0] == ['id', 'title', 'artist', 'format', 'bitrate_kbps', 'play_count', 'rating', 'playlists']
+        assert len(exported) == 56
+        assert exported[1] == ['upgrade-00', hostile, "'=1+1", 'MP3', '128', '200', '0', '2']
+        assert '/Synthetic/' not in response.text()
+
+        # The interface language changes the section without losing the list.
+        german = catalogues(Path(__file__).resolve().parents[1] / 'static')['de']
+        page.select_option('#language', 'de')
+        page.wait_for_function('document.documentElement.lang==="de" && document.documentElement.dataset.languageBusy!=="true"')
+        expect(section.locator('h3')).to_have_text(german['Quality upgrade candidates'])
+        expect(section.locator('thead th').nth(3)).to_have_text(german['Plays'])
+        expect(counts).to_have_text(german[
+            'Tracks considered: {considered} · lossless, skipped: {lossless} · no recorded bitrate, not judged: {unknown}'
+        ].replace('{considered}', '59').replace('{lossless}', '1').replace('{unknown}', '1'))
+        expect(rows).to_have_count(50)
+        # In a right-to-left language the values sit at the same edge as their headings: the right one.
+        page.select_option('#language', 'ar')
+        page.wait_for_function('document.documentElement.lang==="ar" && document.documentElement.dir==="rtl" '
+                               '&& document.documentElement.dataset.languageBusy!=="true"')
+        expect(rows).to_have_count(50)
+        sides = page.evaluate('''() => {
+          const side = cell => {
+            const text = document.createRange();
+            text.selectNodeContents(cell);
+            const inner = text.getBoundingClientRect(), box = cell.getBoundingClientRect(), style = getComputedStyle(cell);
+            const left = inner.left - box.left - parseFloat(style.paddingLeft);
+            const right = box.right - parseFloat(style.paddingRight) - inner.right;
+            return left <= 2 && right <= 2 ? 'fills' : right <= 2 ? 'right' : left <= 2 ? 'left' : 'between';
+          };
+          const table = document.querySelector('#stats-upgrades table');
+          return {heads: [...table.querySelectorAll('thead th')].map(side),
+            cells: [...table.querySelectorAll('tbody tr:first-child td')].map(side)};
+        }''')
+        assert all(side in ('right', 'fills') for side in sides['heads'] + sides['cells']), sides
+        assert 'right' in sides['cells'], sides
+        page.select_option('#language', 'en')
+        page.wait_for_function('document.documentElement.lang==="en" && document.documentElement.dataset.languageBusy!=="true"')
+        expect(section.locator('h3')).to_have_text('Quality upgrade candidates')
+
+        # The list follows the page-wide collection selection.
+        with page.expect_response(lambda response: listing(response, source=other, offset='0')):
+            select_collection(page, '#journey-context-source', other)
+        expect(rows).to_have_count(1)
+        expect(rows.first.locator('td').first).to_have_text('Only candidate' + artist)
+        expect(counts).to_have_text('Tracks considered: 1 · lossless, skipped: 0 · no recorded bitrate, not judged: 0')
+        expect(pages).to_have_text('1–1 of 1 results')
+        assert not errors, errors
+        assert not failures, failures
+        return True
+    finally:
+        context.close()
 
 
 def check_duplicate_path_evidence(page, store):
@@ -671,12 +927,13 @@ def check_native_collection_ui(browser, base, data, output, root):
         store = Store(data/'workbench-sidecar.sqlite3')
         check_duplicate_path_evidence(page, store)
         check_duplicate_size_filters(page, store)
+        quality_upgrades = check_quality_upgrades_ui(browser, base, store, output)
         check_duplicate_advice_ui(browser, base, store)
         assert not errors, errors
         assert not failures, failures
         return {'direct_intelligence':True,'native_statistics':True, 'candidate_review':True, 'recorded_references':True,
                 'direct_history':True, 'snapshot_action':True, 'archive_restore':True,
                 'context_spacing':True, 'source_unchanged':True, 'synthetic':True,'review_workspace':review_workspace,
-                'duplicate_size_filters':True,'duplicate_path_evidence':True}
+                'duplicate_size_filters':True,'duplicate_path_evidence':True,'quality_upgrades':quality_upgrades}
     finally:
         context.close()

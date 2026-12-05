@@ -1,10 +1,10 @@
 """Synthetic CI interactions: source readiness, progress, preferences and layout."""
 from ui_navigation import select_collection, open_collection_picker
 import json
-from urllib.parse import urlsplit
 import urllib.request
 
 from check_duplicate_review_ui import check_duplicate_review_ui
+from ui_requests import RequestWatch
 from check_track_details_ui import check_track_details_ui
 
 
@@ -31,7 +31,7 @@ def check_workspace_contrast(button):
     }''')
 
 
-def check_workspace_ui(browser,page,base,sid,output,offline):
+def check_workspace_ui(browser,page,base,sid,output,offline,watch):
     with urllib.request.urlopen(base+'/api/lab') as response:lab=json.load(response)
     page.select_option('#language','en');page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"')
     page.locator('.nav[data-view="files"]').click()
@@ -86,7 +86,7 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
         page.select_option('#sidebar-size',size)
         bounds=page.locator('.sidebar').bounding_box()
         assert round(bounds['width'])=={'compact':200,'standard':240,'wide':300}[size]
-    page.reload(wait_until='networkidle');assert page.locator('#sidebar-size').input_value()=='wide'
+    watch.reload(wait_until='networkidle');assert page.locator('#sidebar-size').input_value()=='wide'
     page.select_option('#sidebar-size','standard')
     # Saved investigations must not retain a selection-like edge after navigation.
     for theme in ('light','dark'):
@@ -197,7 +197,7 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
         context=browser.new_context(locale=locale,viewport={'width':390,'height':844})
         if blocked:context.add_init_script("Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Disabled for synthetic check','SecurityError')}})")
         else:context.add_init_script("if(!sessionStorage.getItem('seeded')){localStorage.setItem('library-workbench.language.v1','unsupported');localStorage.setItem('library-workbench.sidebar-size.v1','invalid');sessionStorage.setItem('seeded','1')}")
-        other=context.new_page();errors=[];other.on('pageerror',lambda e:errors.append(str(e)))
+        other=context.new_page();errors=[];other.on('pageerror',lambda e:errors.append(str(e)));other_watch=RequestWatch(other)
         other.goto(base,wait_until='networkidle');expected='fr' if blocked else 'pl' if locale=='pl-PL' else 'en'
         assert other.locator('html').get_attribute('lang')==expected
         assert other.locator('#sidebar-size').input_value()=='standard'
@@ -212,7 +212,7 @@ def check_workspace_ui(browser,page,base,sid,output,offline):
         other.locator('button.nav[data-view="docs"]').click()
         other.wait_for_function('(()=>{const box=document.querySelector("#page-title").getBoundingClientRect();return document.activeElement?.id==="page-title" && box.top>=0 && box.bottom<=innerHeight})()')
         assert not other.locator('#view-docs').is_hidden()
-        if not blocked:other.reload(wait_until='networkidle');assert other.locator('html').get_attribute('lang')=='de'
+        if not blocked:other_watch.reload(wait_until='networkidle');assert other.locator('html').get_attribute('lang')=='de'
         assert not errors,errors
         context.close()
     return {'grouped_navigation':True,'narrow_navigation_reveals_view':True,'sidebar_preference':True,'loaded_workspace_capture_ui':True,'centered_modal_progress':True,'colour_cloud_and_drilldown':True,'stable_horizontal_inspector':True,'summary_card_readability':True,'locale_fallback_and_blocked_storage':True,'narrow_layout':True,'capture_transport':'synthetic stub; no personal input files','duplicate_review':duplicate_review,'quick_edits':quick_edits}

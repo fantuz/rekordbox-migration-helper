@@ -1,8 +1,8 @@
 """Real-browser journey interactions using only the CI server's synthetic snapshot."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
 
 
-def check_journeys_ui(page, base, sid, output):
+def check_journeys_ui(page, base, sid, output, watch):
     page.select_option('#language', 'en')
     page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"')
     page.locator('.nav[data-view="files"]').click()
@@ -31,7 +31,7 @@ def check_journeys_ui(page, base, sid, output):
     with page.expect_response(lambda r: r.request.method == 'POST' and '/api/journeys/' in r.url and (r.request.post_data_json or {}).get('step') == 'backup'):
         page.locator('[data-journey-step="backup"]').check()
     page.wait_for_function('document.querySelector("#journey-notes").value.includes("Ελληνικά") && document.querySelector("[data-journey-step=backup]").checked')
-    page.reload(wait_until='networkidle')
+    watch.reload(wait_until='networkidle')
     page.wait_for_selector('#journey-migration-form')
     assert page.locator('#journey-destination').input_value() == 'D:\\Music 日本 🎵'
     assert page.locator('#journey-notes').input_value() == 'Keep copies — Ελληνικά, русский, café'

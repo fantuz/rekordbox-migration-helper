@@ -193,6 +193,35 @@ An **ANLZ** badge identifies captured duplicate groups whose records point to se
 
 Chart match confirmation/export and Library intelligence report saving appear before their result tables and remain visible while scrolling. Saved-investigation cleanup previews appear next to the preview control, before the selection list. Track metadata editing already uses the File view dialog; row-level MusicBrainz and file-reference actions remain next to their records.
 
+## Keyboard shortcuts in Duplicate review
+
+In an XML/ZIP workspace, Duplicate review can be worked through without the mouse. The keys need no modifier key.
+
+| Key | Action |
+| --- | --- |
+| **J** | Select the next candidate. |
+| **K** | Select the previous candidate. |
+| **M** | Stage the merge shown in the comparison, as **Stage merge** does. |
+| **S** | Skip the candidate, as **Skip** does. |
+| **U** | Undo the decision of the candidate, as **Undo** does. |
+| **G** | In **Recording groups** view, stage the group as its plan shows it, as **Stage this recording group** does. |
+
+**J** past the last row of a page opens the next page at its first row. **K** before the first row opens the previous page at its last row. Both count from the rows on screen, also while a page asked for with the page buttons is still loading, and both bring the review workspace and the selected row into view. In **Recording groups** view **J** and **K** move between groups, and **M**, **S** and **U** act on the inspected pair.
+
+A decision key presses its button. It uses the selected keeper and the ticked options, and it acts only while that button is enabled and on screen, so nothing is decided for a comparison that is hidden or scrolled out of sight. When the comparison is out of sight, the first press of a decision key decides nothing and brings the comparison into view: a wide window scrolls to the review workspace, and a narrow window opens the comparison drawer, inside which the keys then work.
+
+A decision is taken only for the comparison that is on screen when it is asked for. **J** and **K** can be typed ahead and run in the order typed. A decision key does nothing while a move or an earlier decision is still loading, or while the list reloads after a change of **Review as**, and neither does a click on a decision button. **J** followed at once by **M** therefore moves and does not stage the candidate that has not been shown yet, and a second **S** pressed before the list has answered does not skip the candidate that takes the place of the first. **G** stages the plan on screen: while the plan of a group is being worked out, its button is disabled and the key does nothing. When the application refuses a decision, the moves typed after it are discarded and the candidate stays selected.
+
+Keyboard focus stays where the work is. Focus on a list row follows the selected candidate, through a move and through a decision that redraws the list; when a decision empties the list, focus goes to the message in its place. Focus on a control of the comparison, such as a review option or a decision button, returns to the same control of the comparison now drawn, or to the heading of the comparison when that control no longer exists. This also holds for focus moved to such a control while a move or a decision is still loading. Focus that was moved anywhere else in the meantime is left alone.
+
+The keys are ignored while Ctrl, Alt, AltGr, Meta or Shift is held, while an input method is composing text, while another dialog is open, on other pages, and while focus is in a text field, a select or another editable element. A checkbox, a slider, a button and a list row do not take letters, so the keys also work after ticking a review option, starting playback or moving the preview slider.
+
+The list shows the position of the selected candidate in the whole filtered result above the page range, for example “Candidate 120 of 3,340”. In **Recording groups** view it counts groups. When a decision removes the candidate from a filtered list, such as **Ready** or **Review**, the candidate now in its place is selected, so the position is kept. When decisions empty the last page of such a list while earlier pages still hold candidates, the last remaining page opens at its last row. The comparison drawer of a narrow window covers the list, so the heading bar of the drawer shows the same position.
+
+The letters were chosen to stay clear of existing shortcuts. Browsers give an unmodified letter no action of their own; the keys that scroll or activate (arrows, Space, Enter, Page Up, Page Down, Home, End, Tab and Escape) and the Firefox quick-find keys (`/` and `'`) keep their meaning. A screen reader in browse mode handles its own single-letter navigation before the page receives the key; in focus mode the letters reach the page. **J** and **K** are the common next and previous keys of web lists, and **M**, **S**, **U** and **G** are the initials of merge, skip, undo and group. On a keyboard layout without Latin letters, such as Greek, Russian, Arabic or Thai, the same physical keys are used, also where such a key types a combining mark rather than a letter. A layout with Latin letters, such as AZERTY or Dvorak, uses its letters wherever they are on the keyboard.
+
+**Use keyboard shortcuts in Duplicate review**, above the review workload, turns the keys off, for example for speech input. The browser remembers the choice where local storage is available; otherwise it lasts until the page is reloaded. **Keyboard shortcuts** beside it lists the keys, and the buttons announce their key to assistive software. The captured-library review has no keyboard shortcuts.
+
 ## Result-table sorting and navigation
 
 Column headings in Library lab tracks and reports, saved history, DJ insights, bubble and tonality track lists, Library intelligence, MusicBrainz, File health and native collection tables sort the complete filtered result before pagination. Combined headings also offer a **Sort all results by** selector for individual fields such as artist, year, stars or duration. Duplicate candidate lists, Media inventory and storage groups offer sorting selectors. Original order restores the tool's normal ranking or saved sequence.

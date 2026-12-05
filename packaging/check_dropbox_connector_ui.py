@@ -283,7 +283,11 @@ def main():
                             expect(page.locator('#dropbox-download-comparison')).to_contain_text('Size differs')
                             page.locator('#dropbox-download-cancel').click()
                             assert not provider.downloads and not list(album.iterdir())
+                    # The same search again redraws a table that already matches every check below.
+                    # Wait for the new table, so the row is not taken from the one being replaced.
+                    shown=page.locator('#dropbox-results table').element_handle()
                     page.fill('#dropbox-search','Invented 060');page.locator('#dropbox-find').click()
+                    page.wait_for_function('table=>!table.isConnected',arg=shown)
                     expect(page.locator('#dropbox-results tbody tr')).to_have_count(1)
                     expect(page.locator('#dropbox-results')).to_contain_text('Invented 060 <mix>')
                     play=page.locator('#dropbox-results [data-play-track="60"]')

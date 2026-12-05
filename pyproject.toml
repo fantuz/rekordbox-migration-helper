@@ -1,0 +1,38 @@
+# Tool configuration only. The application is not an installable package.
+
+[tool.coverage.run]
+# Application modules in the repository root. Tests, packaging scripts and
+# build helpers are measured by running them, not by counting their lines.
+source = ["."]
+omit = [
+    "test_*.py",
+    "packaging/*",
+    "Casks/*",
+]
+
+[tool.coverage.report]
+# Line coverage of the unit suite on the Linux source check. The floor sits
+# just below the measured value, so it can only be raised.
+fail_under = 89
+precision = 1
+skip_empty = true
+
+[tool.ruff]
+target-version = "py313"
+# The formatter's line length. The lint rules below do not check line length.
+line-length = 120
+
+[tool.ruff.lint]
+# Mistakes, not style: syntax errors, unused or undefined names, and a
+# function defined in a loop that reads the loop variable when it runs later.
+select = ["E9", "F", "B023"]
+
+[tool.ruff.format]
+# Only the modules listed in packaging/formatted-python.txt are formatted and checked.
+quote-style = "preserve"
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and browser checks define small helpers inside a loop and call them
+# within the same iteration.
+"test_*.py" = ["B023"]
+"packaging/check_*.py" = ["B023"]

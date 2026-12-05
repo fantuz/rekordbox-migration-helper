@@ -4,13 +4,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
-import io
 import json
 import os
 import unittest
 
 import app
-from audio_paths import allowed_roots, inherit, mappings_for, mapped_path, recorded, signature, validate
+from audio_paths import allowed_roots, inherit, mappings_for, mapped_path, signature, validate
 from enrichment_context import playable_collection
 from file_status_cache import inspect
 from musicbrainz_pilot import create_batch, run_batch

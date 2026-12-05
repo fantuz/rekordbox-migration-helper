@@ -1,5 +1,6 @@
 """CI-only real browser checks; never load a user's library or query providers."""
 from ui_navigation import select_collection, open_collection_picker
+from ui_requests import RequestWatch
 import argparse
 import csv
 from copy import deepcopy
@@ -11,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -53,7 +53,7 @@ def main():
                 # CI uses a virtual desktop to verify their actual appearance.
                 browser=getattr(p,args.browser).launch(headless=not args.headed)
                 context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
-                page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
+                page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
                 page.on('request',lambda request:requests.append({'url':request.url,'method':request.method}))
                 def check_api_response(response):
                     if response.url.startswith(base+'/api/') and (response.status>=400 or ('application/json' not in response.headers.get('content-type','') and not any(response.url.endswith(path) for path in ('/api/i18n.js','/api/key-notation.js')))):
@@ -81,6 +81,8 @@ def main():
                 finally:
                     deep_link.close()
                 report['startup_journeys_reads']={'workflow_map':initial_reads,'files_deep_link':len(deep_reads)}
+                from ui_requests import check_request_settling
+                report['request_settling']=check_request_settling(browser,base)
                 from check_display_workflows_ui import check_display_workflows_ui
                 report['display_workflows_ui']=check_display_workflows_ui(browser,base,store,root,args.output,opener_log,sid)
                 from check_audition_ui import check_audition_ui
@@ -158,10 +160,10 @@ def main():
                 from check_cloud_locations_ui import check_cloud_locations_ui
                 report['cloud_locations_ui']=check_cloud_locations_ui(browser,base,args.output,cloud)
                 from check_journeys_ui import check_journeys_ui
-                report['journeys_ui']=check_journeys_ui(page,base,sid,args.output)
+                report['journeys_ui']=check_journeys_ui(page,base,sid,args.output,watch)
                 from check_guided_journeys_ui import check_guided_journeys_ui
                 report['guided_journeys_ui']=check_guided_journeys_ui(page,base,sid,args.output)
-                from check_sharing_ui import check_sharing_ui
+                from check_sharing_ui import check_sharing_ui,wait_offline
                 report['sharing_ui']=check_sharing_ui(page,base,sid,args.output)
                 from check_intelligence_ui import check_intelligence_ui
                 report['intelligence_ui']=check_intelligence_ui(page,base,sid,args.output,store)
@@ -184,7 +186,7 @@ def main():
                 from check_metadata_sidecars_ui import check_metadata_sidecars_ui
                 report['metadata_sidecars_ui']=check_metadata_sidecars_ui(browser,base,store,args.output)
                 from check_workspace_ui import check_workspace_ui
-                report['workspace_ui']=check_workspace_ui(browser,page,base,sid,args.output,offline)
+                report['workspace_ui']=check_workspace_ui(browser,page,base,sid,args.output,offline,watch)
                 from check_bubble_labels_ui import check_bubble_labels_ui
                 report['bubble_labels_ui']=check_bubble_labels_ui(page,base,sid,args.output,store)
                 from check_native_collection_ui import check_native_collection_ui
@@ -203,10 +205,14 @@ def main():
                 report['preparation_inventory_ui']=check_preparation_inventory_ui(browser,base,store,root,args.output)
                 from check_collection_cleanup_ui import check_collection_cleanup_ui
                 report['collection_cleanup_ui']=check_collection_cleanup_ui(browser,base,store,args.output)
+                from check_report_limits_ui import check_report_limits_ui
+                report['report_limits_ui']=check_report_limits_ui(browser,base,store,args.output)
+                # Leave Workbench just after a background poll, as a reload does.
+                watch.between_polls()
                 page.goto(Path(offline['directory']).joinpath('library.html').as_uri(),wait_until='load')
                 page.select_option('#offline-bubble-dimension','artists')
                 for code in LANGUAGES:
-                    page.select_option('#language',code);page.wait_for_function('(code)=>document.documentElement.lang===code',arg=code)
+                    page.select_option('#language',code);wait_offline(page,'(code)=>document.documentElement.lang===code',code)
                     assert page.locator('#offline-bubble-title').inner_text()==messages[code]['Library bubbles']
                     assert page.locator('#offline-bubble-panel label span').inner_text()==messages[code]['Group by']
                     assert page.locator('#offline-bubble-dimension').input_value()=='artists'

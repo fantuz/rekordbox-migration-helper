@@ -17,6 +17,7 @@ from task_control import OperationCancelled
 from stems_formats import stem_candidate,cache_candidate,CACHE_FOLDERS,ContainerLimit
 from stems_cache import provider_report,recordbox_inventory,recordbox_source_matches
 from stems_eligibility import context as stems_context
+from report_limits import INVENTORY_FILE_LIMIT,REPORT_ROW_LIMIT
 
 
 def asset_stamp(path,strong=False):
@@ -28,8 +29,8 @@ def asset_stamp(path,strong=False):
 
 
 def audit_assets(snapshot,source,progress,verify=False,max_hash_bytes=256*1024**2,
-                 max_directories=160000,max_files=300000,max_seconds=45,inspect=False,
-                 max_inspect_bytes=8*1024**2,profile=None,allow_empty=False,recordbox_sources=()):
+                 max_directories=160000,max_files=INVENTORY_FILE_LIMIT,max_seconds=45,inspect=False,
+                 max_inspect_bytes=8*1024**2,profile=None,allow_empty=False,recordbox_sources=(),max_rows=REPORT_ROW_LIMIT):
     values=source if isinstance(source,list) else [source]
     if not 1<=len(values)<=20:raise ValueError('Choose between one and twenty analysis folders or backup ZIPs')
     roots=[];root_keys=set();source_aliases=[]
@@ -40,14 +41,19 @@ def audit_assets(snapshot,source,progress,verify=False,max_hash_bytes=256*1024**
         if path.is_dir():source_aliases.append((selected,path))
         if str(path) not in root_keys:roots.append(path);root_keys.add(str(path))
     folders={};seen_files=set();scopes=[];warnings=[];hash_bytes=0;skipped=0;partial=False;directories=0;files_seen=0;started=time.monotonic()
+    late=False
     stem_files={};inspection_records={};extension_counts=defaultdict(lambda:{'files':0,'bytes':0})
     def stem_evidence(path,size,identity,record,scope):
-        name=path.replace('\\','/').casefold();parts=name.split('/')
+        name=path.replace('\\','/').casefold()
         documented=name.endswith('.rbsc')
         hint=stem_candidate(path) or cache_candidate(path)
         if hint:stem_files[identity]={'path':path,'scope':scope,'bytes':size,'evidence':'RBSC drum-capture filename type; binary format unverified' if documented else 'Filename/folder candidate; purpose unverified','rbsc':documented}
         if inspect and (hint or format_candidate(path)):inspection_records[identity]=(path,scope,record)
-    def exceeded():return directories>=max_directories or files_seen>=max_files or time.monotonic()-started>=max_seconds
+    def exceeded():
+        # Only the time budget is a deadline; the directory and entry budgets stop the inventory without one.
+        nonlocal late
+        if time.monotonic()-started>=max_seconds:late=True;return True
+        return directories>=max_directories or files_seen>=max_files
     def add(scope,location,reference,record,identity):
         if identity in seen_files:return
         seen_files.add(identity)
@@ -176,11 +182,17 @@ def audit_assets(snapshot,source,progress,verify=False,max_hash_bytes=256*1024**
             comparisons=compare_analysis_tempos(snapshot,inspection_rows)
             inspection_summary['tempo_disagreements']=len(comparisons)
             provider_rows,provider_summary=provider_report(inspection_rows,roots,profile or stems_context(),progress,
-                started+max_seconds,inventory_complete=not partial and not warnings,source_aliases=source_aliases)
+                started+max_seconds,inventory_complete=not partial and not warnings,max_rows=max_rows,source_aliases=source_aliases)
+            if provider_summary['deadline_reached']:
+                late=True
+                warnings.insert(0,'Time budget reached before every provider cache file and manifest entry was checked; results are partial. Choose narrower paths.')
             pairs,inspection_summary['recordbox_saved_stems']=recordbox_inventory(inspection_rows,progress,incomplete_archives)
             if recordbox_sources:
-                inspection_summary['recordbox_source_matches'] = recordbox_source_matches(
-                    snapshot, inspection_rows + pairs, recordbox_sources, progress, started + max_seconds)
+                matches = recordbox_source_matches(snapshot, inspection_rows + pairs, recordbox_sources, progress, started + max_seconds)
+                inspection_summary['recordbox_source_matches'] = matches
+                if matches['deadline_reached']:
+                    late = True
+                    warnings.insert(0, 'Time budget reached before every selected source file was checked; results are partial. Choose narrower paths.')
             rows.extend(usb_catalog_folders(inspection_rows))
             for record in inspection_rows:
                 for key in list(record):
@@ -205,7 +217,8 @@ def audit_assets(snapshot,source,progress,verify=False,max_hash_bytes=256*1024**
                 'unreferenced_folders':sum(bool(f['reference_key']) and f['reference_key'] not in references for f in folders.values()) if complete else None,
                 'ownership_unknown_folders':sum(not f['reference_key'] or not complete for f in folders.values()),
                 'duplicate_candidate_groups':candidates,'verified_duplicate_groups':verified_groups,'verified_extra_logical_bytes':verified_bytes,
-                'bytes_hashed':hash_bytes,'verification_skipped':skipped,'inventory_complete':not partial and not warnings,'source_writes':False,'scope_warnings':warnings[:100]},rows
+                'bytes_hashed':hash_bytes,'verification_skipped':skipped,'inventory_complete':not partial and not warnings,'deadline_reached':late,
+                'source_writes':False,'scope_warnings':warnings[:100]},rows
 
 
 def usb_catalog_folders(records):
@@ -308,7 +321,7 @@ def inspect_records(records,progress,verify,max_inspect_bytes,max_hash_bytes,dea
                     limit=max(len(prefix),min(f['bytes'],wanted(f,prefix),max_inspect_bytes-inspected+len(prefix)))
                     if limit>len(prefix):
                         extra=reader.read(limit-len(prefix));prefix+=extra;inspected+=len(extra)
-                    def read_at(offset,length):
+                    def read_at(offset,length,prefix=prefix,f=f):
                         nonlocal inspected
                         if offset+length<=len(prefix):return prefix[offset:offset+length]
                         if f['archive']:raise ContainerLimit('Movie metadata is beyond the bounded ZIP prefix; inspect a selected local copy')

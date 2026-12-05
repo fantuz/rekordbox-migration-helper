@@ -6,6 +6,7 @@ import unittest
 from analyzer import analyze_folder
 from collection_views import statistics
 from migration_readiness import tempo_key_review
+import stored_json
 from workbench_store import Store
 
 
@@ -19,8 +20,10 @@ class XmlStatisticsTests(unittest.TestCase):
               <TRACK TrackID="4" Name="Unknown"><TEMPO Bpm="NaN"/><TEMPO Bpm="-1"/></TRACK>'''
             source.write_text('<DJ_PLAYLISTS><COLLECTION>'+tracks+'</COLLECTION></DJ_PLAYLISTS>')
             original=source.read_bytes();analyze_folder(str(source),output,lambda *_:None)
-            for name in ('metadata.json','comparison.json'):
-                captured=json.loads((output/name).read_text())
+            # The library document is written once, compressed; an XML source has no separate comparison document.
+            self.assertEqual(sorted(p.name for p in output.iterdir()),['metadata.json.gz','report.json'])
+            for name in ('metadata.json',):
+                captured=stored_json.load(stored_json.find(output,'comparison.json',name))
                 self.assertEqual(captured['tracks'][0].get('grid_bpms'),[174])
                 self.assertEqual(captured['tracks'][0].get('xml_bpm'),87)
                 self.assertEqual(captured['tracks'][3].get('grid_bpms'),[])
@@ -41,7 +44,7 @@ class XmlStatisticsTests(unittest.TestCase):
             source.write_text('<DJ_PLAYLISTS><COLLECTION><TRACK TrackID="1" Name="One" TotalTime="200"/>'
                               '<TRACK TrackID="2" Name="Two"/></COLLECTION></DJ_PLAYLISTS>')
             analyze_folder(str(source),output,lambda *_:None)
-            report=json.loads((output/'report.json').read_text());snapshot=json.loads((output/'comparison.json').read_text())
+            report=json.loads((output/'report.json').read_text());snapshot=stored_json.load(stored_json.find(output,'comparison.json','metadata.json'))
             self.assertIsNone(report['database'])
             result=statistics(snapshot,report=report)
             self.assertEqual(result['counters']['total'],2)
@@ -65,7 +68,7 @@ class XmlStatisticsTests(unittest.TestCase):
             self.assertEqual(report['xml']['counters']['tracks'],2);self.assertEqual(report['xml']['counters']['artists'],2)
             self.assertEqual(report['xml']['counters']['playlists'],2);self.assertEqual(report['xml']['counters']['bpm_known'],1)
             self.assertIsNone(report['database']);self.assertFalse(report['source_writes'])
-            metadata=json.loads((output/'metadata.json').read_text())
+            metadata=stored_json.load(stored_json.find(output,'metadata.json'))
             self.assertEqual(metadata['tracks'][0]['bpm'],125);self.assertEqual(metadata['tracks'][0]['duration'],240)
             self.assertEqual(metadata['tracks'][0]['rating'],3);self.assertIsNone(metadata['tracks'][1]['bpm'])
             self.assertEqual(metadata['tracks'][1]['playlists'],['By location'])

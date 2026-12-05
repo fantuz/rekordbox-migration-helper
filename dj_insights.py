@@ -96,10 +96,12 @@ class InsightIndex:
         self.reference=saved_date(snapshot.get('captured')) or saved_date(snapshot.get('source_captured'))
         self.info={k:snapshot.get(k) for k in ('id','label','captured','source_kind')}
         identities=set();families={};initials={}
+        # Cloud locations follow from folders, so each folder is worked out once and not once per track.
+        locate=cloud_analysis.classifier(cloud_context)
         from track_flags import integrity_metadata_gaps, metadata_gaps
         for source in snapshot.get('tracks',[]):
             t={k:source.get(k) for k in TRACK_FIELDS};t['id']=str(t['id'])
-            t.update(cloud_analysis.classify(source,cloud_context))
+            t.update(locate(source))
             t['_metadata_sidecar']=metadata_sidecars.is_sidecar(source)
             t['_metadata_gaps']=tuple(metadata_gaps(source))
             t['_integrity_gaps']=tuple(integrity_metadata_gaps(source))

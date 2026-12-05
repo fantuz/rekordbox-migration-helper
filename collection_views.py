@@ -12,7 +12,7 @@ from result_cache import cached_collection, signature as collection_signature
 from flask import g, jsonify, request
 from werkzeug.exceptions import Conflict
 
-from collection_sources import resolve, source_report
+from collection_sources import shared, source_report, stamp as source_stamp
 from duplicate_analysis import analysis_evidence, analysis_folder_key, analysis_inputs
 from duplicate_confidence import CONFIDENCE_TIERS, confidence_tier
 from duplicate_evidence import EVIDENCE_KEYS, RECORDED_SIZE_FIELDS, isrc_key, recorded_comparisons
@@ -27,12 +27,13 @@ from onetagger_catalog_ids import catalog_id_revision, catalog_ids_for_tracks
 from reference_views import recorded_path
 from track_flags import missing_tag
 from track_identity import beatport_filename_hint, beatport_id_query, library_id_query
-from workbench_store import Store
+from workbench_store import Store, encoded
 from chart_views import collection_charts,hide_unknown
 import cloud_analysis
 import collection_storage
 import key_notation
 import metadata_sidecars
+import shared_library
 from storage_sizes import byte_count
 
 
@@ -121,6 +122,9 @@ def statistics(snapshot, minimum=0, maximum=math.inf, report=None, hide=False, p
 
 
 REFERENCE_PAGE_SIZE = 100
+# Everything a File references request says except its page, with the value used when it says nothing.
+REFERENCE_ARGUMENTS = (('mode', 'all'), ('group_by', 'none'), ('q', ''), ('key', ''), ('provider', 'all'),
+                       ('hide_metadata_sidecars', False), ('sort', 'title'), ('direction', 'asc'))
 PATH_REVIEW_BASES = ('relative_path', 'usb_export')
 DUPLICATE_BASES = ('path', 'metadata', 'isrc', 'catalog_id', 'filename_id', 'stale_path', *PATH_REVIEW_BASES)
 READ_ONLY_BASES = ('stale_path', *PATH_REVIEW_BASES)
@@ -358,9 +362,14 @@ def sort_collection_rows(rows, view, field, direction):
 def register(owner):
     app = owner.app
     hash_slot = Semaphore(1)
+    # Classified and sorted File references for the two most recent sets of arguments, so that a later
+    # page is a slice. Rows hold the shared library's values: about 35 MB at 100,000 tracks, up to
+    # about 80 MB when grouped. A list is only read once it is built.
+    reference_lists = shared_library.Recent(2)
     def source():
+        # Every view here only reads the library, so requests share one decoded copy of it.
         value = request.args.get('source', '')
-        return value, resolve(owner, value)
+        return value, shared(owner, value)
     def page(rows, size=50):
         offset = max(0, int(request.args.get('offset', 0)))
         return {'rows': rows[offset:offset + size], 'total': len(rows), 'offset': offset}
@@ -445,7 +454,7 @@ def register(owner):
             raise ValueError('Choose a saved collection snapshot')
         roots = validate_review_roots(body.get('roots'))
         with owner.lock:
-            resolve(owner, key)
+            shared(owner, key)
             saved = Store(owner.DATA / 'workbench-sidecar.sqlite3')
             saved.set_setting('duplicate_roots:' + key, roots)
         response = jsonify(saved=True, roots=roots)
@@ -456,24 +465,27 @@ def register(owner):
     @cached_collection(owner, vary=duplicate_facets_signature)
     def collection_duplicate_facets():
         key, snapshot = source()
-        tracks, sidecars = metadata_sidecars.select(snapshot['tracks'], request.args.get('hide_metadata_sidecars', False))
         roots = duplicate_root_options()
         catalog = catalog_lookup(snapshot)
         counts = {}
         presets = {}
-        for basis in DUPLICATE_BASES:
-            if basis == 'path':
-                counts[basis], presets['missing_artist'] = duplicate_path_facets(snapshot['tracks'], sidecars['enabled'], reviews(key, snapshot))
-            elif basis == 'usb_export':
-                counts[basis] = sum(1 for _ in usb_candidates(tracks))
-                presets[basis] = advisory_preset_counts(counts[basis] + sum(1 for _ in usb_record_links(tracks)))
-            else:
-                cohort = tracks_by_length(tracks, 0, math.inf) if basis == 'stale_path' else tracks
-                counts[basis] = sum(1 for _ in duplicate_entries(cohort, basis, catalog, roots, None))
-                if basis in ('relative_path', 'stale_path'):
-                    # Relative groups already require two distinct roots, and stale groups
-                    # require at least two different saved sizes at one current path.
-                    presets[basis] = advisory_preset_counts(counts[basis])
+        # Every basis groups the whole library once. The groups are counted and dropped, and the cycle
+        # collector would walk them and the kept library many times over while they are built.
+        with shared_library.collector_paused():
+            tracks, sidecars = metadata_sidecars.select(snapshot['tracks'], request.args.get('hide_metadata_sidecars', False))
+            for basis in DUPLICATE_BASES:
+                if basis == 'path':
+                    counts[basis], presets['missing_artist'] = duplicate_path_facets(snapshot['tracks'], sidecars['enabled'], reviews(key, snapshot))
+                elif basis == 'usb_export':
+                    counts[basis] = sum(1 for _ in usb_candidates(tracks))
+                    presets[basis] = advisory_preset_counts(counts[basis] + sum(1 for _ in usb_record_links(tracks)))
+                else:
+                    cohort = tracks_by_length(tracks, 0, math.inf) if basis == 'stale_path' else tracks
+                    counts[basis] = sum(1 for _ in duplicate_entries(cohort, basis, catalog, roots, None))
+                    if basis in ('relative_path', 'stale_path'):
+                        # Relative groups already require two distinct roots, and stale groups
+                        # require at least two different saved sizes at one current path.
+                        presets[basis] = advisory_preset_counts(counts[basis])
         return jsonify(source=key, basis_counts=counts, preset_counts=presets)
 
     @app.get('/api/collection/analysis-inventory')
@@ -745,7 +757,7 @@ def register(owner):
             raise ValueError('Recorded path size conflicts are read-only.')
         if basis in PATH_REVIEW_BASES:
             raise ValueError('Recorded path evidence is read-only.')
-        snapshot = resolve(owner, key)
+        snapshot = shared(owner, key)
         catalog = catalog_lookup(snapshot) if basis == 'catalog_id' else None
         if not any(g['id'] == identity for g in duplicate_groups(snapshot, basis, catalog)):
             raise ValueError('This candidate group is no longer available')
@@ -757,40 +769,63 @@ def register(owner):
             store.set_setting(name,saved)
         return jsonify(saved=True, source_writes=False)
 
-    @app.get('/api/collection/references')
-    @cached_collection(owner, vary=lambda: ['reference-groups-v3', catalog_signature()])
-    def collection_references():
+    def reference_signature():
+        return ['reference-groups-v3', catalog_signature()]
+
+    def reference_list(key, snapshot, arguments):
+        """Classify, sort and group every matching reference for a request's arguments, whatever its page."""
         from reference_views import group_references, reference_rows
 
-        key, snapshot = source()
-        mode = request.args.get('mode', 'all')
-        grouping = request.args.get('group_by', 'none')
-        raw_query = request.args.get('q', '').strip()
+        mode = arguments['mode']
+        grouping = arguments['group_by']
+        raw_query = arguments['q'].strip()
         prefix, _, value = raw_query.partition(':')
         shortcut = key_notation.parse(value) if prefix.casefold() == 'key' else None
-        selected_key = shortcut or request.args.get('key', '')
+        selected_key = shortcut or arguments['key']
         if selected_key:
             selected_key = key_notation.selected_group(selected_key)
         search_query = '' if shortcut else raw_query
-        catalog = catalog_lookup(snapshot) if search_query else None
-        search = track_search(search_query, catalog or {},
+        catalog = catalog_lookup(snapshot) if search_query else {}
+        search = track_search(search_query, catalog,
                               ('id', 'title', 'artist', 'current_path', 'original_path', 'analysis_path', 'xml_location'))
 
-        rows, counts, sidecars, cloud, key_counts = reference_rows(
-            snapshot, search, mode, grouping, request.args.get('provider', 'all'),
-            cloud_context(), request.args.get('hide_metadata_sidecars', False), selected_key
-        )
-        sorting = request.args.get('sort', 'title')
-        direction = request.args.get('direction', 'asc')
-        rows = group_references(sort_collection_rows(rows, 'references', sorting, direction), grouping)
-        result = page(rows, REFERENCE_PAGE_SIZE)
-        if catalog is None:
-            catalog = catalog_lookup(snapshot, [row['id'] for row in result['rows']])
+        sorting = arguments['sort']
+        direction = arguments['direction']
+        # A row is built for every matching track and all of them stay, so the cycle collector waits.
+        with shared_library.collector_paused():
+            rows, counts, sidecars, cloud, key_counts = reference_rows(
+                snapshot, search, mode, grouping, arguments['provider'],
+                cloud_context(), arguments['hide_metadata_sidecars'], selected_key
+            )
+            rows = group_references(sort_collection_rows(rows, 'references', sorting, direction), grouping)
+        return {'rows': rows,
+                'summary': dict(source=key, sidecars=sidecars, sort=sorting,
+                                direction=direction, mode=mode, group_by=grouping, counts=counts, tracks=len(rows),
+                                key=selected_key, key_counts=key_counts, key_query=bool(shortcut),
+                                source_tracks=len(snapshot['tracks']), cloud=cloud,
+                                changed=sum('changed' in row['flags'] for row in rows),
+                                missing_path=sum('missing_path' in row['flags'] for row in rows))}
+
+    @app.get('/api/collection/references')
+    @cached_collection(owner, vary=reference_signature)
+    def collection_references():
+        def mark():
+            evidence = source_stamp(owner, request.args.get('source', ''))
+            return None if evidence is None else encoded([evidence, reference_signature()])
+        # Read the mark before the library: a list is kept only if the mark is the same after it is built.
+        kept = mark()
+        key, snapshot = source()
+        # A list is built from these values and kept under them, so it can only answer a request that reads the same.
+        arguments = {name: request.args.get(name, default) for name, default in REFERENCE_ARGUMENTS}
+        if kept is None:
+            # The loaded workspace and unidentified evidence have no mark to hold a list against.
+            listed = reference_list(key, snapshot, arguments)
+        else:
+            listed = reference_lists.fetch((str(owner.DATA), key, encoded(arguments)), kept,
+                                           lambda: reference_list(key, snapshot, arguments), mark)
+        result = page(listed['rows'], REFERENCE_PAGE_SIZE)
+        # Confirmed catalogue IDs are read for the page alone; a change to them is part of the mark.
+        catalog = catalog_lookup(snapshot, [row['id'] for row in result['rows']])
         result['rows'] = [{**row, 'catalog_ids': catalog.get(row['id'], {})} for row in result['rows']]
-        return jsonify(source=key, **result, page_size=REFERENCE_PAGE_SIZE, sidecars=sidecars, sort=sorting, direction=direction,
-                       mode=mode, group_by=grouping, counts=counts, tracks=len(rows),
-                       key=selected_key, key_counts=key_counts, key_query=bool(shortcut),
-                       source_tracks=len(snapshot['tracks']), cloud=cloud,
-                       changed=sum('changed' in row['flags'] for row in rows),
-                       missing_path=sum('missing_path' in row['flags'] for row in rows),
+        return jsonify(**result, **listed['summary'], page_size=REFERENCE_PAGE_SIZE,
                        note='Recorded current, original and analysis paths. An empty path is not proof of a missing audio file. Playback checks availability on this computer only.')

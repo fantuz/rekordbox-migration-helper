@@ -1,5 +1,4 @@
 """Independent bounded readers for stem containers and third-party cache metadata."""
-from collections import Counter
 import json
 import math
 from pathlib import PurePosixPath

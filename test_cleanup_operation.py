@@ -109,8 +109,15 @@ class CleanupPublication(TestCase):
         self.stamp = 'different-session'
         with self.assertRaises(Conflict):self.apply(p)
         self.stamp = 'source-session'
+        from stored_json import pack, unpack
         with self.store.connection() as db:
-            db.execute("UPDATE snapshots SET payload=replace(payload,'Private test','Changed') WHERE id=?", (self.source,))
+            stored = db.execute('SELECT payload FROM snapshots WHERE id=?', (self.source,)).fetchone()[0]
+            self.assertIn('Private test', unpack(stored))
+            db.execute('UPDATE snapshots SET payload=? WHERE id=?', (pack(unpack(stored).replace('Private test','Changed')), self.source))
+        with self.assertRaisesRegex(Conflict,'integrity'):self.apply(p)
+        # A stored document that no longer decodes is refused the same way.
+        with self.store.connection() as db:
+            db.execute('UPDATE snapshots SET payload=? WHERE id=?', (stored[:-12], self.source))
         with self.assertRaisesRegex(Conflict,'integrity'):self.apply(p)
         self.assertEqual(len(self.store.snapshots()),1)
 

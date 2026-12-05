@@ -1,0 +1,198 @@
+"""Decoded libraries that requests share: frozen once, kept while their evidence is unchanged.
+
+Decoding a saved library costs time in proportion to its size, and most views
+only read it. Requests may share one decoded copy only if nothing can change
+it, so every dict and list of a shared library refuses changes. Code that
+needs to change a library resolves a private copy instead.
+
+The refusal covers the methods and operators of a container, which is how
+application code changes one. It is a guard against mistakes, not a seal: a
+base-class method called on the container (``dict.update(d, ...)``,
+``list.sort(v)``), a second call of ``__init__`` and C functions that write
+into a list (``heapq.heappush``) still change it.
+"""
+
+from collections import OrderedDict
+from contextlib import contextmanager
+from copy import deepcopy
+import gc
+import json
+from threading import Lock
+from weakref import WeakSet
+
+REFUSAL = 'This library is shared between requests and is read-only; resolve a private copy to change it'
+
+
+def _refuse(self, *args, **kwargs):
+    raise TypeError(REFUSAL)
+
+
+class FrozenDict(dict):
+    """A dict whose methods and operators refuse changes.
+
+    ``dict(d)``, ``{**d}``, ``d.copy()``, ``deepcopy(d)`` and a pickled copy are ordinary dicts.
+    """
+
+    __slots__ = ()
+    __setitem__ = __delitem__ = __ior__ = _refuse
+    clear = pop = popitem = setdefault = update = _refuse
+
+    def __copy__(self):
+        return dict(self)
+
+    def __deepcopy__(self, memo):
+        return {deepcopy(key, memo): deepcopy(item, memo) for key, item in self.items()}
+
+    def __reduce__(self):
+        return dict, (dict(self),)
+
+
+class FrozenList(list):
+    """A list whose methods and operators refuse changes.
+
+    ``list(v)``, slices, ``sorted(v)``, ``deepcopy(v)`` and a pickled copy are ordinary lists.
+    """
+
+    __slots__ = ()
+    __setitem__ = __delitem__ = __iadd__ = __imul__ = _refuse
+    append = clear = extend = insert = pop = remove = reverse = sort = _refuse
+
+    def __copy__(self):
+        return list(self)
+
+    def __deepcopy__(self, memo):
+        return [deepcopy(item, memo) for item in self]
+
+    def __reduce__(self):
+        return list, (list(self),)
+
+
+def _array(items):
+    for index, item in enumerate(items):
+        if type(item) is list:
+            items[index] = _array(item)
+    return FrozenList(items)
+
+
+def _object(value):
+    for key, item in value.items():
+        if type(item) is list:
+            value[key] = _array(item)
+    return FrozenDict(value)
+
+
+_collector = Lock()
+_pauses = 0
+_resume = False
+
+
+@contextmanager
+def collector_paused():
+    """Pause the cycle collector while a large structure is built from a library.
+
+    A decode or the first view of a library allocates hundreds of thousands of
+    containers that stay alive until the work ends and form no cycle. The
+    collector would walk them, and every library already kept, again and
+    again as they accumulate. Pauses may overlap between threads and nest: the
+    first one switches the collector off and the last one to end restores the
+    state the first one found. Use it around bounded work only, because cyclic
+    garbage of every thread waits until the last pause ends.
+    """
+    global _pauses, _resume
+    with _collector:
+        if not _pauses:
+            _resume = gc.isenabled()
+            gc.disable()
+        _pauses += 1
+    try:
+        yield
+    finally:
+        with _collector:
+            _pauses -= 1
+            if not _pauses and _resume:
+                gc.enable()
+
+
+def loads(text):
+    """Decode JSON text straight into frozen containers.
+
+    The decoder hands over each object once, as it completes it, so no second
+    pass over the document is needed. The cycle collector is paused for the
+    decode. Freezing then adds about 0.2 s to the decode of a 100,000-track
+    library.
+    """
+    with collector_paused():
+        value = json.loads(text, object_hook=_object)
+        return _array(value) if type(value) is list else value
+
+
+_caches = WeakSet()
+
+
+class Recent:
+    """A few recently used values, each kept while the mark of its evidence is unchanged."""
+
+    def __init__(self, limit):
+        self.limit = limit
+        self._entries = OrderedDict()
+        self._lock = Lock()
+        self._loading = Lock()
+        _caches.add(self)
+
+    def _kept(self, key, mark):
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None or entry[0] != mark:
+                return None
+            self._entries.move_to_end(key)
+            return entry
+
+    def _make_room(self, key):
+        """Free what the value about to be loaded replaces, so that both are never alive at once."""
+        with self._lock:
+            if self._entries.pop(key, None) is None:
+                while len(self._entries) >= self.limit:
+                    self._entries.popitem(last=False)
+
+    def fetch(self, key, mark, load, current=None):
+        """Return the value kept for ``key`` under ``mark``, loading it first when it is absent.
+
+        One load runs at a time, so overlapping requests for a missing value
+        wait for the first and reuse its result. ``current`` reads the mark of
+        the evidence as it is now. A caller whose mark is already outdated, or
+        whose evidence changes during the load, gets its value and leaves the
+        kept ones as they are. Otherwise the value it replaces, or the least
+        recently used one when there is no room, is freed before the load.
+        """
+        entry = self._kept(key, mark)
+        if entry is not None:
+            return entry[1]
+        with self._loading:
+            entry = self._kept(key, mark)
+            if entry is not None:
+                return entry[1]
+            keep = current is None or current() == mark
+            if keep:
+                self._make_room(key)
+            value = load()
+            if keep and (current is None or current() == mark):
+                with self._lock:
+                    self._entries[key] = (mark, value)
+                    self._entries.move_to_end(key)
+                    while len(self._entries) > self.limit:
+                        self._entries.popitem(last=False)
+            return value
+
+    def clear(self):
+        with self._lock:
+            self._entries.clear()
+
+
+# Decoded libraries, by data directory and source. A 100,000-track library takes about 160 MB.
+LIBRARIES = Recent(2)
+
+
+def clear():
+    """Forget every kept value; the next reader loads again."""
+    for cache in list(_caches):
+        cache.clear()

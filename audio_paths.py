@@ -122,50 +122,59 @@ def _directory_index(directory, device, inode, modified, changed):
     return index
 
 
-def mapped_path(value, mappings):
-    value=recorded(value)
-    if value is None:return None
-    windows=bool(re.match('^[A-Za-z]:',value))
-    compared=value.casefold() if windows else value
-    for row in sorted(mappings or [],key=lambda r:-len(r.get('recorded_root',''))):
-        prefix=row['recorded_root'].rstrip('/')
-        match=prefix.casefold() if windows else prefix
-        if compared!=match and not compared.startswith(match+'/'):continue
-        root=Path(row['local_root'])
-        try:
-            stat=root.stat()
-            # A disconnected/replaced mount must not be mistaken for the saved volume.
-            if stat.st_dev!=row['device'] or stat.st_ino!=row['inode'] or not root.is_dir():return None
-            path=root
-            for part in value[len(prefix):].strip('/').split('/'):
-                if not part:continue
-                candidate=path/part
-                if not candidate.exists() and windows and path.is_dir():
-                    parent=path.stat()
-                    index=_directory_index(str(path),parent.st_dev,parent.st_ino,parent.st_mtime_ns,parent.st_ctime_ns)
-                    if index is None:return None
-                    matches=index.get(normalize('NFC',part).casefold(),[])
-                    if len(matches)>1:return None
-                    if matches:candidate=path/matches[0]
-                if candidate.is_symlink() or candidate.is_junction():return None
-                path=candidate
-            if not path.resolve().is_relative_to(root):return None
-            return path
-        except (OSError,RuntimeError,ValueError):
-            return None
+def mapping_reference(value, mappings):
+    """Return the matching saved root and relative components without touching disk."""
+    value = recorded(value)
+    if value is None:
+        return None
+    windows = bool(re.match('^[A-Za-z]:', value))
+    compared = value.casefold() if windows else value
+    for row in sorted(mappings or [], key=lambda r: -len(r['recorded_root'])):
+        prefix = row['recorded_root'].rstrip('/')
+        match = prefix.casefold() if windows else prefix
+        if compared == match or compared.startswith(match + '/'):
+            parts = tuple(part for part in value[len(prefix):].split('/') if part)
+            return row, parts
     return None
 
 
-def mapping_applies(value,mappings):
-    value=recorded(value)
-    if value is None:return False
-    windows=bool(re.match('^[A-Za-z]:',value))
-    if windows:value=value.casefold()
-    for row in mappings or []:
-        prefix=row['recorded_root'].rstrip('/')
-        if windows:prefix=prefix.casefold()
-        if value==prefix or value.startswith(prefix+'/'):return True
-    return False
+def mapped_path(value, mappings):
+    reference = mapping_reference(value, mappings)
+    if reference is None:
+        return None
+    row, parts = reference
+    root = Path(row['local_root'])
+    windows = bool(re.match('^[A-Za-z]:', row['recorded_root']))
+    try:
+        stat = root.stat()
+        # A disconnected/replaced mount must not be mistaken for the saved volume.
+        if stat.st_dev != row['device'] or stat.st_ino != row['inode'] or not root.is_dir():
+            return None
+        path = root
+        for part in parts:
+            candidate = path / part
+            if candidate.parent != path:
+                return None
+            if not candidate.exists() and windows and path.is_dir():
+                parent = path.stat()
+                index = _directory_index(str(path), parent.st_dev, parent.st_ino, parent.st_mtime_ns, parent.st_ctime_ns)
+                if index is None:
+                    return None
+                matches = index.get(normalize('NFC', part).casefold(), [])
+                if len(matches) > 1:
+                    return None
+                if matches:
+                    candidate = path / matches[0]
+            if candidate.is_symlink() or candidate.is_junction():
+                return None
+            path = candidate
+        return path if path.resolve().is_relative_to(root) else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def mapping_applies(value, mappings):
+    return mapping_reference(value, mappings) is not None
 
 
 def inherit(store, old_scope, new_scope):

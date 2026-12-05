@@ -1,4 +1,5 @@
 """Cloud size agreement is metadata evidence, independent of audio identity."""
+import stored_json
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -39,7 +40,6 @@ class CloudSizeEvidenceTests(unittest.TestCase):
         self.assertEqual(size_evidence(rows['unknown'],{'size':456789})['size_comparison'],'unknown')
 
     def test_xml_size_survives_capture_without_touching_referenced_audio(self):
-        import json
         from xml_analysis import analyze_xml
         with TemporaryDirectory() as temporary:
             root=Path(temporary);source=root/'collection.xml';output=root/'capture'
@@ -48,7 +48,7 @@ class CloudSizeEvidenceTests(unittest.TestCase):
                 <TRACK TrackID="unknown" Name="Unknown" Location="file://localhost/D:/Missing/other.mp3"/>
                 </COLLECTION></DJ_PLAYLISTS>''',encoding='utf-8')
             before=source.read_bytes();analyze_xml(source,output,lambda *_:None)
-            rows={track['id']:track for track in json.loads((output/'comparison.json').read_text())['tracks']}
+            rows={track['id']:track for track in stored_json.load(stored_json.find(output,'comparison.json','metadata.json'))['tracks']}
             self.assertEqual(size_evidence(rows['known'],{'size':456789})['size_comparison'],'match')
             self.assertEqual(size_evidence(rows['unknown'],{'size':456789})['size_comparison'],'unknown')
             self.assertEqual(source.read_bytes(),before)

@@ -5,6 +5,7 @@ path is stat'ed, opened, listed or hydrated by classification or filtering.
 """
 from hashlib import sha256
 import json
+import re
 
 from cloud_file_status import PATH_FIELDS, PROVIDERS, lexical_path, path_providers, provider_context
 from workbench_store import Store
@@ -73,19 +74,78 @@ def _mapped(value, mappings):
     return str(root.joinpath(*parts))
 
 
+def _location(value, roots, mappings):
+    """Whether one reference is a recognizable path, and the providers it or its mapped form names."""
+    if lexical_path(value) is None:
+        return False, 0
+    matches = {}
+    for candidate in (value, _mapped(value, mappings)):
+        if candidate is not None:
+            matches.update(path_providers(candidate, roots))
+    return True, sum(PROVIDERS[kind] for kind in matches)
+
+
 def classify(track, configuration=None):
     configuration = configuration or {}
     roots, mappings = configuration.get('roots', []), configuration.get('mappings', [])
-    matches, known = {}, False
+    providers, known = 0, False
     for field in PATH_FIELDS:
-        value = track.get(field)
-        if lexical_path(value) is None:
-            continue
-        known = True
-        for candidate in (value, _mapped(value, mappings)):
-            if candidate is not None:
-                matches.update(path_providers(candidate, roots))
-    return {'providers': sum(PROVIDERS[kind] for kind in matches), 'provider_checked': known}
+        found, mask = _location(track.get(field), roots, mappings)
+        known |= found
+        providers |= mask
+    return {'providers': providers, 'provider_checked': known}
+
+
+# A file name that cannot change how its reference is read: no separator, escape, query, fragment or colon.
+_PLAIN_NAME = re.compile(r'[^\x00-\x1f/\\%?#:]+')
+
+
+def classifier(configuration=None):
+    """Return ``classify`` for one configuration, working out each folder once.
+
+    Provider roots, saved mappings and folder-name hints all read the folders
+    of a reference, never its file name. A reference is therefore cut after
+    its last separator, and the answer for the first file of a folder is
+    reused for the others without parsing them. A library has far fewer
+    folders than tracks, and parsing every reference is the slow part of the
+    first view of a library. A reference is worked out on its own, exactly as
+    ``classify`` does, when its name could change how it is read, or when it
+    is the name of a configured folder: a file that is itself a provider root
+    or a mapped folder lies inside it, although its folder does not.
+    """
+    configuration = configuration or {}
+    roots, mappings = configuration.get('roots', []), configuration.get('mappings', [])
+    reserved = set()
+    for rows, key in ((roots, 'root'), (mappings, 'recorded_root')):
+        for row in rows:
+            path = lexical_path(row.get(key)) if isinstance(row, dict) else None
+            if path is not None:
+                # A POSIX name may hold a backslash; a reference is cut after either separator.
+                reserved.add(path.name.rpartition('\\')[2].lower())
+    folders = {}
+
+    def location(value):
+        if not isinstance(value, str):
+            return False, 0
+        cut = max(value.rfind('/'), value.rfind('\\')) + 1
+        name = value[cut:]
+        if not cut or name in ('.', '..') or not _PLAIN_NAME.fullmatch(name) or name.lower() in reserved:
+            return _location(value, roots, mappings)
+        folder = value[:cut]
+        found = folders.get(folder)
+        if found is None:
+            found = folders[folder] = _location(value, roots, mappings)
+        return found
+
+    def classify_track(track):
+        providers, known = 0, False
+        for field in PATH_FIELDS:
+            found, mask = location(track.get(field))
+            known |= found
+            providers |= mask
+        return {'providers': providers, 'provider_checked': known}
+
+    return classify_track
 
 
 def matches(record, provider):
@@ -117,7 +177,8 @@ def counts(records):
 def select_with_evidence(tracks, provider='all', configuration=None):
     """Return filtered tracks paired with their lexical location evidence."""
     provider = checked_provider(provider)
-    pairs = [(track, classify(track, configuration)) for track in tracks]
+    locate = classifier(configuration)
+    pairs = [(track, locate(track)) for track in tracks]
     selected = [(track, record) for track, record in pairs if matches(record, provider)]
     return selected, {
         'provider': provider, 'counts': counts(record for _, record in pairs),

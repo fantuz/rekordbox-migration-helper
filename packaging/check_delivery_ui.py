@@ -1,5 +1,6 @@
 """GitHub browser acceptance: mount mapping, complete sorting and explicit enrichment."""
-from ui_navigation import select_collection, open_collection_picker
+from ui_navigation import select_collection
+from ui_requests import RequestWatch
 from hashlib import sha256
 import json
 import time
@@ -29,7 +30,7 @@ def check_delivery_ui(browser,base,store,root,output):
                                'playlists':[]},'Other capture of this library')['id']
     context=browser.new_context(locale='en-US',viewport={'width':1550,'height':1050})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
-    page=context.new_page();errors=[];network=[]
+    page=context.new_page();errors=[];network=[];watch=RequestWatch(page)
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.on('request',lambda r:network.append(r.url))
     try:
@@ -66,15 +67,9 @@ def check_delivery_ui(browser,base,store,root,output):
         page.wait_for_function('document.querySelector("#dj-tracks [data-insight-open]")?.dataset.insightOpen==="19"')
         assert page.locator('#dj-search').input_value()=='Mapped track'
         assert page.locator('#dj-snapshot').input_value()==sid
-        # Finish the scheduled MusicBrainz poll before reloading. WebKit can
-        # report a fetch canceled by document teardown as an access-control error.
-        background=page.wait_for_event('response',predicate=lambda response:
-            response.url==base+'/api/lab/musicbrainz/batches' and response.request.method=='GET')
-        assert background.ok,background.text()
-        assert background.finished() is None
-        page.evaluate('()=>BackgroundPilot.refresh()')
-        page.wait_for_load_state('networkidle')
-        page.reload(wait_until='networkidle')
+        # Reload just after the scheduled MusicBrainz poll. WebKit can report a
+        # fetch canceled by document teardown as an access-control error.
+        watch.reload(wait_until='networkidle')
         page.wait_for_selector('#view-insights:not([hidden])')
         page.wait_for_function('document.querySelector("#dj-tracks [data-insight-open]")?.dataset.insightOpen==="69"')
         assert page.locator('#dj-search').input_value()=='Mapped track'

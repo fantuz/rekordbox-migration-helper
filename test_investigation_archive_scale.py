@@ -14,7 +14,8 @@ import sqlite3
 from flask import Flask, jsonify
 
 from investigations import register
-from workbench_store import Store, encoded, now
+from stored_json import unpack
+from workbench_store import Store, encoded, insert_snapshot, now, snapshot_record
 
 
 SQLITE_ROW_LIMIT = 8192
@@ -63,13 +64,22 @@ class InvestigationArchiveScaleTests(TestCase):
             'playlists': [],
         }, label)['id']
 
+    def earlier_snapshot(self, label, extra=''):
+        """A snapshot stored as plain JSON text, as versions before compression stored it."""
+        record = snapshot_record({'scope_key': 'test:' + label, 'playlists': [],
+                                  'tracks': [{'id': 'track', 'title': label, 'comment': extra}]}, label)
+        record['payload'] = unpack(record['payload'])
+        with self.store.connection() as db:
+            insert_snapshot(db, record)
+        return record['id']
+
     def test_archive_larger_than_sqlite_row_limit_round_trips_and_can_be_purged(self):
         # The source rows fit comfortably. Encoding all into one SQLite value exceeds
         # this test connection's limit and used to fail during POST /archive.
-        sample = 'Café "édition" 漢字 🎧\n' * 110
+        sample = 'Café "édition" 漢字 🎧\n' + ''.join(sha256(str(n).encode()).hexdigest() for n in range(48))
         escape_heavy = ('\\' + '"\n') * 1050
-        snapshots = [self.new_snapshot(f'Synthetic {index}', comment)
-                     for index, comment in enumerate([escape_heavy] + [sample] * 4)]
+        snapshots = [self.earlier_snapshot('Synthetic 0', escape_heavy)]
+        snapshots += [self.new_snapshot(f'Synthetic {index}', sample) for index in range(1, 5)]
         source = 'snapshot:' + snapshots[0]
         report = self.store.save_report('synthetic', [source], {'copies': 2}, [
             {'track_id': 'track', 'detail': 'Unicode © and a line break\n'},
