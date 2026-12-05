@@ -41,8 +41,8 @@ DATABASES = ('master.db', 'datafile.edb', 'extdata.edb')
 # imported, the checkout is incomplete and installing packages does not help. test_health_check keeps it complete.
 OWN_MODULES = frozenset(
     '''
-    analyzer asset_formats cleanup_capture cloud_file_status database_journals duplicate_evidence engine hot_cue_banks
-    journey_templates journeys library_checks localization media metadata_concurrency metadata_export
+    analyzer asset_formats cleanup_capture cloud_file_status database_journals duplicate_evidence engine ffmpeg_decoder
+    hot_cue_banks journey_templates journeys library_checks localization media metadata_concurrency metadata_export
     metadata_overrides migration_readiness native_embedding native_export native_grid platform_paths playback_preview
     preview_formats report_files report_limits report_pages research_capture source_insights stems_formats storage_sizes
     stored_json temporary_files track_playback track_tags workbench_store xml_analysis
@@ -380,6 +380,13 @@ def examine(source, data, include_paths):
     return checks, tracks, findings(snapshot, rows, checks) if include_paths else None
 
 
+def ffmpeg_found():
+    """Whether an FFmpeg the player can use is installed; it is looked for, never run on library files."""
+    import ffmpeg_decoder
+
+    return ffmpeg_decoder.locate() is not None
+
+
 def summary(report):
     """A few lines for a job log: statuses and counts, never library content."""
 
@@ -399,6 +406,7 @@ def summary(report):
             moved = ' rose from ' if row['current'] > row['baseline'] else ' fell from '
             lines.append('Baseline: ' + row['title'] + moved + str(row['baseline']) + ' to ' + str(row['current']))
         result.append(number(len(worse), 'count is', 'counts are') + ' worse than in the baseline')
+    lines.append('FFmpeg for the player: ' + ('found' if report['player']['ffmpeg'] else 'not found'))
     lines.append('Result: ' + '; '.join(result) + '.')
     return '\n'.join(lines)
 
@@ -440,6 +448,8 @@ def run(options, settled=lambda: None):
         'issues': issues,
         'baseline': None,
         'exit_status': status,
+        # Whether the player bar of this computer can decode formats the browser cannot, with an installed FFmpeg.
+        'player': {'ffmpeg': ffmpeg_found()},
     }
     if baseline:
         report['baseline'] = {

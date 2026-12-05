@@ -4,12 +4,26 @@ window.TrackPlayback=(()=>{
   const requestedChecks=new Map();
   const CACHE_LIMIT=2000,FALLBACK_FRESHNESS_MS=10000;
   let timer=null,activeCheck=null,suspended=false,availabilityRevision=0;
+  // Whether the server found FFmpeg, as its last availability answer said; null until one did.
+  let ffmpeg=null;
+  const unplayableTypes=new Map();
+  // Media types to ask this browser about, for each file type it may be unable to play. A type is marked
+  // only when the browser answers no for every one. Not listed: .m4a holds AAC or Apple Lossless, and
+  // .aif, .aiff and .aifc may be compressed AIFF-C, which the file type cannot tell apart.
+  const browserTypes={
+    '.mp3':['audio/mpeg'],'.aac':['audio/aac'],'.wav':['audio/wav'],'.wave':['audio/wav'],'.flac':['audio/flac'],
+    '.ogg':['audio/ogg','audio/ogg; codecs="vorbis"','audio/ogg; codecs="opus"','audio/ogg; codecs="flac"'],
+    '.opus':['audio/ogg; codecs="opus"','audio/opus'],
+    '.alac':['audio/mp4; codecs="alac"'],'.wma':['audio/x-ms-wma']
+  };
+  const HINT='This browser cannot play this file type. Open it in your default media player.';
   const t=key=>I18n.t(key);
   const playIcon='<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">'+
     '<path data-play-icon="playable" fill="currentColor" d="M3 1v10l8-5z"/>'+
     '<path data-play-icon="unavailable" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="m3 3 6 6m0-6L3 9"/>'+
     '<path data-play-icon="unchecked" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M3 6h6"/>'+
     '<path data-play-icon="cloud" fill="none" stroke="currentColor" stroke-width="1.2" d="M3.2 9.5a2 2 0 1 1 0-4A2.9 2.9 0 0 1 8.8 5a2.3 2.3 0 0 1 0 4.5z"/>'+
+    '<path data-play-icon="external" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M5 2.5H2.5v7h7V7M7 1.8h3.2V5M10 2 5.8 6.2"/>'+
     '</svg>';
   function button(snapshot,identity,workspace='',dropboxSource=''){
     if(!identity || (!snapshot && !workspace))return '';
@@ -37,23 +51,57 @@ window.TrackPlayback=(()=>{
   function restore(b){
     const old=remembered(b);if(!old)return false;
     writeCache(buttonKey(b),old);
-    status(b,old.available,old.fileState,old.cloud,old.evidence);
+    status(b,old.available,old.fileState,old.cloud,old.evidence,old.format);
     return true;
   }
-  function status(b,available,fileState='unverified',cloud,evidence){
+  function unplayable(format){
+    const types=browserTypes[format];
+    if(!types)return false;
+    if(!unplayableTypes.has(format)){
+      const audio=document.createElement('audio');
+      unplayableTypes.set(format,types.every(type=>!audio.canPlayType(type)));
+    }
+    return unplayableTypes.get(format);
+  }
+  // The words of the hint, once in the page and hidden, as the description of every marked button.
+  function hintText(){
+    let node=document.getElementById('track-play-hint');
+    if(!node){
+      node=document.createElement('span');node.id='track-play-hint';node.hidden=true;
+      document.body.append(node);
+    }
+    const text=t(HINT);
+    if(node.textContent!==text)node.textContent=text;
+    return text;
+  }
+  // Mark Play for a file this browser cannot play when FFmpeg was not found either. The button keeps
+  // its size, so no list moves; its icon, tooltip and screen reader description carry the hint.
+  function mark(b){
+    const show=ffmpeg===false&&b.dataset.available==='true'&&b.dataset.cloudOpen!=='true'&&unplayable(b.dataset.playFormat);
+    if(show){
+      b.dataset.playHint='media-player';b.setAttribute('aria-describedby','track-play-hint');
+      return hintText();
+    }
+    if(b.hasAttribute('data-play-hint')){delete b.dataset.playHint;b.removeAttribute('aria-describedby');}
+    return '';
+  }
+  function status(b,available,fileState='unverified',cloud,evidence,format=''){
     const remote=!available&&!cloud?.can_open&&fileState!=='inaccessible'&&Boolean(b.dataset.dropboxPlaySource);
     b.disabled=opening.has(b)||(!available&&!cloud?.can_open&&!remote);b.dataset.available=String(available);b.dataset.fileStatus=fileState;b.dataset.cloudOpen=String(Boolean(cloud?.can_open));b.dataset.dropboxDownloadReady=String(remote);b.setAttribute('aria-busy','false');
     const unavailable=fileState==='missing'||fileState==='inaccessible';
     b.dataset.playState=available?'playable':remote||cloud?.can_open?'cloud':unavailable?'unavailable':'unchecked';
+    b.dataset.playFormat=available&&typeof format==='string'?format:'';
     playbackLabel(b);
     b.dispatchEvent(new CustomEvent('workbench-file-status',{bubbles:true,detail:{status:fileState,evidence}}));
   }
   function playbackLabel(b){
     const {available,fileStatus,cloudOpen,dropboxDownloadReady}=b.dataset;
-    b.title=t(dropboxDownloadReady==='true'?'Download and play this track':cloudOpen==='true'?'Open cloud-managed audio':
+    const label=t(dropboxDownloadReady==='true'?'Download and play this track':cloudOpen==='true'?'Open cloud-managed audio':
       available==='true'?'Audition track':fileStatus==='missing'||fileStatus==='inaccessible'?
       'Audio file unavailable at the recorded library paths':'Unverified');
-    b.setAttribute('aria-label',b.title);
+    const hint=mark(b);
+    b.title=hint?label+'\n'+hint:label;
+    b.setAttribute('aria-label',label);
   }
   const observer=new IntersectionObserver(entries=>{
     if(suspended)return;
@@ -114,6 +162,10 @@ window.TrackPlayback=(()=>{
               for(const b of buttons)if(b.isConnected)queue.add(b);
             return;
           }
+          if(typeof r.ffmpeg==='boolean'&&r.ffmpeg!==ffmpeg){
+            ffmpeg=r.ffmpeg;
+            for(const b of document.querySelectorAll('[data-play-track]'))if(b.dataset.available)playbackLabel(b);
+          }
           for(const identity of batch){
             const buttons=tracks.get(identity);
             if(!Object.hasOwn(r.tracks,identity)){
@@ -122,13 +174,13 @@ window.TrackPlayback=(()=>{
               continue;
             }
             const available=r.tracks[identity],fileState=r.statuses?.[identity]||(available?'playable':'unverified');
-            const cloud=r.cloud?.[identity],evidence=r.evidence?.[identity],id=key(source,identity);
+            const cloud=r.cloud?.[identity],evidence=r.evidence?.[identity],format=r.formats?.[identity]||'',id=key(source,identity);
             const expires=started+(r.fresh_for_ms?.[identity]??FALLBACK_FRESHNESS_MS);
-            if(expires>performance.now())writeCache(id,{source:sourceKey(source),identity,available,fileState,cloud,evidence,expires});
+            if(expires>performance.now())writeCache(id,{source:sourceKey(source),identity,available,fileState,cloud,evidence,format,expires});
             forceRefresh.delete(id);
             const peers=force&&buttons.some(b=>requestedChecks.has(b))
               ?[...document.querySelectorAll('[data-play-track]')].filter(b=>buttonKey(b)===id):buttons;
-            for(const b of peers)if(b.isConnected)status(b,available,fileState,cloud,evidence);
+            for(const b of peers)if(b.isConnected)status(b,available,fileState,cloud,evidence,format);
             if(force)for(const b of buttons)finishCheck(b,{status:fileState,cloud});
           }
         }

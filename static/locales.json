@@ -23375,6 +23375,20 @@
       "pt-PT": "Aberto no leitor multimédia predefinido",
       "pt-BR": "Aberto no reprodutor de mídia padrão"
     },
+    "This browser cannot play this file type. Open it in your default media player.": {
+      "de": "Dieser Browser kann diesen Dateityp nicht abspielen. Öffne die Datei im Standardplayer.",
+      "fr": "Ce navigateur ne peut pas lire ce type de fichier. Ouvrez-le dans le lecteur multimédia par défaut.",
+      "it": "Questo browser non può riprodurre questo tipo di file. Aprilo nel lettore multimediale predefinito.",
+      "es": "Este navegador no puede reproducir este tipo de archivo. Ábrelo en el reproductor predeterminado.",
+      "el": "Αυτό το πρόγραμμα περιήγησης δεν μπορεί να αναπαραγάγει αυτόν τον τύπο αρχείου. Άνοιξέ το στην προεπιλεγμένη εφαρμογή αναπαραγωγής.",
+      "pl": "Ta przeglądarka nie odtwarza plików tego typu. Otwórz plik w domyślnym odtwarzaczu.",
+      "cs": "Tento prohlížeč neumí přehrát tento typ souboru. Otevřete jej ve výchozím přehrávači.",
+      "ru": "Этот браузер не воспроизводит файлы такого типа. Откройте файл в проигрывателе по умолчанию.",
+      "ja": "このブラウザーではこの種類のファイルを再生できません。既定のメディアプレーヤーで開いてください。",
+      "ar": "لا يستطيع هذا المتصفّح تشغيل هذا النوع من الملفات. افتحه في مشغّل الوسائط الافتراضي.",
+      "pt-PT": "Este navegador não reproduz este tipo de ficheiro. Abra-o no leitor multimédia predefinido.",
+      "pt-BR": "Este navegador não reproduz este tipo de arquivo. Abra-o no reprodutor de mídia padrão."
+    },
     "Workspace maintenance": {
       "de": "Arbeitsbereich verwalten",
       "fr": "Gestion de l’espace de travail",
@@ -37347,6 +37361,20 @@
       "ar": "ينطبق الحد الجديد على التقارير المحفوظة بعد تغييره. تحتفظ التقارير المحفوظة بنتائجها. أثناء حفظ التقرير يحتاج إلى مساحة إضافية على القرص تقارب حجمه، وتنتظر التغييرات الأخرى حتى ينتهي الحفظ.",
       "pt-PT": "Um novo limite aplica-se aos relatórios guardados depois da alteração. Os relatórios guardados mantêm os seus resultados. Enquanto um relatório é guardado, precisa de cerca do mesmo espaço em disco outra vez, e as outras alterações esperam que termine.",
       "pt-BR": "Um novo limite vale para relatórios salvos depois da alteração. Os relatórios salvos mantêm seus resultados. Enquanto um relatório é salvo, ele precisa de cerca do mesmo espaço em disco outra vez, e as outras alterações esperam até o fim do salvamento."
+    },
+    "No waveform for this file": {
+      "de": "Keine Wellenform für diese Datei",
+      "fr": "Aucune forme d’onde pour ce fichier",
+      "it": "Nessuna forma d’onda per questo file",
+      "es": "Sin forma de onda para este archivo",
+      "el": "Δεν υπάρχει κυματομορφή για αυτό το αρχείο",
+      "pl": "Brak przebiegu falowego dla tego pliku",
+      "cs": "Pro tento soubor není průběh vlny k dispozici",
+      "ru": "Для этого файла нет волновой формы",
+      "ja": "このファイルには波形がありません",
+      "ar": "لا يوجد شكل موجي لهذا الملف",
+      "pt-PT": "Sem forma de onda para este ficheiro",
+      "pt-BR": "Sem forma de onda para este arquivo"
     }
   }
 }

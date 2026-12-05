@@ -2,11 +2,12 @@
 window.TrackAudition=(()=>{
   const dock=document.getElementById('audition-dock');
   const elements=Object.fromEntries(
-    ['audio','title','artist','toggle','seek','volume','time','status','waveform','cues','cue-summary','external','close']
+    ['audio','title','artist','toggle','seek','volume','time','status','waveform','waveform-note','cues','cue-summary',
+      'external','close']
       .map(name=>[name,document.getElementById('audition-'+name)])
   );
   const {title,artist,toggle,seek,volume,time,status,waveform,cues,external,close}=elements;
-  const cueSummary=elements['cue-summary'];
+  const cueSummary=elements['cue-summary'],waveformNote=elements['waveform-note'];
   const root=document.documentElement;
   const previewPath='/api/playback/preview';
   const t=(key,params)=>I18n.t(key,params);
@@ -18,7 +19,8 @@ window.TrackAudition=(()=>{
     'This track is no longer available for local preview'
   ];
   // Codecs the server names with a grant. When this browser has no decoder,
-  // say so at once instead of waiting for a decode failure.
+  // say so at once instead of waiting for a decode failure, unless an FFmpeg
+  // installed on this computer can decode the file for the player.
   const undecodable={
     alac:'Apple Lossless (ALAC) cannot be played in this browser. Safari can play it, or open it in your default media player.',
     wma:'Windows Media Audio cannot be played in a browser. Open it in your default media player.',
@@ -44,6 +46,8 @@ window.TrackAudition=(()=>{
   function drawWaveform(){
     const peaks=active?.peaks;
     waveform.hidden=!peaks?.length;
+    // Say so once it is known that a track has no waveform, so the time line is not read as one.
+    waveformNote.hidden=!active?.waveformKnown||!waveform.hidden;
     if(waveform.hidden)return;
     const bounds=waveform.getBoundingClientRect();
     const scale=Math.min(window.devicePixelRatio || 1,2);
@@ -67,12 +71,18 @@ window.TrackAudition=(()=>{
     }
   }
 
+  // The filled part of the seek track, for browsers without a pseudo-element for it.
+  function fillSeek(){
+    seek.style.setProperty('--audition-seek-progress',String(Number(seek.value)/Number(seek.max)||0));
+  }
+
   function updateTime(){
     const audio=active?.audio;
     const dur=Number.isFinite(audio?.duration)?audio.duration:0;
     const now=audio?.currentTime || 0;
     seek.max=String(dur||1);
     seek.value=String(now);
+    fillSeek();
     time.textContent=clock(now)+' / '+clock(dur);
     seek.setAttribute('aria-valuetext',t('{elapsed} of {duration}',{elapsed:clock(now),duration:clock(dur)}));
     drawWaveform();
@@ -111,6 +121,48 @@ window.TrackAudition=(()=>{
     return [...cues.querySelectorAll('.audition-cue')];
   }
 
+  // Places marks wanted at the given pixel positions at least `gap` apart, inside 0 to width, in the same
+  // order and as close to their positions as possible: marks that would overlap form a run centred
+  // on their positions, and a run that meets the next one or an edge joins it or moves inward.
+  function spreadPositions(wanted,width,gap){
+    const runs=[];
+    for(const x of wanted){
+      let run={count:1,sum:x};
+      for(;;){
+        run.start=Math.max(0,Math.min(run.sum/run.count-gap*(run.count-1)/2,width-gap*(run.count-1)));
+        const previous=runs.at(-1);
+        if(!previous||previous.start+gap*previous.count<=run.start+.001)break;
+        runs.pop();
+        run={count:previous.count+run.count,sum:previous.sum+run.sum};
+      }
+      runs.push(run);
+    }
+    return runs.flatMap(run=>Array.from({length:run.count},(_,index)=>run.start+index*gap));
+  }
+
+  // Cues closer together than a click target keep their own flag or triangle. The hot cue line stays at
+  // the cue's time and the flag moves aside, joined to the line; a memory cue's triangle moves along the
+  // bottom edge, joined to a tick at its time. Each row keeps 24 px between targets where it has room; the
+  // rows are spread separately because hot cue targets fill the top 24 px of the layer and the others the bottom.
+  function spreadCues(){
+    const entry=active,width=cues.getBoundingClientRect().width,duration=entry?.cueDuration;
+    if(!width||!duration||!entry.visibleCues)return;
+    const buttons=cueButtons(),leads=cues.querySelectorAll('.audition-cue-lead');
+    for(const hot of [true,false]){
+      const row=buttons.filter(button=>(button.dataset.kind==='hot')===hot).map(button=>({button,
+        x:width*Math.min(entry.visibleCues[Number(button.dataset.index)].seconds,duration)/duration}))
+        .sort((a,b)=>a.x-b.x);
+      const gap=row.length>1?Math.min(24,width/(row.length-1)):0;
+      spreadPositions(row.map(mark=>mark.x),width,gap).forEach((x,index)=>{
+        const {button}=row[index],shift=x-row[index].x,lead=leads[Number(button.dataset.index)];
+        for(const node of [button,lead]){
+          node.style.setProperty('--cue-shift',shift.toFixed(2)+'px');
+          node.toggleAttribute('data-shifted',Math.abs(shift)>=.5);
+        }
+      });
+    }
+  }
+
   function renderCues(entry,duration,force=false){
     if(!force&&entry.cueDuration===duration)return;
     entry.cueDuration=duration;
@@ -125,6 +177,24 @@ window.TrackAudition=(()=>{
       if(cue.color)span.style.setProperty('--cue-color',cue.color);
       return span;
     });
+    const colour=(node,cue)=>{
+      if(!cue.color)return;
+      node.style.setProperty('--cue-color',cue.color);
+      node.style.setProperty('--cue-ink',cueInk(cue.color));
+    };
+    // Hot cue lines, and the bars that join a moved flag or triangle to its time, are drawn under every
+    // flag, so a moved flag is never crossed by another cue's line or bar.
+    const mark=(cue,index,className)=>{
+      const node=document.createElement('span');
+      node.className=className;
+      node.dataset.index=String(index);
+      node.dataset.kind=cue.kind;
+      node.style.setProperty('--cue-position',at(cue.seconds));
+      colour(node,cue);
+      return node;
+    };
+    const lines=visible.flatMap((cue,index)=>cue.kind==='hot'?[mark(cue,index,'audition-cue-line')]:[]);
+    const leads=visible.map((cue,index)=>mark(cue,index,'audition-cue-lead'));
     entry.cueFocus=Math.min(entry.cueFocus||0,Math.max(0,visible.length-1));
     const markers=visible.map((cue,index)=>{
       const marker=document.createElement('button');
@@ -137,10 +207,7 @@ window.TrackAudition=(()=>{
       marker.tabIndex=index===entry.cueFocus?0:-1;
       marker.setAttribute('aria-keyshortcuts','[ ]');
       marker.style.setProperty('--cue-position',at(cue.seconds));
-      if(cue.color){
-        marker.style.setProperty('--cue-color',cue.color);
-        marker.style.setProperty('--cue-ink',cueInk(cue.color));
-      }
+      colour(marker,cue);
       const label=cueLabel(cue,duration);
       marker.setAttribute('aria-label',label);
       marker.title=label;
@@ -155,8 +222,9 @@ window.TrackAudition=(()=>{
       }
       return marker;
     });
-    cues.replaceChildren(...loops,...markers);
+    cues.replaceChildren(...loops,...lines,...leads,...markers);
     cues.hidden=!markers.length;
+    spreadCues();
     if(markers.length)seek.setAttribute('aria-keyshortcuts','[ ]');
     else seek.removeAttribute('aria-keyshortcuts');
     if(focused>=0)markers[Math.min(focused,markers.length-1)]?.focus({preventScroll:true});
@@ -249,26 +317,57 @@ window.TrackAudition=(()=>{
     return true;
   }
 
-  async function failMedia(entry,decodeFailed){
-    if(!fail(entry)||!entry.url)return;
-    // MediaError cannot distinguish a refused URL from an unsupported codec.
-    // Read headers once after a failure, without requesting more audio bytes.
+  // Play the file as WAV decoded by FFmpeg on this computer, through the same grant.
+  function playDecoded(entry){
+    entry.decoded=true;
+    entry.stream=entry.url+'/decoded';
+    entry.audio.src=entry.stream;
+    render();
+    play(entry);
+  }
+
+  // MediaError cannot distinguish a refused URL from an unsupported codec.
+  // Read headers once after a failure, without requesting more audio bytes.
+  async function headers(entry){
     const probe=entry.probe=new AbortController(),timeout=setTimeout(()=>probe.abort(),3000);
     try{
-      const response=await fetch(entry.url,{method:'HEAD',cache:'no-store',credentials:'same-origin',signal:probe.signal});
-      if(active!==entry||probe.signal.aborted)return;
-      if([403,404,410].includes(response.status)){
-        showStatus('This preview expired or the audio file changed. Retry the preview.');
-      }else if(response.ok&&decodeFailed){
-        entry.retryable=false;
-        showStatus('This browser could not decode the audio. Open it in your default media player.');
-        render();
-      }
+      const response=await fetch(entry.stream,{method:'HEAD',cache:'no-store',credentials:'same-origin',signal:probe.signal});
+      return active===entry&&!probe.signal.aborted?response:null;
     }catch{
-      // A failed probe leaves the retry and external playback options available.
+      return null;
     }finally{
       clearTimeout(timeout);
-      entry.probe=null;
+      if(entry.probe===probe)entry.probe=null;
+    }
+  }
+
+  async function failMedia(entry,decodeFailed,stream=entry.stream){
+    // A failure of a source the player has already replaced, or one already being examined, changes nothing.
+    if(active!==entry||stream!==entry.stream||entry.examining===stream)return;
+    let response=null;
+    if(decodeFailed&&entry.decoder&&!entry.decoded&&!entry.failed){
+      // The server still serves the file and the browser could not decode it: let FFmpeg decode it once
+      // before reporting a failure. A refused stream is reported below as before.
+      entry.examining=stream;
+      response=await headers(entry);
+      if(active!==entry||entry.failed||stream!==entry.stream)return;
+      entry.examining='';
+      if(response?.ok){
+        playDecoded(entry);
+        return;
+      }
+    }
+    if(!fail(entry)||!entry.stream)return;
+    response=response||await headers(entry);
+    if(!response||active!==entry)return;
+    if([403,404,410].includes(response.status)){
+      showStatus('This preview expired or the audio file changed. Retry the preview.');
+    }else if(entry.decoded?response.status===415:response.ok&&decodeFailed){
+      // Every browser decodes FFmpeg's WAV: only a 415 says that FFmpeg cannot read the file either. Any other
+      // failure of the decoded stream, such as a 503 while all FFmpeg processes are busy, stays retryable.
+      entry.retryable=false;
+      showStatus('This browser could not decode the audio. Open it in your default media player.');
+      render();
     }
   }
 
@@ -279,10 +378,11 @@ window.TrackAudition=(()=>{
 
   function play(entry){
     if(!entry.hasPlayed||entry.audio.readyState<3)showStatus('Loading audio…');
+    const stream=entry.stream;
     entry.audio.play().catch(error=>{
       if(active!==entry||entry.failed||error.name==='AbortError')return;
       if(error.name==='NotAllowedError')showStatus('Press Play to start audio');
-      else void failMedia(entry,error.name==='NotSupportedError');
+      else void failMedia(entry,error.name==='NotSupportedError',stream);
     });
   }
 
@@ -292,24 +392,40 @@ window.TrackAudition=(()=>{
   }
 
   async function updateWaveform(entry){
-    const {url,size}=entry,signal=entry.waveformRequest.signal;
+    const {url,size,stream,mediaType}=entry,signal=entry.waveformRequest.signal;
     let peaks=[];
     try{
-      const result=await api(url+'/waveform',{feedback:false,signal});
+      const result=await api(stream+'/waveform',{feedback:false,signal});
       peaks=usablePeaks(result.peaks);
     }catch{
       if(signal.aborted)return;
     }
-    if(!peaks.length&&window.AuditionWaveform){
+    // The page measures what it can itself first: a file within the limits of a whole decode, or an MP3
+    // of any size, sampled from short byte ranges. It is quicker than FFmpeg and keeps FFmpeg free.
+    // The browser cannot decode a file that FFmpeg decodes, so the page never measures that one.
+    const pageReads=!entry.decoded&&Boolean(window.AuditionWaveform?.canRead?.(url,entry.audio.duration,size,mediaType));
+    if(!peaks.length&&pageReads){
       if(signal.aborted||active!==entry)return;
       try{
-        peaks=usablePeaks(await window.AuditionWaveform.read(url,entry.audio.duration,size,signal));
+        peaks=usablePeaks(await window.AuditionWaveform.read(url,entry.audio.duration,size,signal,mediaType));
       }catch{
-        return;
+        if(signal.aborted)return;
+      }
+    }
+    // With FFmpeg on this computer, the server measures every other file FFmpeg reads, and any file the
+    // page gave no levels for.
+    if(!peaks.length&&entry.decoder&&!entry.decoded){
+      if(signal.aborted||active!==entry)return;
+      try{
+        const result=await api(url+'/decoded/waveform',{feedback:false,signal});
+        peaks=usablePeaks(result.peaks);
+      }catch{
+        if(signal.aborted)return;
       }
     }
     if(signal.aborted||active!==entry)return;
     entry.peaks=peaks;
+    entry.waveformKnown=true;
     drawWaveform();
   }
 
@@ -329,8 +445,9 @@ window.TrackAudition=(()=>{
     audio.preload='metadata';
     audio.volume=Number(volume.value)/100;
     document.getElementById('audition-audio').replaceWith(audio);
-    const entry={key,source,trackId,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],failed:false,
-      cues:[],retryable:true,hasPlayed:false,openingExternal:false,waveformRequest:new AbortController()};
+    const entry={key,source,trackId,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],waveformKnown:false,
+      failed:false,cues:[],retryable:true,hasPlayed:false,openingExternal:false,decoder:false,decoded:false,
+      waveformRequest:new AbortController()};
     active=entry;
     for(const event of ['play','loadedmetadata','durationchange']){
       audio.addEventListener(event,()=>{if(active===entry)render();});
@@ -373,6 +490,7 @@ window.TrackAudition=(()=>{
       entry.title=data.title || data.filename || '';
       entry.artist=data.artist || '';
       entry.size=data.size;
+      entry.mediaType=typeof data.media_type==='string'?data.media_type:'';
       if(Array.isArray(data.cues))entry.cues=data.cues.slice(0,128).filter(cue=>
         Number.isFinite(cue?.seconds)&&cue.seconds>=0&&['hot','memory','cue'].includes(cue.kind)).map(cue=>({
         seconds:cue.seconds,kind:cue.kind,
@@ -381,9 +499,14 @@ window.TrackAudition=(()=>{
         name:typeof cue.name==='string'?Array.from(cue.name).slice(0,40).join(''):'',
         end:Number.isFinite(cue.end)&&cue.end>cue.seconds?cue.end:undefined
       }));
-      entry.url=previewPath+'/'+encodeURIComponent(entry.id);
+      entry.url=entry.stream=previewPath+'/'+encodeURIComponent(entry.id);
+      entry.decoder=data.decoder==='ffmpeg';
       const unsupported=Object.hasOwn(undecodable,data.codec)&&typeof data.media_type==='string'
         &&!audio.canPlayType(data.media_type)?undecodable[data.codec]:'';
+      if(unsupported&&entry.decoder){
+        playDecoded(entry);
+        return;
+      }
       if(unsupported){
         entry.retryable=false;
         fail(entry,unsupported);
@@ -408,6 +531,7 @@ window.TrackAudition=(()=>{
     }
   });
   seek.addEventListener('input',()=>{
+    fillSeek();
     if(active&&!seek.disabled)active.audio.currentTime=Number(seek.value);
   });
   cues.addEventListener('click',event=>{
@@ -478,6 +602,7 @@ window.TrackAudition=(()=>{
     drawWaveform();
     revealFocus();
   }).observe(dock);
+  new ResizeObserver(spreadCues).observe(cues);
   document.addEventListener('focusin',()=>{if(!dock.hidden)requestAnimationFrame(revealFocus);});
   return {start};
 })();

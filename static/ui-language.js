@@ -3,6 +3,9 @@ let languageRevision=0;
 function languageFieldSelector(node){
   // Cleanup owns source-bound selections and confirmations across language changes.
   if(node.closest('#view-collection-cleanup,#cc-confirm-dialog'))return null;
+  // The audition dock redraws itself in the new language, and its seek bar follows playback: a value kept
+  // from before the change would move the bar back while the time beside it stays.
+  if(node.closest('#audition-dock'))return null;
   if(node.id)return '#'+CSS.escape(node.id);
   const parts=[];
   while(node && node!==document.body && !node.id){

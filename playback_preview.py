@@ -4,7 +4,7 @@ from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass, replace
 import hmac
 from pathlib import Path
-from threading import BoundedSemaphore, RLock
+from threading import BoundedSemaphore, Lock, RLock
 import os
 import re
 import secrets
@@ -15,6 +15,7 @@ from flask import abort, jsonify, request
 from werkzeug.exceptions import RequestedRangeNotSatisfiable
 from werkzeug.wsgi import ClosingIterator, FileWrapper
 
+import ffmpeg_decoder
 from media import cloud_placeholder
 from preview_formats import AIFF_SUFFIXES, ASF_SUFFIXES, CODEC_TYPES, MP4_SUFFIXES, PcmLayout, WavView, inspect
 
@@ -23,6 +24,8 @@ PREVIEW_TTL = 30 * 60
 MAX_PREVIEWS = 16
 COOKIE_NAME = 'workbench-preview'
 ROUTE = '/api/playback/preview'
+# How long a decoded stream waits for one of the FFmpeg process slots before answering 503.
+DECODE_WAIT = 1
 MEDIA_TYPES = {
     '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.wave': 'audio/wav',
     '.aif': 'audio/aiff', '.aiff': 'audio/aiff', '.aifc': 'audio/aiff', '.m4a': 'audio/mp4',
@@ -84,6 +87,21 @@ def open_without_recalling(path):
         raise
 
 
+class Slot:
+    """One taken slot of a semaphore, given back once."""
+
+    def __init__(self, semaphore):
+        self.semaphore = semaphore
+        self.lock = Lock()
+        self.held = True
+
+    def release(self):
+        with self.lock:
+            held, self.held = self.held, False
+        if held:
+            self.semaphore.release()
+
+
 class PlaybackPreviews:
     def __init__(self, check_loopback, workspace_current):
         self.check_loopback = check_loopback
@@ -92,6 +110,12 @@ class PlaybackPreviews:
         self.signing_key = secrets.token_bytes(32)
         self.lock = RLock()
         self.read_slots = BoundedSemaphore(8)
+        # FFmpeg processes that stream or sample decoded audio. Probes are bounded by read slots and their timeout.
+        self.decode_slots = BoundedSemaphore(ffmpeg_decoder.MAX_PROCESSES)
+        # The decoded PCM layout of each grant, once probed (None when FFmpeg refused the file).
+        self.decodings = {}
+        # Decoded streams still open for each grant, stopped when the grant is closed or replaced.
+        self.views = {}
 
     def check_request(self):
         self.check_loopback()
@@ -121,27 +145,54 @@ class PlaybackPreviews:
         now = time.monotonic()
         grant = PreviewGrant(path, file_fingerprint(info), workspace, now + PREVIEW_TTL)
         suffix, codec, size = path.suffix.lower(), None, info.st_size
+        tools = ffmpeg_decoder.locate()
+        decoded = ()
         if suffix in AIFF_SUFFIXES + MP4_SUFFIXES + ASF_SUFFIXES:
             # Read only container headers, from the same verified handle the stream would use.
             with self.read_grant(grant) as (stream, _, opened):
                 layout, codec = inspect(stream, suffix, opened.st_size)
+                if tools and codec in ffmpeg_decoder.NAMED_CODECS:
+                    # The page plays these through FFmpeg at once, so find out now whether FFmpeg can.
+                    try:
+                        decoded = (ffmpeg_decoder.probe(tools, suffix, stream, path, check=self.identity_check(grant)),)
+                    except OSError:
+                        raise ValueError('This track is no longer available for local preview') from None
             if layout:
                 grant = replace(grant, layout=layout)
                 size = WavView(None, layout).size
+        removed = []
         with self.lock:
             for old, entry in list(self.grants.items()):
                 if entry.expires <= now:
-                    del self.grants[old]
+                    removed.append(self.forget(old))
             while len(self.grants) >= MAX_PREVIEWS:
-                del self.grants[next(iter(self.grants))]
+                removed.append(self.forget(next(iter(self.grants))))
             self.grants[identity] = grant
-        response = jsonify(id=identity, title=str(title or filename)[:300], artist=str(artist or '')[:300],
-                           filename=filename, size=size, codec=codec,
-                           media_type=CODEC_TYPES.get(codec, MEDIA_TYPES[suffix]),
-                           cues=list(cues))
+            if decoded:
+                self.decodings[identity] = decoded[0]
+        self.stop_views(removed)
+        details = dict(id=identity, title=str(title or filename)[:300], artist=str(artist or '')[:300],
+                       filename=filename, size=size, codec=codec,
+                       media_type=CODEC_TYPES.get(codec, MEDIA_TYPES[suffix]), cues=list(cues))
+        if tools and (not decoded or decoded[0]):
+            # Without FFmpeg, the grant is that of 1.3.20.
+            details['decoder'] = 'ffmpeg'
+        response = jsonify(**details)
         response.set_cookie(COOKIE_NAME, self.browser_proof(identity), max_age=PREVIEW_TTL, path=f'{ROUTE}/{identity}',
                             httponly=True, samesite='Strict', secure=request.is_secure)
         return response
+
+    def forget(self, identity):
+        """Remove a grant under the lock; returns its open decoded streams for ``stop_views``."""
+        self.grants.pop(identity, None)
+        self.decodings.pop(identity, None)
+        return self.views.pop(identity, set())
+
+    @staticmethod
+    def stop_views(groups):
+        for views in groups:
+            for view in list(views):
+                view.close()
 
     def current(self, identity, grant):
         with self.lock:
@@ -161,16 +212,21 @@ class PlaybackPreviews:
         return grant
 
     @contextmanager
-    def open_grant(self, identity, grant):
-        with self.read_grant(grant) as opened:
+    def open_grant(self, identity, grant, slot=None):
+        with self.read_grant(grant, slot) as opened:
             if not self.current(identity, grant):
                 abort(404, 'This preview is unavailable')
             yield opened
 
-    @contextmanager
-    def read_grant(self, grant):
+    def read_slot(self):
         if not self.read_slots.acquire(blocking=False):
             abort(503, 'Too many active audio reads. Try again.')
+        return Slot(self.read_slots)
+
+    @contextmanager
+    def read_grant(self, grant, slot=None):
+        """The verified open file, holding a read slot until the block ends (``slot``: one already taken)."""
+        slot = slot or self.read_slot()
         try:
             try:
                 before = grant.path.lstat()
@@ -185,7 +241,7 @@ class PlaybackPreviews:
                     abort(404, 'The audio file changed. Start the preview again.')
                 yield stream, grant.path.name, info
         finally:
-            self.read_slots.release()
+            slot.release()
 
     @contextmanager
     def open_file(self, identity):
@@ -193,14 +249,133 @@ class PlaybackPreviews:
         with self.open_grant(identity, self.authorize(identity)) as opened:
             yield opened
 
-    def stream(self, app, identity):
+    def take_decode_slot(self, identity):
+        """An FFmpeg slot for a new stream of this grant.
+
+        The browser plays one stream per grant. When no slot is free, the grant's older streams are stopped
+        first: while seeking, a superseded request can keep its slot until the server notices the client left.
+        """
+        if not self.decode_slots.acquire(blocking=False):
+            with self.lock:
+                older = list(self.views.get(identity, ()))
+            self.stop_views([older])
+            if not self.decode_slots.acquire(timeout=DECODE_WAIT):
+                abort(503, 'Too many audio decodes. Try again.')
+        return Slot(self.decode_slots)
+
+    @contextmanager
+    def decode_slot(self):
+        if not self.decode_slots.acquire(timeout=DECODE_WAIT):
+            abort(503, 'Too many audio decodes. Try again.')
+        try:
+            yield
+        finally:
+            self.decode_slots.release()
+
+    def decoder(self):
+        tools = ffmpeg_decoder.locate()
+        if tools is None:
+            abort(404, 'This preview is unavailable')
+        return tools
+
+    @staticmethod
+    def identity_check(grant):
+        """On Windows, a check that the grant's path is still the verified file; None elsewhere.
+
+        Windows cannot hand the open file to FFmpeg, so FFmpeg opens the path. The check runs once FFmpeg or
+        ffprobe has read the file; a file replaced and put back before then is not detected.
+        """
+        if os.name != 'nt':
+            return None
+
+        def check():
+            current = grant.path.lstat()
+            if not local_regular_file(current) or file_fingerprint(current) != grant.fingerprint:
+                raise OSError('Audio file changed')
+
+        return check
+
+    def decoded_source(self, identity, grant, tools, stream):
+        """The decoded layout, input and identity check of the open, verified file; 415 when FFmpeg cannot read it."""
+        suffix = grant.path.suffix.lower()
+        check = self.identity_check(grant)
+        with self.lock:
+            known = identity in self.decodings
+            layout = self.decodings.get(identity)
+        if not known:
+            try:
+                layout = ffmpeg_decoder.probe(tools, suffix, stream, grant.path, check=check)
+            except OSError:
+                abort(404, 'The audio file changed. Start the preview again.')
+            with self.lock:
+                if self.grants.get(identity) is grant:
+                    self.decodings[identity] = layout
+        if layout is None:
+            abort(415, 'FFmpeg cannot decode this audio file')
+        source = ffmpeg_decoder.prepared_source(tools, suffix, stream, grant.path)
+        return layout, source, check
+
+    @contextmanager
+    def open_decoded(self, identity):
+        """Authorize decoded waveform sampling: (tools, layout, input, check, wanted, file details, slot).
+
+        ``wanted`` is False once the grant is closed, expires or is replaced. The page closes the grant when it
+        plays another track, so FFmpeg stops measuring a waveform nobody waits for and frees its slot.
+        """
         grant = self.authorize(identity)
+        tools = self.decoder()
+        with self.open_grant(identity, grant) as (stream, _, info):
+            layout, source, check = self.decoded_source(identity, grant, tools, stream)
+
+            def wanted():
+                return self.current(identity, grant)
+
+            yield tools, layout, source, check, wanted, stream, info, self.decode_slot
+
+    def track(self, identity, view):
+        with self.lock:
+            if identity in self.grants:
+                self.views.setdefault(identity, set()).add(view)
+
+    def untrack(self, identity, view):
+        with self.lock:
+            self.views.get(identity, set()).discard(view)
+
+    def stream(self, app, identity, decoded=False):
+        grant = self.authorize(identity)
+        tools = self.decoder() if decoded else None
         lease = ExitStack()
-        stream, _, info = lease.enter_context(self.open_grant(identity, grant))
+        # A decoded stream gives its read slot back as soon as its view is closed, even while a browser keeps
+        # the superseded connection open without reading it.
+        slot = self.read_slot() if decoded and request.method != 'HEAD' else None
+        try:
+            stream, _, info = lease.enter_context(self.open_grant(identity, grant, slot))
+        except BaseException:
+            if slot:
+                slot.release()
+            raise
         size = info.st_size
         try:
             mimetype = MEDIA_TYPES[grant.path.suffix.lower()]
-            if grant.layout:
+            if decoded:
+                layout, source, check = self.decoded_source(identity, grant, tools, stream)
+                seeks = ffmpeg_decoder.exact_seek(grant.path.suffix)
+                view = ffmpeg_decoder.DecodedView(tools, layout, source, check=check, seeks=seeks)
+                if slot:
+                    # Closed before the file: FFmpeg ends first, then its descriptor. Closing the view, here or
+                    # when a newer stream of the grant takes over, gives its FFmpeg and read slots back.
+                    lease.callback(view.close)
+                    lease.callback(self.untrack, identity, view)
+                    process = self.take_decode_slot(identity)
+
+                    def release():
+                        process.release()
+                        slot.release()
+
+                    view.release = release
+                    self.track(identity, view)
+                stream, mimetype, size = view, 'audio/wav', view.size
+            elif grant.layout:
                 # Byte ranges address the WAV view, so seeking works as for any WAV file.
                 stream = WavView(stream, grant.layout)
                 mimetype, size = 'audio/wav', stream.size
@@ -253,7 +428,8 @@ class PlaybackPreviews:
     def close(self, app, identity):
         self.authorize(identity)
         with self.lock:
-            self.grants.pop(identity, None)
+            views = self.forget(identity)
+        self.stop_views([views])
         response = app.response_class(status=204)
         response.delete_cookie(COOKIE_NAME, path=f'{ROUTE}/{identity}', httponly=True,
                                samesite='Strict', secure=request.is_secure)

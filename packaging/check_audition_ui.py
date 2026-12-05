@@ -11,8 +11,7 @@ from ui_navigation import select_collection
 from metadata_export import track
 
 
-def write_tone(path, duration, frequency):
-    sample_rate = 16000
+def write_tone(path, duration, frequency, sample_rate=16000):
     period = [sin(2 * pi * frequency * index / sample_rate) for index in range(sample_rate)]
     quiet = array('h', (int(1500 * sample) for sample in period))
     loud = array('h', (int(12500 * sample) for sample in period))
@@ -39,16 +38,18 @@ CUE_GEOMETRY = """() => {
     seek:{left:seek.left,right:seek.right},layer:{left:layer.left,right:layer.right},
     duration:audio.duration,
     cues:[...document.querySelectorAll('#audition-cues .audition-cue')].map(node=>{
-      const box=node.getBoundingClientRect(),line=getComputedStyle(node,'::before');
-      const flag=node.querySelector('.audition-cue-flag'),shape=node.querySelector('svg');
+      const box=node.getBoundingClientRect(),flag=node.querySelector('.audition-cue-flag');
+      const shape=node.querySelector('svg');
+      const stroke=document.querySelector('#audition-cues .audition-cue-line[data-index="'+node.dataset.index+'"]');
+      const line=stroke&&getComputedStyle(stroke);
       return {kind:node.dataset.kind,center:center(box),top:box.top,bottom:box.bottom,
         width:box.width,height:box.height,name:node.getAttribute('aria-label'),title:node.title,
         tag:node.tagName,tabindex:node.tabIndex,direction:getComputedStyle(node).direction,
         flag:flag&&{text:flag.textContent,colour:getComputedStyle(flag).backgroundColor,
           ink:getComputedStyle(flag).color,halo:getComputedStyle(flag).boxShadow,
           center:center(flag.getBoundingClientRect())},
-        line:line.content!=='none'&&line.content!=='normal'?{height:parseFloat(line.height),
-          colour:line.backgroundColor,halo:line.boxShadow}:null,
+        line:line&&{height:parseFloat(line.height),colour:line.backgroundColor,halo:line.boxShadow,
+          center:center(stroke.getBoundingClientRect())},
         shape:shape&&{center:center(shape.getBoundingClientRect()),
           bottom:shape.getBoundingClientRect().bottom,
           fill:getComputedStyle(shape.querySelector('path')).fill,
@@ -61,15 +62,162 @@ CUE_GEOMETRY = """() => {
 }"""
 
 
+def theme(page, value):
+    page.evaluate(
+        """value => {const select=document.querySelector('#theme');select.value=value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));}""",
+        value,
+    )
+
+
+def language(page, value, seek_to=None):
+    held = []
+    if seek_to is not None:
+        # Hold the view's reload, which comes after the page has saved its form values.
+        page.route('**/api/insights/tracks?*', lambda route: held.append(route))
+    page.evaluate(
+        """value => {const select=document.querySelector('#language');select.value=value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));}""",
+        value,
+    )
+    audio = page.locator('#audition-audio')
+    if seek_to is not None:
+        page.wait_for_function('document.documentElement.dataset.languageBusy==="true"')
+        for _ in range(500):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        assert held, 'the language change did not reload the track table'
+        before = audio.evaluate('player => player.currentTime')
+        assert abs(before - seek_to) > 1, before
+        page.evaluate(SEEK_TO, seek_to)
+        page.unroute('**/api/insights/tracks?*')
+        for route in held:
+            route.continue_()
+    # The page then reloads its views and, when that is done, puts back the field values and focus it
+    # had when the language changed, including the seek bar's. Wait for that, so it does not undo a
+    # later step: in a slower browser it can finish after a cue key or click.
+    page.wait_for_function(
+        'value => document.documentElement.lang===value && document.documentElement.dataset.languageBusy!=="true"',
+        arg=value,
+    )
+    if seek_to is not None:
+        # A seek during a language change keeps its place: the handle follows the audio.
+        assert abs(audio.evaluate('player => player.currentTime') - seek_to) < 0.01
+        handle = page.locator('#audition-seek').evaluate('slider => Number(slider.value)')
+        assert abs(handle - seek_to) < 0.01, ('seek handle restored after a language change', handle, seek_to)
+        page.evaluate(SEEK_TO, before)
+
+
+def fit_dock(page, width):
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.wait_for_function("""() => {
+      const dock=document.querySelector('#audition-dock'),bounds=dock.getBoundingClientRect();
+      return Math.abs(bounds.bottom-innerHeight)<1 && bounds.left>=0 &&
+        bounds.right<=innerWidth+.5 && dock.scrollWidth<=dock.clientWidth+1 &&
+        document.documentElement.scrollWidth<=innerWidth+1;
+    }""")
+
+
+def wait_seconds(page, value):
+    page.wait_for_function(
+        'value => Math.abs(document.querySelector("#audition-audio").currentTime-value)<.05', arg=value
+    )
+
+
+# Pixels of the seek handle: those that differ both from the handle at the start and near the end of
+# the track. The filled part of the track differs from only one of them, and the rest from neither.
+# The centre is weighted by how much each pixel differs, so anti-aliased edges count in part.
+HANDLE_PIXELS = """async images => {
+  const [shown,first,last]=await Promise.all(images.map(async data=>{
+    const bytes=Uint8Array.from(atob(data),character=>character.charCodeAt(0));
+    const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+    const canvas=document.createElement('canvas');
+    canvas.width=bitmap.width;canvas.height=bitmap.height;
+    const context=canvas.getContext('2d');
+    context.drawImage(bitmap,0,0);
+    return context.getImageData(0,0,bitmap.width,bitmap.height);
+  }));
+  const {width,height}=shown;
+  const distance=(other,at)=>Math.abs(shown.data[at]-other.data[at])+
+    Math.abs(shown.data[at+1]-other.data[at+1])+Math.abs(shown.data[at+2]-other.data[at+2]);
+  let top=Infinity,bottom=-Infinity,weight=0,moment=0;
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const at=4*(y*width+x),differs=Math.min(distance(first,at),distance(last,at));
+    if(differs<=12)continue;
+    if(differs>48){top=Math.min(top,y);bottom=Math.max(bottom,y+1);}
+    weight+=differs;moment+=differs*(x+.5);
+  }
+  return {imageWidth:width,center:weight?moment/weight:null,top,bottom};
+}"""
+
+
+SEEK_TO = """async value => {
+  const audio=document.querySelector('#audition-audio'),seek=document.querySelector('#audition-seek');
+  if(audio.currentTime!==value){
+    const seeked=new Promise(resolve=>audio.addEventListener('seeked',resolve,{once:true}));
+    audio.currentTime=value;
+    await seeked;
+  }
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  return Number(seek.value);
+}"""
+
+
+def seek_handles(page, seconds):
+    """Measure where the browser draws the seek handle at each time, in viewport pixels.
+
+    The handle belongs to the range input, so it is found in screenshots, not in the DOM. The player
+    moves it as it does during playback: by setting the audio position.
+    """
+    from base64 import b64encode
+    from math import ceil, floor
+
+    seek = page.locator('#audition-seek')
+    audio = page.locator('#audition-audio')
+    box = seek.evaluate("""slider => {const box=slider.getBoundingClientRect();
+        return {left:box.left,right:box.right,top:box.top,bottom:box.bottom};}""")
+    resume, duration = audio.evaluate('player => [player.currentTime, player.duration]')
+
+    def shot(value):
+        assert abs(page.evaluate(SEEK_TO, value) - value) < 0.01, ('seek handle not moved', value)
+        data = seek.screenshot(animations='disabled', caret='hide')
+        assert abs(seek.evaluate('slider => Number(slider.value)') - value) < 0.01, ('seek handle moved', value)
+        return b64encode(data).decode()
+
+    # Just before the end, so the player does not finish the track.
+    ends = [shot(0), shot(duration - 0.05)]
+    handles = []
+    try:
+        for at in seconds:
+            found = page.evaluate(HANDLE_PIXELS, [shot(at), *ends])
+            # Element screenshots cover the smallest whole-pixel rectangle around the element.
+            left, top = floor(box['left'] + 1e-3), floor(box['top'] + 1e-3)
+            assert found['imageWidth'] == ceil(box['right'] - 1e-3) - left, (found, box)
+            assert found['center'] is not None and found['bottom'] > found['top'], ('no seek handle', at, found, box)
+            handles.append(
+                {
+                    'center': left + found['center'],
+                    'height': found['bottom'] - found['top'],
+                    'top': top + found['top'],
+                    'bottom': top + found['bottom'],
+                }
+            )
+    finally:
+        page.evaluate(SEEK_TO, resume)
+    return handles
+
+
 def check_cue_markers(page, dock, output, expect):
     """Cues drawn on the waveform: flags, triangles, loop span, seeking, RTL, themes and widths."""
     audio = page.locator('#audition-audio')
     seconds = (3, 5, 9, 10.5)
+    measured = []
 
     def aligned(label):
         geometry = page.evaluate(CUE_GEOMETRY)
         wave = geometry['wave']
-        assert wave['width'] > 100 and abs(wave['bottom'] - wave['top'] - 40) <= 1, (label, wave)
+        assert wave['width'] > 100 and abs(wave['bottom'] - wave['top'] - 48) <= 1, (label, wave)
         # Waveform and cues are inset by half a seek thumb, so a cue lines up with the thumb at its time.
         for box in (wave, geometry['layer']):
             assert abs(box['left'] - geometry['seek']['left'] - 8) <= 1, (label, box, geometry['seek'])
@@ -78,7 +226,23 @@ def check_cue_markers(page, dock, output, expect):
             expected = wave['left'] + wave['width'] * at / geometry['duration']
             anchor = cue['flag']['center'] if cue['flag'] else cue['shape']['center']
             assert abs(anchor - expected) <= 1.5, (label, cue, expected)
+            if cue['kind'] == 'hot':
+                assert abs(cue['line']['center'] - expected) <= 1.5, (label, cue, expected)
             assert wave['top'] - 1 <= cue['top'] and cue['bottom'] <= wave['bottom'] + 1, (label, cue, wave)
+        # The cue at each time lines up with the seek handle the browser draws at that time. The waveform
+        # is inset by half the handle: the handle is round, so its height is its width. (Its middle rows
+        # cannot be told from a filled track of the same colour, so its width is not measured.)
+        handles = seek_handles(page, seconds)
+        offsets = []
+        for cue, at, handle in zip(geometry['cues'], seconds, handles):
+            anchor = cue['flag']['center'] if cue['flag'] else cue['shape']['center']
+            inset = wave['left'] - geometry['seek']['left']
+            assert abs(handle['height'] - 2 * inset) <= 1, ('seek handle size', label, handle, inset)
+            assert abs(anchor - handle['center']) <= 1.5, ('cue away from the seek handle', label, cue, at, handle)
+            offsets.append(round(anchor - handle['center'], 2))
+        measured.append(
+            {'label': label, 'handle': sorted({handle['height'] for handle in handles}), 'cue_offsets': offsets}
+        )
         [loop] = geometry['loops']
         for edge, at in (('left', 5), ('right', 7)):
             expected = wave['left'] + wave['width'] * at / geometry['duration']
@@ -101,7 +265,7 @@ def check_cue_markers(page, dock, output, expect):
     assert hot_a['flag']['text'] == 'A' and hot_b['flag']['text'] == 'B'
     assert hot_a['flag']['colour'] == 'rgb(29, 78, 216)' and hot_b['flag']['colour'] == 'rgb(255, 230, 0)'
     assert hot_a['flag']['ink'] == 'rgb(255, 255, 255)' and hot_b['flag']['ink'] == 'rgb(0, 0, 0)'
-    assert hot_a['line']['colour'] == 'rgb(29, 78, 216)' and abs(hot_a['line']['height'] - 40) <= 1
+    assert hot_a['line']['colour'] == 'rgb(29, 78, 216)' and abs(hot_a['line']['height'] - 48) <= 1
     for cue in (hot_a, hot_b):
         assert cue['flag']['halo'] != 'none' and cue['line']['halo'] != 'none', cue
         assert abs(cue['top'] - geometry['wave']['top']) <= 1
@@ -139,6 +303,12 @@ def check_cue_markers(page, dock, output, expect):
             dock.locator('#audition-cues .audition-cue').nth(2).evaluate('node => getComputedStyle(node).outlineColor')
         )
         assert focus_ring == system[2], (focus_ring, system)
+        # The seek handle keeps its size and place in system colours.
+        [handle] = seek_handles(page, (9,))
+        inset = geometry['wave']['left'] - geometry['seek']['left']
+        assert abs(handle['height'] - 2 * inset) <= 1, ('forced colours', handle, inset)
+        assert abs(geometry['cues'][2]['flag']['center'] - handle['center']) <= 1.5, ('forced colours', handle)
+        dock.screenshot(path=str(output / 'audition-cues-forced-colours.png'))
     page.emulate_media(forced_colors='none')
 
     # Clicking a flag seeks to its cue; [ and ] move between cues while focus is in the dock.
@@ -176,34 +346,13 @@ def check_cue_markers(page, dock, output, expect):
     assert audio.evaluate('player => player.paused')
 
     # Light and dark themes, Arabic right to left, and the narrow layout.
-    def theme(value):
-        page.evaluate(
-            """value => {const select=document.querySelector('#theme');select.value=value;
-            select.dispatchEvent(new Event('change',{bubbles:true}));}""",
-            value,
-        )
-
-    def language(value):
-        page.evaluate(
-            """value => {const select=document.querySelector('#language');select.value=value;
-            select.dispatchEvent(new Event('change',{bubbles:true}));}""",
-            value,
-        )
-        page.wait_for_function('value => document.documentElement.lang===value', arg=value)
-
     screenshots = []
     for code in ('en', 'ar'):
-        language(code)
+        language(page, code, seek_to=6 if code == 'ar' else None)
         for selected in ('light', 'dark'):
-            theme(selected)
+            theme(page, selected)
             for width in (1440, 390):
-                page.set_viewport_size({'width': width, 'height': 900})
-                page.wait_for_function("""() => {
-                  const dock=document.querySelector('#audition-dock'),bounds=dock.getBoundingClientRect();
-                  return Math.abs(bounds.bottom-innerHeight)<1 && bounds.left>=0 &&
-                    bounds.right<=innerWidth+.5 && dock.scrollWidth<=dock.clientWidth+1 &&
-                    document.documentElement.scrollWidth<=innerWidth+1;
-                }""")
+                fit_dock(page, width)
                 aligned(f'{code} {selected} {width}')
                 name = f'audition-cues-{code}-{selected}-{width}.png'
                 dock.screenshot(path=str(output / name))
@@ -216,8 +365,8 @@ def check_cue_markers(page, dock, output, expect):
     assert rtl[0]['center'] < rtl[3]['center']
     # Tooltips and names read right to left, while positions keep the left-to-right time scale.
     assert {cue['direction'] for cue in rtl} == {'rtl'}
-    language('en')
-    theme('dark')
+    language(page, 'en')
+    theme(page, 'dark')
     page.set_viewport_size({'width': 1440, 'height': 1050})
     return {
         'markers': 4,
@@ -227,10 +376,225 @@ def check_cue_markers(page, dock, output, expect):
         'bracket_keys': True,
         'roving_focus': True,
         'rtl_alignment': True,
+        'handle_alignment': measured,
         'themes': ['light', 'dark'],
         'forced_colours': forced,
         'screenshots': screenshots,
     }
+
+
+# A 10-minute track with cues half a second apart: two hot cues with a memory cue between them,
+# two memory cues, and two hot cues at the end of the track, where the flags cannot move further to
+# the right. The memory cue at 120.25 seconds stays at its time while the hot cue flags above it
+# move to either side, so a moved flag's target must not reach into the memory cue's target.
+CLOSE_CUES = [
+    {'seconds': 120, 'kind': 'hot', 'letter': 'A', 'color': '#e11d48', 'name': 'Invented build'},
+    {'seconds': 120.25, 'kind': 'memory', 'name': 'Invented riser'},
+    {'seconds': 120.5, 'kind': 'hot', 'letter': 'B'},
+    {'seconds': 420, 'kind': 'memory', 'name': 'Invented break'},
+    {'seconds': 420.5, 'kind': 'memory'},
+    {'seconds': 599, 'kind': 'hot', 'letter': 'C'},
+    {'seconds': 599.5, 'kind': 'hot', 'letter': 'D', 'color': '#ffe600'},
+]
+
+# The most cues the server sends: 32 hot cues within four seconds and 32 memory cues within three.
+DENSE_CUES = [
+    {'seconds': 100 + index / 8, 'kind': 'hot', **({'letter': chr(65 + index)} if index < 16 else {})}
+    for index in range(32)
+] + [{'seconds': 450 + index / 10, 'kind': 'memory'} for index in range(32)]
+
+# Where each cue can be clicked. `full` is true when the whole 24 by 24 pixel target around the flag
+# or triangle belongs to that cue; `strip` counts the 22 points across the target, level with the flag
+# or triangle, where a click reaches that cue. Points stay 1.5 pixels inside each edge: Chromium finds
+# the element under a point to within about a pixel, so two targets that meet are told apart only
+# away from their shared edge.
+CUE_TARGETS = """() => {
+  const owner=(x,y)=>document.elementFromPoint(x,y)?.closest?.('.audition-cue');
+  const center=box=>(box.left+box.right)/2;
+  // What a click reaches instead, so a failure names the element in the way.
+  const named=node=>node?node.localName+(node.id?'#'+node.id:'')+[...node.classList].map(name=>'.'+name).join('')
+    +(node.dataset?.index?'['+node.dataset.index+']':''):'nothing';
+  return [...document.querySelectorAll('#audition-cues .audition-cue')].map(node=>{
+    const box=node.getBoundingClientRect(),hot=node.dataset.kind==='hot';
+    const mark=(node.querySelector('.audition-cue-flag')||node.querySelector('svg')).getBoundingClientRect();
+    const middle=center(mark),top=hot?box.top:box.bottom-24,level=hot?(mark.top+mark.bottom)/2:mark.bottom-3;
+    const corners=[[middle,top+12],[middle-10.5,top+1.5],[middle+10.5,top+1.5],[middle-10.5,top+22.5],
+      [middle+10.5,top+22.5]];
+    let strip=0;
+    const misses=[];
+    for(const [x,y,inStrip] of [...corners,...Array.from({length:22},(_,step)=>[middle-10.5+step,level,true])]){
+      if(owner(x,y)===node)strip+=Boolean(inStrip);
+      else misses.push([+x.toFixed(2),+y.toFixed(2),named(document.elementFromPoint(x,y))]);
+    }
+    const stroke=document.querySelector('#audition-cues .audition-cue-line[data-index="'+node.dataset.index+'"]');
+    const lead=document.querySelector('#audition-cues .audition-cue-lead[data-index="'+node.dataset.index+'"]');
+    const leadBox=lead?.getBoundingClientRect(),tick=lead&&getComputedStyle(lead,'::before');
+    return {index:Number(node.dataset.index),kind:node.dataset.kind,text:node.textContent,
+      shift:parseFloat(node.style.getPropertyValue('--cue-shift'))||0,shifted:node.hasAttribute('data-shifted'),
+      mark:{left:mark.left,right:mark.right,top:mark.top,bottom:mark.bottom,center:middle,level},
+      full:corners.every(([x,y])=>owner(x,y)===node),strip,misses,
+      line:stroke&&{center:center(stroke.getBoundingClientRect()),colour:getComputedStyle(stroke).backgroundColor},
+      lead:leadBox?.width?{left:leadBox.left,right:leadBox.right,top:leadBox.top,bottom:leadBox.bottom,
+        colour:getComputedStyle(lead).backgroundColor}:null,
+      tick:!hot&&leadBox?.width&&tick.content!=='none'&&tick.content!=='normal'?{
+        center:leadBox.left+parseFloat(tick.left)+parseFloat(tick.width)/2,colour:tick.backgroundColor}:null};
+  });
+}"""
+
+
+def check_close_cues(page, dock, output, expect):
+    """Cues half a second apart in a 10-minute track each keep a flag or triangle of their own."""
+    audio = page.locator('#audition-audio')
+    markers = dock.locator('#audition-cues .audition-cue')
+    expect(markers).to_have_count(len(CLOSE_CUES))
+
+    def spread(label):
+        geometry = page.evaluate(CUE_GEOMETRY)
+        targets = page.evaluate(CUE_TARGETS)
+        viewport = page.evaluate('innerWidth')
+        wave, layer = geometry['wave'], geometry['layer']
+        assert [target['index'] for target in targets] == list(range(len(CLOSE_CUES))), (label, targets)
+        for target, cue in zip(targets, CLOSE_CUES):
+            expected = wave['left'] + wave['width'] * cue['seconds'] / geometry['duration']
+            # The whole 24-pixel target is this cue's own: no other flag covers any part of it.
+            assert target['full'] and target['strip'] == 22, (label, target)
+            # It also stays 12 pixels inside the window: Firefox draws the page scrollbar over the page
+            # there, and a click on it moves the page instead. Hot cue D, at the end of the track, is the test.
+            center = target['mark']['center']
+            assert center - 12 >= 11.5 and center + 12 <= viewport - 11.5, (label, target, viewport)
+            # The flag or triangle stays on the waveform and moves no further than it needs to.
+            assert layer['left'] - 8 <= target['mark']['left'] and target['mark']['right'] <= layer['right'] + 8
+            assert abs(target['mark']['center'] - expected) <= 24.5, (label, target, expected)
+            assert abs(target['mark']['center'] - expected - target['shift']) <= 1, (label, target, expected)
+            # The page counts a cue as moved from half a pixel, as audition.js does; a smaller shift
+            # is drawn without a joining bar.
+            moved = abs(target['shift']) >= 0.5
+            assert target['shifted'] == moved, (label, target)
+            # The cue's time is still marked where it is: a hot cue line, or a tick under a moved triangle.
+            marked = target['line'] if cue['kind'] == 'hot' else target['tick'] if moved else target['mark']
+            assert marked and abs(marked['center'] - expected) <= 1.5, (label, target, expected)
+            # A short line joins a moved flag or triangle to that mark.
+            lead = target['lead']
+            assert bool(lead) == moved, (label, target, expected)
+            if lead:
+                ends = sorted((expected, target['mark']['center']))
+                assert abs(lead['left'] - ends[0]) <= 1.5 and abs(lead['right'] - ends[1]) <= 1.5, (label, lead, ends)
+                assert wave['top'] - 1 <= lead['top'] and lead['bottom'] <= wave['bottom'] + 1, (label, lead)
+        # Lines and joining bars are drawn under every flag and triangle.
+        assert page.evaluate("""() => {
+          const nodes=[...document.querySelector('#audition-cues').children];
+          return nodes.slice(nodes.findIndex(node=>node.matches('.audition-cue'))).every(node=>node.matches('.audition-cue'));
+        }"""), label
+        for row in ('hot', 'memory'):
+            marks = [target['mark'] for target in targets if target['kind'] == row]
+            # Flags and triangles keep their time order and do not overlap.
+            assert all(left['right'] <= right['left'] for left, right in zip(marks, marks[1:])), (label, marks)
+        return targets
+
+    def click_each(label, targets):
+        for target, cue in zip(targets, CLOSE_CUES):
+            page.mouse.click(target['mark']['center'], target['mark']['level'])
+            wait_seconds(page, cue['seconds'])
+            expect(markers.nth(target['index'])).to_be_focused()
+        page.mouse.move(0, 0)
+        assert audio.evaluate('player => player.paused'), label
+
+    screenshots = []
+    for code in ('en', 'ar'):
+        language(page, code)
+        for selected in ('light', 'dark'):
+            theme(page, selected)
+            for width in (1440, 390):
+                fit_dock(page, width)
+                label = f'{code} {selected} {width}'
+                targets = spread(label)
+                if selected == 'dark':
+                    click_each(label, targets)
+                name = f'audition-close-cues-{code}-{selected}-{width}.png'
+                dock.screenshot(path=str(output / name))
+                screenshots.append(name)
+    assert page.evaluate('document.documentElement.dir') == 'rtl'
+    rtl = page.evaluate(CUE_TARGETS)
+    hot = [target for target in rtl if target['kind'] == 'hot']
+    assert [target['text'] for target in hot] == ['A', 'B', 'C', 'D']
+    assert hot[0]['mark']['center'] < hot[1]['mark']['center'] < hot[2]['mark']['center']
+    language(page, 'en')
+
+    # The keys still reach every cue in time order.
+    markers.nth(0).focus()
+    page.keyboard.press('Enter')
+    wait_seconds(page, 120)
+    page.keyboard.press(']')
+    wait_seconds(page, 120.25)
+    expect(markers.nth(1)).to_be_focused()
+    page.keyboard.press('End')
+    expect(markers.nth(len(CLOSE_CUES) - 1)).to_be_focused()
+    page.keyboard.press('Enter')
+    wait_seconds(page, 599.5)
+
+    # Forced colours: the joining lines and ticks take the system text colour too.
+    page.emulate_media(forced_colors='active')
+    forced = page.evaluate('() => matchMedia("(forced-colors: active)").matches')
+    if forced:
+        text = page.evaluate("""() => {
+          const probe=document.createElement('span');
+          probe.style.cssText='color:CanvasText';
+          document.body.append(probe);
+          const colour=getComputedStyle(probe).color;
+          probe.remove();
+          return colour;
+        }""")
+        targets = page.evaluate(CUE_TARGETS)
+        # Every hot cue line, and every moved triangle's tick and joining bar, is drawn.
+        assert all(target['line'] for target in targets if target['kind'] == 'hot'), targets
+        assert all(
+            target['lead'] and (target['kind'] == 'hot' or target['tick']) for target in targets if target['shifted']
+        ), targets
+        for target in targets:
+            colours = {target[part]['colour'] for part in ('line', 'tick', 'lead') if target[part]}
+            assert colours <= {text}, (target, text)
+    page.emulate_media(forced_colors='none')
+    page.set_viewport_size({'width': 1440, 'height': 1050})
+    return {'close_cues': len(CLOSE_CUES), 'each_clickable': True, 'forced_colours': forced, 'screenshots': screenshots}
+
+
+def check_dense_cues(page, dock, output, expect):
+    """With 64 cues bunched together, every one keeps a place to click, in time order on the waveform."""
+    markers = dock.locator('#audition-cues .audition-cue')
+    expect(markers).to_have_count(len(DENSE_CUES))
+    page.mouse.move(0, 0)
+    screenshots = []
+    for code in ('en', 'ar'):
+        language(page, code)
+        for width in (390, 1440):
+            fit_dock(page, width)
+            name = f'audition-dense-cues-{code}-{width}.png'
+            dock.screenshot(path=str(output / name))
+            screenshots.append(name)
+            geometry = page.evaluate(CUE_GEOMETRY)
+            targets = page.evaluate(CUE_TARGETS)
+            layer = geometry['layer']
+            for row in ('hot', 'memory'):
+                marks = [target['mark'] for target in targets if target['kind'] == row]
+                assert len(marks) == 32
+                assert all(left['center'] < right['center'] for left, right in zip(marks, marks[1:])), (code, width)
+                assert layer['left'] - 8 <= marks[0]['left'] and marks[-1]['right'] <= layer['right'] + 8
+            narrow = [target for target in targets if target['strip'] < 4]
+            assert not narrow, (code, width, narrow)
+            for target, cue in zip(targets, DENSE_CUES):
+                if cue['kind'] == 'hot':
+                    expected = (
+                        geometry['wave']['left'] + geometry['wave']['width'] * cue['seconds'] / geometry['duration']
+                    )
+                    assert abs(target['line']['center'] - expected) <= 1.5, (code, width, target)
+    language(page, 'en')
+    markers.nth(0).focus()
+    page.keyboard.press('End')
+    expect(markers.nth(len(DENSE_CUES) - 1)).to_be_focused()
+    page.keyboard.press('Enter')
+    wait_seconds(page, DENSE_CUES[-1]['seconds'])
+    page.set_viewport_size({'width': 1440, 'height': 1050})
+    return {'dense_cues': len(DENSE_CUES), 'each_has_a_target': True, 'screenshots': screenshots}
 
 
 def check_audition_ui(browser, base, store, root, output, original_sid):
@@ -240,10 +604,16 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
     folder.mkdir()
     first = folder / 'Synthetic quiet & loud 日本語.wav'
     second = folder / 'Synthetic second note.wav'
+    long = folder / 'Synthetic ten minutes.wav'
     write_tone(first, 12, 220)
     write_tone(second, 9, 330)
-    original_audio = {path: path.read_bytes() for path in (first, second)}
-    titles = {'first': 'Synthetic quiet & loud 日本語', 'second': 'Synthetic second note'}
+    write_tone(long, 600, 440, sample_rate=8000)
+    original_audio = {path: path.read_bytes() for path in (first, second, long)}
+    titles = {
+        'first': 'Synthetic quiet & loud 日本語',
+        'second': 'Synthetic second note',
+        'long': 'Synthetic ten minutes',
+    }
     artist = 'Invented audition artist'
     tracks = [
         track(
@@ -258,7 +628,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
                 'play_count': 1,
             }
         )
-        for identity, path, duration in (('first', first, 12), ('second', second, 9))
+        for identity, path, duration in (('first', first, 12), ('second', second, 9), ('long', long, 600))
     ]
     # Cue details as a rekordbox XML capture stores them: a memory cue, a memory
     # loop, and hot cues A and B in a dark and a light colour.
@@ -269,6 +639,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         {'seconds': 10.5, 'kind': 'hot', 'letter': 'B', 'color': '#ffe600', 'name': ASTRAL_NAME},
     ]
     tracks[0]['playback_cues'] = cue_details
+    tracks[2]['playback_cues'] = CLOSE_CUES
+    expected_cues = {'first': cue_details, 'second': [], 'long': CLOSE_CUES}
     snapshot = {
         'schema': 1,
         'scope_key': 'synthetic:audition',
@@ -289,6 +661,16 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
             time:player.currentTime, error:player.error ? [player.error.code,player.error.message] : null
           });
         },true);
+        // Where pointer events land, for a failure report.
+        window.auditionPointerEvents=[];
+        for(const type of ['pointerdown','mousedown','pointerup','mouseup','click']){
+          window.addEventListener(type, event=>{
+            const node=event.target;
+            window.auditionPointerEvents.push([type, node.id || node.getAttribute?.('class') || node.localName,
+              Math.round(event.clientX), Math.round(event.clientY)]);
+            window.auditionPointerEvents.splice(0, window.auditionPointerEvents.length-12);
+          },true);
+        }
     """)
     page = context.new_page()
     dock = page.locator('#audition-dock')
@@ -350,7 +732,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert response.request.post_data_json == {'snapshot': sid, 'track_id': identity}
         preview = response.json()
         assert preview['title'] == titles[identity] and preview['artist'] == artist
-        assert preview['cues'] == (cue_details if identity == 'first' else [])
+        assert preview['cues'] == expected_cues[identity], preview['cues']
         expect(dock).to_be_visible()
         expect(dock.locator('#audition-title')).to_have_text(titles[identity])
         expect(dock.locator('#audition-artist')).to_have_text(artist)
@@ -564,6 +946,30 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         close.click()
         expect(dock).to_be_hidden()
 
+        phase = 'spread cues half a second apart'
+        start_audition('long')
+        toggle.click()
+        page.wait_for_function('document.querySelector("#audition-audio").paused')
+        close_report = check_close_cues(page, dock, output, expect)
+        close.click()
+        expect(dock).to_be_hidden()
+
+        phase = 'draw 64 cues bunched together'
+
+        def dense_cues(route):
+            response = route.fetch()
+            route.fulfill(response=response, json={**response.json(), 'cues': DENSE_CUES})
+
+        page.route(grant_url, dense_cues)
+        expected_cues['long'] = DENSE_CUES
+        start_audition('long')
+        page.unroute(grant_url)
+        toggle.click()
+        page.wait_for_function('document.querySelector("#audition-audio").paused')
+        dense_report = check_dense_cues(page, dock, output, expect)
+        close.click()
+        expect(dock).to_be_hidden()
+
         # A refused preview remains usable through the explicit external
         # action, with no automatic operating-system launch.
         phase = 'verify external fallback'
@@ -601,6 +1007,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
             'loading_before_waveform': True,
             'stable_dock_height': True,
             'cue_markers': cue_report,
+            'close_cues': close_report,
+            'dense_cues': dense_report,
             'transport_icons': True,
             'explicit_stream_retry': True,
             'targeted_grant_error': True,
@@ -613,8 +1021,16 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
             status: document.querySelector('#audition-status').textContent,
             observedMediaErrors: window.auditionMediaErrors
         })""")
+        layout = page.evaluate("""() => {
+          const close=document.querySelector('#audition-close').getBoundingClientRect();
+          const x=(close.left+close.right)/2,y=(close.top+close.bottom)/2,hit=document.elementFromPoint(x,y);
+          const named=node=>node&&(node.id||node.getAttribute('class')||node.localName);
+          return {viewport:[innerWidth,innerHeight],close:[x,y],atClose:named(hit),focused:named(document.activeElement),
+            seek:document.querySelector('#audition-seek').value,pointer:window.auditionPointerEvents};
+        }""")
         raise AssertionError(
-            f'Audition phase {phase}; media state {state}; responses {media_responses[-12:]}'
+            f'Audition phase {phase}; media state {state}; layout {layout}; page errors {errors}; '
+            f'responses {media_responses[-12:]}'
         ) from error
     finally:
         try:

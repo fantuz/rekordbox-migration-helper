@@ -62,6 +62,13 @@ jobs:
       - name: Benchmark synthetic 33k and 100k libraries and saved-snapshot views
         if: runner.os == 'Linux'
         run: python packaging/benchmark_library.py --output ci-output/performance.json
+      - name: Install FFmpeg for the decoded player tests
+        if: runner.os == 'Linux'
+        # Tests that decode synthetic ALAC, WMA and AIFF-C with a real FFmpeg are skipped where none is installed.
+        run: |
+          bash .github/scripts/configure-noble-apt.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Run the unit suite and measure its line coverage
         if: runner.os == 'Linux'
         run: |
