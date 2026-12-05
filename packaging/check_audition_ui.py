@@ -26,18 +26,24 @@ def write_tone(path, duration, frequency):
         audio.writeframes(quiet.tobytes() * (duration // 2) + loud.tobytes() * (duration - duration // 2))
 
 
+# A hot cue name of 40 characters outside the Basic Multilingual Plane, as the server caps it.
+ASTRAL_NAME = '\U0001f3a7' * 39 + '\u2026'
+
 CUE_GEOMETRY = """() => {
   const wave=document.querySelector('#audition-waveform').getBoundingClientRect();
+  const seek=document.querySelector('#audition-seek').getBoundingClientRect();
+  const layer=document.querySelector('#audition-cues').getBoundingClientRect();
   const audio=document.querySelector('#audition-audio');
   const center=box=>(box.left+box.right)/2;
   return {wave:{left:wave.left,right:wave.right,top:wave.top,bottom:wave.bottom,width:wave.width},
+    seek:{left:seek.left,right:seek.right},layer:{left:layer.left,right:layer.right},
     duration:audio.duration,
     cues:[...document.querySelectorAll('#audition-cues .audition-cue')].map(node=>{
       const box=node.getBoundingClientRect(),line=getComputedStyle(node,'::before');
       const flag=node.querySelector('.audition-cue-flag'),shape=node.querySelector('svg');
       return {kind:node.dataset.kind,center:center(box),top:box.top,bottom:box.bottom,
         width:box.width,height:box.height,name:node.getAttribute('aria-label'),title:node.title,
-        tag:node.tagName,tabindex:node.tabIndex,
+        tag:node.tagName,tabindex:node.tabIndex,direction:getComputedStyle(node).direction,
         flag:flag&&{text:flag.textContent,colour:getComputedStyle(flag).backgroundColor,
           ink:getComputedStyle(flag).color,halo:getComputedStyle(flag).boxShadow,
           center:center(flag.getBoundingClientRect())},
@@ -64,6 +70,10 @@ def check_cue_markers(page, dock, output, expect):
         geometry = page.evaluate(CUE_GEOMETRY)
         wave = geometry['wave']
         assert wave['width'] > 100 and abs(wave['bottom'] - wave['top'] - 40) <= 1, (label, wave)
+        # Waveform and cues are inset by half a seek thumb, so a cue lines up with the thumb at its time.
+        for box in (wave, geometry['layer']):
+            assert abs(box['left'] - geometry['seek']['left'] - 8) <= 1, (label, box, geometry['seek'])
+            assert abs(geometry['seek']['right'] - box['right'] - 8) <= 1, (label, box, geometry['seek'])
         for cue, at in zip(geometry['cues'], seconds):
             expected = wave['left'] + wave['width'] * at / geometry['duration']
             anchor = cue['flag']['center'] if cue['flag'] else cue['shape']['center']
@@ -83,7 +93,10 @@ def check_cue_markers(page, dock, output, expect):
     assert [cue['tabindex'] for cue in geometry['cues']] == [0, -1, -1, -1]
     assert memory['name'] == 'Memory cue at 0:03: Invented intro' == memory['title']
     assert loop_start['name'] == 'Memory cue at 0:05, loop to 0:07: Invented loop'
-    assert hot_a['name'] == 'Hot cue A at 0:09: <b>Drop</b>' and hot_b['name'] == 'Hot cue B at 0:10'
+    assert hot_a['name'] == 'Hot cue A at 0:09: <b>Drop</b>'
+    # The server's 40-character name is kept whole, without splitting an emoji into a lone surrogate.
+    assert hot_b['name'] == 'Hot cue B at 0:10: ' + ASTRAL_NAME == hot_b['title'], ascii(hot_b['name'])
+    assert {cue['direction'] for cue in geometry['cues']} == {'ltr'}
     # Hot cues: a full-height line in the cue colour with a lettered flag on top.
     assert hot_a['flag']['text'] == 'A' and hot_b['flag']['text'] == 'B'
     assert hot_a['flag']['colour'] == 'rgb(29, 78, 216)' and hot_b['flag']['colour'] == 'rgb(255, 230, 0)'
@@ -98,10 +111,41 @@ def check_cue_markers(page, dock, output, expect):
         assert abs(cue['shape']['bottom'] - geometry['wave']['bottom']) <= 1.5, cue
     expect(dock.locator('#audition-cues .audition-cue-flag').nth(0)).to_have_text('A')
 
+    # In forced colours, cues and their focus ring take the system colours, whatever their own colour.
+    page.emulate_media(forced_colors='active')
+    forced = page.evaluate('() => matchMedia("(forced-colors: active)").matches')
+    if forced:
+        dock.locator('#audition-cues .audition-cue').nth(2).focus()
+        page.keyboard.press('ArrowRight')
+        page.keyboard.press('ArrowLeft')
+        system = page.evaluate("""() => {
+          const probe=document.createElement('span');
+          probe.style.cssText='color:CanvasText;background:Canvas;outline:1px solid Highlight';
+          document.body.append(probe);
+          const style=getComputedStyle(probe),colours=[style.color,style.backgroundColor,style.outlineColor];
+          probe.remove();
+          return colours;
+        }""")
+        geometry = page.evaluate(CUE_GEOMETRY)
+        for cue in geometry['cues']:
+            if cue['flag']:
+                assert (cue['flag']['colour'], cue['flag']['ink'], cue['line']['colour']) == (*system[:2], system[0]), (
+                    cue,
+                    system,
+                )
+            else:
+                assert sorted((cue['shape']['fill'], cue['shape']['stroke'])) == sorted(system[:2]), (cue, system)
+        focus_ring = (
+            dock.locator('#audition-cues .audition-cue').nth(2).evaluate('node => getComputedStyle(node).outlineColor')
+        )
+        assert focus_ring == system[2], (focus_ring, system)
+    page.emulate_media(forced_colors='none')
+
     # Clicking a flag seeks to its cue; [ and ] move between cues while focus is in the dock.
     def at_time(value):
-        page.wait_for_function('value => Math.abs(document.querySelector("#audition-audio").currentTime-value)<.05',
-                               arg=value)
+        page.wait_for_function(
+            'value => Math.abs(document.querySelector("#audition-audio").currentTime-value)<.05', arg=value
+        )
 
     assert audio.evaluate('player => player.paused')
     dock.locator('#audition-cues .audition-cue[data-kind=hot]').nth(1).click()
@@ -133,12 +177,18 @@ def check_cue_markers(page, dock, output, expect):
 
     # Light and dark themes, Arabic right to left, and the narrow layout.
     def theme(value):
-        page.evaluate("""value => {const select=document.querySelector('#theme');select.value=value;
-            select.dispatchEvent(new Event('change',{bubbles:true}));}""", value)
+        page.evaluate(
+            """value => {const select=document.querySelector('#theme');select.value=value;
+            select.dispatchEvent(new Event('change',{bubbles:true}));}""",
+            value,
+        )
 
     def language(value):
-        page.evaluate("""value => {const select=document.querySelector('#language');select.value=value;
-            select.dispatchEvent(new Event('change',{bubbles:true}));}""", value)
+        page.evaluate(
+            """value => {const select=document.querySelector('#language');select.value=value;
+            select.dispatchEvent(new Event('change',{bubbles:true}));}""",
+            value,
+        )
         page.wait_for_function('value => document.documentElement.lang===value', arg=value)
 
     screenshots = []
@@ -158,15 +208,29 @@ def check_cue_markers(page, dock, output, expect):
                 name = f'audition-cues-{code}-{selected}-{width}.png'
                 dock.screenshot(path=str(output / name))
                 screenshots.append(name)
+                if (code, selected, width) == ('en', 'dark', 390):
+                    page.screenshot(path=str(output / 'audition-dock-narrow.png'))
     rtl = page.evaluate(CUE_GEOMETRY)['cues']
     assert page.evaluate('document.documentElement.dir') == 'rtl'
     assert rtl[2]['name'] == 'نقطة Hot Cue A عند 0:09: «<b>Drop</b>»', rtl[2]['name']
     assert rtl[0]['center'] < rtl[3]['center']
+    # Tooltips and names read right to left, while positions keep the left-to-right time scale.
+    assert {cue['direction'] for cue in rtl} == {'rtl'}
     language('en')
     theme('dark')
     page.set_viewport_size({'width': 1440, 'height': 1050})
-    return {'markers': 4, 'loop_spans': 1, 'flags': ['A', 'B'], 'click_seek': True, 'bracket_keys': True,
-            'roving_focus': True, 'rtl_alignment': True, 'themes': ['light', 'dark'], 'screenshots': screenshots}
+    return {
+        'markers': 4,
+        'loop_spans': 1,
+        'flags': ['A', 'B'],
+        'click_seek': True,
+        'bracket_keys': True,
+        'roving_focus': True,
+        'rtl_alignment': True,
+        'themes': ['light', 'dark'],
+        'forced_colours': forced,
+        'screenshots': screenshots,
+    }
 
 
 def check_audition_ui(browser, base, store, root, output, original_sid):
@@ -182,19 +246,37 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
     titles = {'first': 'Synthetic quiet & loud 日本語', 'second': 'Synthetic second note'}
     artist = 'Invented audition artist'
     tracks = [
-        track({'id': identity, 'title': titles[identity], 'artist': artist, 'current_path': str(path),
-               'genre': 'Synthetic', 'duration': duration, 'bpm': 120, 'play_count': 1})
+        track(
+            {
+                'id': identity,
+                'title': titles[identity],
+                'artist': artist,
+                'current_path': str(path),
+                'genre': 'Synthetic',
+                'duration': duration,
+                'bpm': 120,
+                'play_count': 1,
+            }
+        )
         for identity, path, duration in (('first', first, 12), ('second', second, 9))
     ]
     # Cue details as a rekordbox XML capture stores them: a memory cue, a memory
     # loop, and hot cues A and B in a dark and a light colour.
-    cue_details = [{'seconds': 3, 'kind': 'memory', 'name': 'Invented intro'},
-                   {'seconds': 5, 'kind': 'memory', 'end': 7, 'name': 'Invented loop'},
-                   {'seconds': 9, 'kind': 'hot', 'letter': 'A', 'color': '#1d4ed8', 'name': '<b>Drop</b>'},
-                   {'seconds': 10.5, 'kind': 'hot', 'letter': 'B', 'color': '#ffe600'}]
+    cue_details = [
+        {'seconds': 3, 'kind': 'memory', 'name': 'Invented intro'},
+        {'seconds': 5, 'kind': 'memory', 'end': 7, 'name': 'Invented loop'},
+        {'seconds': 9, 'kind': 'hot', 'letter': 'A', 'color': '#1d4ed8', 'name': '<b>Drop</b>'},
+        {'seconds': 10.5, 'kind': 'hot', 'letter': 'B', 'color': '#ffe600', 'name': ASTRAL_NAME},
+    ]
     tracks[0]['playback_cues'] = cue_details
-    snapshot = {'schema': 1, 'scope_key': 'synthetic:audition', 'source_kind': 'Synthetic audition',
-                'tracks': tracks, 'playlists': [], 'capabilities': {}}
+    snapshot = {
+        'schema': 1,
+        'scope_key': 'synthetic:audition',
+        'source_kind': 'Synthetic audition',
+        'tracks': tracks,
+        'playlists': [],
+        'capabilities': {},
+    }
     sid = store.save_snapshot(snapshot, 'Audition synthetic collection')['id']
     original_snapshot = deepcopy(store.snapshot(sid))
 
@@ -222,8 +304,14 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
 
     def record_media(response):
         if response.url.startswith(grant_url):
-            media_responses.append((response.request.method, response.status,
-                                    response.request.headers.get('range'), response.headers.get('content-range')))
+            media_responses.append(
+                (
+                    response.request.method,
+                    response.status,
+                    response.request.headers.get('range'),
+                    response.headers.get('content-range'),
+                )
+            )
 
     page.on('response', record_media)
 
@@ -232,7 +320,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         # Navigation can replace the first row while playback availability
         # is still being checked. Bring whichever row is current into view
         # until its visible-track probe has finished.
-        page.wait_for_function("""id => {
+        page.wait_for_function(
+            """id => {
             const table=document.querySelector('#dj-tracks:not(.insight-loading)');
             const node=table && Array.from(table.querySelectorAll('[data-play-track]'))
                 .find(row => row.dataset.playTrack===id);
@@ -241,7 +330,10 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
             if(node.disabled || bounds.top<0 || bounds.bottom>innerHeight-100)
                 node.scrollIntoView({block:'center'});
             return !node.disabled;
-        }""",arg=identity,timeout=12000)
+        }""",
+            arg=identity,
+            timeout=12000,
+        )
         expect(button).to_be_enabled()
         expect(button).to_have_attribute('aria-label', 'Audition track')
         return button
@@ -249,7 +341,9 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
     def open_audition(identity):
         button = play_button(identity)
         button.focus()
-        with page.expect_response(lambda response: response.url == grant_url and response.request.method == 'POST') as grant:
+        with page.expect_response(
+            lambda response: response.url == grant_url and response.request.method == 'POST'
+        ) as grant:
             button.click()
         response = grant.value
         assert response.ok, response.status
@@ -265,10 +359,13 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         return grant_url + '/' + preview['id']
 
     def wait_audition(stream):
-        page.wait_for_function("""src => {
+        page.wait_for_function(
+            """src => {
             const player=document.querySelector('#audition-audio');
             return player.currentSrc===src && player.readyState>=2 && !player.paused && player.currentTime>0;
-        }""", arg=stream)
+        }""",
+            arg=stream,
+        )
 
     def start_audition(identity):
         stream = open_audition(identity)
@@ -276,12 +373,15 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         return stream
 
     def set_fraction(locator, fraction):
-        locator.evaluate("""(slider, fraction) => {
+        locator.evaluate(
+            """(slider, fraction) => {
           const lowest=Number(slider.min),highest=Number(slider.max);
           slider.value=String(lowest+(highest-lowest)*fraction);
           slider.dispatchEvent(new Event('input',{bubbles:true}));
           slider.dispatchEvent(new Event('change',{bubbles:true}));
-        }""", fraction)
+        }""",
+            fraction,
+        )
 
     def external(route):
         launches.append(route.request.post_data_json)
@@ -310,10 +410,10 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
                 route.continue_()
 
         page.route(stream_pattern, hold_first_audio)
-        with page.expect_response(lambda response: response.url.startswith(grant_url + '/') and
-                                  response.url.endswith('/waveform')) as waveform:
-            with page.expect_request(lambda request: stream_pattern.fullmatch(request.url) and
-                                     request.method == 'GET'):
+        with page.expect_response(
+            lambda response: response.url.startswith(grant_url + '/') and response.url.endswith('/waveform')
+        ) as waveform:
+            with page.expect_request(lambda request: stream_pattern.fullmatch(request.url) and request.method == 'GET'):
                 first_stream = open_audition('first')
             expect(status).to_have_text('Loading audio…')
             expect(dock.locator('#audition-seek')).to_be_disabled()
@@ -332,7 +432,8 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         expect(dock.locator('#audition-cues')).to_have_accessible_name('Cue points')
         expect(dock.locator('#audition-cue-summary')).to_have_text(
             'Cue points at 0:03, 0:05, 0:09 (hot cue A), 0:10 (hot cue B). '
-            'Press [ or ] to jump to the previous or next cue.')
+            'Press [ or ] to jump to the previous or next cue.'
+        )
         toggle.click()
         page.wait_for_function('document.querySelector("#audition-audio").paused')
         expect(toggle).to_have_accessible_name('Play')
@@ -349,7 +450,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert peaks_response.url == first_stream + '/waveform' and peaks_response.ok
         peaks = peaks_response.json()['peaks']
         assert len(peaks) >= 8 and all(0 <= level <= 1 for level in peaks)
-        assert max(peaks[-len(peaks) // 4:]) > 2 * max(peaks[:len(peaks) // 4]) > 0
+        assert max(peaks[-len(peaks) // 4 :]) > 2 * max(peaks[: len(peaks) // 4]) > 0
         expect(dock.locator('#audition-waveform')).to_be_visible()
         assert abs(dock.bounding_box()['height'] - dock_height) <= 1
 
@@ -365,15 +466,13 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
               return Math.abs(bounds.bottom-innerHeight)<1 && bounds.left>=0 &&
                 bounds.right<=innerWidth+.5 && dock.scrollWidth<=dock.clientWidth+1;
             }""")
-            if width==390:
-                page.screenshot(path=str(output / 'audition-dock-narrow.png'))
         page.set_viewport_size({'width': 1440, 'height': 1050})
 
         phase = 'seek while paused and resume'
-        set_fraction(dock.locator('#audition-seek'), .50)
+        set_fraction(dock.locator('#audition-seek'), 0.50)
         page.wait_for_function("""() => {const player=document.querySelector('#audition-audio');
             return player.paused && !player.seeking && Math.abs(player.currentTime-player.duration/2)<.4;}""")
-        set_fraction(dock.locator('#audition-volume'), .35)
+        set_fraction(dock.locator('#audition-volume'), 0.35)
         page.wait_for_function('Math.abs(document.querySelector("#audition-audio").volume-0.35)<0.05')
         toggle.click()
         page.wait_for_function('!document.querySelector("#audition-audio").paused')
@@ -408,6 +507,11 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         expect(markers).to_have_count(0)
         expect(dock.locator('#audition-cues')).to_be_hidden()
         expect(dock.locator('#audition-cue-summary')).to_have_text('')
+        # A track without cues keeps the earlier 23-pixel waveform row, with or without a waveform.
+        expect(dock.locator('#audition-waveform')).to_be_visible()
+        rows = dock.locator('.audition-scrubber').evaluate('node => getComputedStyle(node).gridTemplateRows')
+        assert rows == '23px 20px', rows
+        assert abs(dock.locator('#audition-waveform').bounding_box()['height'] - 23) <= 1
         # Keep focus on the page while waiting for a real media ended event.
         play_button('second').focus()
         audio.evaluate("""player => {
@@ -448,8 +552,9 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert refused_reads.count('HEAD') == 1 and 'GET' in refused_reads
         assert not launches
         page.unroute(stream_pattern)
-        with page.expect_response(lambda response: response.url == grant_url and
-                                  response.request.method == 'POST') as retry:
+        with page.expect_response(
+            lambda response: response.url == grant_url and response.request.method == 'POST'
+        ) as retry:
             toggle.click()
         assert retry.value.ok
         retried = grant_url + '/' + retry.value.json()['id']
@@ -483,11 +588,23 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         assert not errors, errors
         assert store.snapshot(sid) == original_snapshot and store.overrides(snapshot['scope_key']) == {}
         assert all(path.read_bytes() == before for path, before in original_audio.items())
-        return {'real_wav': True, 'byte_range': True, 'measured_waveform': True, 'navigation_and_focus': True,
-                'pause_seek_volume': True, 'single_preview': True, 'ended_and_close': True,
-                'explicit_external_fallback': True, 'responsive_bottom_dock': True,
-                'loading_before_waveform': True, 'stable_dock_height': True, 'cue_markers': cue_report,
-                'transport_icons': True, 'explicit_stream_retry': True, 'targeted_grant_error': True}
+        return {
+            'real_wav': True,
+            'byte_range': True,
+            'measured_waveform': True,
+            'navigation_and_focus': True,
+            'pause_seek_volume': True,
+            'single_preview': True,
+            'ended_and_close': True,
+            'explicit_external_fallback': True,
+            'responsive_bottom_dock': True,
+            'loading_before_waveform': True,
+            'stable_dock_height': True,
+            'cue_markers': cue_report,
+            'transport_icons': True,
+            'explicit_stream_retry': True,
+            'targeted_grant_error': True,
+        }
     except Exception as error:
         page.screenshot(path=str(output / 'audition-dock-failure.png'))
         state = audio.evaluate("""player => ({
@@ -496,7 +613,9 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
             status: document.querySelector('#audition-status').textContent,
             observedMediaErrors: window.auditionMediaErrors
         })""")
-        raise AssertionError(f'Audition phase {phase}; media state {state}; responses {media_responses[-12:]}') from error
+        raise AssertionError(
+            f'Audition phase {phase}; media state {state}; responses {media_responses[-12:]}'
+        ) from error
     finally:
         try:
             if not page.is_closed():

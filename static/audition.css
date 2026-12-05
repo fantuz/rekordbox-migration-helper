@@ -55,16 +55,23 @@
   min-inline-size:0;
 }
 .audition-scrubber {
+  --audition-thumb-half:8px;
   position:relative;
   display:grid;
-  grid-template-rows:40px 20px;
+  grid-template-rows:23px 20px;
   min-inline-size:0;
 }
-/* Cues sit on the waveform, in the same left-to-right time scale in every language. */
+/* A track with cues gets a taller waveform row from the start, so the dock does not grow later. */
+.audition-scrubber[data-cues] {
+  grid-template-rows:40px 20px;
+}
+/* Cues sit on the waveform, in the same left-to-right time scale in every language. The waveform
+   and cues are inset by half the seek thumb, so a cue lines up with the thumb at its time. */
 .audition-cues {
   position:relative;
   grid-row:1;
   grid-column:1;
+  margin-inline:var(--audition-thumb-half);
   pointer-events:none;
 }
 .audition-cues[hidden] {
@@ -178,9 +185,15 @@
   background:var(--cue-color);
   opacity:.22;
 }
+/* System colours replace every cue's own colour, including colours set on the element. */
 @media (forced-colors:active) {
-  .audition-cue,.audition-loop {forced-color-adjust:none;--cue-color:CanvasText;--cue-ink:Canvas;}
-  .audition-cue:focus-visible {outline-color:Highlight;}
+  .audition-cues .audition-cue,.audition-cues .audition-loop {
+    forced-color-adjust:none;
+    --cue-color:CanvasText!important;
+    --cue-ink:Canvas!important;
+  }
+  .audition-cues .audition-cue[data-kind=cue] path {fill:Canvas;}
+  .audition-cues .audition-cue:focus-visible {outline-color:Highlight;}
 }
 .audition-visually-hidden {
   position:absolute;
@@ -194,9 +207,13 @@
   display:block;
   grid-row:1;
   grid-column:1;
-  width:100%;
-  height:40px;
+  width:calc(100% - 2 * var(--audition-thumb-half));
+  height:23px;
+  margin-inline:var(--audition-thumb-half);
   cursor:pointer;
+}
+.audition-scrubber[data-cues] .audition-waveform {
+  height:40px;
 }
 .audition-time {
   font-size:11px;

@@ -125,6 +125,8 @@ window.TrackAudition=(()=>{
       marker.className='audition-cue';
       marker.dataset.kind=cue.kind;
       marker.dataset.index=String(index);
+      // Positions use the left-to-right layer; the name and tooltip follow the page direction.
+      marker.dir=root.dir==='rtl'?'rtl':'ltr';
       marker.tabIndex=index===entry.cueFocus?0:-1;
       marker.setAttribute('aria-keyshortcuts','[ ]');
       marker.style.setProperty('--cue-position',at(cue.seconds));
@@ -195,6 +197,7 @@ window.TrackAudition=(()=>{
     toggle.disabled=failed?!retryable:!active.id;
     const duration=Number.isFinite(audio.duration)?audio.duration:0;
     seek.disabled=failed||duration<=0;
+    waveform.parentElement.toggleAttribute('data-cues',active.cues.length>0);
     renderCues(active,duration,forceCueLabels);
     external.setAttribute('aria-disabled',String(active.openingExternal));
     external.setAttribute('aria-busy',String(active.openingExternal));
@@ -368,7 +371,7 @@ window.TrackAudition=(()=>{
         seconds:cue.seconds,kind:cue.kind,
         letter:cue.kind==='hot'&&/^[A-P]$/.test(cue.letter)?cue.letter:'',
         color:typeof cue.color==='string'&&/^#[0-9a-f]{6}$/i.test(cue.color)?cue.color:'',
-        name:typeof cue.name==='string'?cue.name.slice(0,40):'',
+        name:typeof cue.name==='string'?Array.from(cue.name).slice(0,40).join(''):'',
         end:Number.isFinite(cue.end)&&cue.end>cue.seconds?cue.end:undefined
       }));
       entry.url=previewPath+'/'+encodeURIComponent(entry.id);
