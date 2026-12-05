@@ -3,7 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 import os
 import struct
@@ -12,6 +12,11 @@ import json
 
 from flask import Flask, jsonify, request
 from werkzeug.wsgi import FileWrapper
+import subprocess
+import wave
+from io import BytesIO
+
+import ffmpeg_decoder
 
 from collection_sources import resolve
 from playback_preview import PREVIEW_TTL, ROUTE
@@ -28,6 +33,10 @@ class PlaybackPreviewTests(TestCase):
         providers = patch('cloud_file_status.provider_context', return_value={})
         providers.start()
         self.addCleanup(providers.stop)
+        # These tests describe a computer without FFmpeg, as in 1.3.20; FFmpegPreviewTests installs one.
+        decoder = patch('ffmpeg_decoder.locate', return_value=self.ffmpeg())
+        decoder.start()
+        self.addCleanup(decoder.stop)
         self.path = self.root / 'audio.wav'
         self.data = bytes(range(256)) * 768
         self.path.write_bytes(self.data)
@@ -50,6 +59,9 @@ class PlaybackPreviewTests(TestCase):
         self.client = app.test_client()
         self.headers = {'X-Workbench-Token': 'fixture', 'Sec-Fetch-Site': 'same-origin'}
         self.source = {'workspace': 'fixture', 'track_id': 'track'}
+
+    def ffmpeg(self):
+        return None
 
     def start(self):
         response = self.client.post(ROUTE, json=self.source, headers=self.headers)
@@ -280,3 +292,201 @@ class PlaybackPreviewTests(TestCase):
             self.assertEqual(self.client.post(ROUTE, json=self.source, headers=self.headers).status_code, 400)
         with patch('playback_preview.cloud_placeholder', return_value=True):
             self.assertEqual(self.client.post(ROUTE, json=self.source, headers=self.headers).status_code, 400)
+
+    def test_without_ffmpeg_grants_and_routes_are_those_of_1_3_20(self):
+        cases = (('Lossless.m4a', mp4(b'alac')), ('Windows.wma', bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c') + b'\0' * 64),
+                 ('Compressed.aifc', aiff(b'\0' * 68, 1, 16, 128, compression=b'ima4')), ('audio.wav', self.data))
+        for name, data in cases:
+            with self.subTest(name):
+                self.use(name, data)
+                grant = self.client.post(ROUTE, json=self.source, headers=self.headers)
+                self.assertEqual(set(grant.json), {'id', 'title', 'artist', 'filename', 'size', 'codec', 'media_type', 'cues'})
+                url = f'{ROUTE}/{grant.json["id"]}'
+                self.assertEqual(self.client.get(url + '/decoded').status_code, 404)
+                self.assertEqual(self.client.head(url + '/decoded').status_code, 404)
+                self.assertEqual(self.client.get(url + '/decoded/waveform').status_code, 404)
+                self.assertEqual(self.client.get(url + '/waveform').json, {'peaks': []} if name != 'audio.wav' else
+                                 self.client.get(url + '/waveform').json)
+
+
+REAL_FFMPEG = ffmpeg_decoder.locate()
+ffmpeg_decoder.reset()
+
+
+def generate(path, codec, *, rate=44100, channels=2, seconds=3):
+    """A synthetic tone, quiet in its first half and loud in its second, encoded by the real FFmpeg."""
+    tone = (f'aevalsrc=0.05*sin(2*PI*220*t)*lt(t\\,{seconds / 2})+0.6*sin(2*PI*220*t)*gte(t\\,{seconds / 2})'
+            f':s={rate}:d={seconds}')
+    subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
+                    '-i', tone, '-ac', str(channels), '-c:a', codec, str(path)], check=True, timeout=60)
+    return path.read_bytes()
+
+
+@skipUnless(REAL_FFMPEG, 'FFmpeg is not installed on this computer')
+class FFmpegPreviewTests(TestCase):
+    setUp = PlaybackPreviewTests.setUp
+    use = PlaybackPreviewTests.use
+
+    def ffmpeg(self):
+        return REAL_FFMPEG
+
+    def watch_processes(self):
+        processes = []
+        real = ffmpeg_decoder.spawn
+
+        def spawn(command, keep):
+            process = real(command, keep)
+            processes.append(process)
+            return process
+
+        patcher = patch('ffmpeg_decoder.spawn', side_effect=spawn)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return processes
+
+    def ended(self, processes):
+        deadline = time.monotonic() + 5
+        while any(process.poll() is None for process in processes) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return all(process.poll() is not None for process in processes)
+
+    def test_named_codecs_are_decoded_to_exact_wav_with_ranges_seeks_and_a_waveform(self):
+        # How far, in sample values, a seek may differ from decoding from the start: none for ALAC; for IMA
+        # ADPCM the decoder state differs a little, far below the 1,200 that one sample of misalignment of
+        # this loud 220 Hz tone would make; nothing is compared for lossy WMA.
+        cases = (('Lossless.m4a', 'alac', 'alac', 44100, 2, 0),
+                 ('Windows.wma', 'wmav2', 'wma', 44100, 2, None),
+                 ('Compressed.aifc', 'adpcm_ima_qt', 'aifc', 22050, 1, 128))
+        processes = self.watch_processes()
+        for name, encoder, codec, rate, channels, tolerance in cases:
+            with self.subTest(name):
+                original = generate(self.root / name, encoder, rate=rate, channels=channels)
+                self.use(name, original)
+                grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+                self.assertEqual((grant['codec'], grant['decoder'], grant['size']), (codec, 'ffmpeg', len(original)))
+                url = f'{ROUTE}/{grant["id"]}/decoded'
+
+                head = self.client.head(url)
+                self.assertEqual((head.status_code, head.mimetype), (200, 'audio/wav'))
+                self.assertEqual(head.headers['Accept-Ranges'], 'bytes')
+                self.assertTrue(head.cache_control.no_store)
+                self.assertEqual(head.headers['Cross-Origin-Resource-Policy'], 'same-origin')
+                size = head.content_length
+                whole = self.client.get(url, buffered=True)
+                self.assertEqual((whole.status_code, len(whole.data), whole.content_length), (200, size, size))
+                with wave.open(BytesIO(whole.data)) as reader:
+                    self.assertEqual((reader.getnchannels(), reader.getframerate(), reader.getsampwidth()),
+                                     (channels, rate, 2))
+                    self.assertAlmostEqual(reader.getnframes() / rate, 3, delta=0.05)
+                    self.assertEqual(44 + reader.getnframes() * channels * 2, size)
+                    samples = reader.readframes(reader.getnframes())
+                self.assertGreater(max(abs(value) for value in memoryview(samples).cast('h')), 10000)
+
+                for first, last in ((0, 3), (40, 47), (43, 44), (44, 45)):
+                    part = self.client.get(url, headers={'Range': f'bytes={first}-{last}'}, buffered=True)
+                    self.assertEqual(part.status_code, 206)
+                    self.assertEqual(part.headers['Content-Range'], f'bytes {first}-{last}/{size}')
+                    self.assertEqual(part.data, whole.data[first : last + 1])
+                # A seek into the second half starts FFmpeg there, at a byte inside a frame.
+                first = 44 + int(rate * 2.2) * channels * 2 + 1
+                part = self.client.get(url, headers={'Range': f'bytes={first}-'}, buffered=True)
+                self.assertEqual((part.status_code, len(part.data)), (206, size - first))
+                aligned = channels * 2 - 1
+                sought = memoryview(part.data[aligned:]).cast('h')
+                expected = memoryview(whole.data[first + aligned :]).cast('h')
+                self.assertGreater(max(abs(value) for value in sought[: rate // 2]), 10000)
+                if tolerance is not None:
+                    self.assertLessEqual(max(abs(a - b) for a, b in zip(sought, expected)), tolerance)
+                invalid = self.client.get(url, headers={'Range': f'bytes={size}-'})
+                self.assertEqual((invalid.status_code, invalid.headers['Content-Range']), (416, f'bytes */{size}'))
+
+                peaks = self.client.get(url + '/waveform').json['peaks']
+                self.assertEqual(len(peaks), 180)
+                self.assertGreater(min(peaks[100:170]), 4 * max(peaks[:80]))
+                # The stream's own waveform route is unchanged.
+                self.assertEqual(self.client.get(f'{ROUTE}/{grant["id"]}/waveform').json, {'peaks': []})
+                self.assertTrue(self.ended(processes))
+        self.assertTrue(processes)
+
+    def test_other_files_offer_decoding_and_are_probed_when_first_decoded(self):
+        original = generate(self.root / 'Tone.flac', 'flac', seconds=2)
+        self.use('Tone.flac', original)
+        with patch('ffmpeg_decoder.probe', wraps=ffmpeg_decoder.probe) as probe:
+            grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+            self.assertEqual((grant['codec'], grant['decoder'], grant['media_type']), (None, 'ffmpeg', 'audio/flac'))
+            probe.assert_not_called()
+            url = f'{ROUTE}/{grant["id"]}'
+            self.assertEqual(self.client.get(url, buffered=True).data, original)
+            probe.assert_not_called()
+            self.assertEqual(self.client.head(url + '/decoded').content_length, 44 + 88200 * 4)
+            self.assertEqual(self.client.head(url + '/decoded').content_length, 44 + 88200 * 4)
+            self.assertEqual(probe.call_count, 1)
+
+    def test_a_file_ffmpeg_cannot_read_is_refused(self):
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        self.assertEqual(grant['decoder'], 'ffmpeg')
+        url = f'{ROUTE}/{grant["id"]}/decoded'
+        self.assertEqual(self.client.get(url).status_code, 415)
+        self.assertEqual(self.client.head(url).status_code, 415)
+        self.assertEqual(self.client.get(url + '/waveform').status_code, 415)
+        # A named codec that FFmpeg cannot read keeps the 1.3.20 grant, so the page names it at once.
+        self.use('Broken.wma', bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c') + b'\0' * 64)
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        self.assertEqual(grant['codec'], 'wma')
+        self.assertNotIn('decoder', grant)
+
+    def test_decoded_routes_are_authorized_like_the_stream(self):
+        self.use('Lossless.m4a', generate(self.root / 'Lossless.m4a', 'alac', seconds=1))
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        url = f'{ROUTE}/{grant["id"]}/decoded'
+        for path in (url, url + '/waveform'):
+            self.assertEqual(self.owner.app.test_client().get(path).status_code, 404)
+            self.assertEqual(self.client.get(path, headers={'Sec-Fetch-Site': 'cross-site'}).status_code, 403)
+            self.assertEqual(self.client.get(path + '?x=1').status_code, 404)
+        old = (self.root / 'Lossless.m4a').stat()
+        replacement = self.root / 'replacement.m4a'
+        replacement.write_bytes(b'x' * old.st_size)
+        os.utime(replacement, ns=(old.st_atime_ns, old.st_mtime_ns))
+        replacement.replace(self.root / 'Lossless.m4a')
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_closing_the_response_or_the_grant_stops_ffmpeg(self):
+        self.use('Lossless.m4a', generate(self.root / 'Lossless.m4a', 'alac', seconds=30))
+        processes = self.watch_processes()
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        url = f'{ROUTE}/{grant["id"]}'
+        response = self.client.get(url + '/decoded', buffered=False)
+        next(response.response)
+        next(response.response)
+        self.assertEqual(len(processes), 1)
+        response.close()
+        self.assertTrue(self.ended(processes))
+
+        response = self.client.get(url + '/decoded', headers={'Range': 'bytes=1000000-'}, buffered=False)
+        next(response.response)
+        self.assertEqual(len(processes), 2)
+        self.assertEqual(self.client.post(url + '/close', json={}, headers=self.headers).status_code, 204)
+        self.assertTrue(self.ended(processes))
+        self.assertEqual(list(response.response), [])
+        response.close()
+
+    def test_concurrent_decodes_are_bounded(self):
+        self.use('Lossless.m4a', generate(self.root / 'Lossless.m4a', 'alac', seconds=30))
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        url = f'{ROUTE}/{grant["id"]}/decoded'
+        open_responses = []
+        with patch('playback_preview.DECODE_WAIT', 0):
+            for _ in range(ffmpeg_decoder.MAX_PROCESSES):
+                response = self.client.get(url, buffered=False)
+                self.assertEqual(response.status_code, 200)
+                next(response.response)
+                open_responses.append(response)
+            busy = self.client.get(url)
+            self.assertEqual(busy.status_code, 503)
+            # Header requests start no process.
+            self.assertEqual(self.client.head(url).status_code, 200)
+            open_responses.pop().close()
+            again = self.client.get(url, headers={'Range': 'bytes=0-43'}, buffered=True)
+            self.assertEqual(again.status_code, 206)
+        for response in open_responses:
+            response.close()

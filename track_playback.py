@@ -416,6 +416,10 @@ def register(owner):
     def stream_preview(identity):
         return preview.stream(app,identity)
 
+    @app.get('/api/playback/preview/<identity>/decoded')
+    def stream_decoded_preview(identity):
+        return preview.stream(app,identity,decoded=True)
+
     @app.post('/api/playback/preview/<identity>/close')
     def close_preview(identity):
         return preview.close(app,identity)
@@ -492,4 +496,4 @@ def register(owner):
         return jsonify(opened=True,cloud_open_confirmed=confirmed)
 
     from preview_waveform import register_waveform
-    register_waveform(app,preview.open_file)
+    register_waveform(app,preview.open_file,preview.open_decoded)
