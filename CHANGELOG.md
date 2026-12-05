@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 1.3.19 — 2026-12-04
+## 1.3.19 — 2026-12-05
 
 - Find missing files from File Health. Check a page of saved references using existing Audio folders mappings and see the expected path, size evidence, check time, and any online-only result.
 - Advanced relocate recognizes files that are already accessible through saved mappings and flags another track's claim on those files for review.
