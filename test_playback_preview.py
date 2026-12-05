@@ -663,22 +663,49 @@ class FFmpegPreviewTests(TestCase):
             self.assertEqual(self.client.get(url).json['peaks'], peaks)
             self.assertEqual(len(processes), ffmpeg_decoder.SAMPLES)
 
-    def test_the_sampled_waveform_of_a_variable_bit_rate_mp3_without_a_header_is_in_place(self):
-        # 20 minutes of 8 kHz VBR MP3 without a Xing header, quiet for the first 10 minutes. Seeking by the bit
-        # rate (FFmpeg's fast seek) put the first loud bar at 27 instead of 30.
-        path = self.root / 'Headerless.mp3'
+    def test_the_sampled_waveform_of_a_long_variable_bit_rate_mp3_without_a_header_is_in_place(self):
+        # Three hours of 8 kHz VBR MP3 without a Xing header, after an ID3v2 tag: a 20-minute part, quiet for its
+        # first 10 minutes, nine times over. Seeking by the bit rate (FFmpeg's fast seek) put the first loud bar of
+        # one such part at 27 instead of 30; an exact seek reads the file from the start up to each window. Each
+        # window starts FFmpeg at the byte position of a packet that the length count listed.
+        part = self.root / 'Part.mp3'
         tone = 'aevalsrc=(0.05+0.55*gte(t\\,600))*sin(2*PI*220*t):s=8000:d=1200'
         encoded = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f',
                                   'lavfi', '-i', tone, '-c:a', 'libmp3lame', '-q:a', '6', '-write_xing', '0',
-                                  str(path)], timeout=120)
+                                  '-id3v2_version', '0', str(part)], timeout=120)
         if encoded.returncode:
             self.skipTest('This FFmpeg has no MP3 encoder')
+        title = b'\x00Headerless mix' + b'\x00' * 2000
+        frame = b'TIT2' + len(title).to_bytes(4, 'big') + b'\x00\x00' + title
+        size = bytes((len(frame) >> shift) & 0x7F for shift in (21, 14, 7, 0))
+        path = self.root / 'Headerless.mp3'
+        path.write_bytes(b'ID3\x03\x00\x00' + size + frame + part.read_bytes() * 9)
         self.use(path.name, path.read_bytes())
+        commands = []
+        real = ffmpeg_decoder.spawn
+
+        def spawn(command, keep):
+            commands.append(command)
+            return real(command, keep)
+
         grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
-        peaks = self.client.get(f'{ROUTE}/{grant["id"]}/decoded/waveform').json['peaks']
-        half = ffmpeg_decoder.SAMPLES // 2
-        self.assertEqual(len(peaks), ffmpeg_decoder.SAMPLES)
-        self.assertGreater(min(peaks[half:]), 4 * max(peaks[:half]), peaks)
+        with patch('ffmpeg_decoder.spawn', side_effect=spawn):
+            started = time.monotonic()
+            peaks = self.client.get(f'{ROUTE}/{grant["id"]}/decoded/waveform').json['peaks']
+            elapsed = time.monotonic() - started
+        samples = ffmpeg_decoder.SAMPLES
+        self.assertEqual(len(peaks), samples)
+        middles = [3 * 3600 * (window + 0.5) / samples % 1200 for window in range(samples)]
+        loud = [peak for peak, middle in zip(peaks, middles) if middle >= 600]
+        quiet = [peak for peak, middle in zip(peaks, middles) if middle < 600]
+        self.assertEqual(len(loud), samples // 2)
+        self.assertGreater(min(loud), 4 * max(quiet), peaks)
+        self.assertLess(elapsed, ffmpeg_decoder.WAVEFORM_TIMEOUT)
+        offsets = [int(command[command.index('-skip_initial_bytes') + 1]) for command in commands]
+        self.assertEqual(len(offsets), samples)
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertGreater(offsets[0], len(frame))
+        self.assertFalse(any('-ss' in command for command in commands))
 
     def test_every_supported_format_is_probed_to_the_length_ffmpeg_decodes(self):
         # (file, encoder options, largest difference in seconds). Opus, WMA and AAC in MP4 report lengths up to

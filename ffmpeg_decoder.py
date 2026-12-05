@@ -13,7 +13,9 @@ open playlists, URLs or other files. Processes are stopped when the response
 ends, on a seek, and when they produce no output for a while.
 """
 
-from dataclasses import dataclass
+from array import array
+from bisect import bisect_right
+from dataclasses import dataclass, field
 from fractions import Fraction
 import json
 import math
@@ -36,11 +38,17 @@ WAVEFORM_TIMEOUT = 15
 # Files up to this long are decoded in order for the waveform (about 3 seconds for a 320 kbps MP3 on a laptop).
 ORDERED_SECONDS = 600
 # Longer files are sampled: one process after another decodes a short window at each of SAMPLES evenly spaced
-# times (about 4 seconds for a FLAC file of any length). To land on the exact time, FFmpeg reads an MP3 from the
-# start up to each window: about 7 seconds for one hour at 320 kbps and 14 seconds for three hours.
+# times (about 4 seconds for a file of any length).
 SAMPLES = 60
 SAMPLE_SECONDS = 1
-# A waveform that nobody waits for any more is given up within this many seconds.
+# FFmpeg finds an exact time in an MP3 or ADTS AAC file only by reading it from the start. The packet listing that
+# counts their length also gives each packet's byte position: one packet about every INDEX_SECONDS is kept, and a
+# window starts FFmpeg at the byte position of a packet at least INDEX_LEAD seconds before it. The decoder starts
+# there without the frames before it, so up to about a quarter of a second of an MP3 can be silent or quieter; the
+# lead is dropped, and the window then holds the same samples as a decode from the start.
+INDEX_SECONDS = 1
+INDEX_LEAD = 0.5
+# A waveform decoded in order that nobody waits for any more is given up within this many seconds.
 WANTED_INTERVAL = 0.25
 # A running decode that writes nothing for this long is stopped; the rest of the stream is silence.
 STALL_TIMEOUT = 20
@@ -72,12 +80,36 @@ DEMUXER_OPTIONS = {'mov': ['-enable_drefs', '0']}
 # Demuxers whose duration ffprobe may estimate from the bit rate (MP3 without a Xing header, ADTS AAC): the length
 # is counted from the packets instead, so a variable bit rate file is not cut short.
 COUNTED_DEMUXERS = ('mp3', 'aac')
-# A packet listing longer than this (more than six hours of 96 kHz AAC) is not read.
+# A packet listing longer than this (more than about six hours of 96 kHz AAC) is not read.
 MAX_PACKET_LISTING = 64 * 1024 * 1024
 # ASF timestamps are too coarse for an exact seek: FFmpeg starts at the beginning and the skipped audio is dropped.
 INEXACT_SEEK = ('asf',)
 # Codecs the server names that most browsers cannot play: probed when the grant is made.
 NAMED_CODECS = ('alac', 'wma', 'aifc')
+
+
+@dataclass(frozen=True, eq=False)
+class SeekIndex:
+    """Packets of a file to start FFmpeg at, about ``INDEX_SECONDS`` apart.
+
+    ``times`` holds the second of the decoded audio at which each packet starts, ``positions`` its byte offset in
+    the file. A packet before the encoder delay ends starts before 0.
+    """
+
+    times: array
+    positions: array
+
+    def before(self, seconds):
+        """(time, byte offset) of the last packet starting at or before ``seconds``; None when there is none."""
+        index = bisect_right(self.times, seconds) - 1
+        return (self.times[index], self.positions[index]) if index >= 0 else None
+
+
+@dataclass(frozen=True)
+class IndexedLayout(PcmLayout):
+    """The output layout of an MP3 or ADTS AAC file, with the packets its waveform windows start at."""
+
+    index: SeekIndex | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -243,7 +275,7 @@ def demuxer(suffix):
 def exact_seek(suffix):
     """Whether FFmpeg's input seek starts at the requested time for this file type (not for ASF).
 
-    The decoder then starts without the audio before that time: in an MP3 the first 0.1 to 0.2 seconds can be
+    The decoder then starts without the audio before that time: in an MP3 up to about a quarter of a second can be
     silent or quieter, and from there the samples are those of a decode from the start.
     """
     return demuxer(suffix) not in INEXACT_SEEK
@@ -358,34 +390,60 @@ def ffprobe(tools, suffix, stream, path, entries, output, timeout):
     return result.stdout if result.returncode == 0 else None
 
 
-def counted_seconds(tools, suffix, stream, path, time_base, rate, timeout):
-    """The decoded length in seconds: the audio packets' durations less the encoder delay and padding.
+def listing_lines(listing, size=1024 * 1024):
+    """The lines of a packet listing, decoded a part at a time so that a long listing is not copied whole."""
+    start = 0
+    while start < len(listing):
+        stop = listing.find(b'\n', start + size)
+        stop = len(listing) if stop < 0 else stop + 1
+        yield from listing[start:stop].decode('ascii', 'replace').splitlines()
+        start = stop
 
-    LAME and FFmpeg mark the delay and padding of a gapless MP3 as side data of its first and last packets, and
-    FFmpeg drops those samples when it decodes. None when a duration is unknown or counting is too slow.
+
+def counted_seconds(tools, suffix, stream, path, time_base, rate, timeout):
+    """The decoded length in seconds and a ``SeekIndex``, from the audio packets; None when they cannot be counted.
+
+    The length is the packets' durations less the encoder delay and padding: LAME and FFmpeg mark those of a
+    gapless MP3 as side data of its first and last packets, and FFmpeg drops those samples when it decodes. None
+    when a duration is unknown or counting is too slow. The index is None when no packet has a byte position.
     """
     if time_base is None or not rate or timeout <= 0:
         return None
-    entries = 'packet=duration:packet_side_data=skip_samples,discard_padding'
+    entries = 'packet=duration,pos:packet_side_data=skip_samples,discard_padding'
     # One key=value per line: a packet's side data cannot be mistaken for its duration.
     listing = ffprobe(tools, suffix, stream, path, entries, 'default=nw=1', timeout)
     if not listing or len(listing) > MAX_PACKET_LISTING:
         return None
-    total, dropped, packets = 0, 0, 0
-    for line in listing.decode('ascii', 'replace').splitlines():
+    total, dropped, packets, begin, delay = 0, 0, 0, 0, 0
+    step, mark = INDEX_SECONDS / time_base, 0
+    starts, positions = array('q'), array('q')
+    for line in listing_lines(listing):
         key, _, value = line.strip().partition('=')
+        if key == 'pos':
+            # ffprobe lists a packet's position after its duration. A packet without one is not used.
+            if packets and value.isdigit() and begin >= mark and (not positions or int(value) > positions[-1]):
+                starts.append(begin)
+                positions.append(int(value))
+                mark = begin + step
+            continue
         if key not in ('duration', 'skip_samples', 'discard_padding'):
             continue
         if not value.isdigit():
             return None
         if key == 'duration':
+            begin = total
             total += int(value)
             packets += 1
         else:
+            if key == 'skip_samples' and packets == 1:
+                # The encoder delay: the decoded audio starts this many samples into the first packet.
+                delay = int(value)
             dropped += int(value)
     if not packets:
         return None
-    return total * time_base - dropped / rate
+    shift = delay / rate
+    index = SeekIndex(array('d', (ticks * time_base - shift for ticks in starts)), positions) if starts else None
+    return total * time_base - dropped / rate, index
 
 
 def probe(tools, suffix, stream, path, *, check=None):
@@ -414,8 +472,10 @@ def probe(tools, suffix, stream, path, *, check=None):
         audio = report['streams'][0]
         remaining = PROBE_TIMEOUT - (time.monotonic() - started)
         time_base, rate = number(audio.get('time_base')), number(audio.get('sample_rate'))
-        seconds = counted_seconds(tools, suffix, stream, path, time_base, rate, remaining)
+        seconds, index = counted_seconds(tools, suffix, stream, path, time_base, rate, remaining) or (None, None)
         layout = output_layout(layout.rate, layout.channels, seconds) if seconds and seconds <= MAX_SECONDS else None
+        if layout and index:
+            layout = IndexedLayout(**vars(layout), index=index)
     if check:
         check()
     return layout
@@ -446,14 +506,18 @@ def described_layout(report):
     return output_layout(round(rate), int(channels), duration)
 
 
-def decode_command(tools, source, layout, frame, *, channels=None, rate=None, seconds=None):
+def decode_command(tools, source, layout, frame, *, channels=None, rate=None, seconds=None, offset=None):
     """FFmpeg arguments writing raw PCM from ``frame`` (input seeking, so it starts at once) to standard output.
 
-    ``seconds`` limits the output. FFmpeg's fast seek (``-fflags +fastseek``) is not used: in a variable bit rate
-    MP3 it seeks by the Xing table or the bit rate and can land minutes away from the time, and in the other
-    supported formats it changed neither the output nor the time taken.
+    ``seconds`` limits the output. With ``offset``, FFmpeg instead starts reading the file at that byte, the start
+    of a packet from a ``SeekIndex``, and ``frame`` is not used. FFmpeg's fast seek (``-fflags +fastseek``) is not
+    used: in a variable bit rate MP3 it seeks by the Xing table or the bit rate and can land minutes away from the
+    time, and in the other supported formats it changed neither the output nor the time taken.
     """
-    seek = ['-ss', f'{frame / layout.rate:.6f}'] if frame else []
+    if offset is not None:
+        seek = ['-skip_initial_bytes', str(offset)]
+    else:
+        seek = ['-ss', f'{frame / layout.rate:.6f}'] if frame else []
     return [
         tools.ffmpeg,
         '-nostdin',
@@ -679,7 +743,8 @@ def waveform(tools, layout, source, *, check=None, wanted=None):
 
     A file up to ``ORDERED_SECONDS`` long is decoded in order; a longer one is sampled. ``wanted``, when given,
     returns False once nobody waits for the levels (the preview was closed, expired or replaced): FFmpeg is then
-    stopped within ``WANTED_INTERVAL`` and the result is [], so its process slot is free for playback.
+    stopped, within ``WANTED_INTERVAL`` for a file decoded in order and after the current window for a sampled
+    one, and the result is [], so its process slot is free for playback.
     """
     from preview_waveform import levels
 
@@ -729,34 +794,52 @@ def sampled_waveform(tools, layout, source, *, check=None, wanted=None):
     """One level for each of ``SAMPLES`` short windows at evenly spaced times, decoded one after another.
 
     [] when the windows take longer than ``WAVEFORM_TIMEOUT`` together, one gives no audio, or ``wanted`` returns
-    False before a window.
+    False before a window. A layout with a ``SeekIndex`` starts each window at a packet's byte position, at least
+    ``INDEX_LEAD`` seconds early, and drops the audio before the window; otherwise FFmpeg seeks to the time.
     """
     from preview_waveform import squared_amplitudes
 
     seconds = layout.frames / layout.rate
     size = SAMPLE_SECONDS * WAVEFORM_RATE * 2
+    index = getattr(layout, 'index', None)
     deadline = time.monotonic() + WAVEFORM_TIMEOUT
     result = []
-    for index in range(SAMPLES):
+    for window in range(SAMPLES):
         if wanted and not wanted():
             return []
-        start = seconds * (index + 0.5) / SAMPLES - SAMPLE_SECONDS / 2
+        start = seconds * (window + 0.5) / SAMPLES - SAMPLE_SECONDS / 2
+        packet = index.before(start - INDEX_LEAD) if index else None
         arguments, keep = source()
-        command = decode_command(
-            tools,
-            arguments,
-            layout,
-            max(0, round(start * layout.rate)),
-            channels=1,
-            rate=WAVEFORM_RATE,
-            seconds=SAMPLE_SECONDS,
-        )
+        if packet:
+            lead = round((start - packet[0]) * WAVEFORM_RATE)
+            command = decode_command(
+                tools,
+                arguments,
+                layout,
+                0,
+                channels=1,
+                rate=WAVEFORM_RATE,
+                seconds=lead / WAVEFORM_RATE + SAMPLE_SECONDS,
+                offset=packet[1],
+            )
+        else:
+            lead = 0
+            command = decode_command(
+                tools,
+                arguments,
+                layout,
+                max(0, round(start * layout.rate)),
+                channels=1,
+                rate=WAVEFORM_RATE,
+                seconds=SAMPLE_SECONDS,
+            )
         pipe = Pipe(command, keep)
         try:
-            data = pipe.read(size, deadline)
+            skipped = pipe.skip(lead * 2, deadline)
+            data = pipe.read(size, deadline) if skipped == lead * 2 else b''
         finally:
             pipe.close()
-        if check and index == 0:
+        if check and window == 0:
             # FFmpeg has opened its input once it writes: only now does a check of the file mean anything.
             check()
         if time.monotonic() >= deadline or len(data) < 2:

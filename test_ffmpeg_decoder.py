@@ -35,6 +35,18 @@ def tools(descriptors=True):
     return Tools('ffmpeg' + EXE, 'ffprobe' + EXE, descriptors)
 
 
+def listed_probe(suffix, packets, report):
+    """``probe`` with ffprobe answering ``report`` (JSON) for the stream and ``packets`` for the packet listing."""
+
+    def run(command, **options):
+        listing = 'packet=duration' in command[command.index('-show_entries') + 1]
+        output = packet_listing(command, packets) if listing else json.dumps(report).encode()
+        return subprocess.CompletedProcess(command, 0, stdout=output, stderr=b'')
+
+    with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', side_effect=run):
+        return ffmpeg_decoder.probe(tools(), suffix, stream, Path(__file__))
+
+
 def make_binaries(folder, names=('ffmpeg', 'ffprobe')):
     folder.mkdir(parents=True, exist_ok=True)
     for name in names:
@@ -45,15 +57,24 @@ def make_binaries(folder, names=('ffmpeg', 'ffprobe')):
 
 
 def packet_listing(command, packets):
-    """Packets as ffprobe 6.1 lists them for the requested entries and writer: (duration, (skip, discard) or None)."""
+    """Packets as ffprobe 6.1 lists them for the requested entries and writer.
+
+    Each packet is (duration, (skip, discard) or None) or (duration, (skip, discard) or None, byte position).
+    """
     entries, writer = command[command.index('-show_entries') + 1], command[command.index('-of') + 1]
     sides = ('skip_samples', 'discard_padding') if 'packet_side_data=skip_samples,discard_padding' in entries else ()
+    # ffprobe prints a packet's duration before its position, whatever order the entries name them in.
+    shown = [name for name in ('duration', 'pos') if name in entries.split(':')[0].removeprefix('packet=').split(',')]
     lines = []
-    for duration, side in packets:
-        values = [('duration', duration)] + ([(key, value) for key, value in zip(sides, side)] if side else [])
+    for packet in packets:
+        duration, side = packet[:2]
+        known = {'duration': duration, 'pos': packet[2] if len(packet) > 2 else 'N/A'}
+        fields = [(name, known[name]) for name in shown]
+        values = fields + ([(key, value) for key, value in zip(sides, side)] if side else [])
         if writer == 'csv=p=0':
             # A packet with side data gets one more field per side data entry, empty when no entry is selected.
-            lines.append(','.join([str(duration)] + ([str(v) for _, v in values[1:]] or [''] if side else [])))
+            sided = [str(v) for _, v in values[len(fields) :]] or [''] if side else []
+            lines.append(','.join([str(value) for _, value in fields] + sided))
         elif writer == 'default=nw=1':
             lines += [f'{key}={value}' for key, value in values]
         elif writer == 'default=nw=1:nk=1':
@@ -473,6 +494,43 @@ class ProbeTests(unittest.TestCase):
             layout = ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__))
         self.assertEqual(layout.frames, round(2304 / 14112000 * 44100))
 
+    def test_mp3_and_adts_packets_give_the_byte_positions_to_start_windows_at(self):
+        # 130 seconds of 44.1 kHz MP3 after a 2048-byte ID3v2 tag, with a gapless header: the decoded audio starts
+        # 1105 samples into the first packet. One packet has no known position.
+        audio = {'codec_type': 'audio', 'sample_rate': '44100', 'channels': 2, 'time_base': '1/14112000'}
+        report = {'streams': [{**audio, 'duration': '130'}]}
+        positions = [2048 + 417 * number + number // 3 for number in range(4977)]
+        packets = [(368640, (1105, 0) if number == 0 else None, position) for number, position in enumerate(positions)]
+        packets[1] = (368640, None)
+        packet = 1152 / 44100
+        for suffix in ('.mp3', '.aac'):
+            with self.subTest(suffix):
+                layout = listed_probe(suffix, packets, report)
+                self.assertIsInstance(layout, PcmLayout)
+                self.assertEqual(layout.frames, 4977 * 1152 - 1105)
+                index = layout.index
+                self.assertEqual((index.times[0], index.positions[0]), (-1105 / 44100, 2048))
+                # About one packet a second, each one a listed packet at its own time.
+                self.assertEqual(len(index.times), len(index.positions))
+                self.assertAlmostEqual(len(index.times), 130, delta=5)
+                for time_, position in zip(index.times, index.positions):
+                    number = positions.index(position)
+                    self.assertAlmostEqual(time_, number * packet - 1105 / 44100, places=9)
+                for earlier, later in zip(index.times, index.times[1:]):
+                    self.assertGreaterEqual(later - earlier, ffmpeg_decoder.INDEX_SECONDS - 1e-9)
+                    self.assertLess(later - earlier, ffmpeg_decoder.INDEX_SECONDS + packet)
+                found = index.before(60)
+                self.assertLessEqual(found[0], 60)
+                self.assertGreater(found[0], 60 - ffmpeg_decoder.INDEX_SECONDS - packet)
+                self.assertEqual(found[1], positions[round((found[0] + 1105 / 44100) / packet)])
+                self.assertIsNone(index.before(-1))
+        # Without any position, the length still counts and there is no index.
+        layout = listed_probe('.mp3', [packet[:2] for packet in packets], report)
+        self.assertEqual((layout.frames, getattr(layout, 'index', None)), (4977 * 1152 - 1105, None))
+        # Other formats keep their length in their headers and have no index.
+        layout = listed_probe('.flac', packets, {'streams': [{**audio, 'duration': '130'}]})
+        self.assertEqual(layout, PcmLayout(2, 44100, 2, 130 * 44100, 0, False, False))
+
     def test_output_keeps_the_source_rate_up_to_96_khz_and_at_most_two_channels(self):
         self.assertEqual(output_layout(44100, 1, 2.0), PcmLayout(1, 44100, 2, 88200, 0, False, False))
         self.assertEqual(output_layout(96000, 6, 1.0), PcmLayout(2, 96000, 2, 96000, 0, False, False))
@@ -858,6 +916,53 @@ class WaveformTests(unittest.TestCase):
             self.assertEqual(len(ffmpeg_decoder.waveform(tools(), short, lambda: (source, ()))), 180)
         self.assertEqual(len(commands), 1)
         self.assertNotIn('-ss', commands[0])
+
+    def test_a_long_mp3_starts_each_window_at_the_byte_position_of_an_earlier_packet(self):
+        # To land on an exact time in an MP3, FFmpeg's seek reads the file from the start: a four-hour mix passed the
+        # time limit. Each window instead starts FFmpeg at the byte position of a listed packet at least
+        # INDEX_LEAD seconds before it, and the audio before the window is dropped. One hour of variable bit rate
+        # MP3 after a 4096-byte ID3v2 tag: small packets in the quiet first half, large ones in the loud second.
+        audio = {'codec_type': 'audio', 'sample_rate': '44100', 'channels': 2, 'time_base': '1/14112000'}
+        report = {'streams': [{**audio, 'duration': '1800'}]}
+        count, packet = 137813, 1152 / 44100
+        positions, position = [], 4096
+        for number in range(count):
+            positions.append(position)
+            position += 300 if number < count // 2 else 1300
+        packets = [(368640, (1105, 0) if number == 0 else None, positions[number]) for number in range(count)]
+        layout = listed_probe('.mp3', packets, report)
+        seconds = layout.frames / layout.rate
+        rate, size = ffmpeg_decoder.WAVEFORM_RATE, ffmpeg_decoder.SAMPLE_SECONDS * ffmpeg_decoder.WAVEFORM_RATE
+        numbers = {position: number for number, position in enumerate(positions)}
+        commands, windows = [], []
+
+        def spawn(command, keep):
+            commands.append(command)
+            number = numbers[int(command[command.index('-skip_initial_bytes') + 1])]
+            lead = round((float(command[command.index('-t') + 1]) - ffmpeg_decoder.SAMPLE_SECONDS) * rate)
+            windows.append((number, lead))
+            start = number * packet - 1105 / 44100 + lead / rate
+            level = 1000 if start < seconds / 2 else 4000
+            # The audio before the window is loud: a level that includes it is wrong.
+            return FakeProcess(struct.pack('<h', 30000) * lead + struct.pack('<h', level) * size)
+
+        source = ['-protocol_whitelist', 'fd', '-fd', '3', '-f', 'mp3', '-i', 'fd:']
+        with patch('ffmpeg_decoder.spawn', side_effect=spawn):
+            peaks = ffmpeg_decoder.waveform(tools(), layout, lambda: (source, ()))
+        samples = ffmpeg_decoder.SAMPLES
+        self.assertEqual(peaks, [0.25] * (samples // 2) + [1.0] * (samples // 2))
+        self.assertEqual(len(windows), samples)
+        for window, ((number, lead), command) in enumerate(zip(windows, commands)):
+            start = seconds * (window + 0.5) / samples - ffmpeg_decoder.SAMPLE_SECONDS / 2
+            begins = number * packet - 1105 / 44100
+            self.assertLessEqual(begins, start - ffmpeg_decoder.INDEX_LEAD)
+            self.assertGreater(begins, start - ffmpeg_decoder.INDEX_LEAD - ffmpeg_decoder.INDEX_SECONDS - packet)
+            self.assertEqual(lead, round((start - begins) * rate))
+            self.assertLess(command.index('-skip_initial_bytes'), command.index('-i'))
+            self.assertNotIn('-ss', command)
+            self.assertNotIn('-fflags', command)
+            self.assertEqual((command[command.index('-ac') + 1], command[command.index('-ar') + 1]), ('1', str(rate)))
+        self.assertTrue(all(process.poll() is not None for process in FakeProcess.instances))
 
     def test_sampling_gives_up_at_its_deadline_or_on_a_window_without_audio(self):
         layout = PcmLayout(1, 8000, 2, 8000 * 7200, 0, False, False)
