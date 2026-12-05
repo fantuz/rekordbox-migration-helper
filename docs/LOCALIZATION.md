@@ -8,7 +8,7 @@ Controls, short guidance, confirmations, accessibility labels and offline-explor
 
 Track titles, artists, albums, genres, playlists, comments, cue labels, file paths and user-defined colour meanings are data. They are never looked up in a translation dictionary. A song titled “Unknown” remains “Unknown” in every interface language. Format identifiers, database fields, API values, output filenames and JSON keys remain stable. Display formatting uses the selected locale; grouping identities and saved values remain independent of it.
 
-Switching language refreshes views without submitting edit forms. Pending uploads or mutations finish first. Unsaved form values, filters and open editor panels are retained. The offline explorer carries all language resources and remains usable without the application. CSV headings follow its displayed table; source metadata remains unchanged and spreadsheet-formula protection still applies.
+Switching language refreshes views without submitting edit forms. Pending uploads or mutations finish first. Unsaved form values, filters and open editor panels are retained. The audio player bar is left as it is: it redraws itself in the new language, and its seek bar and focus keep up with what you do while the views reload. The offline explorer carries all language resources and remains usable without the application. CSV headings follow its displayed table; source metadata remains unchanged and spreadsheet-formula protection still applies.
 
 ## Contributing translations
 

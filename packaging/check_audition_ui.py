@@ -322,12 +322,17 @@ def check_close_cues(page, dock, output, expect):
     def spread(label):
         geometry = page.evaluate(CUE_GEOMETRY)
         targets = page.evaluate(CUE_TARGETS)
+        viewport = page.evaluate('innerWidth')
         wave, layer = geometry['wave'], geometry['layer']
         assert [target['index'] for target in targets] == list(range(len(CLOSE_CUES))), (label, targets)
         for target, cue in zip(targets, CLOSE_CUES):
             expected = wave['left'] + wave['width'] * cue['seconds'] / geometry['duration']
             # The whole 24-pixel target is this cue's own: no other flag covers any part of it.
             assert target['full'] and target['strip'] == 22, (label, target)
+            # It also stays 12 pixels inside the window: Firefox draws the page scrollbar over the page
+            # there, and a click on it moves the page instead. Hot cue D, at the end of the track, is the test.
+            center = target['mark']['center']
+            assert center - 12 >= 11.5 and center + 12 <= viewport - 11.5, (label, target, viewport)
             # The flag or triangle stays on the waveform and moves no further than it needs to.
             assert layer['left'] - 8 <= target['mark']['left'] and target['mark']['right'] <= layer['right'] + 8
             assert abs(target['mark']['center'] - expected) <= 24.5, (label, target, expected)

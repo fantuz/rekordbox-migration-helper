@@ -13,13 +13,15 @@
 .audition-dock[hidden] {
   display:none;
 }
+/* A cue's click target reaches 4px past the ends of the seek bar. 16px at each side keeps it 12px from the
+   edge of the window, where a page scrollbar drawn over the page, as Firefox draws it, takes the click. */
 .audition-dock-body {
   display:grid;
   grid-template-columns:minmax(9rem,1fr) minmax(10rem,2fr) auto;
   grid-template-areas:"track timeline actions";
   gap:4px 14px;
   align-items:center;
-  padding:8px 14px;
+  padding:8px 16px;
 }
 .audition-track {
   grid-area:track;
@@ -355,7 +357,7 @@ html[data-audition-open] body > #request-activity {
   .audition-dock-body {
     grid-template-columns:minmax(0,1fr);
     grid-template-areas:"track" "timeline" "actions";
-    padding:6px 10px;
+    padding-block:6px;
   }
   .audition-actions {justify-content:flex-start;}
 }
