@@ -1,12 +1,13 @@
-"""Draw the player waveform for an MP3, which the server measures only with FFmpeg and the page decodes itself.
+"""Draw the player waveform for an MP3, which the page measures itself and FFmpeg measures only when the page cannot.
 
 First as a Workbench without FFmpeg, with the decoder removed from each grant: a small MP3 is decoded
 whole by the page. A large or long one is sampled with byte ranges, and the check counts the bytes those
 ranges read. A variable-bitrate MP3 must place each level at its time, not at its byte position. A large
 FLAC file is not sampled, and the player says that it has no waveform.
 
-Then, when the server finds FFmpeg, with the grant as it is: the server measures the large and long files,
-in order up to 10 minutes and at 60 windows above, and the page reads no byte range of them.
+Then, when the server finds FFmpeg, with the grant as it is: the page still samples the large and long MP3
+files and does not ask FFmpeg for them. FFmpeg measures the large FLAC file, which the page cannot, and an MP3
+whose byte ranges the page fails to read: in order up to 10 minutes and at 60 windows above.
 """
 
 from copy import deepcopy
@@ -310,7 +311,8 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
                 dock.locator('#audition-toggle').click()
                 page.wait_for_function('document.querySelector("#audition-audio").paused')
                 continue
-            # This waveform comes from the page's own decoder. While it is measured, and once it is drawn, the player does not say that it has none.
+            # This waveform comes from the page's own decoder. While it is measured, and once it is drawn,
+            # the player does not say that it has none.
             assert not page.evaluate(NOTE_SHOWN), identity
             if identity == 'mp3-cues':
                 # Without a waveform the cues sit on a dashed, muted line, not a flat waveform.
@@ -351,53 +353,103 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
         close_dock()
         page.unroute(grant_url)
 
-        # With FFmpeg, the server measures every file FFmpeg reads: the page samples none of these.
-        measured = ('mp3-large', 'mp3-long', 'mp3-vbr-step', 'mp3-tagged-step', 'flac-large') if tools else ()
+        # With FFmpeg offered, the page still measures what it can itself, since it is quicker and keeps the
+        # FFmpeg processes free: it samples every MP3, and FFmpeg measures only the large FLAC file.
+        sampled = ('mp3-large', 'mp3-long', 'mp3-vbr-step', 'mp3-tagged-step') if tools else ()
         if not tools:
             results['ffmpeg'] = 'not installed'
-        for identity in measured:
-            phase = 'draw the waveform of ' + identity + ' measured by FFmpeg'
-            if identity == 'flac-large' and not plays_flac:
-                results['ffmpeg ' + identity] = 'skipped: this browser cannot play FLAC'
-                continue
+
+        def play(identity):
             button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
             button.scroll_into_view_if_needed()
             reads.update(requests=0, bytes=0, whole=0, refused=0, most_open=0, decoded=0)
-            started = time.monotonic()
-            with page.expect_response(lambda r: bool(measured_url.fullmatch(r.url)), timeout=60000) as levels:
-                with page.expect_response(lambda r: r.url == grant_url and r.request.method == 'POST') as grant:
-                    button.click()
-                assert grant.value.ok, grant.value.status
-                preview = grant.value.json()
-                assert preview.get('decoder') == 'ffmpeg', preview
-            assert levels.value.ok, levels.value.status
-            peaks = levels.value.json()['peaks']
-            # Up to 10 minutes, FFmpeg decodes the whole file in order; a longer one is sampled at 60 windows.
-            if durations[identity] > ffmpeg_decoder.ORDERED_SECONDS:
-                assert len(peaks) == ffmpeg_decoder.SAMPLES, (identity, len(peaks))
-            else:
-                assert len(peaks) > ffmpeg_decoder.SAMPLES, (identity, len(peaks))
-            page.wait_for_function('!document.querySelector("#audition-waveform").hidden', timeout=20000)
-            seconds = time.monotonic() - started
+            with page.expect_response(lambda r: r.url == grant_url and r.request.method == 'POST') as grant:
+                button.click()
+            assert grant.value.ok, grant.value.status
+            details = grant.value.json()
+            assert details.get('decoder') == 'ffmpeg', details
+            return details
+
+        def drawn_rise(identity, result):
+            """Check the drawn waveform rises, and that a step file steps up at half the width."""
             columns = page.evaluate(DRAWN)
             assert sum(columns) > 0, 'The waveform canvas is visible but empty'
             assert not page.evaluate(NOTE_SHOWN), identity
+            if identity == 'flac-large':
+                return
+            quarter = len(columns) // 4
+            early, late = sum(columns[:quarter]) / quarter, sum(columns[-quarter:]) / quarter
+            assert late > 2 * early > 0, (identity, early, late)
+            result['rise'] = round(late / early, 1)
+            if identity in ('mp3-vbr-step', 'mp3-tagged-step'):
+                rise = rise_at(columns)
+                assert abs(rise - 0.5) <= 0.03, (identity, rise)
+                result['rise_at'] = round(rise, 3)
+
+        for identity in sampled:
+            phase = 'sample ' + identity + ' in the page with FFmpeg offered'
+            started = time.monotonic()
+            preview = play(identity)
+            page.wait_for_function('!document.querySelector("#audition-waveform").hidden', timeout=20000)
+            seconds = time.monotonic() - started
+            # The page sampled the file with byte ranges and did not ask FFmpeg for its waveform.
+            assert reads['decoded'] == 0, reads
+            assert reads['whole'] == 0 and reads['refused'] == 0, reads
+            assert 0 < reads['bytes'] <= SAMPLED_BYTES_LIMIT and reads['most_open'] <= 3, reads
+            result = {'seconds': round(seconds, 1), 'requests': reads['requests'], 'bytes': reads['bytes']}
+            drawn_rise(identity, result)
+            results['ffmpeg offered ' + identity] = result
+            dock.screenshot(path=str(output / f'audition-waveform-{identity}-ffmpeg-offered.png'))
+            close_dock()
+
+        # FFmpeg measures a file the page cannot: a FLAC file larger than 12 MiB. Then, when the page's byte
+        # ranges fail, FFmpeg measures an MP3 too: up to 10 minutes in order, at 60 windows above.
+        refuse_ranges = """(refuse) => {
+          window.originalFetch = window.originalFetch || window.fetch;
+          window.refusedRanges = 0;
+          window.fetch = refuse ? (input, init) => {
+            if (!init?.headers?.Range) return window.originalFetch(input, init);
+            window.refusedRanges++;
+            return Promise.resolve(new Response('', {status: 500}));
+          } : window.originalFetch;
+        }"""
+        measured = [('flac-large', False), ('mp3-large', True), ('mp3-vbr-step', True)] if tools else []
+        for identity, refused in measured:
+            phase = 'draw the waveform of ' + identity + ' measured by FFmpeg'
+            if refused:
+                phase += ' after the page sampling failed'
+            key = 'ffmpeg ' + identity + (' after page failure' if refused else '')
+            if identity == 'flac-large' and not plays_flac:
+                results[key] = 'skipped: this browser cannot play FLAC'
+                continue
+            page.evaluate(refuse_ranges, refused)
+            started = time.monotonic()
+            with page.expect_response(lambda r: bool(measured_url.fullmatch(r.url)), timeout=60000) as levels:
+                preview = play(identity)
+            assert levels.value.ok, levels.value.status
+            peaks = levels.value.json()['peaks']
+            # Up to 10 minutes, FFmpeg decodes the whole file in order (180 bars); a longer one is sampled
+            # at 60 windows.
+            if durations[identity] > ffmpeg_decoder.ORDERED_SECONDS:
+                assert len(peaks) == ffmpeg_decoder.SAMPLES, (identity, len(peaks))
+            else:
+                assert len(peaks) == 180, (identity, len(peaks))
+            page.wait_for_function('!document.querySelector("#audition-waveform").hidden', timeout=20000)
+            seconds = time.monotonic() - started
             # The browser plays the original file; the page read no byte range of it for the waveform.
             assert page.evaluate('document.querySelector("#audition-audio").currentSrc').endswith(preview['id'])
             assert reads['requests'] == 0 and reads['decoded'] == 1, reads
-            results['ffmpeg ' + identity] = {'seconds': round(seconds, 1), 'peaks': len(peaks)}
-            if identity != 'flac-large':
-                quarter = len(columns) // 4
-                early, late = sum(columns[:quarter]) / quarter, sum(columns[-quarter:]) / quarter
-                assert late > 2 * early > 0, (identity, early, late)
-                results['ffmpeg ' + identity]['rise'] = round(late / early, 1)
-            if identity in ('mp3-vbr-step', 'mp3-tagged-step'):
-                # FFmpeg starts each window at a listed byte position, so the step is drawn at its time.
-                rise = rise_at(columns)
-                assert abs(rise - 0.5) <= 0.03, (identity, rise)
-                results['ffmpeg ' + identity]['rise_at'] = round(rise, 3)
-            dock.screenshot(path=str(output / f'audition-waveform-{identity}-ffmpeg.png'))
+            result = {'seconds': round(seconds, 1), 'peaks': len(peaks)}
+            if refused:
+                # The page tried its byte ranges first; FFmpeg was asked only once they failed.
+                assert page.evaluate('window.refusedRanges') > 0
+                result['refused_ranges'] = page.evaluate('window.refusedRanges')
+            drawn_rise(identity, result)
+            results[key] = result
+            suffix = '-ffmpeg-fallback' if refused else '-ffmpeg'
+            dock.screenshot(path=str(output / f'audition-waveform-{identity}{suffix}.png'))
             close_dock()
+        page.evaluate(refuse_ranges, False)
 
         assert not errors, errors
         assert store.snapshot(sid) == original_snapshot

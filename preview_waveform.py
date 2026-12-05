@@ -103,7 +103,7 @@ def register_waveform(app, open_file, open_decoded=None):
     if open_decoded:
         @app.get('/api/playback/preview/<identity>/decoded/waveform')
         def decoded_preview_waveform(identity):
-            """Levels of FFmpeg's decoded audio, for a file the browser cannot decode."""
+            """Levels of FFmpeg's decoded audio, for a file the page does not measure itself."""
             with open_decoded(identity) as (tools, layout, source, check, wanted, stream, stat, slot):
                 key = ('decoded', *file_fingerprint(stat))
                 peaks = cached(key)

@@ -33,7 +33,7 @@ from preview_formats import PcmLayout, wav_header
 ENVIRONMENT = 'WORKBENCH_FFMPEG'
 VERSION_TIMEOUT = 5
 PROBE_TIMEOUT = 10
-# The waveform of a file is given up, and the page falls back, when FFmpeg takes longer than this.
+# The waveform of a file is given up, and the bar shows none, when FFmpeg takes longer than this.
 WAVEFORM_TIMEOUT = 15
 # Files up to this long are decoded in order for the waveform (about 3 seconds for a 320 kbps MP3 on a laptop).
 ORDERED_SECONDS = 600

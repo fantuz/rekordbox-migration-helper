@@ -1,4 +1,6 @@
-/* Optional level overview, measured in the page for files the server does not measure.
+/* Optional level overview, measured in the page for files the server does not measure as WAV or AIFF.
+   With FFmpeg, the page still goes first; FFmpeg measures the files that canRead rejects
+   and those that read gives no levels for.
    A small file of any format the browser can decode is decoded whole. An MP3 above those
    limits is sampled: short byte ranges spread over the track's time are decoded one by one, so
    the download stays within a fixed number of bytes whatever the length of the track. */
@@ -216,13 +218,19 @@ window.AuditionWaveform=(()=>{
     }
   }
 
-  function read(path,duration,size,signal,mediaType=''){
+  // Whether the page measures this file itself: a file of any type within the limits of a whole
+  // decode, or an MP3 of any size and length. read gives no levels for any other file.
+  function canRead(path,duration,size,mediaType=''){
     if(!/^[\/]api\/playback\/preview\/[a-f0-9]{48}$/.test(path) ||
       !Number.isFinite(duration) || duration<=0 ||
       !Number.isSafeInteger(size) || size<=0 ||
-      typeof OfflineAudioContext!=='function')return Promise.resolve([]);
+      typeof OfflineAudioContext!=='function')return false;
+    return size<=maxBytes&&duration<=maxSeconds || mediaType==='audio/mpeg';
+  }
+
+  function read(path,duration,size,signal,mediaType=''){
+    if(!canRead(path,duration,size,mediaType))return Promise.resolve([]);
     const whole=size<=maxBytes&&duration<=maxSeconds;
-    if(!whole&&mediaType!=='audio/mpeg')return Promise.resolve([]);
 
     // A track change aborts the download. If decoding has started, let it
     // finish before taking the latest request so quick clicks stay bounded.
@@ -234,5 +242,5 @@ window.AuditionWaveform=(()=>{
     return task;
   }
 
-  return {read};
+  return {canRead,read};
 })();

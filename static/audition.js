@@ -400,7 +400,20 @@ window.TrackAudition=(()=>{
     }catch{
       if(signal.aborted)return;
     }
-    // With FFmpeg on this computer, the server measures every file FFmpeg reads, not only WAV and AIFF.
+    // The page measures what it can itself first: a file within the limits of a whole decode, or an MP3
+    // of any size, sampled from short byte ranges. It is quicker than FFmpeg and keeps FFmpeg free.
+    // The browser cannot decode a file that FFmpeg decodes, so the page never measures that one.
+    const pageReads=!entry.decoded&&Boolean(window.AuditionWaveform?.canRead?.(url,entry.audio.duration,size,mediaType));
+    if(!peaks.length&&pageReads){
+      if(signal.aborted||active!==entry)return;
+      try{
+        peaks=usablePeaks(await window.AuditionWaveform.read(url,entry.audio.duration,size,signal,mediaType));
+      }catch{
+        if(signal.aborted)return;
+      }
+    }
+    // With FFmpeg on this computer, the server measures every other file FFmpeg reads, and any file the
+    // page gave no levels for.
     if(!peaks.length&&entry.decoder&&!entry.decoded){
       if(signal.aborted||active!==entry)return;
       try{
@@ -408,15 +421,6 @@ window.TrackAudition=(()=>{
         peaks=usablePeaks(result.peaks);
       }catch{
         if(signal.aborted)return;
-      }
-    }
-    // The browser cannot decode a file that FFmpeg decodes, so it does not sample it either.
-    if(!peaks.length&&window.AuditionWaveform&&!entry.decoded){
-      if(signal.aborted||active!==entry)return;
-      try{
-        peaks=usablePeaks(await window.AuditionWaveform.read(url,entry.audio.duration,size,signal,mediaType));
-      }catch{
-        return;
       }
     }
     if(signal.aborted||active!==entry)return;

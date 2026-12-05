@@ -1,6 +1,7 @@
 """Audition synthetic AIFF as WAV; play ALAC, compressed AIFF-C and WMA through FFmpeg, or name them at once.
 
-With FFmpeg, a large MP3 that the browser plays itself also gets its waveform from FFmpeg.
+With FFmpeg, the page still samples a large MP3 that the browser plays itself, and FFmpeg measures it only
+when the page gives no waveform.
 """
 
 from copy import deepcopy
@@ -124,7 +125,10 @@ def encode_tone(tools, path, identity, duration=8):
 
 
 def encode_mix(tools, path, minutes=6):
-    """An invented 320 kbps MP3 larger than the page samples itself (12 MB): quiet first half, loud second half."""
+    """An invented 320 kbps MP3 larger than 12 MiB, which the page samples instead of decoding it whole.
+
+    Quiet for the first half, loud for the second.
+    """
     half = minutes * 30
     tone = f'aevalsrc=(0.05+0.55*gte(t\\,{half}))*sin(2*PI*220*t):s=44100:d={minutes * 60}'
     subprocess.run([tools.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', tone,
@@ -343,16 +347,36 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         page.wait_for_function('document.querySelector("#audition-audio").paused')
         return 'retried with FFmpeg'
 
+    def check_page_first(identity):
+        """With FFmpeg, the page still samples a large MP3 the browser plays itself and does not ask FFmpeg."""
+        before = len(requests)
+        page.evaluate('window.pageWaveformReads=0')
+        preview = open_audition(identity)
+        assert (preview['codec'], preview['media_type'], preview.get('decoder')) == (
+            None, 'audio/mpeg', 'ffmpeg'), preview
+        assert preview['size'] > 12 * 1024 * 1024, preview
+        stream = grant_url + '/' + preview['id']
+        page.wait_for_function('!document.querySelector("#audition-waveform").hidden', timeout=30000)
+        assert page.evaluate('window.pageWaveformReads') == 1
+        urls = [url for _, url in requests[before:]]
+        assert not any(url.endswith('/decoded/waveform') for url in urls), urls
+        # The page sampled the file with byte ranges of the stream the browser plays.
+        assert page.evaluate('document.querySelector("#audition-audio").currentSrc') == stream
+        dock.locator('#audition-close').click()
+        expect(dock).to_be_hidden()
+        return 'page waveform first'
+
     def check_server_waveform(identity):
-        """With FFmpeg, an MP3 the browser plays itself still gets its waveform from FFmpeg, not from the page."""
+        """With FFmpeg, an MP3 the page gives no waveform for gets its waveform from FFmpeg."""
         opened = {}
+        # The page's own reading gives no levels, as when its byte ranges fail.
+        page.evaluate('window.pageWaveformReads=0;window.pageWaveformFails=true')
         with page.expect_response(lambda response: 'url' in opened and response.url == opened['url'],
                                   timeout=60000) as waveform:
             preview = open_audition(identity)
             opened['url'] = grant_url + '/' + preview['id'] + '/decoded/waveform'
             assert (preview['codec'], preview['media_type'], preview.get('decoder')) == (
                 None, 'audio/mpeg', 'ffmpeg'), preview
-            assert preview['size'] > 12 * 1024 * 1024, preview
             stream = grant_url + '/' + preview['id']
             page.wait_for_function("""src => {
                 const player=document.querySelector('#audition-audio');
@@ -362,13 +386,14 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         peaks = waveform.value.json()['peaks']
         assert len(peaks) == 180 and min(peaks[100:170]) > 2 * max(peaks[:80]) >= 0, peaks
         page.wait_for_function('!document.querySelector("#audition-waveform").hidden')
-        # The browser plays the original file; the page did not sample it as well.
+        # The browser plays the original file; the page tried its own waveform first.
         assert page.evaluate('document.querySelector("#audition-audio").currentSrc') == stream
-        assert page.evaluate('window.pageWaveformReads') == 0
+        assert page.evaluate('window.pageWaveformReads') == 1
+        page.evaluate('window.pageWaveformFails=false')
         dock.screenshot(path=str(output / f'audition-{identity}-waveform-dock.png'))
         dock.locator('#audition-close').click()
         expect(dock).to_be_hidden()
-        return 'waveform from FFmpeg'
+        return 'waveform from FFmpeg after the page gave none'
 
     def check_page_waveform(identity):
         """Without FFmpeg, the same MP3 never asks for FFmpeg's waveform: the page samples it with byte ranges."""
@@ -420,9 +445,11 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         page.select_option('#dj-perspective', 'all')
         page.locator('#dj-filter-form button[type="submit"]').click()
         page.wait_for_selector('#dj-tracks [data-insight-open="aiff"]')
-        # Count the page's own waveform sampling, the fallback after the server's waveform routes.
+        # Count the page's own waveform reading, which comes before FFmpeg's waveform; a check can make it
+        # give no levels.
         page.evaluate("""() => {const read=window.AuditionWaveform.read;window.pageWaveformReads=0;
-            window.AuditionWaveform.read=(...args) => {window.pageWaveformReads++;return read(...args);};}""")
+            window.AuditionWaveform.read=(...args) => {window.pageWaveformReads++;
+              return window.pageWaveformFails ? Promise.resolve([]) : read(...args);};}""")
 
         played = {}
         for identity, (bits, channels, floating, seconds) in AIFF_LAYOUTS.items():
@@ -435,8 +462,10 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
                 decoded[identity] = check_decoded(identity)
             phase = 'retry a WAV the browser cannot decode with FFmpeg'
             decoded['adpcm'] = check_retry('adpcm')
-            phase = 'draw the waveform of a large MP3 from FFmpeg'
-            decoded['mix'] = check_server_waveform('mix')
+            phase = 'sample a large MP3 in the page with FFmpeg offered'
+            decoded['mix'] = check_page_first('mix')
+            phase = 'draw the waveform of a large MP3 from FFmpeg when the page gives none'
+            decoded['mix_page_failed'] = check_server_waveform('mix')
             if decoded['alac'] == 'decoded with FFmpeg':
                 phase = 'report a file that FFmpeg cannot decode either'
                 refused = re.compile(re.escape(grant_url) + r'/[a-f0-9]{48}/decoded$')
