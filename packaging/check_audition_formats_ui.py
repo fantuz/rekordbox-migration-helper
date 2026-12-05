@@ -1,4 +1,4 @@
-"""Audition synthetic AIFF as WAV, name ALAC and WMA at once, and report undecodable AIFF-C after a try."""
+"""Audition synthetic AIFF as WAV, and name ALAC, compressed AIFF-C and WMA at once."""
 
 from array import array
 from copy import deepcopy
@@ -14,7 +14,8 @@ from metadata_export import track
 ALAC_MESSAGE = ('Apple Lossless (ALAC) cannot be played in this browser. '
                 'Safari can play it, or open it in your default media player.')
 WMA_MESSAGE = 'Windows Media Audio cannot be played in a browser. Open it in your default media player.'
-DECODE_MESSAGE = 'This browser could not decode the audio. Open it in your default media player.'
+AIFC_MESSAGE = ('This AIFF-C encoding cannot be played in this browser. '
+                'Safari may play it, or open it in your default media player.')
 
 
 def write_aiff(path, duration, frequency, rate=16000):
@@ -174,23 +175,11 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         alac = check_undecodable('alac', 'alac', 'audio/mp4; codecs="alac"', ALAC_MESSAGE)
         if alac == 'named at once':
             dock.screenshot(path=str(output / 'audition-alac-dock.png'))
-        phase = 'report compressed AIFF-C after a decode attempt'
-        before = len(requests)
-        preview = open_audition('aifc')
-        # No codec hint: the file is sent unchanged and the browser decides.
-        assert (preview['codec'], preview['media_type']) == (None, 'audio/aiff'), preview
-        stream = grant_url + '/' + preview['id']
-        page.wait_for_function('src => document.querySelector("#audition-audio").currentSrc===src', arg=stream)
-        if page.evaluate('() => document.createElement("audio").canPlayType("audio/aiff")'):
-            aifc = 'decoder available'
-        else:
-            expect(status).to_have_text(DECODE_MESSAGE, timeout=10000)
-            expect(toggle).to_be_disabled()
-            expect(dock.locator('#audition-external')).to_be_enabled()
-            assert page.locator('#audition-audio').evaluate('player => player.error && player.error.code') == 4
-            assert ('HEAD', stream) in requests[before:], requests[before:]
+        phase = 'name compressed AIFF-C at once'
+        # WebKit on Linux neither plays IMA ADPCM AIFF-C nor reports an error, so the page must not wait for one.
+        aifc = check_undecodable('aifc', 'aifc', 'audio/aiff', AIFC_MESSAGE)
+        if aifc == 'named at once':
             dock.screenshot(path=str(output / 'audition-aifc-dock.png'))
-            aifc = 'decode failure reported'
         phase = 'name Windows Media Audio at once'
         wma = check_undecodable('wma', 'wma', 'audio/x-ms-wma', WMA_MESSAGE)
         if wma == 'named at once':

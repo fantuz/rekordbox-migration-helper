@@ -31,6 +31,7 @@ CODEC_TYPES = {
     'alac': 'audio/mp4; codecs="alac"',
     'aac': 'audio/mp4; codecs="mp4a.40.2"',
     'wma': 'audio/x-ms-wma',
+    'aifc': 'audio/aiff',
 }
 MAX_CHUNKS = 64
 MAX_BOXES = 256
@@ -65,10 +66,15 @@ def extended_rate(raw):
 
 def aiff_layout(stream, size):
     """Return the sample layout of an uncompressed AIFF or AIFF-C file, or None."""
+    return aiff_details(stream, size)[0]
+
+
+def aiff_details(stream, size):
+    """Return (sample layout or None, codec): 'pcm' when it converts, 'aifc' for another AIFF-C encoding."""
     stream.seek(0)
     head = stream.read(12)
     if len(head) < 12 or head[:4] != b'FORM' or head[8:] not in (b'AIFF', b'AIFC'):
-        return None
+        return None, None
     common = sound = None
     position = 12
     for _ in range(MAX_CHUNKS):
@@ -84,32 +90,33 @@ def aiff_layout(stream, size):
         elif kind == b'SSND' and sound is None:
             fields = stream.read(8)
             if len(fields) < 8:
-                return None
+                return None, None
             sound = (position + 16 + int.from_bytes(fields[:4], 'big'), min(position + 8 + length, size))
         position += 8 + length + (length & 1)
+    if head[8:] == b'AIFC' and common and len(common) >= 22 and common[18:22] not in SAMPLE_FORMATS:
+        # A compressed or otherwise encoded AIFF-C: only a native AIFF decoder can try it.
+        return None, 'aifc'
     if not common or not sound or len(common) < 18:
-        return None
+        return None, None
     channels, frames, bits = struct.unpack('>hIh', common[:8])
     rate = extended_rate(common[8:18])
     kind = b'NONE'
     if head[8:] == b'AIFC':
         if len(common) < 22:
-            return None
+            return None, None
         kind = common[18:22]
-    if kind not in SAMPLE_FORMATS:
-        return None
     big_endian, floating = SAMPLE_FORMATS[kind]
     if not (1 <= channels <= 8 and 1 <= bits <= 32 and math.isfinite(rate) and 1000 <= rate <= 768000):
-        return None
+        return None, None
     if floating and bits != 32:
-        return None
+        return None, None
     width = (bits + 7) // 8
     start, stop = sound
     frames = min(frames, max(0, stop - start) // (channels * width))
     layout = PcmLayout(channels, round(rate), width, frames, start, big_endian, floating)
     if frames <= 0 or len(wav_header(layout)) + frames * layout.block + 1 > 0xFFFFFFFF:
-        return None
-    return layout
+        return None, None
+    return layout, 'pcm'
 
 
 def wav_header(layout):
@@ -239,8 +246,7 @@ def inspect(stream, suffix, size):
     """Return (PCM layout to serve as WAV, codec name) for a local preview."""
     try:
         if suffix in AIFF_SUFFIXES:
-            layout = aiff_layout(stream, size)
-            return (layout, 'pcm') if layout else (None, None)
+            return aiff_details(stream, size)
         if suffix in MP4_SUFFIXES:
             return None, mp4_codec(stream, size)
         if suffix in ASF_SUFFIXES:

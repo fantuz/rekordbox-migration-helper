@@ -202,6 +202,26 @@ class CodecTests(unittest.TestCase):
         self.assertEqual(inspect(BytesIO(b'\0' * 30), '.wma', 30), (None, None))
         self.assertEqual(inspect(BytesIO(good), '.mp3', len(good)), (None, None))
 
+    def test_inspect_names_aiff_c_encodings_it_cannot_convert(self):
+        for name in (b'ima4', b'ulaw', b'alaw', b'in24', b'fl64'):
+            with self.subTest(name):
+                data = aiff(b'\0' * 68, 1, 16, 128, compression=name)
+                self.assertEqual(inspect(BytesIO(data), '.aifc', len(data)), (None, 'aifc'))
+        good = aiff(struct.pack('>2h', 1, 2), 1, 16, 2)
+        refused = {
+            # Plain AIFF has no encoding field: a file it cannot convert is malformed, not encoded.
+            'plain AIFF with a bad rate': good[: good.index(b'COMM') + 16]
+            + bytes.fromhex('7ffeffffffffffffffff')
+            + good[good.index(b'COMM') + 26 :],
+            'short AIFF-C common chunk': b'FORM\0\0\0\x20AIFC'
+            + chunk(b'COMM', struct.pack('>hIh', 1, 2, 16) + extended(8000)),
+            'not AIFF': b'RIFF' + aiff(b'\0' * 68, 1, 16, 128, compression=b'ima4')[4:],
+            'truncated': aiff(b'\0' * 68, 1, 16, 128, compression=b'ima4')[:20],
+        }
+        for name, data in refused.items():
+            with self.subTest(name):
+                self.assertEqual(inspect(BytesIO(data), '.aifc', len(data)), (None, None))
+
 
 if __name__ == '__main__':
     unittest.main()

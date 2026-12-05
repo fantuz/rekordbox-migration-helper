@@ -36620,6 +36620,20 @@
       "pt-PT": "Não é possível reproduzir Apple Lossless (ALAC) neste navegador. O Safari consegue reproduzi-lo; em alternativa, abra-o no leitor multimédia predefinido.",
       "pt-BR": "Não é possível reproduzir Apple Lossless (ALAC) neste navegador. O Safari consegue reproduzi-lo; ou abra-o no reprodutor de mídia padrão."
     },
+    "This AIFF-C encoding cannot be played in this browser. Safari may play it, or open it in your default media player.": {
+      "de": "Diese AIFF-C-Kodierung kann in diesem Browser nicht abgespielt werden. Safari kann sie eventuell abspielen, oder öffne die Datei im Standardplayer.",
+      "fr": "Ce codage AIFF-C ne peut pas être lu dans ce navigateur. Safari peut éventuellement le lire, sinon ouvrez-le dans le lecteur multimédia par défaut.",
+      "it": "Questa codifica AIFF-C non può essere riprodotta in questo browser. Safari potrebbe riprodurla, oppure aprila nel lettore multimediale predefinito.",
+      "es": "Esta codificación AIFF-C no se puede reproducir en este navegador. Safari quizá pueda reproducirla; si no, ábrela en el reproductor predeterminado.",
+      "el": "Αυτή η κωδικοποίηση AIFF-C δεν μπορεί να αναπαραχθεί σε αυτό το πρόγραμμα περιήγησης. Το Safari ίσως μπορεί να την αναπαράγει, αλλιώς άνοιξέ την στην προεπιλεγμένη εφαρμογή αναπαραγωγής.",
+      "pl": "Tego kodowania AIFF-C nie da się odtworzyć w tej przeglądarce. Safari może je odtworzyć; możesz też otworzyć plik w domyślnym odtwarzaczu.",
+      "cs": "Toto kódování AIFF-C nelze v tomto prohlížeči přehrát. Safari jej možná přehraje, případně soubor otevřete ve výchozím přehrávači.",
+      "ru": "Эту кодировку AIFF-C нельзя воспроизвести в этом браузере. Safari, возможно, её воспроизведёт; также можно открыть файл в проигрывателе по умолчанию.",
+      "ja": "このブラウザーではこの AIFF-C エンコードを再生できません。Safari では再生できる場合があります。既定のメディアプレーヤーで開くこともできます。",
+      "ar": "لا يمكن تشغيل ترميز AIFF-C هذا في هذا المتصفّح. قد يتمكّن Safari من تشغيله، أو افتحه في مشغّل الوسائط الافتراضي.",
+      "pt-PT": "Não é possível reproduzir esta codificação AIFF-C neste navegador. O Safari poderá reproduzi-la; em alternativa, abra-a no leitor multimédia predefinido.",
+      "pt-BR": "Não é possível reproduzir esta codificação AIFF-C neste navegador. O Safari talvez consiga reproduzi-la; ou abra-a no reprodutor de mídia padrão."
+    },
     "Windows Media Audio cannot be played in a browser. Open it in your default media player.": {
       "de": "Windows Media Audio kann in keinem Browser abgespielt werden. Öffne es im Standardplayer.",
       "fr": "Windows Media Audio ne peut pas être lu dans un navigateur. Ouvrez-le dans le lecteur multimédia par défaut.",

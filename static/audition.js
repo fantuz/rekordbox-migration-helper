@@ -21,7 +21,8 @@ window.TrackAudition=(()=>{
   // say so at once instead of waiting for a decode failure.
   const undecodable={
     alac:'Apple Lossless (ALAC) cannot be played in this browser. Safari can play it, or open it in your default media player.',
-    wma:'Windows Media Audio cannot be played in a browser. Open it in your default media player.'
+    wma:'Windows Media Audio cannot be played in a browser. Open it in your default media player.',
+    aifc:'This AIFF-C encoding cannot be played in this browser. Safari may play it, or open it in your default media player.'
   };
   let active=null;
   let statusKey='';
