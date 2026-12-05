@@ -16,6 +16,7 @@ import numpy as np
 
 AIFF_SUFFIXES = ('.aif', '.aiff', '.aifc')
 MP4_SUFFIXES = ('.m4a', '.alac')
+ASF_SUFFIXES = ('.wma',)
 ASF_HEADER = bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c')
 # AIFF-C compression types that hold plain samples: (big-endian, floating point).
 SAMPLE_FORMATS = {
@@ -242,7 +243,7 @@ def inspect(stream, suffix, size):
             return (layout, 'pcm') if layout else (None, None)
         if suffix in MP4_SUFFIXES:
             return None, mp4_codec(stream, size)
-        if suffix == '.wma':
+        if suffix in ASF_SUFFIXES:
             stream.seek(0)
             return None, 'wma' if stream.read(16) == ASF_HEADER else None
     except (OSError, ValueError, struct.error):

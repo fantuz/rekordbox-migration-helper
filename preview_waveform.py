@@ -9,6 +9,7 @@ from flask import jsonify
 import numpy as np
 
 from playback_preview import file_fingerprint
+from preview_formats import AIFF_SUFFIXES, WavView, aiff_layout
 
 
 BARS = 180
@@ -17,9 +18,11 @@ WINDOWS_PER_BAR = 3
 CACHE_LIMIT = 32
 
 
-def squared_amplitudes(data, width):
+def squared_amplitudes(data, width, floating=False):
     data = data[:len(data) - len(data) % width]
-    if width == 1:
+    if floating:
+        samples = np.nan_to_num(np.frombuffer(data, dtype='<f4').astype(np.float64), nan=0, posinf=0, neginf=0)
+    elif width == 1:
         samples = np.frombuffer(data, dtype=np.uint8).astype(np.float64) - 128
     elif width == 3:
         parts = np.frombuffer(data, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
@@ -30,33 +33,52 @@ def squared_amplitudes(data, width):
     return float(np.dot(samples, samples)), len(samples)
 
 
+def levels(read, count, channels, width, floating=False):
+    if not count or not 1 <= channels <= 8 or width not in (1, 2, 3, 4):
+        return []
+    bars = min(BARS, count)
+    result = []
+    for index in range(bars):
+        start, end = count * index // bars, count * (index + 1) // bars
+        span = end - start
+        energy = 0.0
+        samples = 0
+        # Read evenly spaced small windows for long tracks, keeping the
+        # total read independent of duration even for multichannel WAV.
+        windows = 1 if span <= WINDOW_FRAMES else WINDOWS_PER_BAR
+        for window in range(windows):
+            first = start + span * window // windows
+            last = start + span * (window + 1) // windows
+            size = min(last - first, WINDOW_FRAMES)
+            power, read_count = squared_amplitudes(read(first + (last - first - size) // 2, size), width, floating)
+            energy += power
+            samples += read_count
+        result.append((energy / samples) ** 0.5 if samples else 0.0)
+    peak = max(result, default=0)
+    return [round(level / peak, 4) for level in result] if peak else result
+
+
 def waveform(stream):
     with wave.open(stream, 'rb') as reader:
-        count = reader.getnframes()
-        width = reader.getsampwidth()
-        if not count or not 1 <= reader.getnchannels() <= 8 or width not in (1, 2, 3, 4):
-            return []
-        bars = min(BARS, count)
-        levels = []
-        for index in range(bars):
-            start, end = count * index // bars, count * (index + 1) // bars
-            span = end - start
-            energy = 0.0
-            samples = 0
-            # Read evenly spaced small windows for long tracks, keeping the
-            # total read independent of duration even for multichannel WAV.
-            windows = 1 if span <= WINDOW_FRAMES else WINDOWS_PER_BAR
-            for window in range(windows):
-                first = start + span * window // windows
-                last = start + span * (window + 1) // windows
-                size = min(last - first, WINDOW_FRAMES)
-                reader.setpos(first + (last - first - size) // 2)
-                power, read_count = squared_amplitudes(reader.readframes(size), width)
-                energy += power
-                samples += read_count
-            levels.append((energy / samples) ** 0.5 if samples else 0.0)
-    peak = max(levels, default=0)
-    return [round(level / peak, 4) for level in levels] if peak else levels
+        def read(first, size):
+            reader.setpos(first)
+            return reader.readframes(size)
+
+        return levels(read, reader.getnframes(), reader.getnchannels(), reader.getsampwidth())
+
+
+def aiff_waveform(stream, size):
+    """Sample uncompressed AIFF through the same WAV view the player streams."""
+    layout = aiff_layout(stream, size)
+    if layout is None:
+        return []
+    view = WavView(stream, layout)
+
+    def read(first, count):
+        view.seek(len(view.header) + first * layout.block)
+        return view.read(count * layout.block)
+
+    return levels(read, layout.frames, layout.channels, layout.width, layout.floating)
 
 
 def register_waveform(app, open_file):
@@ -67,7 +89,8 @@ def register_waveform(app, open_file):
     def preview_waveform(identity):
         with open_file(identity) as (stream, filename, stat):
             peaks = []
-            if filename.lower().endswith(('.wav', '.wave')):
+            suffix = filename.lower().rpartition('.')[2]
+            if suffix in ('wav', 'wave') or '.' + suffix in AIFF_SUFFIXES:
                 key = file_fingerprint(stat)
                 with lock:
                     if key in cache:
@@ -75,7 +98,7 @@ def register_waveform(app, open_file):
                         cache.move_to_end(key)
                 if not peaks:
                     try:
-                        peaks = waveform(stream)
+                        peaks = waveform(stream) if suffix.startswith('wav') else aiff_waveform(stream, stat.st_size)
                         if file_fingerprint(fstat(stream.fileno())) != key:
                             peaks = []
                     except (EOFError, OSError, ValueError, struct.error, wave.Error):
