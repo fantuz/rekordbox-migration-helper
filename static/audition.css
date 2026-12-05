@@ -96,18 +96,20 @@
   background:none;
   color:inherit;
   font:inherit;
-  transform:translateX(-50%);
+  margin-left:calc(var(--cue-shift,0px) - 8px);
   cursor:pointer;
   pointer-events:auto;
 }
-.audition-cue:hover,.audition-cue:focus-visible {
+/* Hovering does not raise a cue: its target would then cover a close neighbour's. */
+.audition-cue:focus-visible {
   z-index:1;
 }
-/* A 24px target around the small flag or triangle, kept off the seek bar below. */
+/* A 24px target around the small flag or triangle, kept off the seek bar below. Cues closer than
+   24px are moved apart by --cue-shift, so their targets do not overlap where the waveform has room. */
 .audition-cue::after {
   content:"";
   position:absolute;
-  inset:-12px -6px 0;
+  inset:-12px -4px 0;
 }
 .audition-cue[data-kind=hot]::after {
   inset:0 -4px -9px;
@@ -117,17 +119,53 @@
   inset-block-start:0;
   block-size:15px;
 }
-/* The hot cue line runs the full height; the flag on top is the button. */
-.audition-cue[data-kind=hot]::before {
-  content:"";
+/* The hot cue line runs the full height at the cue's time, under every flag; the flag on top is the button. */
+.audition-cue-line {
+  --cue-color:var(--accent);
+  --cue-ink:var(--panel);
   position:absolute;
-  inset-block-start:0;
-  left:calc(50% - 1px);
+  inset-block:0;
+  left:var(--cue-position);
   inline-size:2px;
-  block-size:40px;
+  margin-left:-1px;
   background:var(--cue-color);
   box-shadow:0 0 0 1px var(--cue-ink);
   pointer-events:none;
+}
+/* A flag or triangle moved aside by --cue-shift is joined to its time by a bar under every flag: a hot
+   cue flag to its line, a memory cue triangle to a tick on the bottom edge. Physical left keeps the time
+   scale left to right in every language. */
+.audition-cue-lead {
+  --cue-color:var(--text);
+  --cue-ink:var(--panel);
+  display:none;
+  position:absolute;
+  left:calc(var(--cue-position) + min(var(--cue-shift,0px),0px));
+  inline-size:max(var(--cue-shift,0px),calc(-1 * var(--cue-shift,0px)));
+  block-size:2px;
+  background:var(--cue-color);
+  box-shadow:0 0 0 1px var(--cue-ink);
+  pointer-events:none;
+}
+.audition-cue-lead[data-shifted] {
+  display:block;
+}
+.audition-cue-lead[data-kind=hot] {
+  --cue-color:var(--accent);
+  inset-block-start:6px;
+}
+.audition-cue-lead:not([data-kind=hot]) {
+  inset-block-end:0;
+}
+.audition-cue-lead:not([data-kind=hot])::before {
+  content:"";
+  position:absolute;
+  inset-block-end:0;
+  left:calc(max(calc(-1 * var(--cue-shift,0px)),0px) - 1px);
+  inline-size:2px;
+  block-size:8px;
+  background:var(--cue-color);
+  box-shadow:0 0 0 1px var(--cue-ink);
 }
 .audition-cue-flag {
   position:relative;
@@ -187,7 +225,8 @@
 }
 /* System colours replace every cue's own colour, including colours set on the element. */
 @media (forced-colors:active) {
-  .audition-cues .audition-cue,.audition-cues .audition-loop {
+  .audition-cues .audition-cue,.audition-cues .audition-cue-line,.audition-cues .audition-cue-lead,
+  .audition-cues .audition-loop {
     forced-color-adjust:none;
     --cue-color:CanvasText!important;
     --cue-ink:Canvas!important;
