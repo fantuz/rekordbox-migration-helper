@@ -73,7 +73,8 @@ class XmlStatisticsTests(unittest.TestCase):
             self.assertEqual(metadata['tracks'][0]['rating'],3);self.assertIsNone(metadata['tracks'][1]['bpm'])
             self.assertEqual(metadata['tracks'][1]['playlists'],['By location'])
             self.assertEqual(metadata['tracks'][0]['playback_cues'],
-                             [{'seconds':3.25,'kind':'memory'},{'seconds':12.5,'kind':'hot'}])
+                             [{'seconds':3.25,'kind':'memory','end':5,'name':'Private memory loop'},
+                              {'seconds':12.5,'kind':'hot','letter':'A','name':'Private cue label'}])
             self.assertNotIn('playback_cues',metadata['tracks'][1])
             self.assertIsNone(metadata['tracks'][0]['cues'])
             self.assertFalse(metadata['capabilities']['cue_positions'])
