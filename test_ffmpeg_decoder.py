@@ -76,32 +76,68 @@ class LocateTests(unittest.TestCase):
                     self.assertLessEqual(call.kwargs['timeout'], 10)
 
     def test_a_setting_without_ffmpeg_hides_the_one_on_the_path(self):
-        make_binaries(self.root / 'path')
+        os.environ['PATH'] = str(make_binaries(self.root / 'path'))
         os.environ[ffmpeg_decoder.ENVIRONMENT] = str(self.root / 'empty')
         (self.root / 'empty').mkdir()
-        with (
-            patch('ffmpeg_decoder.shutil.which', side_effect=lambda name: str(self.root / 'path' / (name + EXE))),
-            patch('ffmpeg_decoder.subprocess.run', side_effect=answers) as run,
-        ):
+        with patch('ffmpeg_decoder.subprocess.run', side_effect=answers) as run:
             self.assertIsNone(ffmpeg_decoder.locate())
         run.assert_not_called()
 
     def test_the_path_and_then_common_folders_are_searched(self):
         path = make_binaries(self.root / 'path')
         common = make_binaries(self.root / 'homebrew')
-        which = {'ffmpeg': str(path / ('ffmpeg' + EXE)), 'ffprobe': str(path / ('ffprobe' + EXE))}
-        with (
-            patch('ffmpeg_decoder.shutil.which', side_effect=which.get),
-            patch('ffmpeg_decoder.subprocess.run', side_effect=answers),
-        ):
-            self.assertEqual(ffmpeg_decoder.locate().ffmpeg, which['ffmpeg'])
+        os.environ['PATH'] = os.pathsep.join([str(self.root / 'missing'), str(path)])
+        with patch('ffmpeg_decoder.subprocess.run', side_effect=answers):
+            self.assertEqual(ffmpeg_decoder.locate().ffmpeg, str(path / ('ffmpeg' + EXE)))
         ffmpeg_decoder.reset()
+        os.environ['PATH'] = str(self.root / 'missing')
         with (
-            patch('ffmpeg_decoder.shutil.which', return_value=None),
             patch('ffmpeg_decoder.common_folders', return_value=[self.root / 'missing', common]),
             patch('ffmpeg_decoder.subprocess.run', side_effect=answers),
         ):
             self.assertEqual(ffmpeg_decoder.locate().ffprobe, str(common / ('ffprobe' + EXE)))
+
+    def test_programs_in_the_working_folder_are_never_run(self):
+        # Like the OneTagger CLI lookup: an empty or relative PATH entry, or one naming the working folder,
+        # would run an ffmpeg planted in the folder Workbench was started from. Windows searches the working
+        # folder first in shutil.which, so it is not used at all.
+        planted = self.root / 'Downloads'
+        trusted = self.root / 'trusted'
+        (trusted / 'bin').mkdir(parents=True)
+        working = os.getcwd()
+        self.addCleanup(os.chdir, working)
+        os.chdir(trusted)
+        # Windows names its programs .exe; pathlib cannot be switched to Windows here, so only the names are.
+        for system, suffix in (('this system', EXE), ('Windows names', '.exe')):
+            with self.subTest(system):
+                for name in ('ffmpeg', 'ffprobe'):
+                    (planted / (name + suffix)).parent.mkdir(exist_ok=True)
+                    (planted / (name + suffix)).write_bytes(b'')
+                    (planted / (name + suffix)).chmod(0o755)
+                os.chdir(planted)
+                entries = ['', '.', 'bin', '..' + os.sep + 'Downloads', str(planted), str(self.root / 'missing')]
+                os.environ['PATH'] = os.pathsep.join(entries)
+                ffmpeg_decoder.reset()
+                with (
+                    patch('ffmpeg_decoder.executable', side_effect=lambda name: name + suffix),
+                    patch('shutil.which', side_effect=AssertionError('which() searches the working folder')),
+                    patch('ffmpeg_decoder.subprocess.run') as run,
+                ):
+                    self.assertIsNone(ffmpeg_decoder.locate())
+                run.assert_not_called()
+
+    def test_found_programs_are_absolute_paths(self):
+        folder = make_binaries(self.root / 'tools')
+        working = os.getcwd()
+        self.addCleanup(os.chdir, working)
+        os.chdir(folder)
+        # A relative setting is the user's own choice; it is kept as the absolute path it names now.
+        os.environ[ffmpeg_decoder.ENVIRONMENT] = '.'
+        with patch('ffmpeg_decoder.subprocess.run', side_effect=answers) as run:
+            found = ffmpeg_decoder.locate()
+        self.assertEqual(Path(found.ffmpeg), folder.resolve() / ('ffmpeg' + EXE))
+        self.assertTrue(Path(found.ffmpeg).is_absolute() and Path(found.ffprobe).is_absolute())
+        self.assertTrue(all(Path(call.args[0][0]).is_absolute() for call in run.call_args_list))
 
     def test_common_folders_are_those_of_each_system(self):
         with patch('ffmpeg_decoder.sys.platform', 'darwin'), patch('ffmpeg_decoder.os.name', 'posix'):

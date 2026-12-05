@@ -20,7 +20,6 @@ import math
 import os
 from pathlib import Path
 from queue import Empty, Full, Queue
-import shutil
 import subprocess
 import sys
 from threading import Event, Lock, Thread
@@ -106,21 +105,54 @@ def common_folders():
     return []
 
 
+def path_folders():
+    """Absolute PATH folders other than the working folder, as for the OneTagger CLI.
+
+    An empty or relative entry, or one naming the working folder, would run a program planted in the folder
+    Workbench was started from; on Windows ``shutil.which`` searches the working folder first, so it is not used.
+    """
+    try:
+        current = Path.cwd().resolve()
+    except OSError:
+        current = None
+    for value in os.environ.get('PATH', '').split(os.pathsep):
+        folder = Path(value)
+        try:
+            if not value or not folder.is_absolute() or folder.resolve() == current:
+                continue
+        except (OSError, RuntimeError):
+            continue
+        yield folder
+
+
+def runnable(path):
+    return path.is_file() and os.access(path, os.X_OK)
+
+
+def first_on_path(name):
+    for folder in path_folders():
+        if runnable(folder / name):
+            return folder / name
+    return None
+
+
 def candidates():
-    """(ffmpeg, ffprobe) pairs in search order: the setting alone, or PATH and then common folders."""
+    """(ffmpeg, ffprobe) absolute pairs in search order: the setting alone, or PATH and then common folders."""
     setting = os.environ.get(ENVIRONMENT, '').strip()
     if setting:
-        chosen = Path(setting)
+        # A relative setting names a place relative to the working folder now; keep that absolute path.
+        chosen = Path(os.path.abspath(setting))
         if chosen.is_dir():
             yield chosen / executable('ffmpeg'), chosen / executable('ffprobe')
         else:
             yield chosen, chosen.with_name(executable('ffprobe'))
         return
-    ffmpeg, ffprobe = shutil.which('ffmpeg'), shutil.which('ffprobe')
+    ffmpeg, ffprobe = first_on_path(executable('ffmpeg')), first_on_path(executable('ffprobe'))
     if ffmpeg and ffprobe:
-        yield Path(ffmpeg), Path(ffprobe)
+        yield ffmpeg, ffprobe
     for folder in common_folders():
-        yield folder / executable('ffmpeg'), folder / executable('ffprobe')
+        if folder.is_absolute():
+            yield folder / executable('ffmpeg'), folder / executable('ffprobe')
 
 
 def answer(command):
@@ -152,7 +184,7 @@ def input_protocols(listing):
 
 
 def working(ffmpeg, ffprobe):
-    if not all(path.is_file() and os.access(path, os.X_OK) for path in (ffmpeg, ffprobe)):
+    if not all(runnable(path) for path in (ffmpeg, ffprobe)):
         return None
     versions = [answer([str(path), '-hide_banner', '-version']) for path in (ffmpeg, ffprobe)]
     if not versions[0] or not versions[0].startswith('ffmpeg version') or not versions[1]:
@@ -183,7 +215,7 @@ def process_options():
     environment = {name: value for name, value in os.environ.items() if name.upper() != 'FFREPORT'}
     options = {'env': environment}
     if os.name == 'nt':
-        options['creationflags'] = subprocess.CREATE_NO_WINDOW
+        options['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)
     return options
 
 
