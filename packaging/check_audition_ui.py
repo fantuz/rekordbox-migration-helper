@@ -287,20 +287,43 @@ def check_cue_markers(page, dock, output, expect):
             value,
         )
 
-    def language(value):
+    def language(value, seek_to=None):
+        held = []
+        if seek_to is not None:
+            # Hold the view's reload, which comes after the page has saved its form values.
+            page.route('**/api/insights/tracks?*', lambda route: held.append(route))
         page.evaluate(
             """value => {const select=document.querySelector('#language');select.value=value;
             select.dispatchEvent(new Event('change',{bubbles:true}));}""",
             value,
         )
+        if seek_to is not None:
+            page.wait_for_function('document.documentElement.dataset.languageBusy==="true"')
+            for _ in range(500):
+                if held:
+                    break
+                page.wait_for_timeout(20)
+            assert held, 'the language change did not reload the track table'
+            before = audio.evaluate('player => player.currentTime')
+            assert abs(before - seek_to) > 1, before
+            page.evaluate(SEEK_TO, seek_to)
+            page.unroute('**/api/insights/tracks?*')
+            for route in held:
+                route.continue_()
         page.wait_for_function(
             'value => document.documentElement.lang===value && document.documentElement.dataset.languageBusy!=="true"',
             arg=value,
         )
+        if seek_to is not None:
+            # A seek during a language change keeps its place: the handle follows the audio.
+            assert abs(audio.evaluate('player => player.currentTime') - seek_to) < 0.01
+            handle = page.locator('#audition-seek').evaluate('slider => Number(slider.value)')
+            assert abs(handle - seek_to) < 0.01, ('seek handle restored after a language change', handle, seek_to)
+            page.evaluate(SEEK_TO, before)
 
     screenshots = []
     for code in ('en', 'ar'):
-        language(code)
+        language(code, seek_to=6 if code == 'ar' else None)
         for selected in ('light', 'dark'):
             theme(selected)
             for width in (1440, 390):

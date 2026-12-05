@@ -11,14 +11,16 @@ function languageFieldSelector(node){
   }
   return node?.id?'#'+CSS.escape(node.id)+' > '+parts.join(' > '):null;
 }
+// The player's seek and volume follow the audio, which can move while the page is translated.
+function languageFieldKey(node){return node.closest('#audition-dock')?null:languageFieldSelector(node);}
 function languageField(node){return {value:node.value,checked:node.checked};}
 let languageWorkingFields=null;
-document.addEventListener('input',event=>{if(languageWorkingFields && event.target.matches('input:not([type=file]),textarea,select')){const key=languageFieldSelector(event.target);if(key)languageWorkingFields.set(key,languageField(event.target));}});
+document.addEventListener('input',event=>{if(languageWorkingFields && event.target.matches('input:not([type=file]),textarea,select')){const key=languageFieldKey(event.target);if(key)languageWorkingFields.set(key,languageField(event.target));}});
 window.addEventListener('workbench-language',wrap(async()=>{
   document.documentElement.dataset.languageBusy='true';
   const revision=++languageRevision;
   while(busy || activeUploads.size || mutatingRequests){await new Promise(resolve=>setTimeout(resolve,200));if(revision!==languageRevision)return;}
-  const fields=new Map();for(const node of document.querySelectorAll('input:not([type=file]),textarea,select')){const key=languageFieldSelector(node);if(key)fields.set(key,languageField(node));}
+  const fields=new Map();for(const node of document.querySelectorAll('input:not([type=file]),textarea,select')){const key=languageFieldKey(node);if(key)fields.set(key,languageField(node));}
   languageWorkingFields=fields;
   const panels=[...document.querySelectorAll('details[id]')].map(node=>[node.id,node.open]);
   const focus=document.activeElement,focusKey=focus?languageFieldSelector(focus):null;

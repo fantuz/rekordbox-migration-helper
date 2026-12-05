@@ -4,6 +4,7 @@
 
 - The browser checks play, seek and draw the waveform of 8-, 24- and 32-bit integer, 32-bit float and six-channel AIFF in Chromium, Firefox and WebKit, as they did for 16-bit stereo. `docs/TRACK-PLAYBACK.md` no longer says these formats were checked in Chrome only.
 - The player draws its seek handle itself, 16 pixels wide in every browser, so cues line up with it in Firefox and WebKit too. Firefox and WebKit on Linux drew a 20-pixel handle, which left a cue near the start or end of a track up to 2 pixels from the handle's centre. The browser checks now measure the handle on screen in all three engines and require each cue to be within 1.5 pixels of it.
+- Changing the language while the player is open no longer moves the seek handle back to where the track was when the change began.
 
 ## 1.3.20 — 2026-12-05
 
