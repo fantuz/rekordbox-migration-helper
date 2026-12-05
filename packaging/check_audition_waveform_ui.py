@@ -2,7 +2,7 @@
 
 A small MP3 is decoded whole. A large or long one is sampled with byte ranges, and the check counts
 the bytes those ranges read. A variable-bitrate MP3 must place each level at its time, not at its
-byte position.
+byte position. A large FLAC file is not sampled, and the player says that it has no waveform.
 """
 
 from copy import deepcopy
@@ -48,17 +48,20 @@ DRAWN = """() => {
   return columns;
 }"""
 
-# The line the cues sit on when there is no waveform. Shown for a moment, within one task, so nothing repaints.
-BASELINE = """() => {
+# The line the cues sit on when there is no waveform. With force, it is shown for a moment, within one
+# task, so nothing repaints.
+BASELINE = """(force) => {
   const canvas = document.querySelector('#audition-waveform'), hidden = canvas.hidden;
-  canvas.hidden = true;
+  if (force) canvas.hidden = true;
   const line = getComputedStyle(document.querySelector('#audition-cues'), '::before');
   const result = {content: line.content, style: line.borderTopStyle, width: line.borderTopWidth,
-                  colour: line.borderTopColor,
+                  colour: line.borderTopColor, canvasHidden: canvas.hidden,
                   muted: getComputedStyle(document.querySelector('#audition-dock')).getPropertyValue('--muted').trim()};
   canvas.hidden = hidden;
   return result;
 }"""
+
+NOTE_SHOWN = '() => document.querySelector("#audition-waveform-note")?.hidden === false'
 
 # Sampling reads at most 120 ranges of 24 KiB, up to two 4 KiB reads at the start of the file for the
 # tag size and the first audio frame, and 160 bytes at the end for trailing tags, three at a time.
@@ -86,11 +89,20 @@ def audio_command(path, kind, seconds):
     The step MP3 is almost silent for its first half and loud noise for its second half, encoded at a
     variable bitrate, so its first half takes far fewer bytes than its second. The tagged step MP3 has
     a constant bitrate and no Xing or Info header, so only its trailing tags say where its audio ends.
+    The FLAC file is noise in two channels, which compresses badly, so 80 seconds are larger than 12 MiB.
     """
     ffmpeg = shutil.which('ffmpeg')
     if not ffmpeg:
         raise RuntimeError('FFmpeg is needed to make the synthetic audio for the waveform check')
     command = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error']
+    if kind == 'flac':
+        sources = [f'anoisesrc=d={seconds}:a=0.9:r=44100:seed={seed}' for seed in (1, 2)]
+        return [
+            *command,
+            *('-f', 'lavfi', '-i', sources[0], '-f', 'lavfi', '-i', sources[1]),
+            *('-filter_complex', 'amerge=inputs=2', '-c:a', 'flac', '-compression_level', '0'),
+            *('-sample_fmt', 's16', str(path)),
+        ]
     if kind in ('step', 'tagged-step'):
         half = seconds / 2
         step = f"aevalsrc='if(lt(t,{half}),0.01*sin(2*PI*330*t),0.7*(2*random(0)-1))':s=44100:d={seconds}"
@@ -135,10 +147,12 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
         'mp3-long': folder / 'Synthetic long mix.mp3',
         'mp3-vbr-step': folder / 'Synthetic variable bitrate step.mp3',
         'mp3-tagged-step': folder / 'Synthetic tagged step.mp3',
+        'flac-large': folder / 'Synthetic large lossless.flac',
     }
-    durations = {'mp3': 20, 'mp3-cues': 20, 'mp3-large': 330, 'mp3-long': 660}
+    durations = {'mp3': 20, 'mp3-cues': 20, 'mp3-large': 330, 'mp3-long': 660, 'flac-large': 80}
     durations.update({'mp3-vbr-step': 660, 'mp3-tagged-step': 660})
     kinds = {'mp3-large': '320k', 'mp3-long': '64k', 'mp3-vbr-step': 'step', 'mp3-tagged-step': 'tagged-step'}
+    kinds['flac-large'] = 'flac'
     write_audio([(path, kinds.get(identity, '128k'), durations[identity]) for identity, path in files.items()])
     append_tags(files['mp3-tagged-step'])
     original_audio = {path: path.read_bytes() for path in files.values()}
@@ -229,10 +243,14 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
         page.wait_for_selector('#dj-tracks [data-insight-open="mp3"]')
 
         assert files['mp3-large'].stat().st_size > 12 * 1024 * 1024
+        assert files['flac-large'].stat().st_size > 12 * 1024 * 1024
         heights = {'mp3': 23, 'mp3-cues': 40, 'mp3-large': 40, 'mp3-long': 40, 'mp3-vbr-step': 23}
-        heights.update({'mp3-tagged-step': 23})
+        heights.update({'mp3-tagged-step': 23, 'flac-large': 40})
         for identity, height in heights.items():
             phase = 'draw the waveform of ' + identity
+            if identity == 'flac-large' and not page.evaluate('() => new Audio().canPlayType("audio/flac")'):
+                results[identity] = 'skipped: this browser cannot play FLAC'
+                continue
             button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
             button.scroll_into_view_if_needed()
             reads.update(requests=0, bytes=0, whole=0, refused=0, most_open=0)
@@ -243,10 +261,31 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
             preview = grant.value.json()
             expect(dock).to_be_visible()
             page.wait_for_function('() => !document.querySelector("#audition-audio").paused')
+            if identity == 'flac-large':
+                # A FLAC file larger than 12 MiB is neither decoded whole nor sampled. Once that is known, the
+                # player says so in the waveform row, and the cues sit on the dashed time line.
+                note = dock.locator('#audition-waveform-note')
+                expect(note).to_be_visible(timeout=20000)
+                expect(note).to_have_text('No waveform for this file')
+                line = page.evaluate(BASELINE, False)
+                assert line['canvasHidden'] and line['style'] == 'dashed', line
+                assert line['width'] == '1px' and line['colour'] == rgb(line['muted']), line
+                page.wait_for_timeout(500)
+                assert page.evaluate('document.querySelector("#audition-waveform").hidden')
+                assert reads['requests'] == 0, reads
+                row = dock.locator('.audition-scrubber').bounding_box()
+                assert abs(row['height'] - height - 20) <= 1, row
+                dock.screenshot(path=str(output / f'audition-waveform-{identity}.png'))
+                results[identity] = {'seconds': round(time.monotonic() - started, 1), 'requests': reads['requests']}
+                dock.locator('#audition-toggle').click()
+                page.wait_for_function('document.querySelector("#audition-audio").paused')
+                continue
             # The server measures only WAV and AIFF, so this waveform comes from the page's own decoder.
+            # While it is measured, and once it is drawn, the player does not say that it has none.
+            assert not page.evaluate(NOTE_SHOWN), identity
             if identity == 'mp3-cues':
                 # Without a waveform the cues sit on a dashed, muted line, not a flat waveform.
-                line = page.evaluate(BASELINE)
+                line = page.evaluate(BASELINE, True)
                 assert line['content'] not in ('none', 'normal') and line['style'] == 'dashed', line
                 assert line['width'] == '1px' and line['colour'] == rgb(line['muted']), line
             page.wait_for_function('!document.querySelector("#audition-waveform").hidden', timeout=20000)
@@ -261,6 +300,7 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
             quarter = len(columns) // 4
             early, late = sum(columns[:quarter]) / quarter, sum(columns[-quarter:]) / quarter
             assert late > 2 * early > 0, (identity, early, late)
+            assert not page.evaluate(NOTE_SHOWN), identity
             dock.screenshot(path=str(output / f'audition-waveform-{identity}.png'))
             results[identity] = {'seconds': round(seconds, 1), 'rise': round(late / early, 1)}
             if identity in ('mp3-vbr-step', 'mp3-tagged-step'):

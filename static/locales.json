@@ -37347,6 +37347,20 @@
       "ar": "ينطبق الحد الجديد على التقارير المحفوظة بعد تغييره. تحتفظ التقارير المحفوظة بنتائجها. أثناء حفظ التقرير يحتاج إلى مساحة إضافية على القرص تقارب حجمه، وتنتظر التغييرات الأخرى حتى ينتهي الحفظ.",
       "pt-PT": "Um novo limite aplica-se aos relatórios guardados depois da alteração. Os relatórios guardados mantêm os seus resultados. Enquanto um relatório é guardado, precisa de cerca do mesmo espaço em disco outra vez, e as outras alterações esperam que termine.",
       "pt-BR": "Um novo limite vale para relatórios salvos depois da alteração. Os relatórios salvos mantêm seus resultados. Enquanto um relatório é salvo, ele precisa de cerca do mesmo espaço em disco outra vez, e as outras alterações esperam até o fim do salvamento."
+    },
+    "No waveform for this file": {
+      "de": "Keine Wellenform für diese Datei",
+      "fr": "Aucune forme d’onde pour ce fichier",
+      "it": "Nessuna forma d’onda per questo file",
+      "es": "Sin forma de onda para este archivo",
+      "el": "Δεν υπάρχει κυματομορφή για αυτό το αρχείο",
+      "pl": "Brak przebiegu falowego dla tego pliku",
+      "cs": "Pro tento soubor není průběh vlny k dispozici",
+      "ru": "Для этого файла нет волновой формы",
+      "ja": "このファイルには波形がありません",
+      "ar": "لا يوجد شكل موجي لهذا الملف",
+      "pt-PT": "Sem forma de onda para este ficheiro",
+      "pt-BR": "Sem forma de onda para este arquivo"
     }
   }
 }

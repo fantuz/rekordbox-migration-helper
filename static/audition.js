@@ -2,11 +2,12 @@
 window.TrackAudition=(()=>{
   const dock=document.getElementById('audition-dock');
   const elements=Object.fromEntries(
-    ['audio','title','artist','toggle','seek','volume','time','status','waveform','cues','cue-summary','external','close']
+    ['audio','title','artist','toggle','seek','volume','time','status','waveform','waveform-note','cues','cue-summary',
+      'external','close']
       .map(name=>[name,document.getElementById('audition-'+name)])
   );
   const {title,artist,toggle,seek,volume,time,status,waveform,cues,external,close}=elements;
-  const cueSummary=elements['cue-summary'];
+  const cueSummary=elements['cue-summary'],waveformNote=elements['waveform-note'];
   const root=document.documentElement;
   const previewPath='/api/playback/preview';
   const t=(key,params)=>I18n.t(key,params);
@@ -44,6 +45,8 @@ window.TrackAudition=(()=>{
   function drawWaveform(){
     const peaks=active?.peaks;
     waveform.hidden=!peaks?.length;
+    // Say so once it is known that a track has no waveform, so the time line is not read as one.
+    waveformNote.hidden=!active?.waveformKnown||!waveform.hidden;
     if(waveform.hidden)return;
     const bounds=waveform.getBoundingClientRect();
     const scale=Math.min(window.devicePixelRatio || 1,2);
@@ -310,6 +313,7 @@ window.TrackAudition=(()=>{
     }
     if(signal.aborted||active!==entry)return;
     entry.peaks=peaks;
+    entry.waveformKnown=true;
     drawWaveform();
   }
 
@@ -329,7 +333,8 @@ window.TrackAudition=(()=>{
     audio.preload='metadata';
     audio.volume=Number(volume.value)/100;
     document.getElementById('audition-audio').replaceWith(audio);
-    const entry={key,source,trackId,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],failed:false,
+    const entry={key,source,trackId,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],waveformKnown:false,
+      failed:false,
       cues:[],retryable:true,hasPlayed:false,openingExternal:false,waveformRequest:new AbortController()};
     active=entry;
     for(const event of ['play','loadedmetadata','durationchange']){
