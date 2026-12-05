@@ -178,11 +178,11 @@ function labScopeWarning(warning) {
   return Object.hasOwn(known,warning)?known[warning]():warning;
 }
 
-// Findings kept per report: offered choices with their measured cost; a choice applies to new reports.
+// Findings kept per list: offered choices with their measured cost; a choice applies to new reports.
 function labLimitRender() {
   const choices=labInfo?.report_row_limits||[],current=labInfo?.report_row_limit;
   if(!choices.length)return;
-  $('#lab-report-limit-summary').textContent=I18n.t('Findings kept per report: {count}',{count:num(current)});
+  $('#lab-report-limit-summary').textContent=I18n.t('Findings kept per list: {count}',{count:num(current)});
   const box=$('#lab-report-limit-choices'),focused=box.contains(document.activeElement)?document.activeElement.value:null;
   box.innerHTML=choices.map(c=>'<label class="lab-limit-choice"><input type="radio" name="lab-report-limit" value="'+esc(c.limit)+'"'+(c.limit===current?' checked':'')+'><span><b>'+
     esc(I18n.t('{count} findings',{count:num(c.limit)}))+'</b>'+(c.default?' <span class="lab-limit-default">'+esc(I18n.t('Default'))+'</span>':'')+'<br><span class="subtle">'+
@@ -302,7 +302,7 @@ $('#lab-report-limit-choices').addEventListener('change',wrap(async event=>{
   try{labInfo.report_row_limit=(await labPost('report-limit',{limit:Number(input.value)})).report_row_limit;}
   catch(error){const back=box.querySelector('input[value="'+previous+'"]');if(back)back.checked=true;throw error;}
   finally{box.removeAttribute('aria-busy');}
-  $('#lab-report-limit-summary').textContent=I18n.t('Findings kept per report: {count}',{count:num(labInfo.report_row_limit)});
+  $('#lab-report-limit-summary').textContent=I18n.t('Findings kept per list: {count}',{count:num(labInfo.report_row_limit)});
   $('#lab-report-status').textContent=I18n.t('New reports keep up to {count} findings in each list.',{count:num(labInfo.report_row_limit)});
 }));
 window.addEventListener('workbench-language',()=>{$('#lab-report-status').textContent='';if(labInfo)labLimitRender();});

@@ -1,4 +1,4 @@
-"""Findings kept per report and deleting one saved report in Library lab, with invented reports only."""
+"""Findings kept per list and deleting one saved report in Library lab, with invented reports only."""
 from pathlib import Path
 import sqlite3
 
@@ -147,7 +147,7 @@ def check_report_limits_ui(browser, base, store, output):
         lists = check_list_notices(page, base, store, output)
         page.select_option('#lab-report-select', identity)
         page.wait_for_function('()=>document.querySelector(".lab-limit-notice p")?.textContent.startsWith("This report kept 120 ")')
-        assert page.locator('#lab-report-limit-summary').inner_text() == 'Findings kept per report: 50,000'
+        assert page.locator('#lab-report-limit-summary').inner_text() == 'Findings kept per list: 50,000'
         assert page.locator('#lab-report-limit').get_attribute('open') is None
         notice.locator('button').click()
         assert page.locator('#lab-report-limit').get_attribute('open') is not None
@@ -169,7 +169,7 @@ def check_report_limits_ui(browser, base, store, output):
         assert status.get_attribute('role') == 'status'
         assert status.inner_text() == 'New reports keep up to 100,000 findings in each list.'
         assert focused_value() == '100000'
-        assert page.locator('#lab-report-limit-summary').inner_text() == 'Findings kept per report: 100,000'
+        assert page.locator('#lab-report-limit-summary').inner_text() == 'Findings kept per list: 100,000'
         assert store.setting('report_row_limit') == 100_000
         open_report()
         assert page.locator(choices + ':checked').get_attribute('value') == '100000'
@@ -185,9 +185,9 @@ def check_report_limits_ui(browser, base, store, output):
             page.locator('#lab-report-limit').scroll_into_view_if_needed()
             page.locator('.lab-report').screenshot(path=str(output / f'report-limits-{language}-{width}.png'))
         assert page.evaluate('document.documentElement.dir') == 'rtl'
-        label = messages['ar']['Findings kept per report: {count}'].split('{count}')[0].strip()
+        label = messages['ar']['Findings kept per list: {count}'].split('{count}')[0].strip()
         assert page.locator('#lab-report-limit-summary').inner_text().startswith(label)
-        assert page.locator('#lab-report-limit legend').inner_text() == messages['ar']['Findings kept per report']
+        assert page.locator('#lab-report-limit legend').inner_text() == messages['ar']['Findings kept per list']
         assert page.locator('#lab-report-status').inner_text() == ''
         page.select_option('#language', 'en')
         page.wait_for_function("document.documentElement.lang==='en' && document.documentElement.dataset.languageBusy !== 'true'")
