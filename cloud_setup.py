@@ -391,7 +391,7 @@ def register(owner):
             if config['default_upload']!='unknown':
                 rows.append(('cloud_default_upload:'+snapshot['scope_key'],config['default_upload']))
             for key,payload in rows:
-                db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',(key,encoded(payload)))
+                db.execute('INSERT OR REPLACE INTO settings(name,value) VALUES (?,?)',(key,encoded(payload)))
         return jsonify(provider=provider,attachment=mapping,configuration=config,
                        audio_mapping_applied=bool(intent['audio_proposal']))
 

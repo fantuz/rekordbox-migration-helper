@@ -277,7 +277,7 @@ def register(owner):
             if b.get('revision')!=signature(mappings_for(saved,s)):
                 raise Conflict('Audio folder mappings changed. Reload them before saving.')
             with saved.connection() as db:
-                db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',('audio_paths:'+s['scope_key'],encoded(rows)))
+                db.execute('INSERT OR REPLACE INTO settings(name,value) VALUES (?,?)',('audio_paths:'+s['scope_key'],encoded(rows)))
                 sources=[s['scope_key'],*('snapshot:'+r[0] for r in db.execute('SELECT id FROM snapshots WHERE scope_key=?',(s['scope_key'],)))]
                 for source in sources:
                     db.execute('DELETE FROM file_health_records WHERE source=?',(source,))

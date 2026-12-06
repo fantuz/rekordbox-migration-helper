@@ -11,12 +11,25 @@ import gzip
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import zlib
 
 SUFFIX = '.gz'
 _GZIP = b'\x1f\x8b'
 _PACKED = 'z1:'
+# A later stored form keeps the shape of ``z1:``: a letter, a number and a colon.
+_CODEC = re.compile(r'[A-Za-z][0-9]+:')
+# Bytes that can start a plain JSON document: a UTF-8 byte order mark, white space or a value.
+_PLAIN = frozenset(b'\xef \t\r\n{["-0123456789tfn')
+NEWER = 'This stored library document was written by a newer Library Workbench; update to open it'
+
+
+class NewerFormat(ValueError):
+    """A stored document uses a form that a later release introduced."""
+
+    def __init__(self):
+        super().__init__(NEWER)
 
 
 def find(folder, *names):
@@ -38,6 +51,8 @@ def load(path, decode=None):
     data = Path(path).read_bytes()
     if data[:2] == _GZIP:
         data = gzip.decompress(data)
+    elif data and (data[0] not in _PLAIN or _CODEC.match(data[:12].decode('ascii', 'replace'))):
+        raise NewerFormat()
     return (decode or json.loads)(data.decode('utf-8'))
 
 
@@ -75,10 +90,24 @@ def pack(text):
 
 
 def unpack(stored):
-    """Return the JSON text of a column written by ``pack``, or as plain JSON by an earlier version."""
+    """Return the JSON text of a column written by ``pack``, or as plain JSON by an earlier version.
+
+    Plain JSON never starts with a letter, a number and a colon. Such a prefix
+    other than ``z1:`` names a form from a later release and is reported so.
+    """
     if isinstance(stored, str) and stored.startswith(_PACKED):
         try:
             return zlib.decompress(base64.b64decode(stored[len(_PACKED) :], validate=True)).decode('utf-8')
         except (binascii.Error, zlib.error, UnicodeDecodeError):
             raise ValueError('A stored library document is damaged') from None
+    if isinstance(stored, str) and _CODEC.match(stored):
+        raise NewerFormat()
     return stored
+
+
+def readable(stored):
+    """``unpack`` for SQL: a form from a later release reads as NULL, so listings of the other rows still work."""
+    try:
+        return unpack(stored)
+    except NewerFormat:
+        return None

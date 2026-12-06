@@ -74,7 +74,7 @@ def save_catalog_ids(saved, snapshot, track_id, provider, track_catalog_id, rele
             release_catalog_id = old[1]
         if old is None or tuple(old)[:2] != (track_catalog_id, release_catalog_id):
             revision += 1
-            db.execute('INSERT INTO catalog_assignments VALUES (?, ?, ?, ?, ?, ?) '
+            db.execute('INSERT INTO catalog_assignments(scope_key,track_id,provider,catalog_track_id,catalog_release_id,revision) VALUES (?, ?, ?, ?, ?, ?) '
                        'ON CONFLICT(scope_key, track_id, provider) DO UPDATE SET '
                        'catalog_track_id=excluded.catalog_track_id, catalog_release_id=excluded.catalog_release_id, '
                        'revision=excluded.revision', (*key, track_catalog_id, release_catalog_id, revision))

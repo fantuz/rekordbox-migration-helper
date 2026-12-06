@@ -35,7 +35,7 @@ def reset_staged(db,scope,track,batch,fields=('year','genre','album')):
         try:origin=json.loads(row['origin'])
         except (TypeError,ValueError):continue
         if not isinstance(origin,dict) or origin.get('provider')!='MusicBrainz' or origin.get('batch_id')!=batch:continue
-        db.execute('INSERT INTO override_history VALUES (?,?,?,?,?,?,?)',(uuid4().hex,scope,track,row['field'],row['value'],None,now()))
+        db.execute('INSERT INTO override_history(id,scope_key,track_id,field,previous,current,created) VALUES (?,?,?,?,?,?,?)',(uuid4().hex,scope,track,row['field'],row['value'],None,now()))
         db.execute('DELETE FROM overrides WHERE scope_key=? AND track_id=? AND field=?',(scope,track,row['field']))
 
 def register(owner,store,enabled,unlocked,gate,pool,cancellations,network_lock,client_factory):
@@ -154,8 +154,8 @@ def register(owner,store,enabled,unlocked,gate,pool,cancellations,network_lock,c
                             'retrieved_at':proposal.get('retrieved_at'),'reviewed_at':result.get('reviewed_at'),'staged_at':now()}
                 old=db.execute('SELECT value,baseline FROM overrides WHERE scope_key=? AND track_id=? AND field=?',(s['scope_key'],track,field)).fetchone()
                 if old and comparable(field,json.loads(old['baseline']))!=comparable(field,local.get(field)):raise ValueError('Metadata baseline changed; reset and review this edit')
-                db.execute('INSERT INTO override_history VALUES (?,?,?,?,?,?,?)',(uuid4().hex,s['scope_key'],track,field,old['value'] if old else None,encoded(value),now()))
-                db.execute('INSERT OR REPLACE INTO overrides VALUES (?,?,?,?,?,?,?)',
+                db.execute('INSERT INTO override_history(id,scope_key,track_id,field,previous,current,created) VALUES (?,?,?,?,?,?,?)',(uuid4().hex,s['scope_key'],track,field,old['value'] if old else None,encoded(value),now()))
+                db.execute('INSERT OR REPLACE INTO overrides(scope_key,track_id,field,value,baseline,origin,updated) VALUES (?,?,?,?,?,?,?)',
                            (s['scope_key'],track,field,encoded(value),encoded(local.get(field)),encoded(provenance),now()))
                 stamp=edit_stamp(db,s['scope_key'])
         return jsonify(value=value,origin=encoded(provenance),provenance=provenance,edit_revision=stamp)
