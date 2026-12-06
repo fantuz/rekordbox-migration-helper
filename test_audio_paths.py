@@ -91,7 +91,8 @@ class MountedAudioTests(unittest.TestCase):
                       '//?/C:/Music/a.wav','\\\\?\\UNC\\NAS\\Music\\a.wav','//./C:/Music/a.wav','//../Music/a.wav',
                       '//NAS/Music/../a.wav','//NAS/C:/a.wav','//NAS/Music/a.wav:stream','//NA S/Music/a.wav',
                       'file://user@NAS/Music/a.wav','file://NAS:445/Music/a.wav','file://NAS//Music/a.wav',
-                      'file://NAS','file://NAS/Music/a.wav?x','file://other/D:/Music/a.wav'):
+                      'file://NAS','file://NAS/Music/a.wav?x','file://other/D:/Music/a.wav',
+                      '//NAS/./Music/a.wav','file://NAS/./Music/a.wav'):
             with self.subTest(value=value):
                 self.assertIsNone(recorded(value))
 

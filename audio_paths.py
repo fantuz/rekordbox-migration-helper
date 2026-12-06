@@ -45,8 +45,9 @@ def recorded(value):
     if value.startswith('//'):
         server,_,rest=value[2:].partition('/')
         parts=[p for p in rest.split('/') if p and p!='.']
-        # At least a server and a share; Windows names hold no colon.
-        if (not UNC_SERVER.fullmatch(server) or not rest.split('/')[0] or not parts
+        # At least a server and a share, named in place: a '.' there would make the next folder the share.
+        # Windows names hold no colon.
+        if (not UNC_SERVER.fullmatch(server) or rest.split('/')[0] in ('','.') or not parts
                 or len(parts)>64 or any(':' in p for p in parts)):
             return None
         return '//'+server+'/'+'/'.join(parts)
