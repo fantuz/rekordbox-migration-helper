@@ -82,8 +82,8 @@ ALERT_SECONDS=300  # An unattended launch (no one to close the dialog) still end
 def alert(text,echo=True):
     """Show ``text`` where a desktop launch can see it; a double-clicked app has no terminal.
 
-    ``echo`` also prints it on standard error, for a launch from a terminal. The dialog closes by itself
-    after ``ALERT_SECONDS``.
+    ``echo`` also prints it on standard error, for a launch from a terminal. On macOS and with zenity the
+    dialog closes by itself after ``ALERT_SECONDS``; the Windows message box waits to be closed.
     """
     if echo:print(text,file=sys.stderr,flush=True)
     if os.name=="nt":

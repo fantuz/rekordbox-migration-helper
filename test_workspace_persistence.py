@@ -226,8 +226,9 @@ class LaterReleaseStateTests(unittest.TestCase):
                     db.execute('CREATE TRIGGER '+name+' AFTER '+event+' ON overrides BEGIN INSERT INTO override_revisions VALUES ('
                                +row+'.scope_key,1) ON CONFLICT(scope_key) DO UPDATE SET revision=revision+1; END')
         for round_number in range(12):
-            for prepare in (lambda path:None,old_triggers):
-                path=self.root/'race'/(str(round_number)+prepare.__name__+'.sqlite3');prepare(path)
+            for label,prepare in (('fresh',lambda path:None),('old',old_triggers)):
+                # A file name without '<' or '>', which Windows refuses.
+                path=self.root/'race'/(str(round_number)+label+'.sqlite3');prepare(path)
                 barrier=Barrier(8);errors=[]
                 def open_store():
                     barrier.wait()
@@ -236,7 +237,7 @@ class LaterReleaseStateTests(unittest.TestCase):
                 threads=[Thread(target=open_store) for _ in range(8)]
                 for thread in threads:thread.start()
                 for thread in threads:thread.join(60)
-                self.assertEqual(errors,[],prepare.__name__)
+                self.assertEqual(errors,[],label)
                 with closing(sqlite3.connect(path)) as db:
                     triggers=dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger'").fetchall())
                 self.assertEqual(triggers,workbench_store.REVISION_TRIGGERS)
