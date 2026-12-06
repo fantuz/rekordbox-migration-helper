@@ -304,7 +304,16 @@ class PlaybackPreviews:
             layout = self.decodings.get(identity)
         if not known:
             try:
-                layout = ffmpeg_decoder.probe(tools, suffix, stream, grant.path, check=check)
+                if ffmpeg_decoder.demuxer(suffix) in ffmpeg_decoder.COUNTED_DEMUXERS:
+                    # A long scan is an FFmpeg workload too. It owns a process slot
+                    # only while the layout is being determined, not during playback.
+                    with self.decode_slot():
+                        layout = ffmpeg_decoder.probe(
+                            tools, suffix, stream, grant.path, check=check,
+                            wanted=lambda: self.current(identity, grant),
+                        )
+                else:
+                    layout = ffmpeg_decoder.probe(tools, suffix, stream, grant.path, check=check)
             except OSError:
                 abort(404, 'The audio file changed. Start the preview again.')
             with self.lock:

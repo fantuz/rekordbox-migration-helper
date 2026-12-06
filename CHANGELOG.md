@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.3.22 — 2026-12-06
+
+- Long MP3 and ADTS files get a separate, bounded FFmpeg packet-scan budget. The scan retains exact sample counts and the packet positions used for waveform seeks, instead of rejecting a file because its estimated duration is slightly over the limit. [#180](https://github.com/fantuz/rekordbox-migration-helper/issues/180)
+- The player can show explicit XML cue colours in a paired workspace when exactly one cue matches the native slot, cue type and timing. Ambiguous matches and native-only colour values still use the theme colour. This does not write to the library or claim a verified native rekordbox palette. [#174](https://github.com/fantuz/rekordbox-migration-helper/issues/174)
+- Packaged Workbench exposes the existing read-only `health-check` command for scheduled checks without starting the browser or modifying the source library. The report and exit codes are the same as in the source checkout. [#158](https://github.com/fantuz/rekordbox-migration-helper/issues/158)
+- Includes Dependabot's lxml 6.2.1 runtime update and Hypothesis 6.170.27 test update. [#142](https://github.com/fantuz/rekordbox-migration-helper/pull/142) · [#143](https://github.com/fantuz/rekordbox-migration-helper/pull/143)
+
 ## 1.3.21 — 2026-12-05
 
 - Cue flags close together on the player waveform no longer cover each other. When cues are closer than 24 pixels, for example two hot cues half a second apart in a 10-minute track on a phone-width window, their flags move apart, and each can be clicked to jump to its own cue. A hot cue line stays at the cue's time, with its flag joined to it by a short bar; a memory cue or outlined triangle moves along the bottom edge, joined to a tick at its time. For a track with cues the waveform is now 48 pixels tall, so the flags at the top and the triangles at the bottom each have a 24-pixel row and a moved flag never covers a triangle, even when a hot cue and a memory cue are at the same time. When many cues are bunched together on a narrow player, the flags are packed closer and can overlap in part, but each keeps a part you can click. Hovering over a cue no longer brings it to the front, so the pointer can reach its neighbour. The player bar now leaves 16 pixels at each side, so a cue at the start or end of a track keeps its whole target 12 pixels from the edge of the window, where Firefox draws the page scrollbar over the page and takes the click.

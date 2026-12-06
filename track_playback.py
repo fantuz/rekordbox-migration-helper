@@ -1,5 +1,5 @@
 """Open a captured audio path through the local desktop's default association."""
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 import ffmpeg_decoder
 import ipaddress
 from itertools import islice
@@ -188,6 +188,59 @@ def cue_times(fields, layout):
 
 def xml_playback_cue_times(marks):
     return cue_times(cue_fields(marks,'xml'),'xml')
+
+
+def _xml_milliseconds(value):
+    """Read exact whole milliseconds from decimal XML seconds, without float rounding."""
+    if not isinstance(value,str) or not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,20})?',value):
+        return None
+    seconds,_,fraction=value.partition('.')
+    if fraction[3:].strip('0'):
+        return None
+    milliseconds=int(seconds)*1000+int(fraction[:3].ljust(3,'0'))
+    return milliseconds if milliseconds<=2**53-1 else None
+
+
+def workspace_cue_fields(entries, marks):
+    """Use explicit RGB only for unique exact cues on the same validated workspace track."""
+    fields=cue_fields(entries,'workspace')
+    limit=MAX_PLAYBACK_CUES*4
+    if not isinstance(marks,(list,tuple)) or len(marks)>limit or not fields or len(entries)>limit:
+        return fields
+
+    kinds={str(number):kind for kind,number in HOT_NUMBERS.items()}
+    kinds['-1']=0
+    evidence={}
+    for mark in marks:
+        if not isinstance(mark,dict):
+            continue
+        slot=mark.get('Num')
+        kind=kinds.get(slot) if isinstance(slot,str) else None
+        start=_xml_milliseconds(mark.get('Start'))
+        if start is None or kind is None:
+            continue
+        key=(start,kind)
+        if key in evidence:
+            evidence[key]=None  # Duplicate slot/time is ambiguous, even if one colour is missing.
+            continue
+        end=_xml_milliseconds(mark.get('End'))
+        marker_type=mark.get('Type')
+        matches_point=marker_type=='0' and 'End' not in mark
+        matches_loop=marker_type=='4' and end is not None and end>start
+        evidence[key]=(end,cue_colour(mark)) if matches_point or matches_loop else None
+
+    counts=Counter((start,kind) for start,kind,*_ in fields)
+    result=[]
+    for start,kind,end,name,colour,letter in fields:
+        key=(start,kind)
+        match=evidence.get(key)
+        if match is not None and counts[key]==1:
+            # Native rows use -1 (or no value) for the end of a point cue.
+            if ((end in (None,-1) and match[0] is None)
+                    or (end is not None and end>start and end==match[0])):
+                colour=match[1]
+        result.append((start,kind,end,name,colour,letter))
+    return result
 
 
 def track_cue_fields(track):
@@ -408,8 +461,14 @@ def register(owner):
             rows=catalog.tracks
             if include_cues:
                 cues=getattr(catalog,'cues',{})
-                rows={i:{**rows[i],'playback_cues':(cue_fields(cues.get(i),'workspace'),'native')}
-                      for i in ids if i in rows}
+                selected={}
+                for i in ids:
+                    if i not in rows:
+                        continue
+                    row=rows[i]
+                    marks=row.get('xml_marks') if row.get('october_xml') else None
+                    selected[i]={**row,'playback_cues':(workspace_cue_fields(cues.get(i),marks),'native')}
+                rows=selected
             return rows, 'session:'+session['id']
         return saved_sources.tracks(owner,saved,value,set(ids))
 

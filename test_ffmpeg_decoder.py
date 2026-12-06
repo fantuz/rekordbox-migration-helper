@@ -1,6 +1,7 @@
 """FFmpeg is found, run and stopped safely, and its output is served as an exact WAV stream."""
 
 import json
+import sys
 import os
 from pathlib import Path
 import struct
@@ -35,6 +36,18 @@ def tools(descriptors=True):
     return Tools('ffmpeg' + EXE, 'ffprobe' + EXE, descriptors)
 
 
+def mock_listing(run):
+    """Feed the same captured-output fixtures through the counted scan's line interface."""
+
+    def lines(command, keep, deadline, wanted=None):
+        result = run(command, stdin=subprocess.DEVNULL, timeout=deadline - time.monotonic())
+        if result.returncode:
+            raise ValueError('Packet probe did not complete successfully')
+        yield from result.stdout.decode('ascii').splitlines()
+
+    return patch('ffmpeg_decoder.listing_lines', side_effect=lines)
+
+
 def listed_probe(suffix, packets, report):
     """``probe`` with ffprobe answering ``report`` (JSON) for the stream and ``packets`` for the packet listing."""
 
@@ -43,7 +56,7 @@ def listed_probe(suffix, packets, report):
         output = packet_listing(command, packets) if listing else json.dumps(report).encode()
         return subprocess.CompletedProcess(command, 0, stdout=output, stderr=b'')
 
-    with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', side_effect=run):
+    with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', side_effect=run), mock_listing(run):
         return ffmpeg_decoder.probe(tools(), suffix, stream, Path(__file__))
 
 
@@ -436,18 +449,19 @@ class ProbeTests(unittest.TestCase):
         for suffix in ('.mp3', '.aac'):
             with self.subTest(suffix), open(__file__, 'rb') as stream:
                 calls.clear()
-                with patch('ffmpeg_decoder.subprocess.run', side_effect=run):
+                with patch('ffmpeg_decoder.subprocess.run', side_effect=run), mock_listing(run):
                     layout = ffmpeg_decoder.probe(tools(), suffix, stream, Path(__file__))
                 self.assertEqual(layout.frames, round(2298 * 368640 / 14112000 * 44100))
                 command, options = calls[-1]
                 self.assertIn('-protocol_whitelist', command)
                 self.assertEqual(command[command.index('-f') + 1], ffmpeg_decoder.demuxer(suffix))
-                self.assertLessEqual(options['timeout'], ffmpeg_decoder.PROBE_TIMEOUT)
+                self.assertGreater(options['timeout'], ffmpeg_decoder.PROBE_TIMEOUT)
+                self.assertLessEqual(options['timeout'], ffmpeg_decoder.COUNTED_PROBE_TIMEOUT)
                 self.assertEqual(options['stdin'], subprocess.DEVNULL)
         # LAME and FFmpeg write a gapless header: the first and last packets carry the encoder delay and padding
         # as side data (shown by ffprobe as '368640,' in CSV). FFmpeg drops those samples, and so does the count.
         packets = [(368640, (1105, 0))] + [(368640, None)] * 2296 + [(368640, (0, 731))]
-        with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', side_effect=run):
+        with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.subprocess.run', side_effect=run), mock_listing(run):
             layout = ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__))
         self.assertEqual(layout.frames, 2298 * 1152 - 1105 - 731)
         packets = [(368640, None)] * 2298
@@ -475,25 +489,46 @@ class ProbeTests(unittest.TestCase):
                         raise failure
                     return subprocess.CompletedProcess(command, 0, stdout=failure, stderr=b'')
 
-                with patch('ffmpeg_decoder.subprocess.run', side_effect=failing):
+                with patch('ffmpeg_decoder.subprocess.run', side_effect=failing), mock_listing(failing):
                     self.assertIsNone(ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__)))
+
         # Empty lines, and side data of other kinds, do not matter.
+        def lines(command, **options):
+            output = report if 'json' in command else b'\nduration=1152\nside_data_type=Unknown\n\nduration=1152\n\n'
+            return subprocess.CompletedProcess(command, 0, stdout=output, stderr=b'')
+
         with (
             open(__file__, 'rb') as stream,
-            patch(
-                'ffmpeg_decoder.subprocess.run',
-                side_effect=lambda command, **options: subprocess.CompletedProcess(
-                    command,
-                    0,
-                    stdout=report
-                    if '-show_entries' in command and 'json' in command
-                    else b'\nduration=1152\nside_data_type=Unknown\n\nduration=1152\n\n',
-                    stderr=b'',
-                ),
-            ),
+            patch('ffmpeg_decoder.subprocess.run', side_effect=lines),
+            mock_listing(lines),
         ):
             layout = ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__))
         self.assertEqual(layout.frames, round(2304 / 14112000 * 44100))
+
+    def test_counted_audio_uses_exact_duration_even_when_estimate_exceeds_six_hours(self):
+        audio = {'codec_type': 'audio', 'sample_rate': '44100', 'channels': 2, 'time_base': '1/44100'}
+        estimated = {'streams': [{**audio, 'duration': str(ffmpeg_decoder.MAX_SECONDS + 30)}]}
+        near_limit = (ffmpeg_decoder.MAX_SECONDS - 1) * 44100
+        layout = listed_probe('.mp3', [(near_limit, None, 42)], estimated)
+        self.assertEqual(layout.frames, near_limit)
+        self.assertEqual(layout.index.before(0), (0.0, 42))
+        self.assertIsNone(listed_probe('.aac', [((ffmpeg_decoder.MAX_SECONDS + 1) * 44100, None)], estimated))
+
+    def test_packet_scan_does_not_accept_an_over_limit_or_aborted_process(self):
+        def packet_lines(code, **kwargs):
+            return list(
+                ffmpeg_decoder.listing_lines([sys.executable, '-u', '-c', code], (), time.monotonic() + 5, **kwargs)
+            )
+
+        with patch('ffmpeg_decoder.MAX_PACKET_LISTING', 64):
+            with self.assertRaisesRegex(ValueError, 'exceeded its budget'):
+                packet_lines("import sys; sys.stdout.write('duration=1\\n' * 8)")
+        with self.assertRaisesRegex(ValueError, 'did not complete'):
+            packet_lines("import sys; print('duration=1'); sys.exit(2)")
+        with self.assertRaisesRegex(ValueError, 'did not complete'):
+            packet_lines("import time; time.sleep(4)", wanted=lambda: False)
+        with patch('ffmpeg_decoder.CHUNK', 8):
+            self.assertEqual(packet_lines("print('duration=1234'); print('pos=20')"), ['duration=1234', 'pos=20'])
 
     def test_mp3_and_adts_packets_give_the_byte_positions_to_start_windows_at(self):
         # 130 seconds of 44.1 kHz MP3 after a 2048-byte ID3v2 tag, with a gapless header: the decoded audio starts

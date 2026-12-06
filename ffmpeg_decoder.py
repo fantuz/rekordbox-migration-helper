@@ -15,6 +15,7 @@ ends, on a seek, and when they produce no output for a while.
 
 from array import array
 from bisect import bisect_right
+from contextlib import closing
 from dataclasses import dataclass, field
 from fractions import Fraction
 import json
@@ -33,6 +34,8 @@ from preview_formats import PcmLayout, wav_header
 ENVIRONMENT = 'WORKBENCH_FFMPEG'
 VERSION_TIMEOUT = 5
 PROBE_TIMEOUT = 10
+# Metadata and the exact packet scan share this larger total budget, only for MP3 and ADTS AAC.
+COUNTED_PROBE_TIMEOUT = 30
 # The waveform of a file is given up, and the bar shows none, when FFmpeg takes longer than this.
 WAVEFORM_TIMEOUT = 15
 # Files up to this long are decoded in order for the waveform (about 3 seconds for a 320 kbps MP3 on a laptop).
@@ -82,6 +85,8 @@ DEMUXER_OPTIONS = {'mov': ['-enable_drefs', '0']}
 COUNTED_DEMUXERS = ('mp3', 'aac')
 # A packet listing longer than this (more than about six hours of 96 kHz AAC) is not read.
 MAX_PACKET_LISTING = 64 * 1024 * 1024
+MAX_PACKET_LINE = 256
+MAX_PACKET_VALUE = (1 << 63) - 1
 # ASF timestamps are too coarse for an exact seek: FFmpeg starts at the beginning and the skipped audio is dropped.
 INEXACT_SEEK = ('asf',)
 # Codecs the server names that most browsers cannot play: probed when the grant is made.
@@ -357,8 +362,8 @@ def output_layout(rate, channels, duration):
     return None
 
 
-def ffprobe(tools, suffix, stream, path, entries, output, timeout):
-    """The standard output of one ``ffprobe`` run on the verified file, or None when it fails."""
+def probe_command(tools, suffix, stream, path, entries, output):
+    """The command and inherited descriptors for a probe of the verified file."""
     arguments, keep = prepared_source(tools, suffix, stream, path)()
     command = [
         tools.ffprobe,
@@ -374,6 +379,12 @@ def ffprobe(tools, suffix, stream, path, entries, output, timeout):
         output,
         *arguments[-2:],
     ]
+    return command, keep
+
+
+def ffprobe(tools, suffix, stream, path, entries, output, timeout):
+    """The standard output of one short metadata probe, or None when it fails."""
+    command, keep = probe_command(tools, suffix, stream, path, entries, output)
     options = {'pass_fds': keep} if os.name != 'nt' else {}
     try:
         result = subprocess.run(
@@ -390,68 +401,91 @@ def ffprobe(tools, suffix, stream, path, entries, output, timeout):
     return result.stdout if result.returncode == 0 else None
 
 
-def listing_lines(listing, size=1024 * 1024):
-    """The lines of a packet listing, decoded a part at a time so that a long listing is not copied whole."""
-    start = 0
-    while start < len(listing):
-        stop = listing.find(b'\n', start + size)
-        stop = len(listing) if stop < 0 else stop + 1
-        yield from listing[start:stop].decode('ascii', 'replace').splitlines()
-        start = stop
+def listing_lines(command, keep, deadline, wanted=None):
+    """Stream the packet lines within a byte and wall-clock budget; never retain the whole listing."""
+    pipe = Pipe(command, keep)
+    count, tail = 0, b''
+    try:
+        while data := pipe.read(CHUNK, deadline, wanted=wanted):
+            count += len(data)
+            if count > MAX_PACKET_LISTING or time.monotonic() >= deadline:
+                raise ValueError('Packet listing exceeded its budget')
+            *lines, tail = (tail + data).split(b'\n')
+            if len(tail) > MAX_PACKET_LINE:
+                raise ValueError('Packet listing line too long')
+            for line in lines:
+                if len(line) > MAX_PACKET_LINE:
+                    raise ValueError('Packet listing line too long')
+                yield line.decode('ascii', 'replace')
+        remaining = deadline - time.monotonic()
+        if pipe.stopping.is_set() or remaining <= 0 or pipe.process.wait(timeout=remaining):
+            raise ValueError('Packet probe did not complete successfully')
+        if tail:
+            yield tail.decode('ascii', 'replace')
+    finally:
+        pipe.close()
 
 
-def counted_seconds(tools, suffix, stream, path, time_base, rate, timeout):
+def counted_seconds(tools, suffix, stream, path, time_base, rate, timeout, wanted=None):
     """The decoded length in seconds and a ``SeekIndex``, from the audio packets; None when they cannot be counted.
 
     The length is the packets' durations less the encoder delay and padding: LAME and FFmpeg mark those of a
     gapless MP3 as side data of its first and last packets, and FFmpeg drops those samples when it decodes. None
     when a duration is unknown or counting is too slow. The index is None when no packet has a byte position.
     """
-    if time_base is None or not rate or timeout <= 0:
+    if time_base is None or time_base <= 0 or not rate or timeout <= 0:
         return None
+    deadline = time.monotonic() + timeout
     entries = 'packet=duration,pos:packet_side_data=skip_samples,discard_padding'
     # One key=value per line: a packet's side data cannot be mistaken for its duration.
-    listing = ffprobe(tools, suffix, stream, path, entries, 'default=nw=1', timeout)
-    if not listing or len(listing) > MAX_PACKET_LISTING:
-        return None
+    command, keep = probe_command(tools, suffix, stream, path, entries, 'default=nw=1')
     total, dropped, packets, begin, delay = 0, 0, 0, 0, 0
     step, mark = INDEX_SECONDS / time_base, 0
     starts, positions = array('q'), array('q')
-    for line in listing_lines(listing):
-        key, _, value = line.strip().partition('=')
-        if key == 'pos':
-            # ffprobe lists a packet's position after its duration. A packet without one is not used.
-            if packets and value.isdigit() and begin >= mark and (not positions or int(value) > positions[-1]):
-                starts.append(begin)
-                positions.append(int(value))
-                mark = begin + step
-            continue
-        if key not in ('duration', 'skip_samples', 'discard_padding'):
-            continue
-        if not value.isdigit():
+    with closing(listing_lines(command, keep, deadline, wanted)) as lines:
+        try:
+            for line in lines:
+                key, _, value = line.strip().partition('=')
+                if key == 'pos':
+                    if packets and value.isascii() and value.isdigit() and begin >= mark:
+                        position = int(value)
+                        if position <= MAX_PACKET_VALUE and (not positions or position > positions[-1]):
+                            if len(starts) >= MAX_SECONDS // INDEX_SECONDS + 2:
+                                return None
+                            starts.append(begin)
+                            positions.append(position)
+                            mark = begin + step
+                    continue
+                if key not in ('duration', 'skip_samples', 'discard_padding'):
+                    continue
+                if not value.isascii() or not value.isdigit() or (value := int(value)) > MAX_PACKET_VALUE:
+                    return None
+                if key == 'duration':
+                    begin = total
+                    total += value
+                    if total > MAX_PACKET_VALUE:
+                        return None
+                    packets += 1
+                else:
+                    if key == 'skip_samples' and packets == 1:
+                        # The encoder delay: the decoded audio starts this many samples into the first packet.
+                        delay = value
+                    dropped += value
+        except (OSError, subprocess.SubprocessError, ValueError):
             return None
-        if key == 'duration':
-            begin = total
-            total += int(value)
-            packets += 1
-        else:
-            if key == 'skip_samples' and packets == 1:
-                # The encoder delay: the decoded audio starts this many samples into the first packet.
-                delay = int(value)
-            dropped += int(value)
-    if not packets:
+    if not packets or time.monotonic() >= deadline:
         return None
     shift = delay / rate
     index = SeekIndex(array('d', (ticks * time_base - shift for ticks in starts)), positions) if starts else None
     return total * time_base - dropped / rate, index
 
 
-def probe(tools, suffix, stream, path, *, check=None):
+def probe(tools, suffix, stream, path, *, check=None, wanted=None):
     """The PCM layout FFmpeg's output will have, from ``ffprobe`` on the verified file; None when refused.
 
     ``check`` runs once ``ffprobe`` has read the file and raises OSError when it is no longer the verified file.
     """
-    if demuxer(suffix) is None:
+    if demuxer(suffix) is None or (wanted and not wanted()):
         return None
     started = time.monotonic()
     output = ffprobe(
@@ -467,30 +501,45 @@ def probe(tools, suffix, stream, path, *, check=None):
         report = json.loads(output[: 1024 * 1024]) if output is not None else None
     except ValueError:
         report = None
-    layout = described_layout(report)
-    if layout and demuxer(suffix) in COUNTED_DEMUXERS:
-        audio = report['streams'][0]
-        remaining = PROBE_TIMEOUT - (time.monotonic() - started)
-        time_base, rate = number(audio.get('time_base')), number(audio.get('sample_rate'))
-        seconds, index = counted_seconds(tools, suffix, stream, path, time_base, rate, remaining) or (None, None)
-        layout = output_layout(layout.rate, layout.channels, seconds) if seconds and seconds <= MAX_SECONDS else None
-        if layout and index:
-            layout = IndexedLayout(**vars(layout), index=index)
+    audio, rate, channels = described_audio(report)
+    layout = None
+    if rate is not None and (wanted is None or wanted()):
+        if demuxer(suffix) in COUNTED_DEMUXERS:
+            # An estimated duration can exceed the limit while the exact count still fits (or vice versa).
+            remaining = COUNTED_PROBE_TIMEOUT - (time.monotonic() - started)
+            seconds, index = counted_seconds(
+                tools, suffix, stream, path, number(audio.get('time_base')), rate, remaining, wanted
+            ) or (None, None)
+            layout = output_layout(rate, channels, seconds) if seconds and 0 < seconds <= MAX_SECONDS else None
+            if layout and index:
+                layout = IndexedLayout(**vars(layout), index=index)
+        else:
+            layout = described_layout(report)
     if check:
         check()
     return layout
 
 
+def described_audio(report):
+    """Validated audio metadata independent of the demuxer's estimated duration."""
+    streams = report.get('streams') if isinstance(report, dict) else None
+    audio = streams[0] if isinstance(streams, list) and streams and isinstance(streams[0], dict) else {}
+    rate, channels = number(audio.get('sample_rate')), number(audio.get('channels'))
+    if (
+        audio.get('codec_type') != 'audio'
+        or rate is None
+        or channels is None
+        or not 1000 <= rate <= 768000
+        or not 1 <= channels <= MAX_CHANNELS
+    ):
+        return {}, None, None
+    return audio, round(rate), int(channels)
+
+
 def described_layout(report):
     """The output layout for the first audio stream of ``ffprobe``'s JSON report, or None for absurd values."""
-    if not isinstance(report, dict):
-        return None
-    streams = report.get('streams')
-    audio = streams[0] if isinstance(streams, list) and streams and isinstance(streams[0], dict) else {}
-    if audio.get('codec_type') != 'audio':
-        return None
-    rate, channels = number(audio.get('sample_rate')), number(audio.get('channels'))
-    if rate is None or channels is None or not 1000 <= rate <= 768000 or not 1 <= channels <= MAX_CHANNELS:
+    audio, rate, channels = described_audio(report)
+    if rate is None:
         return None
     duration = None
     length, base = number(audio.get('duration_ts')), number(audio.get('time_base'))
@@ -503,7 +552,7 @@ def described_layout(report):
         duration = number(container.get('duration')) if isinstance(container, dict) else None
     if duration is None or not 0 < duration <= MAX_SECONDS:
         return None
-    return output_layout(round(rate), int(channels), duration)
+    return output_layout(rate, channels, duration)
 
 
 def decode_command(tools, source, layout, frame, *, channels=None, rate=None, seconds=None, offset=None):
@@ -581,13 +630,13 @@ class Pipe:
             except Full:
                 pass
 
-    def read(self, count, deadline=None):
+    def read(self, count, deadline=None, *, wanted=None):
         """Up to ``count`` bytes; fewer only when the process ended, stalled, passed the deadline or was closed."""
         idle_since = time.monotonic()
         while len(self.buffer) < count and not self.ended:
             now = time.monotonic()
             end = idle_since + STALL_TIMEOUT if deadline is None else min(idle_since + STALL_TIMEOUT, deadline)
-            if now >= end or (self.stopping.is_set() and self.chunks.empty()):
+            if now >= end or (wanted and not wanted()) or (self.stopping.is_set() and self.chunks.empty()):
                 self.close()
                 self.ended = True
                 break

@@ -92,12 +92,16 @@ def main():
     if expected and architecture!=expected:raise RuntimeError("The native runner architecture does not match its package artifact")
     build=ROOT/".build/macos"/architecture
     dist=build/"dist"
+    build.mkdir(parents=True, exist_ok=True)
+    version_path = build / "VERSION"
+    version_path.write_text(VERSION + "\n", encoding="utf-8")
     command=[sys.executable,"-m","PyInstaller","--noconfirm","--clean","--windowed","--onedir",
              "--name",APP_NAME,"--distpath",str(dist),"--workpath",str(build/"work"),
              "--specpath",str(build),"--target-architecture",architecture,
              "--osx-bundle-identifier",BUNDLE_IDENTIFIER,
              "--runtime-hook",str(ROOT/"packaging/macos_runtime_hook.py"),
-             "--add-data",str(ROOT/"static")+":static","--add-data",str(ROOT/'docs')+':docs',"--collect-all","markdown_it","--collect-all","pyrekordbox",
+             "--add-data",str(ROOT/"static")+":static","--add-data",str(ROOT/'docs')+':docs',
+             "--add-data",str(version_path)+":.","--collect-all","markdown_it","--collect-all","pyrekordbox",
              "--collect-all","sqlcipher3","--copy-metadata","sqlcipher3-wheels",
              "--hidden-import","sqlcipher3.dbapi2","--collect-all","tinytag","--collect-all","keyring",str(ROOT/"desktop_launcher.py")]
     # Insert data arguments before the entry point; Python's -m invocation stays intact.
@@ -116,7 +120,6 @@ def main():
               "dependencies":[{"name":d.metadata["Name"],"version":d.version} for d in importlib.metadata.distributions()],
               "application_sources":{str(path.relative_to(ROOT)):sha256(path.read_bytes()).hexdigest() for path in [*ROOT.glob("*.py"),*list((ROOT/"static").glob("*")),*list((ROOT/'docs').glob('*')),*[ROOT/name for name in ('README.md','CHANGELOG.md','SECURITY.md','CONTRIBUTING.md')]] if path.is_file() and not path.name.startswith("test_")}}
     resources=app/"Contents/Resources"
-    (resources/"VERSION").write_text(VERSION+"\n",encoding="utf-8")
     (resources/"BUILD-MANIFEST.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     (resources/"START HERE.txt").write_text(
         "LIBRARY WORKBENCH "+VERSION+" — macOS "+architecture+"\n\n"

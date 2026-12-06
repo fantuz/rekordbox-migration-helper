@@ -256,6 +256,30 @@ class PlaybackPreviewTests(TestCase):
                                                  {'seconds': 1.25, 'kind': 'cue'}])
         self.assertNotIn('private-1', response.get_data(as_text=True))
 
+    def test_workspace_preview_uses_only_same_track_paired_xml_colour(self):
+        catalog = self.owner.sessions['fixture']['catalog']
+        catalog.cues = {'track': [
+            {'Kind': 3, 'InMsec': 750, 'Comment': 'Native label', 'Color': 0x0000ff},
+            {'Kind': 1, 'InMsec': 750, 'ColorTableIndex': 1},
+        ]}
+        track = catalog.tracks['track']
+        mark = {'Type': '0', 'Num': '2', 'Start': '0.750', 'Red': '255', 'Green': '0', 'Blue': '0'}
+        catalog.tracks['other'] = {**track, 'october_xml': True, 'xml_marks': [mark]}
+        track['xml_marks'] = [mark]
+
+        unpaired = self.client.post(ROUTE, json=self.source, headers=self.headers)
+        self.assertEqual(unpaired.status_code, 200, unpaired.json)
+        self.assertTrue(all('color' not in cue for cue in unpaired.json['cues']))
+
+        track['october_xml'] = True
+        paired = self.client.post(ROUTE, json=self.source, headers=self.headers)
+        self.assertEqual(paired.status_code, 200, paired.json)
+        self.assertEqual(paired.json['cues'], [
+            {'seconds': 0.75, 'kind': 'hot', 'letter': 'A'},
+            {'seconds': 0.75, 'kind': 'hot', 'letter': 'C', 'name': 'Native label', 'color': '#ff0000'},
+        ])
+        self.assertNotIn('color', catalog.cues['track'][0])
+
     def test_revokes_active_stream_on_close(self):
         url = self.start()
         self.assertEqual(self.client.post(url + '/close', json={}).status_code, 403)
@@ -638,13 +662,14 @@ class FFmpegPreviewTests(TestCase):
         if encoded.returncode:
             self.skipTest('This FFmpeg has no MP3 encoder')
         self.use(path.name, path.read_bytes())
-        processes, overlapping = [], []
+        processes, overlapping, commands = [], [], []
         real = ffmpeg_decoder.spawn
 
         def spawn(command, keep):
             overlapping.extend(process for process in processes if process.poll() is None)
             process = real(command, keep)
             processes.append(process)
+            commands.append(command)
             return process
 
         grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
@@ -658,11 +683,13 @@ class FFmpegPreviewTests(TestCase):
             self.assertGreater(min(peaks[half:]), 4 * max(peaks[:half]))
             self.assertLess(elapsed, ffmpeg_decoder.WAVEFORM_TIMEOUT)
             # One FFmpeg at a time, each stopped before the next starts.
-            self.assertEqual((len(processes), overlapping), (ffmpeg_decoder.SAMPLES, []))
+            self.assertEqual((len(processes), overlapping), (ffmpeg_decoder.SAMPLES + 1, []))
+            self.assertEqual(commands[0][0], REAL_FFMPEG.ffprobe)
+            self.assertEqual([command[0] for command in commands[1:]], [REAL_FFMPEG.ffmpeg] * ffmpeg_decoder.SAMPLES)
             self.assertTrue(self.ended(processes))
             # The levels are kept for the file.
             self.assertEqual(self.client.get(url).json['peaks'], peaks)
-            self.assertEqual(len(processes), ffmpeg_decoder.SAMPLES)
+            self.assertEqual(len(processes), ffmpeg_decoder.SAMPLES + 1)
 
     def test_the_sampled_waveform_of_a_long_variable_bit_rate_mp3_without_a_header_is_in_place(self):
         # Three hours of 8 kHz VBR MP3 without a Xing header, after an ID3v2 tag: a 20-minute part, quiet for its
@@ -702,11 +729,13 @@ class FFmpegPreviewTests(TestCase):
         self.assertEqual(len(loud), samples // 2)
         self.assertGreater(min(loud), 4 * max(quiet), peaks)
         self.assertLess(elapsed, ffmpeg_decoder.WAVEFORM_TIMEOUT)
-        offsets = [int(command[command.index('-skip_initial_bytes') + 1]) for command in commands]
+        self.assertEqual(commands[0][0], REAL_FFMPEG.ffprobe)
+        windows = commands[1:]
+        offsets = [int(command[command.index('-skip_initial_bytes') + 1]) for command in windows]
         self.assertEqual(len(offsets), samples)
         self.assertEqual(offsets, sorted(offsets))
         self.assertGreater(offsets[0], len(frame))
-        self.assertFalse(any('-ss' in command for command in commands))
+        self.assertFalse(any('-ss' in command for command in windows))
 
     def test_every_supported_format_is_probed_to_the_length_ffmpeg_decodes(self):
         # (file, encoder options, largest difference in seconds). Opus, WMA and AAC in MP4 report lengths up to
