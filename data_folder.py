@@ -180,7 +180,8 @@ def workspace_metadata(data, sid, metadata):
 
     The catalog is the one in the workspace folder. Original files that were
     chosen from the ``inputs`` folder of an earlier location of ``data`` are
-    looked up in the same place here.
+    looked up in the same place here; when their digest is recorded, their
+    bytes are checked on loading instead of their modification time.
     """
     metadata = deepcopy(metadata)
     if not isinstance(metadata, dict):
@@ -206,6 +207,10 @@ def workspace_metadata(data, sid, metadata):
         stamp = stamps.get(kind)
         if isinstance(stamp, dict) and _inside(stamp.get('path'), earlier) is not None:
             stamp['path'] = str(moved.resolve())
+            if stamp.get('sha256'):
+                # A copy made without its file times (plain cp -r, exFAT) gives every file a new one. The
+                # content check when the workspace loads compares the bytes with the recorded digest instead.
+                stamp.pop('mtime_ns', None)
     return metadata
 
 

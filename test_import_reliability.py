@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import sqlite3
+import time
 import unittest
 import zipfile
 
@@ -302,6 +303,47 @@ class MovedDataFolderTests(unittest.TestCase):
         # The original folder is left as it was.
         self.assertEqual(json.loads((self.first/sid/'state.json').read_text(encoding='utf-8'))['metadata']['source'],
                          str(self.first/sid/'catalog.sqlite3'))
+
+    def copy_without_times(self,tamper=False):
+        """Import originals from the inputs folder, then copy the data folder as plain ``cp -r`` or exFAT would."""
+        (self.first/'inputs').mkdir()
+        for source,name in ((self.backup,'library.zip'),(self.xml,'library.xml')):shutil.copyfile(source,self.first/'inputs'/name)
+        self.start(self.first)
+        client=application.app.test_client()
+        response=client.post('/api/import/local',json={'zip':str(self.first/'inputs'/'library.zip'),'xml':str(self.first/'inputs'/'library.xml')},
+                             headers=self.headers)
+        self.assertEqual(self.tasks[response.json['job']]['status'],'complete',self.tasks[response.json['job']])
+        sid=response.json['session']
+        self.assertTrue(application.sessions[sid]['metadata']['input_fingerprints']['xml'].get('sha256'))
+        second=self.root/'second'
+        shutil.copytree(self.first,second,ignore=shutil.ignore_patterns('.temporary'),copy_function=shutil.copyfile)
+        later=time.time()+3600
+        for name in ('library.zip','library.xml'):os.utime(second/'inputs'/name,(later,later))
+        if tamper:
+            data=bytearray((second/'inputs'/'library.xml').read_bytes());data[-2:]=b'!>' if data[-2:]!=b'!>' else b'?>'
+            (second/'inputs'/'library.xml').write_bytes(bytes(data));os.utime(second/'inputs'/'library.xml',(later,later))
+        self.start(second)
+        response=application.app.test_client().post('/api/sessions/'+sid+'/resume',headers=self.headers)
+        return sid,second,response
+
+    def test_a_data_folder_copied_without_file_times_still_resumes_from_its_inputs_folder(self):
+        sid,second,response=self.copy_without_times()
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertEqual(self.tasks[response.json['job']]['status'],'complete',self.tasks[response.json['job']])
+        metadata=application.sessions[sid]['metadata']
+        self.assertEqual(metadata['xml_path'],str(second/'inputs'/'library.xml'))
+        # The verified file is recorded with its new time, so the next checks are quick again.
+        self.assertEqual(metadata['input_fingerprints']['xml']['mtime_ns'],(second/'inputs'/'library.xml').stat().st_mtime_ns)
+
+    def test_a_changed_original_in_a_copied_inputs_folder_is_still_refused(self):
+        sid,_second,response=self.copy_without_times(tamper=True)
+        if response.status_code==200:
+            task=self.tasks[response.json['job']]
+            self.assertEqual(task['status'],'error',task)
+            self.assertIn('changed',task['message'])
+        else:
+            self.assertIn('changed',response.json['error'])
+        self.assertNotIn(sid,application.sessions)
 
     def test_originals_in_the_inputs_folder_and_saved_folders_move_with_the_data_folder(self):
         import data_folder
