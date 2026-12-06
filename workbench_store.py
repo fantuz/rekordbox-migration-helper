@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
+import time
 from uuid import uuid4
 from metadata_overrides import validate,baseline,comparable
 from metadata_concurrency import revision, require_revision
@@ -41,6 +42,21 @@ REVISION_TRIGGERS = {
     for name, event, row in (('override_insert_revision', 'INSERT', 'NEW'), ('override_update_revision', 'UPDATE', 'NEW'),
                              ('override_delete_revision', 'DELETE', 'OLD'))
 }
+
+
+def write_ahead_log(db, timeout):
+    """Switch to WAL once. Connections that open a new file at the same moment can be refused the
+    switch without waiting for the busy timeout, so a refusal is retried until it runs out."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if db.execute('PRAGMA journal_mode').fetchone()[0].lower() != 'wal':
+                db.execute('PRAGMA journal_mode=WAL')
+            return
+        except sqlite3.OperationalError as error:
+            if 'locked' not in str(error).lower() or time.monotonic() > deadline:
+                raise
+            time.sleep(0.01)
 
 
 def insert_snapshot(db, record):
@@ -94,11 +110,24 @@ class Store:
                             # Another first request may have completed the same migration.
                             if 'duplicate column name' not in str(error).lower():raise
             db.execute('CREATE INDEX IF NOT EXISTS file_health_cloud_state ON file_health_records(source,cloud_state)')
-            for name,sql in REVISION_TRIGGERS.items():
-                present=db.execute("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name=?",(name,)).fetchone()
-                if present and present[0]==sql:continue
-                # Earlier releases created these triggers with positional INSERT statements.
-                db.execute('DROP TRIGGER IF EXISTS '+name);db.execute(sql)
+            if self.stale_triggers(db):
+                # Earlier releases created these triggers with positional INSERT statements. They are replaced in
+                # one write transaction, checked again inside it: another Store opened at the same time may have
+                # replaced them already, and no override is written while a trigger is missing.
+                if db.in_transaction:db.commit()
+                db.execute('BEGIN IMMEDIATE')
+                try:
+                    for name in self.stale_triggers(db):
+                        db.execute('DROP TRIGGER IF EXISTS '+name)
+                        db.execute(REVISION_TRIGGERS[name].replace('CREATE TRIGGER ','CREATE TRIGGER IF NOT EXISTS ',1))
+                    db.commit()
+                except BaseException:
+                    db.rollback();raise
+
+    @staticmethod
+    def stale_triggers(db):
+        present=dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'override_%_revision'").fetchall())
+        return [name for name,sql in REVISION_TRIGGERS.items() if present.get(name)!=sql]
 
     @contextmanager
     def connection(self, *, timeout=30):
@@ -106,7 +135,7 @@ class Store:
             db.row_factory = sqlite3.Row
             # Lets SQL read one key of a snapshot payload whichever way it is stored.
             db.create_function('stored_text', 1, readable, deterministic=True)
-            db.execute('PRAGMA journal_mode=WAL')
+            write_ahead_log(db, timeout)
             with db:
                 yield db
 

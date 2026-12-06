@@ -213,3 +213,32 @@ class LaterReleaseStateTests(unittest.TestCase):
         store.set_setting('colour_meanings',{'red':'Peak'})
         self.assertEqual(store.setting('colour_meanings'),{'red':'Peak'})
         self.assertEqual([row['field'] for row in store.override_history('scope')],['title','artist','title'])
+
+    def test_stores_opened_at_the_same_time_replace_old_triggers_once(self):
+        from threading import Barrier, Thread
+        import workbench_store
+        def old_triggers(path):
+            Store(path)
+            with closing(sqlite3.connect(path)) as db,db:
+                for name in workbench_store.REVISION_TRIGGERS:
+                    db.execute('DROP TRIGGER '+name)
+                    event,row={'insert':('INSERT','NEW'),'update':('UPDATE','NEW'),'delete':('DELETE','OLD')}[name.split('_')[1]]
+                    db.execute('CREATE TRIGGER '+name+' AFTER '+event+' ON overrides BEGIN INSERT INTO override_revisions VALUES ('
+                               +row+'.scope_key,1) ON CONFLICT(scope_key) DO UPDATE SET revision=revision+1; END')
+        for round_number in range(12):
+            for prepare in (lambda path:None,old_triggers):
+                path=self.root/'race'/(str(round_number)+prepare.__name__+'.sqlite3');prepare(path)
+                barrier=Barrier(8);errors=[]
+                def open_store():
+                    barrier.wait()
+                    try:Store(path)
+                    except Exception as error:errors.append(error)
+                threads=[Thread(target=open_store) for _ in range(8)]
+                for thread in threads:thread.start()
+                for thread in threads:thread.join(60)
+                self.assertEqual(errors,[],prepare.__name__)
+                with closing(sqlite3.connect(path)) as db:
+                    triggers=dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger'").fetchall())
+                self.assertEqual(triggers,workbench_store.REVISION_TRIGGERS)
+        store=Store(path)
+        self.assertEqual(store.save_override('scope','1','title','Two','One',expected_revision='0')['edit_revision'],'1')
