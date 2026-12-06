@@ -59,6 +59,37 @@ def main():
             env["PATH"]=os.pathsep.join([str(Path(os.environ.get("SystemRoot","C:/Windows"))/"System32"),os.environ.get("SystemRoot","C:/Windows")]) if args.application else str(work/'no-external-programs') if args.linux_application else "/usr/bin:/bin:/usr/sbin:/sbin"
         smoke=[str(mac_binary if args.macos_app else linux_binary),"--smoke-test"] if args.macos_app or args.linux_application else [str(runtime),str(app_dir/"desktop_launcher.py"),"--smoke-test"]
         subprocess.run(smoke,cwd=app_dir,env=env,check=True)
+        # The Windows GUI shortcut intentionally does not forward arguments or
+        # wait for its child. The portable console command uses bundled python.exe.
+        headless = smoke[:-1] + ["health-check"]
+        health_report = work / "health report.json"
+        health_data = work / "headless workspace"
+        health = subprocess.run(
+            [*headless, str(source), "--report", str(health_report), "--data-dir", str(health_data)],
+            cwd=work, env=env, timeout=60, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        if health.returncode not in (0, 1) or not health_report.is_file():
+            raise RuntimeError(f"Headless health check failed ({health.returncode}): {health.stderr}")
+        health_json = json.loads(health_report.read_text(encoding="utf-8"))
+        version_file = root / "VERSION"
+        if args.macos_app:
+            version_file = root / "Contents/Resources/VERSION"
+        elif args.linux_application:
+            version_file = root / "_internal/VERSION"
+        assert health_json["tool_version"] == version_file.read_text(encoding="utf-8").strip()
+        assert health_json["exit_status"] == health.returncode
+        assert health_json["source"] == {"kind": "library folder", "tracks": 1}
+        assert "findings" not in health_json
+        assert not data.exists(), "Desktop workspace was created by the headless command"
+        assert not (health_data / "instance.json").exists() and not (health_data / "desktop.lock").exists()
+        assert not list((health_data / ".temporary").iterdir())
+        assert sha256((source / "master.db").read_bytes()).hexdigest() == original
+        failed_report = work / "failed report.json"
+        failed = subprocess.run(
+            [*headless, str(work / "missing library"), "--report", str(failed_report)],
+            cwd=work, env=env, timeout=60, capture_output=True,
+        )
+        assert failed.returncode == 2 and not failed_report.exists()
         token=base=None
         process=None
         def request(path,body=None):
@@ -194,6 +225,7 @@ def main():
                         "external_python_unavailable":bool(args.linux_application),
                         "host_tls_roots_without_network":"passed" if args.linux_application else "not exercised",
                         "encrypted_sqlcipher_read_write":"passed","http_startup":"passed","unicode_workspace_path":"passed",
+                        "headless_health_check":"passed",
                         "read_only_analyzer":"passed","source_sha256_unchanged":True,"json_report_download":"passed",
                         "offline_html_and_minisite_export":"passed","library_lab_capture_and_staged_edit":"passed","musicbrainz_local_preview_no_network":"passed",
                         "dj_insights_and_bubble_aggregation":"passed","dropbox_setup_and_os_credential_backend":"passed",

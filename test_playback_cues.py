@@ -10,6 +10,7 @@ from track_playback import (
     cue_name,
     cue_times,
     track_cue_fields,
+    workspace_cue_fields,
     xml_playback_cue_times,
 )
 
@@ -163,3 +164,28 @@ class CueDetailTests(TestCase):
             [{'seconds': 0.75, 'kind': 'hot', 'letter': 'C', 'name': 'First'}],
         )
         self.assertEqual(cue_fields('not a list', 'native'), ())
+
+    def test_workspace_cue_colours_require_exact_unique_paired_xml_marks(self):
+        cues = [
+            {'Kind': 1, 'InMsec': 12500, 'OutMsec': -1, 'Comment': 'Native label', 'Color': 0xABCDEF},
+            {'Kind': 0, 'InMsec': 19200, 'OutMsec': 20000, 'ColorTableIndex': 1},
+            {'Kind': 2, 'InMsec': 12500, 'OutMsec': -1},
+        ]
+        rgb = {'Red': '40', 'Green': '226', 'Blue': '20'}
+        hot = {'Type': '0', 'Start': '12.50000', 'Num': '0', **rgb}
+        loop = {'Type': '4', 'Start': '19.2', 'End': '20.000', 'Num': '-1', **rgb}
+
+        def colors(marks, entries=cues):
+            return [cue.get('color') for cue in cue_times(workspace_cue_fields(entries, marks), 'native')]
+
+        self.assertEqual(colors([hot, loop]), ['#28e214', None, '#28e214'])
+        colored = cue_times(workspace_cue_fields(cues, [hot, loop]), 'native')[0]
+        self.assertEqual(colored['name'], 'Native label')
+        self.assertEqual(colors([hot, {**loop, 'End': '20.001'}]), ['#28e214', None, None])
+        self.assertEqual(colors([{**hot, 'Start': '12.5000000000000001'}, loop]), [None, None, '#28e214'])
+        self.assertEqual(colors([hot, {**hot, 'Red': '0'}, loop]), [None, None, '#28e214'])
+        self.assertEqual(colors([hot, loop], [*cues, dict(cues[0])]), [None, None, '#28e214'])
+        self.assertEqual(colors([{**hot, 'Type': '4'}]), [None, None, None])
+        self.assertEqual(colors([{**hot, 'Red': '300'}]), [None, None, None])
+        self.assertEqual(colors([hot] * (MAX_PLAYBACK_CUES * 4 + 1)), [None, None, None])
+        self.assertEqual(colors(None), [None, None, None])

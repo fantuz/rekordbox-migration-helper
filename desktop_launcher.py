@@ -11,7 +11,7 @@ import time
 import urllib.request
 import webbrowser
 import signal
-from platform_paths import default_data_directory,configure_packaged_certificates,keep_private
+from platform_paths import default_data_directory,configure_packaged_certificates,frozen_macos_bundle,keep_private
 
 
 def open_browser(url):
@@ -96,13 +96,8 @@ def smoke_test():
 
 def workspace_directory(value):
     directory = Path(value).expanduser().resolve()
-    if sys.platform != "darwin" or not getattr(sys, "frozen", False):
-        return directory
-
-    executable_dir = Path(sys.executable).resolve().parent
-    contents = executable_dir.parent
-    bundle = contents.parent
-    if (executable_dir.name.casefold(), contents.name.casefold(), bundle.suffix.casefold()) != ("macos", "contents", ".app"):
+    bundle = frozen_macos_bundle()
+    if bundle is None:
         return directory
     if len(directory.parts) < len(bundle.parts):
         return directory
@@ -120,8 +115,15 @@ def workspace_directory(value):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "health-check":
+        # Enter before creating the desktop workspace, taking its lock, or importing the web app.
+        from health_check import main as health_main
+        raise SystemExit(health_main(sys.argv[2:], standalone=True, prog="Library Workbench health-check"))
     configure_packaged_certificates()
-    parser=argparse.ArgumentParser(description="Library Workbench desktop application")
+    parser=argparse.ArgumentParser(
+        description="Library Workbench desktop application",
+        epilog="Use health-check --help for the headless library checker.",
+    )
     parser.add_argument("--port",type=int,default=8765)
     parser.add_argument("--no-browser",action="store_true",default=os.environ.get("LIBRARY_WORKBENCH_NO_BROWSER")=="1")
     parser.add_argument("--smoke-test",action="store_true")

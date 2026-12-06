@@ -19,9 +19,19 @@ Nothing is written into the source. The command refuses a report location or a d
 
 Close rekordbox and pause library sync before a scheduled run. If the database changes while it is copied, or the database file is online-only, the run ends with status 2 and says so.
 
+## Run it from a packaged download
+
+Use the actual executable from a terminal or scheduler. Do not open the desktop app or use its GUI shortcut for this command.
+
+- Linux: `"/path/to/Library Workbench/Library Workbench" health-check SOURCE --report FILE`
+- macOS: `"/Applications/Library Workbench.app/Contents/MacOS/Library Workbench" health-check SOURCE --report FILE`
+- Windows (Command Prompt): `"C:\Tools\Library Workbench\runtime\python.exe" -B "C:\Tools\Library Workbench\app\desktop_launcher.py" health-check SOURCE --report FILE`
+
+Replace `SOURCE` and `FILE` with full paths and quote spaces. On Windows, keep the whole application together: the bundled console `python.exe` waits for the report and returns its exit status. The `Library Workbench.exe` GUI shortcut launches a separate windowless process and is not a scheduler command. Linux packaged checks default to `$XDG_DATA_HOME/LibraryWorkbench` or `~/.local/share/LibraryWorkbench`. On macOS, write the report and private working data outside the signed app bundle.
+
 ## Run it from a source checkout
 
-The command is a script in the source tree and needs Python 3.13 or newer with the packages in `requirements.txt`. The packaged applications for Windows, macOS and Linux start the desktop application only and have no launcher for this command.
+The command is also a script in the source tree and needs Python 3.13 or newer with the packages in `requirements.txt`.
 
 Linux and macOS:
 

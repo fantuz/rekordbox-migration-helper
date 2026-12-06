@@ -48,6 +48,18 @@ def keep_private(folder):
         return 'open'
 
 
+def frozen_macos_bundle():
+    """Return the running signed-application boundary, not a source checkout."""
+    if sys.platform != "darwin" or not getattr(sys, "frozen", False):
+        return None
+    executable_dir = Path(sys.executable).resolve().parent
+    contents = executable_dir.parent
+    bundle = contents.parent
+    if (executable_dir.name.casefold(), contents.name.casefold(), bundle.suffix.casefold()) == ("macos", "contents", ".app"):
+        return bundle
+    return None
+
+
 def default_data_directory(app_root,platform_name=None,environ=None,home=None,frozen=None):
     name=platform_name or sys.platform
     env=os.environ if environ is None else environ

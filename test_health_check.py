@@ -338,6 +338,61 @@ class HealthCheckTests(unittest.TestCase):
         """The data folder keeps the empty parent of the private working folders and nothing else."""
         self.assertEqual(entries(self.data), ['.temporary'])
 
+    def test_desktop_command_checks_library_without_starting_desktop(self):
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        contents = source.read_bytes()
+        desktop_data = self.root / 'unused-desktop'
+        env = {**os.environ, 'LIBRARY_WORKBENCH_DATA_DIR': str(desktop_data)}
+        command = [sys.executable, '-B', str(ROOT / 'desktop_launcher.py'), 'health-check']
+        checked = subprocess.run(
+            [*command, str(source), '--report', str(self.report), '--data-dir', str(self.data)],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertEqual(self.saved()['exit_status'], 0)
+        self.assertEqual(source.read_bytes(), contents)
+        self.assertFalse(desktop_data.exists())
+        self.assert_nothing_kept()
+
+        bad = subprocess.run(
+            [*command, str(self.root / 'missing'), '--report', str(self.root / 'never.json')],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(bad.returncode, 2, bad.stderr)
+        self.assertIn('The source was not found', bad.stderr)
+        self.assertFalse((self.root / 'never.json').exists())
+        self.assertFalse(desktop_data.exists())
+
+    def test_frozen_macos_command_refuses_both_output_locations_inside_bundle(self):
+        source = write_xml(self.root / 'collection.xml', [xml_track('1')])
+        bundle = self.root / 'Library Workbench.app'
+        contents = bundle / 'Contents'
+        executable = contents / 'MacOS' / 'Library Workbench'
+        executable.parent.mkdir(parents=True)
+        for report, data in (
+            (contents / 'unwritten.json', self.data),
+            (self.report, contents / 'unwritten-data'),
+        ):
+            with (
+                self.subTest(report=report, data=data),
+                patch.multiple(sys, platform='darwin', frozen=True, executable=str(executable), create=True),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()) as err,
+            ):
+                status = health_check.main([str(source), '--report', str(report), '--data-dir', str(data)])
+                self.assertEqual(status, 2, err.getvalue())
+                self.assertIn('outside the signed macOS application bundle', err.getvalue())
+                self.assertFalse(report.exists())
+                self.assertFalse(data.exists())
+
     def test_a_clean_collection_xml_exits_zero_and_records_version_time_kind_and_checks(self):
         source = write_xml(self.root / 'collection.xml', [xml_track('1'), xml_track('2')])
         status, out, err = self.run_check(source)

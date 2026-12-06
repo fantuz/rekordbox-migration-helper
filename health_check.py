@@ -22,7 +22,7 @@ from uuid import uuid4
 try:
     from analyzer import analyze_folder
     from journeys import integrity
-    from platform_paths import default_data_directory
+    from platform_paths import default_data_directory, frozen_macos_bundle
     from report_files import save_json
     import stored_json
     from temporary_files import TemporaryWorkspace
@@ -71,7 +71,11 @@ def tool_version():
     ``app.application_version`` reads the same file; importing ``app`` would
     create the data folder and the web application.
     """
-    for path in (ROOT / 'VERSION', ROOT.parent / 'VERSION'):
+    candidates = [ROOT / 'VERSION', ROOT.parent / 'VERSION']
+    bundle = frozen_macos_bundle()
+    if bundle is not None:
+        candidates.insert(0, bundle / 'Contents' / 'Resources' / 'VERSION')
+    for path in candidates:
         if path.is_file():
             return path.read_text(encoding='utf-8').strip()
     return 'development'
@@ -107,7 +111,7 @@ class Stopped(KeyboardInterrupt):
 
 
 @contextmanager
-def stop_requests():
+def stop_requests(standalone=False):
     """Answer a stop request with ``Stopped`` instead of ending at once, so that the private copy is removed.
 
     Only the first request is answered: a repeated one would interrupt the removal that the first
@@ -138,7 +142,7 @@ def stop_requests():
         yield lambda: settled.append(True)
     finally:
         # Python takes a moment to end after a large library; a request then must not change the status.
-        ending = answered or late or __name__ == '__main__'
+        ending = answered or late or standalone
         for number, handler in previous.items():
             # Ignored at the level of the system: the interpreter drops handlers of Python's own as it ends.
             signal.signal(number, signal.SIG_IGN if ending else handler)
@@ -432,6 +436,13 @@ def run(options, settled=lambda: None):
         raise ValueError(
             'Write the report and keep the data folder outside the library folder. Nothing is written into the source.'
         )
+    bundle = frozen_macos_bundle()
+    if bundle is not None:
+        with explained('The output locations could not be used'):
+            if inside(report_path, bundle) or inside(report_path.parent, bundle) or inside(data, bundle):
+                raise ValueError(
+                    'Write the report and keep the data folder outside the signed macOS application bundle.'
+                )
     baseline = read_baseline(options.baseline, kind, source) if options.baseline else None
     checks, tracks, details = examine(source, data, options.include_paths)
     issues = sum(check['status'] == 'issue' for check in checks)
@@ -506,9 +517,9 @@ def discard(stream):
         pass  # Not a file of the system, such as a captured stream: nothing is written at the end.
 
 
-def arguments():
+def arguments(prog='health_check.py'):
     parser = argparse.ArgumentParser(
-        prog='health_check.py',
+        prog=prog,
         description='Check a rekordbox library read-only and write a JSON report of statuses and counts.',
         epilog='Exit status: 0 no issue and no count worse than the baseline; 1 a check reports an issue '
         'or a count is worse than in the baseline; 2 the check could not run.',
@@ -535,11 +546,11 @@ def arguments():
     return parser
 
 
-def main(argv=None):
+def main(argv=None, *, standalone=False, prog='health_check.py'):
     # Every line of a run that ends with status 2 goes through complain() or to_standard_error(): standard
     # error on a full disk would otherwise end the process with status 1 or 120.
     try:
-        options = arguments().parse_args(argv)
+        options = arguments(prog).parse_args(argv)
     except SystemExit:
         to_standard_error(lambda: None)  # The usage that argparse could not write.
         raise
@@ -550,7 +561,7 @@ def main(argv=None):
         to_standard_error(lambda: traceback.print_exception(UNAVAILABLE))
         return 2
     try:
-        with stop_requests() as settled:
+        with stop_requests(standalone) as settled:
             return run(options, settled)
     except ValueError as error:
         complain(str(error))
@@ -569,4 +580,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main(standalone=True))
