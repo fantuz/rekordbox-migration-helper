@@ -154,17 +154,20 @@ def _safe_audio_reference(value,mappings):
     """Preflight the selected audio mapping before mapped_path probes names."""
     normalized=recorded(value)
     if normalized is None:return False
-    captured=lexical_path(value)
-    windows=isinstance(lexical_path(normalized),PureWindowsPath)
+    share=normalized.startswith('//')
+    # A Windows share is compared as text only: both separators mean the same.
+    captured=PureWindowsPath(normalized) if share else lexical_path(value)
+    windows=share or isinstance(lexical_path(normalized),PureWindowsPath)
     compared=normalized.casefold() if windows else normalized
     for row in sorted(mappings or [],key=lambda item:-len(item.get('recorded_root',''))):
         prefix=row['recorded_root'].rstrip('/')
+        if prefix.startswith('//')!=share:continue
         match=prefix.casefold() if windows else prefix
         if compared!=match and not compared.startswith(match+'/'):continue
         root=lexical_path(row.get('local_root'))
         parts=tuple(part for part in normalized[len(prefix):].strip('/').split('/') if part)
         if _relative_destination(root,parts) is None:return False
-        base=lexical_path(row['recorded_root'])
+        base=PureWindowsPath(row['recorded_root']) if share else lexical_path(row['recorded_root'])
         if not captured or not base or type(captured) is not type(base) or not captured.is_relative_to(base):return False
         captured_parts=captured.relative_to(base).parts
         # Audio mappings normalize separator syntax. A literal POSIX backslash

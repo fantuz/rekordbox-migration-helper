@@ -1,4 +1,8 @@
 """Current review context for single-client fixtures; stale-client tests use raw clients."""
+from contextlib import ExitStack
+from unittest.mock import patch
+import os
+
 from flask.testing import FlaskClient
 from workspace_safety import revision
 
@@ -27,3 +31,16 @@ def workspace_client(owner):
                     kwargs['json']={**body,'edit_revision':body.get('edit_revision',saved.edit_state(scope)['edit_revision'])}
             return super().open(*args, **kwargs)
     return WorkspaceClient(owner.app, owner.app.response_class)
+
+
+def no_share_access():
+    """Fail if any filesystem call names a Windows share (\\\\server or //server)."""
+    stack=ExitStack()
+    for module,name in ((os,'stat'),(os,'lstat'),(os,'access'),(os,'scandir'),(os,'listdir'),
+                        (os.path,'realpath'),(os.path,'exists'),(os.path,'isdir')):
+        def guarded(*args,_original=getattr(module,name),_name=name,**kwargs):
+            if args and isinstance(args[0],(str,os.PathLike)) and os.fspath(args[0]).replace('\\','/').startswith('//'):
+                raise AssertionError(_name+' was called on a Windows share: '+os.fspath(args[0]))
+            return _original(*args,**kwargs)
+        stack.enter_context(patch.object(module,name,guarded))
+    return stack

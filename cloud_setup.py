@@ -135,8 +135,7 @@ def _audio_proposal(owner,snapshot,mapping,saved):
     if not prefix or mapping.get('recorded_root_cloud_only') is True:return previous,None
     proposed=audio_paths.validate([{'recorded_root':prefix,'local_root':mapping['local_root']}],audio_paths.allowed_roots(owner))[0]
     # An unchanged captured path already under this directory needs no alias.
-    def prefix_key(value):
-        return value.casefold() if re.match(r'^[A-Za-z]:',value) else value
+    prefix_key=audio_paths.prefix_key
     recorded=audio_paths.recorded(mapping['local_root'])
     if recorded and prefix_key(recorded)==prefix_key(prefix):return previous,None
     for existing in previous:
