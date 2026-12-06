@@ -380,6 +380,14 @@ Mac assembly: install `requirements-build.txt`, then run `python packaging/build
 
 See [the Windows restore procedure](docs/RESTORE-TEST.md) before testing transformed backups. The project uses the existing [MIT license](LICENSE); bundled dependency licenses remain separate.
 
+## Purpose, independence and trademarks
+
+Library Workbench is a personal, non-commercial project made with non-professional use in mind. It was developed for its author's own need to reorganise, tag, improve and clean up a DJ library, together with the sibling project [fantuz/recordbox](https://github.com/fantuz/recordbox). The two projects explore how a rekordbox library can be preserved and improved through consolidation, exports, imports, sharing and easy review, and the whole process is meant to be documented.
+
+The projects are not affiliated with, authorised or endorsed by AlphaTheta Corporation or Pioneer Corporation. rekordbox is a trademark or registered trademark of AlphaTheta Corporation; Pioneer DJ is a trademark of Pioneer Corporation, used by AlphaTheta Corporation under license. Other names belong to their respective owners and only identify compatible formats and workflows. The projects do not intend to infringe any trademark or copyright, nor to clone or replace licensed software: they are open-source glue against failed exports, lost libraries and unreadable playlists, made without any commercial purpose.
+
+The full statement is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). It is informational only and is not a license term: it does not add to, restrict or change the [MIT license](LICENSE) or any third-party license, and the licenses alone govern use and distribution.
+
 ## Releases and security
 
 Every pull request and push to `main` automatically tests and builds Windows x64, Mac Intel, Mac Apple Silicon, Linux x86-64 portable and Linux source archives, plus Windows x64 Setup. Download development packages from the run's **Artifacts** section; the final check summary lists the correct artifact for each platform. Development artifacts are retained for 14 days.
