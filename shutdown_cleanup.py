@@ -24,7 +24,8 @@ class ShutdownController:
         if acknowledged is not True:raise ValueError('Acknowledge deletion of temporary analysis copies before stopping. Originals, reports, decisions and completed exports are kept.')
         with self.lock:
             if force:self.forced=True
-            if self.thread and self.thread.is_alive():return self.status()
+            # A run that has recorded 'error' only returns: it never sees this request, so start another.
+            if self.thread and self.thread.is_alive() and self.state.get('phase')!='error':return self.status()
             self.requested.set();self.state.update(phase='stopping',message='Cancelling work and waiting for temporary files to close.')
             self.thread=Thread(target=self.run,args=(reason,),daemon=True);self.thread.start()
         return self.status()

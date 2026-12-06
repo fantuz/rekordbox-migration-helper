@@ -1,6 +1,6 @@
 from contextlib import nullcontext
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from unittest.mock import patch
 import errno
 import json
@@ -131,6 +131,17 @@ class TemporaryFilesTests(unittest.TestCase):
             control.request(True,'operating system termination',force=True);release.set();control.thread.join(5)
         self.assertTrue(stopped.is_set());self.assertEqual(control.status()['phase'],'stopped')
 
+    def test_termination_after_a_failed_cleanup_recorded_its_error_still_stops(self):
+        # The failed run has recorded 'error' and released the lock but has not yet returned.
+        stopped=Event();finishing=Event();self.addCleanup(finishing.set)
+        control=ShutdownController(self.runtime,lambda:None,lambda:None,stopped.set)
+        old=Thread(target=finishing.wait,args=(5,),daemon=True);old.start()
+        control.thread=old;control.state.update(phase='error',message='Cleanup did not finish: file busy. The app remains open; retry cleanup.')
+        with patch.object(self.runtime,'cleanup',side_effect=OSError(errno.ENOSPC,'No space left on device')):
+            control.request(True,'operating system termination',force=True)
+            self.assertIsNot(control.thread,old);control.thread.join(5)
+        self.assertTrue(stopped.is_set());self.assertEqual(control.status()['phase'],'stopped')
+
     def test_identity_is_written_only_while_the_lock_is_held(self):
         write=Path.write_text;held=[]
         def checking(path,*arguments,**options):
@@ -164,6 +175,32 @@ class TemporaryFilesTests(unittest.TestCase):
         self.assertTrue((self.runtime.parent/('2'*32)/'master.db').exists())
         self.assertTrue(not_hex.exists());self.assertTrue(valid_without_lock.exists());self.assertTrue(self.runtime.path.exists())
 
+
+    def test_a_folder_holding_only_an_old_free_lock_is_recovered(self):
+        # A start killed between creating its lock and writing its identity (#223).
+        old=time.time()-3600
+        def lock_only(name,age):
+            folder=self.runtime.parent/name;folder.mkdir();(folder/'.lock').write_bytes(b'0')
+            os.utime(folder/'.lock',(age,age));return folder
+        abandoned=lock_only('6'*32,old);empty_lock=lock_only('7'*32,old);(empty_lock/'.lock').write_bytes(b'');os.utime(empty_lock/'.lock',(old,old))
+        fresh=lock_only('8'*32,time.time())
+        held=lock_only('9'*32,old);stream=file_lock(held/'.lock');self.addCleanup(stream.close)
+        with_data=lock_only('a'*32,old);(with_data/'master.db').write_bytes(b'synthetic copy')
+        recovered=TemporaryWorkspace(self.root);self.addCleanup(recovered.best_effort_cleanup)
+        self.assertEqual(sorted(recovered.recovered),['6'*32,'7'*32])
+        self.assertFalse(abandoned.exists());self.assertFalse(empty_lock.exists())
+        self.assertTrue(fresh.exists());self.assertTrue(held.exists());self.assertTrue((with_data/'master.db').exists())
+
+    def test_a_lock_that_cannot_be_written_is_closed_before_the_error_is_raised(self):
+        # On Windows an open stream keeps the folder of a failed start from being removed.
+        class Stream:
+            closed=False
+            def seek(self,*_arguments):return 0
+            def write(self,_data):raise OSError(errno.ENOSPC,'No space left on device')
+            def close(self):self.closed=True
+        stream=Stream()
+        with patch('temporary_files.Path.open',return_value=stream),self.assertRaises(OSError):file_lock(self.root/'new.lock')
+        self.assertTrue(stream.closed)
 
 class ResumeIdentityTests(unittest.TestCase):
     def test_reattached_pair_ignores_filename_but_detects_changed_metadata(self):

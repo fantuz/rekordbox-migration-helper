@@ -105,9 +105,11 @@ class WorkspacePersistenceTests(unittest.TestCase):
         self.assertFalse((self.root/'storage'/audit['id']/'audit.json').exists());self.assertEqual(self.leftovers(),[])
 
     def test_workspace_state_reaches_the_disk_before_it_replaces_the_previous_state(self):
-        order=[]
+        # Patching report_files.os.replace patches os.replace itself, so keep the real one: os.rename
+        # cannot stand in for it, because on Windows it refuses to overwrite the existing state.json.
+        order=[];real_replace=os.replace
         with patch('report_files.os.fsync',side_effect=lambda descriptor:order.append('fsync')),\
-             patch('report_files.os.replace',side_effect=lambda *paths:order.append('replace') or os.rename(*paths)):
+             patch('report_files.os.replace',side_effect=lambda *paths:order.append('replace') or real_replace(*paths)):
             application.persist(self.session)
         self.assertEqual(order,['fsync','replace']);self.assertEqual(self.leftovers(),[])
 
