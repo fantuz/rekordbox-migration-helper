@@ -141,6 +141,27 @@ class GoogleDriveConnectorTests(unittest.TestCase):
         self.assertEqual(self.rows(status='not_found').json['total'],0)
         self.assertEqual(self.rows(status='unverified').json['total'],62)
 
+    def test_unsupported_drive_names_are_reported_without_failing_the_check(self):
+        self.attach()
+        self.entries.extend([{**deepcopy(self.entries[2]),'id':'slash-file','name':'AC/DC - Thunderstruck.mp3'},
+                             {'id':'slash-folder','name':'Rock/Metal','mimeType':files.FOLDER_MIME,'parents':['music-root'],'trashed':False}])
+        result=self.check()
+        self.assertEqual(result.status_code,200,result.json)
+        self.assertEqual(self.result['unsupported_paths'],2);self.assertTrue(self.result['complete'])
+        self.assertEqual(self.result['coverage']['unsupported_paths'],2);self.assertIn('/ or \\',self.result['scan_note'])
+        listed=self.rows().json
+        # Other tracks keep their evidence; the absence beside 'AC/DC' is unverified.
+        self.assertEqual(listed['counts'],{'present':61,'not_found':0,'unmapped':1,'ambiguous':0,'unverified':1})
+        self.assertEqual(listed['unsupported_paths'],2);self.assertEqual(listed['scan_note'],self.result['scan_note'])
+        self.assertEqual(self.rows(status='unverified').json['rows'][0]['track_id'],'missing')
+        self.prepare()
+        response=self.client.get('/api/google-drive/folders',query_string={'parent':'music-root'},headers=self.headers)
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertIn({'id':'slash-folder','name':'Rock/Metal','supported':False},response.json['rows'])
+        self.entries=self.entries[:-2];self.check()
+        self.assertEqual(self.result['unsupported_paths'],0);self.assertIsNone(self.result['scan_note'])
+        self.assertEqual(self.rows().json['counts']['not_found'],1)
+
     def test_failed_recheck_preserves_last_evidence_timestamp(self):
         self.attach();self.check();before=self.rows().json
         self.fail_listing=True;self.assertEqual(self.check().status_code,400)

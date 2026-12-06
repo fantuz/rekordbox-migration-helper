@@ -13,7 +13,7 @@ import re
 import sys
 from threading import Thread
 import time
-from urllib.parse import parse_qs,urlsplit
+from urllib.parse import parse_qs,urlencode,urlsplit
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -202,8 +202,15 @@ def main():
                 expect(remote).to_have_value('')
                 expect(page.locator('#cloud-setup-next')).to_be_disabled()
                 expect(page.locator('#cloud-setup-scope-guide')).to_contain_text('Browse My Drive')
+                # Drive allows '/' in names. Such a folder is listed for
+                # orientation but cannot be opened as a path component.
+                google_entries=fixture.providers['google_drive'].entries
+                google_entries.append({**deepcopy(google_entries[3]),'id':'drive-slash','name':'Rock/Metal'})
                 page.locator('#cloud-setup-browse').click()
                 expect(page.locator('#cloud-setup-folder-path')).to_have_text('My Drive')
+                slash_folder=picker.locator('.cloud-folder-option').filter(has_text='Rock/Metal')
+                expect(slash_folder).to_be_disabled();expect(slash_folder).to_contain_text('Unsupported folder name')
+                google_entries.pop()
                 picker.get_by_role('button',name='Music',exact=True).click()
                 expect(page.locator('#cloud-setup-folder-path')).to_have_text('Music')
                 picker.get_by_role('button',name='Use this cloud folder',exact=True).click()
@@ -355,6 +362,18 @@ def main():
                 expect(page.locator('#google-drive-count')).to_contain_text('64')
                 expect(page.locator('#google-drive-results tbody tr')).to_have_count(50)
                 assert all(not item.downloads for item in fixture.providers.values())
+
+                # A Drive name containing '/' is counted, not fatal; the other
+                # tracks keep their evidence and the summary explains it.
+                google_entries.append({**deepcopy(google_entries[4]),'id':'drive-slash-file','name':'AC/DC - Thunderstruck.mp3'})
+                unsupported=run_ui_job(page.locator('#google-drive-check'),'/api/google-drive/check')
+                assert unsupported['unsupported_paths']==1 and unsupported['scan_note'],unsupported
+                expect(page.locator('#google-drive-checked')).to_contain_text(unsupported['scan_note'])
+                assert get('google-drive/files?'+urlencode({'source':fixture.source}))['counts']['present']==61
+                google_entries.pop()
+                restored=run_ui_job(page.locator('#google-drive-check'),'/api/google-drive/check')
+                assert restored['unsupported_paths']==0 and restored['scan_note'] is None
+                expect(page.locator('#google-drive-checked')).not_to_contain_text(unsupported['scan_note'])
 
                 # A local scan and a cloud scan are different evidence. Opening
                 # File health only reads indexed results and must not query a
