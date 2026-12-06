@@ -267,7 +267,9 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
         select_collection(page, '#dj-snapshot', sid)
         page.select_option('#dj-perspective', 'all')
         page.locator('#dj-filter-form button[type="submit"]').click()
-        page.wait_for_selector('#dj-tracks [data-insight-open="mp3"]')
+        # Choosing the snapshot and submitting the filters each load the table. Rows from the first load can
+        # appear before the second replaces them, so wait for the last load to finish before using a button.
+        page.wait_for_selector('#dj-tracks:not(.insight-loading) [data-play-track="mp3"]')
 
         assert files['mp3-large'].stat().st_size > 12 * 1024 * 1024
         assert files['flac-large'].stat().st_size > 12 * 1024 * 1024
