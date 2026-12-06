@@ -416,7 +416,8 @@ def listing_lines(command, keep, deadline, wanted=None):
             for line in lines:
                 if len(line) > MAX_PACKET_LINE:
                     raise ValueError('Packet listing line too long')
-                yield line.decode('ascii', 'replace')
+                # Normalize only CRLF separators; keep stray carriage returns and invalid bytes.
+                yield line.removesuffix(b'\r').decode('ascii', 'replace')
         remaining = deadline - time.monotonic()
         if pipe.stopping.is_set() or remaining <= 0 or pipe.process.wait(timeout=remaining):
             raise ValueError('Packet probe did not complete successfully')
@@ -445,7 +446,7 @@ def counted_seconds(tools, suffix, stream, path, time_base, rate, timeout, wante
     with closing(listing_lines(command, keep, deadline, wanted)) as lines:
         try:
             for line in lines:
-                key, _, value = line.strip().partition('=')
+                key, _, value = line.partition('=')
                 if key == 'pos':
                     if packets and value.isascii() and value.isdigit() and begin >= mark:
                         position = int(value)

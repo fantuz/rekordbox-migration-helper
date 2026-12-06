@@ -167,7 +167,7 @@ class CueDetailTests(TestCase):
 
     def test_workspace_cue_colours_require_exact_unique_paired_xml_marks(self):
         cues = [
-            {'Kind': 1, 'InMsec': 12500, 'OutMsec': -1, 'Comment': 'Native label', 'Color': 0xabcdef},
+            {'Kind': 1, 'InMsec': 12500, 'OutMsec': -1, 'Comment': 'Native label', 'Color': 0xABCDEF},
             {'Kind': 0, 'InMsec': 19200, 'OutMsec': 20000, 'ColorTableIndex': 1},
             {'Kind': 2, 'InMsec': 12500, 'OutMsec': -1},
         ]

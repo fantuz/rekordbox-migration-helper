@@ -530,6 +530,24 @@ class ProbeTests(unittest.TestCase):
         with patch('ffmpeg_decoder.CHUNK', 8):
             self.assertEqual(packet_lines("print('duration=1234'); print('pos=20')"), ['duration=1234', 'pos=20'])
 
+    def test_packet_scan_normalizes_only_crlf_even_across_chunks(self):
+        raw = b'duration=1234\r\npos=20\nvalue=\xff\r\nrepeated=1\r\r\ntrailing=2\r'
+        command = [sys.executable, '-u', '-c', f'import sys; sys.stdout.buffer.write({raw!r})']
+        # The first CRLF is split after the CR, so this also checks the reader's carry-over.
+        with patch('ffmpeg_decoder.CHUNK', 14):
+            lines = list(ffmpeg_decoder.listing_lines(command, (), time.monotonic() + 5))
+        self.assertEqual(lines, ['duration=1234', 'pos=20', 'value=�', 'repeated=1\r', 'trailing=2\r'])
+
+    def test_malformed_duration_bytes_do_not_count_as_digits(self):
+        with open(__file__, 'rb') as stream:
+            for value in ('123\r', '12\r3', '123 ', '123�'):
+                with (
+                    self.subTest(value),
+                    patch('ffmpeg_decoder.listing_lines', return_value=(line for line in ('duration=' + value,))),
+                ):
+                    counted = ffmpeg_decoder.counted_seconds(tools(), '.mp3', stream, Path(__file__), 1, 1, 1)
+                    self.assertIsNone(counted)
+
     def test_mp3_and_adts_packets_give_the_byte_positions_to_start_windows_at(self):
         # 130 seconds of 44.1 kHz MP3 after a 2048-byte ID3v2 tag, with a gapless header: the decoded audio starts
         # 1105 samples into the first packet. One packet has no known position.
