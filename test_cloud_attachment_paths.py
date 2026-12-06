@@ -76,7 +76,7 @@ class CloudAttachmentPathTests(unittest.TestCase):
         audio=[{'local_root':'/approved/music','recorded_root':'//NAS/Music','device':1,'inode':2}]
         for value in ('\\\\nas\\music\\Album\\Song.mp3','file://localhost//NAS/Music/Album/Song.mp3'):
             with self.subTest(value=value),patch.object(attachments,'mapped_path',
-                    return_value=Path('/approved/music/Album/Song.mp3')) as resolve:
+                    return_value=PurePosixPath('/approved/music/Album/Song.mp3')) as resolve:
                 result=attachments.track_target({'current_path':value},mapping,audio)
                 resolve.assert_called_once()
                 self.assertEqual(result['relative_path'],'Album/Song.mp3')
@@ -85,5 +85,14 @@ class CloudAttachmentPathTests(unittest.TestCase):
         for value in ('//NAS/Music/Album/CON.mp3','//NAS/Music/Album/a:b.mp3','//NAS/Music/C:/outside.mp3'):
             with self.subTest(value=value),patch.object(attachments,'mapped_path',side_effect=AssertionError('Unsafe candidate probed')):
                 self.assertIsNone(attachments.track_target({'current_path':value},windows,audio))
+
+    def test_windows_share_reference_never_matches_a_posix_audio_mapping(self):
+        # Even the POSIX root folder / does not contain a share.
+        mapping={'local_root':'/approved/music','recorded_root':'/approved/music'}
+        audio=[{'local_root':'/approved/music','recorded_root':'/','device':1,'inode':2}]
+        for value in ('//NAS/Music/Album/Song.mp3','\\\\NAS\\Music\\Album\\Song.mp3','file://NAS/Music/Album/Song.mp3'):
+            with self.subTest(value=value),patch.object(attachments,'mapped_path',side_effect=AssertionError('Share probed')):
+                self.assertFalse(attachments._safe_audio_reference(value,audio))
+                self.assertIsNone(attachments.track_target({'current_path':value},mapping,audio))
 
 if __name__=='__main__':unittest.main()

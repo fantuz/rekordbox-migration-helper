@@ -157,6 +157,18 @@ class CloudSetupTests(unittest.TestCase):
         connection.rpc.assert_not_called()
         self.assertTrue(self.preview('google_drive', remote_folder_id='root')['attachable'])
 
+    def test_windows_share_recorded_library_folder_is_refused_before_provider_requests(self):
+        for value in ('//NAS/Music','\\\\NAS\\Music','file://NAS/Music'):
+            with self.subTest(value=value):
+                self.clients['dropbox'].rpc.reset_mock()
+                response=self.post('preview',provider='dropbox',source=self.source,arrangement='personal',
+                                   sync_mode='selected',local_root=str(self.cache),recorded_root=value,remote_root='/Music')
+                self.assertEqual(response.status_code,400,response.json)
+                self.assertIn('Audio folders',response.json['error'])
+                self.clients['dropbox'].rpc.assert_not_called()
+        self.assertIsNone(self.saved.setting('dropbox_mapping'))
+        self.assertEqual(audio_paths.mappings_for(self.saved,self.before),[])
+
     def test_account_and_folder_identity_changes_invalidate_preview(self):
         result=self.preview();self.states['dropbox']['connection_id']='new-account-session'
         self.assertEqual(self.attach(result).status_code,400)
