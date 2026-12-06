@@ -375,6 +375,24 @@ class UnitSuiteRunnerTests(unittest.TestCase):
         self.assertGreaterEqual(result.stderr.count('Thread 0x'),2,result.stderr)
         self.assertIn('in test_waits_forever',result.stderr);self.assertIn('in waits_in_helper',result.stderr)
 
+    def test_a_thread_that_keeps_the_process_from_exiting_is_dumped(self):
+        # A non-daemon thread blocks the interpreter's exit after the report says OK.
+        self.write('test_leak.py','def left_running(event):event.wait()\n'
+                   'class Leak(unittest.TestCase):\n'
+                   '    def test_leaves_a_thread(self):\n'
+                   '        threading.Thread(target=left_running,args=(threading.Event(),)).start()\n')
+        started=time.monotonic();result=self.run_suite('-v',timeout=2)
+        self.assertLess(time.monotonic()-started,60)
+        self.assertIn('Ran 1 test',result.stderr);self.assertIn('OK',result.stderr)
+        self.assertEqual(result.returncode,1,result.stderr)
+        self.assertIn('Timeout (0:00:02)!',result.stderr);self.assertIn('in left_running',result.stderr)
+
+    def test_a_run_that_ends_normally_exits_at_once(self):
+        self.write('test_quick.py','class Quick(unittest.TestCase):\n    def test_passes(self):pass\n')
+        started=time.monotonic();result=self.run_suite('-v',timeout=30)
+        self.assertLess(time.monotonic()-started,20)
+        self.assertEqual(result.returncode,0,result.stderr);self.assertNotIn('Timeout',result.stderr)
+
     def test_the_limit_applies_to_each_test_not_to_the_whole_run(self):
         self.write('test_slow.py','class Slow(unittest.TestCase):\n'+''.join(f'    def test_{n}(self):time.sleep(0.5)\n' for n in range(5)))
         result=self.run_suite('-v',timeout=2)

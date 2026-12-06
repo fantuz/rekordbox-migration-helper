@@ -109,7 +109,10 @@ class StoredDocumentTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, '^A stored library document is damaged$'):
                 stored_json.load(path)
         for stored in ('\0' * 16, '\ufffd{}'):
-            with self.subTest(stored=stored), self.assertRaisesRegex(ValueError, '^A stored library document is damaged$'):
+            with (
+                self.subTest(stored=stored),
+                self.assertRaisesRegex(ValueError, '^A stored library document is damaged$'),
+            ):
                 stored_json.unpack(stored)
         self.assertEqual(stored_json.unpack('\ufeff{}'), '\ufeff{}')
         self.assertEqual(stored_json.unpack(''), '')

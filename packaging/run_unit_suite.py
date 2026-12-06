@@ -6,7 +6,9 @@ Usage, from the repository root: `python packaging/run_unit_suite.py -v` (the sa
 
 A watchdog is re-armed whenever a test starts or stops. If one test, or the class and module fixtures
 between two tests, runs longer than the limit, `faulthandler` writes the stack of every thread to
-standard error and the process exits with status 1. The limit is 120 seconds; set
+standard error and the process exits with status 1. It is armed once more when the run ends, so a
+process that does not exit within the limit, such as one waiting for a thread a test left running, is
+reported the same way. The limit is 120 seconds; set
 LIBRARY_WORKBENCH_TEST_TIMEOUT to another number of seconds, or to 0 to turn the watchdog off.
 Otherwise the output and exit status are those of `python -m unittest`.
 """
@@ -44,10 +46,8 @@ class Watchdog:
     def arm(self):
         if self.seconds:
             # Replaces any earlier timer. The dump runs on faulthandler's own thread, without the GIL.
+            # faulthandler cancels it only late in interpreter shutdown, after the wait for other threads.
             faulthandler.dump_traceback_later(self.seconds, exit=True, file=self.stream)
-
-    def disarm(self):
-        faulthandler.cancel_dump_traceback_later()
 
 
 def runner_class(watchdog):
@@ -63,7 +63,9 @@ def runner_class(watchdog):
             watchdog.arm()
 
         def stopTestRun(self):
-            watchdog.disarm()
+            # The last limit: the report, coverage's save and the interpreter's wait for non-daemon threads
+            # must finish within it. A normal exit cancels it at once.
+            watchdog.arm()
             super().stopTestRun()
 
     class WatchdogRunner(unittest.TextTestRunner):
@@ -84,7 +86,8 @@ def main(argv=None):
     try:
         unittest.main(module=None, argv=['python -m unittest', *argv], testRunner=runner_class(watchdog))
     finally:
-        watchdog.disarm()
+        # Not disarmed: the exit itself is watched (see stopTestRun).
+        watchdog.arm()
 
 
 if __name__ == '__main__':
