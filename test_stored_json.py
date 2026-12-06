@@ -89,11 +89,30 @@ class StoredDocumentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'damaged'):
             stored_json.unpack('z1:AAAA')
         self.assertEqual(stored_json.unpack(' \n{"a":1}'), ' \n{"a":1}')
-        for name, data in (('zstd', b'\x28\xb5\x2f\xfd' + b'\0' * 8), ('prefix', b'n2:payload'), ('xz', b'\xfd7zXZ\0')):
+        for name, data in (
+            ('zstd', b'\x28\xb5\x2f\xfd' + b'\0' * 8),
+            ('prefix', b'n2:payload'),
+            ('xz', b'\xfd7zXZ\0'),
+            ('bzip2', b'BZh91AY&SY'),
+            ('lz4', b'\x04\x22\x4d\x18\x64\x40'),
+        ):
             path = self.root / (name + '.json')
             path.write_bytes(data)
             with self.subTest(name=name), self.assertRaises(stored_json.NewerFormat):
                 stored_json.load(path)
+
+    def test_a_damaged_document_is_not_reported_as_written_by_a_newer_release(self):
+        # An update would not open these: a file of NUL bytes left by a crash, or JSON saved as UTF-16.
+        for name, data in (('zeros', b'\0' * 64), ('utf16', '{"a": 1}'.encode('utf-16')), ('binary', b'\x89PNG')):
+            path = self.root / (name + '.json')
+            path.write_bytes(data)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, '^A stored library document is damaged$'):
+                stored_json.load(path)
+        for stored in ('\0' * 16, '\ufffd{}'):
+            with self.subTest(stored=stored), self.assertRaisesRegex(ValueError, '^A stored library document is damaged$'):
+                stored_json.unpack(stored)
+        self.assertEqual(stored_json.unpack('\ufeff{}'), '\ufeff{}')
+        self.assertEqual(stored_json.unpack(''), '')
         (self.root / 'plain.json').write_text('\n  [1, null, true]', encoding='utf-8')
         self.assertEqual(stored_json.load(self.root / 'plain.json'), [1, None, True])
 

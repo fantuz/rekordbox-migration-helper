@@ -22,7 +22,12 @@ _PACKED = 'z1:'
 _CODEC = re.compile(r'[A-Za-z][0-9]+:')
 # Bytes that can start a plain JSON document: a UTF-8 byte order mark, white space or a value.
 _PLAIN = frozenset(b'\xef \t\r\n{["-0123456789tfn')
+# Compression a later release might adopt: zstd, xz, bzip2 and lz4 frames.
+_MAGIC = (b'\x28\xb5\x2f\xfd', b'\xfd7zXZ\x00', b'BZh', b'\x04\x22\x4d\x18')
 NEWER = 'This stored library document was written by a newer Library Workbench; update to open it'
+DAMAGED = 'A stored library document is damaged'
+# The same, for text: a byte order mark is U+FEFF once decoded.
+_PLAIN_TEXT = frozenset('\ufeff \t\r\n{["-0123456789tfn')
 
 
 class NewerFormat(ValueError):
@@ -51,8 +56,11 @@ def load(path, decode=None):
     data = Path(path).read_bytes()
     if data[:2] == _GZIP:
         data = gzip.decompress(data)
-    elif data and (data[0] not in _PLAIN or _CODEC.match(data[:12].decode('ascii', 'replace'))):
+    elif data.startswith(_MAGIC) or _CODEC.match(data[:12].decode('ascii', 'replace')):
         raise NewerFormat()
+    elif data and data[0] not in _PLAIN:
+        # Such as a file of NUL bytes left by a crash, or text in another encoding: an update would not help.
+        raise ValueError(DAMAGED)
     return (decode or json.loads)(data.decode('utf-8'))
 
 
@@ -99,9 +107,11 @@ def unpack(stored):
         try:
             return zlib.decompress(base64.b64decode(stored[len(_PACKED) :], validate=True)).decode('utf-8')
         except (binascii.Error, zlib.error, UnicodeDecodeError):
-            raise ValueError('A stored library document is damaged') from None
+            raise ValueError(DAMAGED) from None
     if isinstance(stored, str) and _CODEC.match(stored):
         raise NewerFormat()
+    if isinstance(stored, str) and stored and stored[0] not in _PLAIN_TEXT:
+        raise ValueError(DAMAGED)
     return stored
 
 
