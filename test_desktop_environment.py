@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import runpy
 import signal
+import sqlite3
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -125,10 +127,37 @@ class NewerDataFolderTests(unittest.TestCase):
                     patch.object(desktop_launcher.logging, "basicConfig"), \
                     patch.object(desktop_launcher, "alert") as alert, \
                     patch.object(desktop_launcher, "serve_application") as serve:
-                desktop_launcher.main()
+                with self.assertRaises(SystemExit) as raised:
+                    desktop_launcher.run()
             serve.assert_not_called()
+            # A string status: Python prints it and the process exits with status 1.
+            self.assertIsInstance(raised.exception.code, str)
+            alert.assert_called_once()
             self.assertIn("was written by Library Workbench 9.0.0", alert.call_args.args[0])
             self.assertIn("Update Library Workbench to open it", alert.call_args.args[0])
+            # The lock is released: a later start with an updated release is not told another one is starting.
+            lock = desktop_launcher.acquire_lock(data / "desktop.lock")
+            self.assertIsNotNone(lock)
+            lock.close()
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Other systems show the refusal in a dialog")
+    def test_a_launch_refused_for_a_newer_data_folder_exits_with_a_failure_status(self):
+        from contextlib import closing
+        from workbench_store import Store
+        import data_folder
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary).resolve()
+            Store(data / "workbench-sidecar.sqlite3")
+            with closing(sqlite3.connect(data / "workbench-sidecar.sqlite3")) as db, db:
+                db.execute("PRAGMA user_version=" + str(data_folder.FORMAT + 1))
+            environment = {key: value for key, value in os.environ.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
+            environment.update(LIBRARY_WORKBENCH_DATA_DIR=str(data), LIBRARY_WORKBENCH_NO_BROWSER="1")
+            result = subprocess.run([sys.executable, str(Path(desktop_launcher.__file__).resolve()), "--port", "0"],
+                                    capture_output=True, text=True, env=environment, timeout=120,
+                                    stdin=subprocess.DEVNULL)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("was written by a newer Library Workbench", result.stderr)
+        self.assertNotIn("is running at", result.stdout)
 
 
 @unittest.skipIf(os.name == "nt", "Windows shows start-up failures in its own message box")
@@ -161,6 +190,8 @@ class StartupFailureTests(unittest.TestCase):
         self.assertEqual(command[-1], self.TEXT)
         self.assertTrue(all(self.TEXT not in part for part in command[:-1]))
         self.assertIn("display alert", " ".join(command))
+        self.assertIn("giving up after 300", " ".join(command))
+        self.assertEqual(options["timeout"], desktop_launcher.ALERT_SECONDS + 10)
         self.assertNotIn("shell", options)
 
     def test_linux_desktop_uses_zenity_then_notify_send_with_escaped_markup(self):
@@ -170,6 +201,9 @@ class StartupFailureTests(unittest.TestCase):
                 (command,), options = calls[0]
                 self.assertEqual(command[0], program)
                 self.assertTrue(any("&lt;b&gt;&amp;amp;" in part for part in command), command)
+                self.assertIn("timeout", options)
+                if program == "zenity":
+                    self.assertIn("--timeout=300", command)
                 self.assertNotIn("shell", options)
 
     def test_linux_without_a_desktop_or_a_dialog_tool_prints_only(self):
@@ -180,6 +214,13 @@ class StartupFailureTests(unittest.TestCase):
         with patch.object(desktop_launcher.sys, "platform", "darwin"), patch("sys.stderr"), \
              patch.object(desktop_launcher.subprocess, "run", side_effect=FileNotFoundError("osascript")):
             desktop_launcher.alert(self.TEXT)
+
+    def test_a_dialog_that_nobody_closes_does_not_hold_the_launch(self):
+        expired = desktop_launcher.subprocess.TimeoutExpired(["osascript"], desktop_launcher.ALERT_SECONDS + 10)
+        with patch.object(desktop_launcher.sys, "platform", "darwin"), patch("sys.stderr"), \
+             patch.object(desktop_launcher.subprocess, "run", side_effect=expired) as run:
+            desktop_launcher.alert(self.TEXT)
+        self.assertEqual(run.call_args.kwargs["timeout"], desktop_launcher.ALERT_SECONDS + 10)
 
     def test_full_or_read_only_disk_message_names_the_folder_and_its_free_space(self):
         usage = SimpleNamespace(total=10 * 1024**3, used=10 * 1024**3, free=0)

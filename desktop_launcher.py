@@ -76,10 +76,14 @@ def host_environment():
     return env
 
 
+ALERT_SECONDS=300  # An unattended launch (no one to close the dialog) still ends.
+
+
 def alert(text,echo=True):
     """Show ``text`` where a desktop launch can see it; a double-clicked app has no terminal.
 
-    ``echo`` also prints it on standard error, for a launch from a terminal.
+    ``echo`` also prints it on standard error, for a launch from a terminal. The dialog closes by itself
+    after ``ALERT_SECONDS``.
     """
     if echo:print(text,file=sys.stderr,flush=True)
     if os.name=="nt":
@@ -89,18 +93,21 @@ def alert(text,echo=True):
     if sys.platform=="darwin":
         # The text travels as an argument, never inside the script, so no quoting can break out of it.
         command=["osascript","-e","on run argv","-e",
-                 'display alert "Library Workbench" message (item 1 of argv) as critical',"-e","end run",text]
+                 'display alert "Library Workbench" message (item 1 of argv) as critical giving up after '+str(ALERT_SECONDS),
+                 "-e","end run",text]
     elif not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return
     elif shutil.which("zenity"):
         # zenity and notification servers read Pango markup; escape it so the text shows as written.
-        command=["zenity","--error","--title=Library Workbench","--text="+html.escape(text,quote=False)]
+        command=["zenity","--error","--title=Library Workbench","--timeout="+str(ALERT_SECONDS),"--text="+html.escape(text,quote=False)]
     elif shutil.which("notify-send"):
         command=["notify-send","--urgency=critical","--app-name=Library Workbench","--","Library Workbench",html.escape(text,quote=False)]
     else:
         return
-    try:subprocess.run(command,env=host_environment(),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False)
-    except (OSError,subprocess.SubprocessError):pass  # The text is already on standard error.
+    try:
+        subprocess.run(command,env=host_environment(),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                       check=False,timeout=ALERT_SECONDS+10)
+    except (OSError,subprocess.SubprocessError):pass  # The text is already on standard error; TimeoutExpired is a SubprocessError.
 
 
 def size_text(value):
@@ -237,9 +244,8 @@ def main():
         from app import app
     except NewerDataFolder as error:
         logging.error("%s",error)
-        alert(str(error))
         file_lock.close()
-        return
+        raise  # run() shows the message in a dialog, and the launch ends with a failure status.
     serve_application(app,args.port,args.no_browser,instance)
     file_lock.close()
 
