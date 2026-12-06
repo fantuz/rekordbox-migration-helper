@@ -47,8 +47,9 @@ name and ID, since folders can share a name. Choose the existing local
 destination separately. If the saved path starts elsewhere, enter a recorded
 prefix so the remaining path matches the subfolders under the selected Drive
 folder. The browser lists a folder whose name contains `/` or `\`, such as
-`Rock/Metal`, but cannot open it, because recorded paths cannot contain that
-name. To attach that folder itself, paste its Drive link or ID. The rekordbox
+`Rock/Metal`, but does not open it. To attach that folder or any folder inside
+it, paste that folder's Drive link or ID. Recorded paths are matched below the
+attached folder, so its own name never has to match one. The rekordbox
 guide documents selected-file synchronization and a configurable download
 folder. Use the folder names you see in Drive when
 verifying the hierarchy. [rekordbox Cloud Library Sync guide](https://cdn.rekordbox.com/files/20251202174725/rekordbox7.2.8_cloud_library_sync_operation_guide_EN.pdf#page=15)
@@ -81,7 +82,9 @@ Drive allows `/` and `\` in names, for example `AC/DC - Thunderstruck.mp3`.
 A recorded path cannot contain such a name, so the check skips it and counts
 it as unsupported instead of failing. Other tracks keep their evidence. A
 track not found in a folder that holds such a name stays **Unverified**,
-because it may be that file. The check summary says when this happened; rename
+because it may be that file. So does a track whose recorded path goes through a
+subfolder that is missing below such a folder, since that path may be part of
+the name. The check summary says when this happened; rename
 the file or folder in Drive and check again to verify those tracks.
 
 To retrieve one absent recording, review its name, local destination and size

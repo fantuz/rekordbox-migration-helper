@@ -184,7 +184,8 @@ class GoogleDriveFileTests(unittest.TestCase):
             audio('control-file','Line\nbreak.mp3'),
             folder('clean-folder','Clean','music-root'),
             audio('clean-song','Song.mp3','clean-folder')])
-        for targets in (None,['Album/Track.mp3','Album/AC:DC - Thunderstruck.mp3','Clean/Song.mp3','Clean/Absent.mp3','Absent.mp3']):
+        for targets in (None,['Album/Track.mp3','Album/AC:DC - Thunderstruck.mp3','Clean/Song.mp3','Clean/Absent.mp3','Absent.mp3',
+                              'Missing/Below.mp3','Clean/Missing/Below.mp3']):
             with self.subTest(targets=targets):
                 entries,complete=files.inventory(self.connection,self.mapping,lambda *_:None,targets=targets)
                 self.assertTrue(complete);self.assertEqual(entries.unsupported_paths,4)
@@ -194,8 +195,11 @@ class GoogleDriveFileTests(unittest.TestCase):
                 self.assertEqual(files.lookup(entries,'Album/AC:DC - Thunderstruck.mp3'),(None,'unverified'))
                 self.assertEqual(files.lookup(entries,'album/AC:DC - Thunderstruck.mp3'),(None,'unverified'))
                 self.assertEqual(files.lookup(entries,'Absent.mp3'),(None,'unverified'))
+                # So may one below a subfolder missing there: its path may be part of such a name.
+                self.assertEqual(files.lookup(entries,'Missing/Below.mp3'),(None,'unverified'))
                 # Other listed folders keep confirmed absences.
                 self.assertEqual(files.lookup(entries,'Clean/Absent.mp3'),(None,'not_found'))
+                self.assertEqual(files.lookup(entries,'Clean/Missing/Below.mp3'),(None,'not_found'))
                 for path in ('Album/AC/DC - Thunderstruck.mp3','Rock/Metal/Inside.mp3','Rock'):
                     self.assertNotIn(path,entries)
         queries=[call.args[1]['q'] for call in self.connection.rpc.call_args_list]

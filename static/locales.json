@@ -37391,7 +37391,7 @@
       "pt-BR": "Nome de pasta não compatível"
     },
     "Some Google Drive names cannot match a recorded path, for example names containing / or \\. Tracks not found in those folders stay unverified.": {
-      "de": "Einige Google-Drive-Namen können keinem erfassten Pfad entsprechen, zum Beispiel Namen mit / oder \\. Titel, die in diesen Ordnern nicht gefunden werden, bleiben unbestätigt.",
+      "de": "Einige Google-Drive-Namen können keinem erfassten Pfad entsprechen, zum Beispiel Namen mit / oder \\. Titel, die in diesen Ordnern nicht gefunden werden, bleiben ungeprüft.",
       "fr": "Certains noms Google Drive ne peuvent correspondre à aucun chemin enregistré, par exemple les noms contenant / ou \\. Les morceaux introuvables dans ces dossiers restent non vérifiés.",
       "it": "Alcuni nomi di Google Drive non possono corrispondere a un percorso registrato, ad esempio i nomi che contengono / o \\. I brani non trovati in quelle cartelle restano non verificati.",
       "es": "Algunos nombres de Google Drive no pueden coincidir con una ruta registrada, por ejemplo los que contienen / o \\. Las pistas no encontradas en esas carpetas quedan sin verificar.",
@@ -37401,8 +37401,8 @@
       "ru": "Некоторые имена в Google Drive не могут соответствовать записанному пути, например имена с / или \\. Треки, не найденные в этих папках, остаются непроверенными.",
       "ja": "一部の Google Drive の名前は、記録されたパスと一致できません（例: / や \\ を含む名前）。それらのフォルダーで見つからないトラックは未確認のままです。",
       "ar": "بعض أسماء Google Drive لا يمكن أن تطابق مسارًا مسجلًا، مثل الأسماء التي تحتوي على / أو \\. تبقى المقاطع غير الموجودة في تلك المجلدات غير متحقق منها.",
-      "pt-PT": "Alguns nomes do Google Drive não podem corresponder a um caminho registado, por exemplo nomes que contêm / ou \\. As faixas não encontradas nessas pastas ficam por verificar.",
-      "pt-BR": "Alguns nomes do Google Drive não podem corresponder a um caminho registrado, por exemplo nomes que contêm / ou \\. As faixas não encontradas nessas pastas ficam sem verificação."
+      "pt-PT": "Alguns nomes do Google Drive não podem corresponder a um caminho registado, por exemplo nomes que contêm / ou \\. As faixas não encontradas nessas pastas ficam não verificadas.",
+      "pt-BR": "Alguns nomes do Google Drive não podem corresponder a um caminho registrado, por exemplo nomes que contêm / ou \\. As faixas não encontradas nessas pastas ficam não verificadas."
     }
   }
 }
