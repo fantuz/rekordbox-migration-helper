@@ -18,7 +18,7 @@ import secrets
 import sqlite3
 import sys
 
-from report_files import save_json
+from report_files import atomic_write, save_json
 from flask import Flask, g, has_request_context, jsonify, request, send_file, send_from_directory
 from engine import Catalog, analyze, enrich_usage, decision_map, fingerprint_notice
 from media import scan as scan_media, verify_pair
@@ -114,14 +114,8 @@ def persist(session):
     dest = DATA / session["id"] / "state.json"
     dest.parent.mkdir(parents=True,exist_ok=True)
     payload = {k:v for k,v in session.items() if k not in ("catalog","inventory","_state_commit")}
-    temp = dest.with_suffix(".tmp")
-    try:
-        temp.write_text(json.dumps(payload,ensure_ascii=False,indent=2),encoding="utf-8")
-        os.replace(temp,dest)
-        session['_state_commit']=uuid4().hex
-    finally:
-        try:temp.unlink(missing_ok=True)
-        except OSError:pass
+    atomic_write(dest,json.dumps(payload,ensure_ascii=False,indent=2))
+    session['_state_commit']=uuid4().hex
 
 
 def log(session, text):
@@ -613,10 +607,7 @@ def quick_download(export_id,kind):
 def save_storage(audit):
     folder=DATA/"storage"/audit["id"]
     folder.mkdir(parents=True,exist_ok=True)
-    path=folder/"audit.json"
-    temp=path.with_suffix(".tmp")
-    temp.write_text(json.dumps(audit,ensure_ascii=False),encoding="utf-8")
-    os.replace(temp,path)
+    atomic_write(folder/"audit.json",json.dumps(audit,ensure_ascii=False))
     summary={key:audit[key] for key in ("id","created","policy_hint","file_locations","totals")}
     summary["source_report"]=audit.get("source_report")
     save_json(folder/"summary.json",summary)
@@ -1333,9 +1324,7 @@ def inventory_scan():
             result['scan_id']=uuid4().hex
         progress(99,'Saving the media search results')
         inventory_path=DATA/session["id"]/('inventory-'+uuid4().hex+'.json')
-        temporary=inventory_path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(result,ensure_ascii=False),encoding="utf-8")
-        os.replace(temporary,inventory_path)
+        atomic_write(inventory_path,json.dumps(result,ensure_ascii=False))
         try:
             with lock, transaction(session):
                 session["inventory"]=result
@@ -1493,9 +1482,7 @@ def filter_presets():
             allowed={"min","max","cohort","feature","q","evidence","album","artist","genre","label","format",
                      "bpm_min","bpm_max","bitrate_min","playlist","availability"}
             saved[name]={k:v for k,v in body.get("criteria",{}).items() if k in allowed}
-            temp=path.with_suffix(".tmp")
-            temp.write_text(json.dumps(saved,ensure_ascii=False,indent=2),encoding="utf-8")
-            os.replace(temp,path)
+            atomic_write(path,json.dumps(saved,ensure_ascii=False,indent=2))
     return jsonify(presets=saved)
 
 

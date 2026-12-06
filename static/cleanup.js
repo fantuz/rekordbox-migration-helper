@@ -17,6 +17,7 @@ $('#cleanup-confirm').onclick=wrap(async()=>{
     catch{ $('#cleanup-state').textContent=I18n.t("The application has closed. Cleanup confirmation is recorded in cleanup-last.json in the data folder.");return; }
     $('#cleanup-state').textContent=info.message;
     if(info.phase==='complete'){$('#cleanup-state').textContent=info.message+" "+I18n.t("You can close this tab.");return;}
+    if(info.phase==='stopped')return;  // A termination request stopped the app before the copies were removed; info.message says so.
     if(info.phase==='error'){$('#cleanup-confirm').disabled=false;$('#cleanup-cancel').disabled=false;return;}
     await new Promise(resolve=>setTimeout(resolve,250));
   }

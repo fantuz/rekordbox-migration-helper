@@ -240,6 +240,7 @@ The objective is long-term library maintainability: distinguish redundant record
 - Switch between 13 interface languages without translating source metadata.
 - Run Python source or packaged applications on Windows, macOS and Linux; GitHub builds and checks the supported packages.
 - Linux source startup repairs missing pip in a valid Python 3.13+ virtual environment and explains missing Debian venv support.
+- **Stop and clean up**, a confirmed Ctrl+C and an operating-system termination request remove temporary copies first, so they finish on a full disk. A desktop start that fails shows a dialog on Windows and macOS, and on Linux desktops with `zenity` or `notify-send`, with the reason, the data folder and, for a full or read-only disk, its free space.
 
 This inventory describes implemented behavior, not a compatibility certification. See [compatibility](docs/COMPATIBILITY.md), [MusicBrainz](docs/COMMUNITY-RATINGS.md), [chart playlists](docs/CHART-PLAYLISTS.md) and [Serato draft limits](docs/SERATO-BRIDGE.md). Feature changes must update this inventory and their detailed guide in the same PR.
 
