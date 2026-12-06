@@ -51,6 +51,16 @@ class CleanupContextTests(unittest.TestCase):
         self.assertEqual(result['protected_ids'], {'6': {'mapped_path'}})
         self.assertEqual(result['extra_cloud_roots'], ('/Users/test/Attached',))
 
+    def test_windows_share_audio_mapping_holds_its_tracks(self):
+        self.snapshot['tracks'][2]['current_path'] = '\\\\NAS\\Music\\2.wav'
+        self.snapshot['tracks'][3]['xml_location'] = 'file://localhost//nas/MUSIC/3.wav'
+        self.snapshot['tracks'][4]['current_path'] = '//NAS/Other/4.wav'
+        self.store.set_setting('audio_paths:' + self.scope,
+                               [{'recorded_root': '//NAS/Music', 'local_root': '/Users/test/Share'}])
+        with patch('audio_paths.mapped_path', side_effect=AssertionError('Filesystem mapping')):
+            result = build_context(self.owner, self.store, self.snapshot)
+        self.assertEqual(result['protected_ids'], {'2': {'mapped_path'}, '3': {'mapped_path'}})
+
     def test_keepers_history_enrichment_and_manual_reviews_are_scoped(self):
         for item in self.snapshot['tracks'][:2]:
             item.update(artist='Artist', title='Mix')

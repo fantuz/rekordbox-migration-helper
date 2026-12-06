@@ -1,4 +1,4 @@
-from test_support import workspace_client
+from test_support import no_share_access,workspace_client
 """Playback boundaries are tested with synthetic files and mocked OS dispatch."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -131,6 +131,34 @@ class PlaybackTests(TestCase):
             with patch('track_playback.open_audio') as launch:
                 self.assertEqual(client.post('/api/playback/open',json=data,headers=headers).status_code,400);launch.assert_not_called()
             self.assertEqual(saved.snapshot(sid),before)
+
+    def test_windows_share_is_opened_only_through_a_mapped_local_folder(self):
+        from audio_paths import validate
+        import app
+        values=('//NAS/Music/Album/song.mp3','\\\\NAS\\Music\\Album\\song.mp3',
+                'file://localhost//NAS/Music/Album/song.mp3','file://NAS/Music/Album/song.mp3')
+        with TemporaryDirectory() as temp,patch.object(app,'DATA',Path(temp)):
+            root=Path(temp);local=root/'Mounted share';(local/'Album').mkdir(parents=True)
+            audio=local/'Album'/'Song.mp3';audio.write_bytes(b'synthetic')
+            maps=validate([{'recorded_root':'//nas/music','local_root':str(local)}],[root])
+            saved=Store(root/'workbench-sidecar.sqlite3')
+            tracks=[{'id':str(i),'current_path':value} for i,value in enumerate(values)]
+            sid=saved.save_snapshot({'scope_key':'share','tracks':tracks},'Share')['id']
+            client=workspace_client(app);headers={'X-Workbench-Token':app.TOKEN}
+            with no_share_access(),patch('track_playback.open_audio') as launch:
+                for track in tracks:
+                    with self.subTest(value=track['current_path']):
+                        self.assertIsNone(recorded_path(track['current_path']))
+                        self.assertEqual(inspect_audio(track),('unverified',None))
+                        self.assertTrue(available_audio(track,maps).samefile(audio))
+                response=client.post('/api/playback/open',json={'snapshot':sid,'track_id':'0'},headers=headers)
+                self.assertEqual(response.status_code,400,response.json);launch.assert_not_called()
+                saved.set_setting('audio_paths:share',maps)
+                for track in tracks:
+                    response=client.post('/api/playback/open',json={'snapshot':sid,'track_id':track['id']},headers=headers)
+                    self.assertEqual(response.status_code,200,response.json)
+                    self.assertTrue(launch.call_args.args[0].samefile(audio))
+                self.assertEqual(launch.call_count,len(tracks))
 
     def test_file_type_is_read_from_recorded_text_and_must_agree(self):
         self.assertEqual(playback_file_type({'current_path':'/Music/Set/Intro.WMA'}),'.wma')
