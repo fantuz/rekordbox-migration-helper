@@ -316,7 +316,13 @@ window.CloudConnections=(()=>{
     node('folder-path').textContent=provider()==='dropbox'
       ?result.folder?.path||'/':result.folder?.name||result.folder?.id||'/';
     if(!more)node('folder-rows').replaceChildren();
-    for(const row of result.rows||[]){const button=document.createElement('button');button.type='button';button.className='cloud-folder-option';button.textContent=row.name||row.path||row.id;button.onclick=wrap(()=>action(async()=>{folderStack.push(folder.request);await browse(row);}));node('folder-rows').append(button);}
+    for(const row of result.rows||[]){
+      const button=document.createElement('button');button.type='button';button.className='cloud-folder-option';button.textContent=row.name||row.path||row.id;
+      // Shown for orientation only: recorded paths cannot address this name.
+      if(row.supported===false){button.dataset.cloudActive='false';button.disabled=true;const note=document.createElement('small');note.className='subtle';note.textContent=' · '+t('Unsupported folder name');button.append(note);}
+      else button.onclick=wrap(()=>action(async()=>{folderStack.push(folder.request);await browse(row);}));
+      node('folder-rows').append(button);
+    }
     node('folder-more').hidden=!result.next_page_token;controls();
   }
   for(const id of ['dropbox','google'])node(id).onchange=()=>{invalidate();furthest=0;renderProvider(true);showStep(0);};

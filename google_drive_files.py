@@ -154,6 +154,12 @@ class Inventory(dict):
         self.folded_blocked = None
         self.pages_read = 0
         self.entries_listed = 0
+        # Names that no recorded path can address ('AC/DC', control
+        # characters). They are counted and leave absences in their folder
+        # unverified instead of failing the whole listing.
+        self.unsupported_paths = 0
+        self.unsupported_parents = set()
+        self.listed_folders = set()
 
 
 def lookup(entries, relative_path):
@@ -178,19 +184,33 @@ def lookup(entries, relative_path):
             for component in key.split('/'):
                 prefix.append(component)
                 if '/'.join(prefix).casefold() in entries.folded_blocked:return None,'unverified'
+            # The deepest listed folder decides: an unsupported sibling name
+            # there may be this recording under a name no path can express.
+            parent=key.casefold().rpartition('/')[0]
+            while parent not in entries.listed_folders and parent:parent=parent.rpartition('/')[0]
+            if parent in entries.unsupported_parents:return None,'unverified'
         return None,'not_found'
     return remote, 'present'
 
 
+def supported_name(name):
+    """Whether a valid Drive name can be one component of a recorded path.
+
+    Drive allows '/' and '\\' in names ('AC/DC - Thunderstruck.mp3'). Such
+    names are not malformed metadata; they just cannot be matched by path.
+    """
+    return (len(name) <= 4096 and name not in ('.', '..') and '/' not in name
+            and '\\' not in name and not any(ord(c) < 32 for c in name))
+
+
 def _entry(value, parents):
+    """Validate identity and hierarchy; callers decide about unsupported names."""
     if not isinstance(value, dict):raise ValueError('Google Drive returned invalid file metadata.')
     identity = file_id(value.get('id'))
     name = value.get('name')
     mime = value.get('mimeType')
     given_parents = value.get('parents')
-    if (not isinstance(name, str) or not name or len(name) > 4096
-            or name in ('.', '..') or any(ord(c) < 32 for c in name)
-            or '/' in name or '\\' in name or not isinstance(mime, str)
+    if (not isinstance(name, str) or not name or not isinstance(mime, str)
             or not isinstance(given_parents, list) or not given_parents
             or any(not isinstance(p, str) for p in given_parents)
             or not any(p in parents for p in given_parents)
@@ -208,7 +228,7 @@ def inventory(connection, mapping, progress, *, targets=None):
     if branches is not None and not branches:
         return result, False
     pending = deque([(mapping['remote_root'], '')])
-    visited = set();complete = True
+    visited = set();unsupported = set();complete = True
     last_item = mapping.get('remote_name', '')
     def report_page():
         progress(5 + min(55, result.pages_read // 2), CloudProgress('Google Drive','Reading folder metadata',
@@ -242,6 +262,11 @@ def inventory(connection, mapping, progress, *, targets=None):
                     report_page();return result, False
                 identity, name, mime, matched = _entry(value, parents)
                 result.entries_listed += 1
+                if not supported_name(name):
+                    if identity in unsupported:raise ValueError('Google Drive repeated a file across metadata pages.')
+                    unsupported.add(identity);result.unsupported_paths += 1
+                    result.unsupported_parents.update(parents[parent].casefold() for parent in matched)
+                    continue
                 last_item = name
                 for parent in matched:
                     prior = children[parent].get(identity)
@@ -257,6 +282,7 @@ def inventory(connection, mapping, progress, *, targets=None):
                     or token in tokens):raise ValueError('Google Drive returned an invalid listing cursor.')
             tokens.add(token)
         for parent, prefix in batch:
+            result.listed_folders.add(prefix.casefold())
             names = defaultdict(list)
             expected = branches[prefix.casefold()] if branches is not None else None
             for entry in children[parent].values():
@@ -306,7 +332,8 @@ def resolve_file(connection, mapping, relative_path):
                 raise ValueError('Google Drive could not verify this file path completely.')
             for candidate in value['files']:
                 identity, candidate_name, mime, _ = _entry(candidate, {parent: ''})
-                if path_key(candidate_name) != path_key(name):continue
+                # A sibling such as 'AC/DC.mp3' never equals a path component.
+                if not supported_name(candidate_name) or path_key(candidate_name) != path_key(name):continue
                 if identity in found:raise ValueError('Google Drive returned a repeated file identity.')
                 found[identity] = candidate
                 if len(found)>1:raise ValueError('This Google Drive path has duplicate names. Choose a unique folder or filename.')
@@ -345,7 +372,9 @@ def browse_folders(connection, remote_folder_id='root', page_token=None):
     for row in response['files']:
         identity, name, mime, _ = _entry(row, {folder['id']: ''})
         if mime != FOLDER_MIME:raise ValueError('Google Drive returned an invalid folder choice.')
-        rows.append({'id': identity, 'name': name})
+        # Listed for orientation only: files below it cannot be matched by path.
+        rows.append({'id': identity, 'name': name} if supported_name(name)
+                    else {'id': identity, 'name': name, 'supported': False})
     rows.sort(key=lambda row: (row['name'].casefold(), row['id']))
     token=response.get('nextPageToken')
     if token is not None and (not isinstance(token, str) or not token or len(token)>4096

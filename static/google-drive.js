@@ -61,7 +61,8 @@ window.GoogleDriveConnector=(()=>{
     }
     table.append(head,body);node('results').replaceChildren(table);
     const total=Number(data.total||0);totalRows=total;pageRows=rows.length;node('count').textContent=num(total)+' · '+(total?num(offset+1)+'–'+num(Math.min(offset+rows.length,total)):'0');
-    node('checked').textContent=data.checked_at?snapshotMoment(typeof data.checked_at==='number'?new Date(data.checked_at*1000).toISOString():data.checked_at):t('Not checked');
+    node('checked').textContent=(data.checked_at?snapshotMoment(typeof data.checked_at==='number'?new Date(data.checked_at*1000).toISOString():data.checked_at):t('Not checked'))+
+      (data.checked_at&&typeof data.scan_note==='string'&&data.scan_note?' · '+t(data.scan_note):'');
     controls();
   }
   async function load(){

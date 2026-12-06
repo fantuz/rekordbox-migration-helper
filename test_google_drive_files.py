@@ -173,6 +173,80 @@ class GoogleDriveFileTests(unittest.TestCase):
                 self.connection.rpc.side_effect=lambda *_args,**_kwargs:deepcopy(response)
                 with self.assertRaises(ValueError):self.inventory()
 
+    def test_unsupported_names_are_counted_without_failing_the_listing(self):
+        # Drive allows '/' and '\\' in names. They cannot be one component of
+        # a recorded path, so they are counted instead of failing the check.
+        self.entries.extend([
+            audio('slash-file','AC/DC - Thunderstruck.mp3'),
+            folder('slash-folder','Rock/Metal','music-root'),
+            audio('below-slash','Inside.mp3','slash-folder'),
+            audio('backslash-file','Back\\slash.mp3'),
+            audio('control-file','Line\nbreak.mp3'),
+            folder('clean-folder','Clean','music-root'),
+            audio('clean-song','Song.mp3','clean-folder')])
+        for targets in (None,['Album/Track.mp3','Album/AC:DC - Thunderstruck.mp3','Clean/Song.mp3','Clean/Absent.mp3','Absent.mp3']):
+            with self.subTest(targets=targets):
+                entries,complete=files.inventory(self.connection,self.mapping,lambda *_:None,targets=targets)
+                self.assertTrue(complete);self.assertEqual(entries.unsupported_paths,4)
+                self.assertEqual(files.lookup(entries,'Album/Track.mp3')[0]['id'],'file-one')
+                self.assertEqual(files.lookup(entries,'Clean/Song.mp3')[0]['id'],'clean-song')
+                # An absence beside an unsupported name may be that recording.
+                self.assertEqual(files.lookup(entries,'Album/AC:DC - Thunderstruck.mp3'),(None,'unverified'))
+                self.assertEqual(files.lookup(entries,'album/AC:DC - Thunderstruck.mp3'),(None,'unverified'))
+                self.assertEqual(files.lookup(entries,'Absent.mp3'),(None,'unverified'))
+                # Other listed folders keep confirmed absences.
+                self.assertEqual(files.lookup(entries,'Clean/Absent.mp3'),(None,'not_found'))
+                for path in ('Album/AC/DC - Thunderstruck.mp3','Rock/Metal/Inside.mp3','Rock'):
+                    self.assertNotIn(path,entries)
+        queries=[call.args[1]['q'] for call in self.connection.rpc.call_args_list]
+        self.assertFalse(any("'slash-folder' in parents" in query for query in queries))
+
+    def test_repeated_unsupported_entry_still_fails_the_listing(self):
+        def paginated(route,payload):
+            page={'files':[audio('slash-file','AC/DC.mp3','music-root')],'incompleteSearch':False}
+            if 'pageToken' not in payload:page['nextPageToken']='second'
+            return page
+        self.connection.rpc.side_effect=paginated
+        with self.assertRaisesRegex(ValueError,'repeated'):self.inventory()
+
+    def test_malformed_hierarchy_is_still_rejected_beside_unsupported_names(self):
+        broken=({**audio('slash-file','AC/DC.mp3'),'id':'bad id'},
+                {**audio('slash-file','AC/DC.mp3'),'parents':[]},
+                {**audio('slash-file','AC/DC.mp3'),'parents':['elsewhere']},
+                {**audio('slash-file','AC/DC.mp3'),'name':''},
+                {**audio('slash-file','AC/DC.mp3'),'name':None},
+                {**audio('slash-file','AC/DC.mp3'),'driveId':'shared-drive'})
+        for value in broken:
+            with self.subTest(value=value):
+                self.connection.rpc.side_effect=lambda *_args,value=value:{'files':[deepcopy(value)]}
+                with self.assertRaises(ValueError):self.inventory()
+                folder_value={**deepcopy(value),'mimeType':files.FOLDER_MIME}
+                if value.get('parents')==['album-folder']:folder_value['parents']=['music-root']
+                def listing(route,payload,folder_value=folder_value):
+                    if route=='files/get':return folder('music-root','Music')
+                    return {'files':[deepcopy(folder_value)]}
+                self.connection.rpc.side_effect=listing
+                with self.assertRaises(ValueError):files.browse_folders(self.connection,'music-root')
+
+    def test_browsing_lists_unsupported_folder_names_as_not_selectable(self):
+        self.entries.extend([folder('slash-folder','Rock/Metal','music-root'),
+                             folder('backslash-folder','Back\\slash','music-root')])
+        choices=files.browse_folders(self.connection,'music-root')
+        self.assertEqual(choices['rows'],[
+            {'id':'album-folder','name':'Album'},
+            {'id':'backslash-folder','name':'Back\\slash','supported':False},
+            {'id':'slash-folder','name':'Rock/Metal','supported':False}])
+
+    def test_single_file_resolution_ignores_unsupported_sibling_names(self):
+        self.entries.extend([folder('slash-folder','Rock/Metal','music-root'),
+                             audio('slash-file','AC/DC - Thunderstruck.mp3')])
+        def unfiltered(route,payload):
+            # Some listings return every child; resolution filters by name.
+            if route=='files/list':payload={**payload,'q':payload['q'].split(' and name = ')[0]}
+            return self.rpc(route,payload)
+        self.connection.rpc.side_effect=unfiltered
+        self.assertEqual(files.resolve_file(self.connection,self.mapping,'Album/Track.mp3')['id'],'file-one')
+
     def test_cyclic_folder_identity_is_rejected(self):
         self.entries.append(folder('music-root','Cycle','music-root'))
         with self.assertRaisesRegex(ValueError,'cyclic|ambiguous'):self.inventory()
