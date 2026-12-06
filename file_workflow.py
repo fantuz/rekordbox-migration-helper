@@ -112,14 +112,26 @@ def require_contents(metadata):
     rekordbox writes that manifest into every Backup Library ZIP. A repacked
     or partly extracted archive can lack it, and the writer would otherwise
     stop part-way with the archive library's own wording.
+
+    A recorded "present" is trusted. A recorded "missing" is checked again in
+    the archive while it is still there: 1.3.19 to 1.3.22 recorded every backup
+    with cues as missing the manifest (#204). Returns True when that check
+    corrected the record, so the caller can save the workspace.
     """
     parts=metadata.get('backup_parts')
-    if isinstance(parts,dict) and isinstance(parts.get('contents_xml'),bool):
-        present=parts['contents_xml']
-    else:
-        # An import made before the parts were recorded.
+    recorded=parts['contents_xml'] if isinstance(parts,dict) and isinstance(parts.get('contents_xml'),bool) else None
+    if recorded:return False
+    try:
         with zipfile.ZipFile(metadata['zip_path']) as archive:present='contents.xml' in archive.namelist()
+    except (KeyError,OSError,zipfile.BadZipFile):
+        # An import made before the parts were recorded has no other answer.
+        if recorded is None:raise
+        present=False
     if not present:raise ValueError(NO_CONTENTS)
+    if recorded is False:
+        parts['contents_xml']=True
+        return True
+    return False
 
 
 def prepare_export(catalog,decisions,relocations,snapshot,root,export_id,kind,progress,

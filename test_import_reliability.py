@@ -74,6 +74,50 @@ class ImportReliabilityTests(unittest.TestCase):
         with zipfile.ZipFile(self.backup,'a') as archive:archive.writestr('contents.xml','<ROOT/>')
         self.assertTrue(self.run_analysis()['backup_parts']['contents_xml'])
 
+    def test_a_backup_with_cues_records_its_manifest_and_allows_native_exports(self):
+        # #204: the cue import reused the name of the archive member set, so every backup
+        # with at least one cue was recorded as having no contents.xml.
+        from file_workflow import NO_CONTENTS
+        with closing(sqlite3.connect(self.root/'master.db')) as db:
+            db.execute("INSERT INTO djmdCue VALUES ('cue-1','known',0)");db.commit()
+        with zipfile.ZipFile(self.backup,'w') as archive:
+            archive.write(self.root/'master.db','master.db');archive.writestr('contents.xml','<ROOT/>')
+        metadata=self.run_analysis()
+        catalog=Catalog(metadata['source'],metadata)
+        self.assertEqual(len(catalog.cues['known']),1)
+        self.assertIs(metadata['backup_parts']['contents_xml'],True)
+        session={'id':'b'*32,'name':'Synthetic','catalog':catalog,'metadata':metadata,'decisions':{},'relocations':{},
+                 'events':[],'policy':'newest','backup_acknowledged':'2026-01-01T00:00:00+00:00'}
+        launched=[]
+        for name,value in [('DATA',self.root),('active',session['id']),('sessions',{session['id']:session}),
+                           ('launch',lambda _work,label,**_kwargs:launched.append(label) or str(len(launched)))]:
+            p=patch.object(application,name,value);p.start();self.addCleanup(p.stop)
+        from test_support import workspace_client
+        client=workspace_client(application);headers={'X-Workbench-Token':application.TOKEN}
+        def export(kind):
+            response=client.post('/api/export',json={'format':kind},headers=headers)
+            return response.status_code,response.json.get('error')
+        for kind in ('zip','pair'):
+            self.assertEqual(export(kind),(200,None),kind)
+        # A workspace saved by 1.3.19 to 1.3.22 recorded the manifest as missing. While the
+        # backup is there it is looked up again, and the corrected answer is saved.
+        metadata['backup_parts']['contents_xml']=False
+        for kind in ('zip','pair'):
+            self.assertEqual(export(kind),(200,None),kind)
+            self.assertIs(metadata['backup_parts']['contents_xml'],True)
+            state=json.loads((self.root/session['id']/'state.json').read_text(encoding='utf-8'))
+            self.assertIs(state['metadata']['backup_parts']['contents_xml'],True)
+            metadata['backup_parts']['contents_xml']=False
+        self.assertEqual(len(launched),4)
+        # A backup that really lacks contents.xml is still refused, whatever was recorded.
+        with zipfile.ZipFile(self.backup,'w') as archive:archive.write(self.root/'master.db','master.db')
+        for recorded in (False,None):
+            metadata['backup_parts']['contents_xml']=recorded
+            for kind in ('zip','pair'):
+                self.assertEqual(export(kind),(400,NO_CONTENTS),(recorded,kind))
+        self.assertIs(metadata['backup_parts']['contents_xml'],None)
+        self.assertEqual(len(launched),4)
+
     def test_failed_catalog_replace_can_retry(self):
         self.run_analysis();previous=(self.output/'catalog.sqlite3').read_bytes()
         with patch('engine.os.replace',side_effect=OSError('publication failed')):
