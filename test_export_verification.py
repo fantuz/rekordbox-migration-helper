@@ -107,12 +107,17 @@ class IndependentExportTests(ExportFixture):
         originals=(self.backup.read_bytes(),self.xml.read_bytes())
         self.assertIn('contents.xml',NO_CONTENTS)
         # The export request asks this before it starts a job. An import made before the parts
-        # were recorded is looked up in the archive; a recorded answer is used as it is.
+        # were recorded is looked up in the archive; a recorded "present" is used as it is.
         with self.assertRaises(ValueError) as refused:require_contents(self.catalog.metadata)
         self.assertEqual(str(refused.exception),NO_CONTENTS)
         with mock.patch('file_workflow.zipfile.ZipFile',side_effect=AssertionError('archive opened')):
-            with self.assertRaises(ValueError):require_contents({'backup_parts':{'contents_xml':False},'zip_path':str(self.backup)})
-            require_contents({'backup_parts':{'contents_xml':True},'zip_path':str(self.backup)})
+            self.assertFalse(require_contents({'backup_parts':{'contents_xml':True},'zip_path':str(self.backup)}))
+        # A recorded "missing" is looked up again (1.3.19 to 1.3.22 recorded it wrongly, #204)
+        # and kept when the archive really lacks the manifest or is gone.
+        for path in (str(self.backup),str(self.root/'moved.zip')):
+            stale={'backup_parts':{'contents_xml':False},'zip_path':path}
+            with self.assertRaises(ValueError) as refused:require_contents(stale)
+            self.assertEqual((str(refused.exception),stale['backup_parts']['contents_xml']),(NO_CONTENTS,False))
         # The verifier and the writer say the same if they are reached without that request, and nothing is published.
         for kind in ('pair','zip'):
             with self.assertRaises(ValueError) as refused:self.prepare(kind)

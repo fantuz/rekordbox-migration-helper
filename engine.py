@@ -426,6 +426,7 @@ def _analyze(backup, xml, folder, progress, scratch=None):
     with zipfile.ZipFile(backup) as archive:
         infos = archive.infolist()
         names = {i.filename for i in infos}
+        contents_xml = "contents.xml" in names
         if "master.db" not in names:
             if any(name.lower().endswith(".edb") for name in names):
                 raise ValueError("This appears to contain a legacy rekordbox v5-or-earlier database. Legacy records are not decoded by this importer. Source analyzer can identify the folder and measure its footprint; convert a separate copy with rekordbox for modern database analysis.")
@@ -491,8 +492,8 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                 seen = set()
                 for r in native.execute("SELECT * FROM djmdCue WHERE rb_local_deleted=0"):
                     c = dict(r)
-                    names={field.casefold():field for field in IMPORT_COLUMNS['djmdCue']}
-                    c={names.get(key.casefold(),key):value for key,value in c.items()}
+                    cue_columns={field.casefold():field for field in IMPORT_COLUMNS['djmdCue']}
+                    c={cue_columns.get(key.casefold(),key):value for key,value in c.items()}
                     if c["ContentID"] not in by_id:
                         continue
                     c["representation"] = "native"
@@ -530,7 +531,7 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                     db.execute("INSERT INTO match_candidate VALUES (?,?,?)",(a,b,1 if shared else 2))
         db.commit()
     from file_workflow import pair_signature
-    parts = {"contents_xml": "contents.xml" in names,
+    parts = {"contents_xml": contents_xml,
              "analysis_files": sum(1 for key, member in dats.items() if "/usbanlz/" in "/" + key and member is not None),
              "fingerprinted_tracks": sum(1 for t in catalog.tracks.values() if t["preview_sha256"]),
              "tracks": len(catalog.tracks)}
