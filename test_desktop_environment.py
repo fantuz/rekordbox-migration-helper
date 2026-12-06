@@ -1,10 +1,13 @@
 """Portable applications must not inject bundled libraries into a system browser."""
+import errno
 import importlib.util
 import os
 from pathlib import Path
 import runpy
+import signal
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -104,6 +107,129 @@ class MacWorkspaceTests(unittest.TestCase):
             spec.loader.exec_module(module)
             self.assertTrue(module.ready)
         self.assertEqual(list(source.parent.iterdir()), [source])
+
+
+@unittest.skipIf(os.name == "nt", "Windows shows start-up failures in its own message box")
+class StartupFailureTests(unittest.TestCase):
+    """A desktop launch has no terminal: a failed start must show a dialog (#223)."""
+
+    TEXT = 'Library Workbench could not start: "quoted" \\ back\\slash <b>&amp; $(touch nothing) `x`'
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+
+    def shown(self, platform, environment, tools=()):
+        calls = []
+        which = lambda name: "/usr/bin/" + name if name in tools else None
+        with patch.object(desktop_launcher.sys, "platform", platform), patch.dict(os.environ, environment, clear=True), \
+             patch.object(desktop_launcher.shutil, "which", which), \
+             patch.object(desktop_launcher.subprocess, "run", side_effect=lambda *a, **k: calls.append((a, k))), \
+             patch("sys.stderr") as stderr:
+            desktop_launcher.alert(self.TEXT)
+        self.assertTrue(stderr.write.called)
+        return calls
+
+    def test_macos_shows_a_native_alert_with_the_text_as_an_argument(self):
+        calls = self.shown("darwin", {})
+        self.assertEqual(len(calls), 1)
+        (command,), options = calls[0]
+        self.assertEqual(command[0], "osascript")
+        self.assertEqual(command[-1], self.TEXT)
+        self.assertTrue(all(self.TEXT not in part for part in command[:-1]))
+        self.assertIn("display alert", " ".join(command))
+        self.assertNotIn("shell", options)
+
+    def test_linux_desktop_uses_zenity_then_notify_send_with_escaped_markup(self):
+        for tools, program in ((("zenity", "notify-send"), "zenity"), (("notify-send",), "notify-send")):
+            with self.subTest(program=program):
+                calls = self.shown("linux", {"WAYLAND_DISPLAY": "wayland-0"}, tools)
+                (command,), options = calls[0]
+                self.assertEqual(command[0], program)
+                self.assertTrue(any("&lt;b&gt;&amp;amp;" in part for part in command), command)
+                self.assertNotIn("shell", options)
+
+    def test_linux_without_a_desktop_or_a_dialog_tool_prints_only(self):
+        self.assertEqual(self.shown("linux", {}, ("zenity",)), [])
+        self.assertEqual(self.shown("linux", {"DISPLAY": ":0"}, ()), [])
+
+    def test_a_missing_dialog_program_does_not_hide_the_failure(self):
+        with patch.object(desktop_launcher.sys, "platform", "darwin"), patch("sys.stderr"), \
+             patch.object(desktop_launcher.subprocess, "run", side_effect=FileNotFoundError("osascript")):
+            desktop_launcher.alert(self.TEXT)
+
+    def test_full_or_read_only_disk_message_names_the_folder_and_its_free_space(self):
+        usage = SimpleNamespace(total=10 * 1024**3, used=10 * 1024**3, free=0)
+        for number, extra in ((errno.ENOSPC, None), (errno.EROFS, "read-only")):
+            with self.subTest(errno=number), patch.object(desktop_launcher.shutil, "disk_usage", return_value=usage):
+                error = OSError(number, os.strerror(number), str(self.root / "owner.json"))
+                message = desktop_launcher.startup_failure_message(error, self.root)
+                self.assertIn(str(self.root), message)
+                self.assertIn("Free space there: 0 bytes", message)
+                self.assertIn(os.strerror(number), message)
+                if extra:
+                    self.assertIn(extra, message)
+        other = desktop_launcher.startup_failure_message(RuntimeError("synthetic"), self.root)
+        self.assertIn("synthetic", other)
+        self.assertIn(str(self.root), other)
+        self.assertNotIn("Free space", other)
+
+    def test_a_full_data_disk_stops_before_the_log_or_the_app_is_opened(self):
+        usage = SimpleNamespace(total=1024**3, used=1024**3, free=4096)
+        with patch.dict(os.environ, {"LIBRARY_WORKBENCH_DATA_DIR": str(self.root)}), \
+             patch.object(sys, "argv", ["Library Workbench", "--no-browser"]), \
+             patch.object(desktop_launcher.shutil, "disk_usage", return_value=usage), \
+             patch.object(desktop_launcher, "acquire_lock"), \
+             patch.object(desktop_launcher, "serve_application") as serve:
+            with self.assertRaises(OSError) as raised:
+                desktop_launcher.main()
+        self.assertEqual(raised.exception.errno, errno.ENOSPC)
+        serve.assert_not_called()
+        self.assertFalse((self.root / "application.log").exists())
+
+    def test_a_failed_start_shows_the_reason_and_the_data_folder(self):
+        failure = OSError(errno.ENOSPC, "No space left on device", str(self.root / ".temporary" / "owner.json"))
+        with patch.dict(os.environ, {"LIBRARY_WORKBENCH_DATA_DIR": str(self.root)}), \
+             patch.object(desktop_launcher, "main", side_effect=failure), \
+             patch.object(desktop_launcher, "alert") as alert, patch.object(desktop_launcher.logging, "exception"):
+            with self.assertRaises(OSError):
+                desktop_launcher.run()
+        message = alert.call_args.args[0]
+        self.assertIn("No space left on device", message)
+        self.assertIn("Data folder: " + str(self.root), message)
+        self.assertIn("Free space there:", message)
+
+    def test_a_launch_refused_with_a_message_shows_it_but_a_status_does_not(self):
+        for code, shown in (("Choose a workspace outside the bundle.", True), (2, False), (None, False)):
+            with self.subTest(code=code), patch.object(desktop_launcher, "main", side_effect=SystemExit(code)), \
+                 patch.object(desktop_launcher, "alert") as alert:
+                with self.assertRaises(SystemExit):
+                    desktop_launcher.run()
+                self.assertEqual(alert.called, shown)
+
+
+@unittest.skipIf(sys.platform == "win32", "Windows has no termination signal for a desktop app")
+class TerminationTests(unittest.TestCase):
+    def test_a_termination_signal_stops_even_when_cleanup_fails(self):
+        requests = []
+
+        class Server:
+            server_port = 1
+
+            def serve_forever(self):
+                signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
+            def shutdown(self):
+                pass
+
+            def server_close(self):
+                pass
+
+        app = SimpleNamespace(config={"REQUEST_SHUTDOWN": lambda *a, **k: requests.append((a, k))})
+        with patch("werkzeug.serving.make_server", return_value=Server()), patch("builtins.print"):
+            desktop_launcher.serve_application(app, 0)
+        self.assertEqual(requests, [((True, "operating system termination"), {"force": True})])
 
 
 if __name__=='__main__':unittest.main()

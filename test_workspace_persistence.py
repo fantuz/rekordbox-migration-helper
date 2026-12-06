@@ -4,7 +4,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
+import errno
 import json
+import os
 import unittest
 
 import app as application
@@ -36,7 +38,7 @@ class WorkspacePersistenceTests(unittest.TestCase):
                  ('/api/decision',{'pair':'pair','action':'undo'}),('/api/bulk/undo',{}),
                  ('/api/relocation',{'track_id':'1','uri':'file://localhost/D:/New.wav'}),
                  ('/api/export-target',{'target':'windows'})]
-        for fault in ('app.Path.write_text','app.os.replace'):
+        for fault in ('report_files.os.fsync','app.os.replace'):
             for endpoint,body in actions:
                 with self.subTest(fault=fault,endpoint=endpoint):
                     before=self.working();disk=self.path.read_bytes();stamp=revision(self.session,self.root)
@@ -45,7 +47,7 @@ class WorkspacePersistenceTests(unittest.TestCase):
                     self.assertEqual(response.status_code,500)
                     self.assertEqual(self.working(),before);self.assertEqual(self.path.read_bytes(),disk)
                     self.assertEqual(revision(self.session,self.root),stamp)
-                    self.assertFalse(self.path.with_suffix('.tmp').exists())
+                    self.assertEqual(list(self.path.parent.glob('*.tmp')),[])
         saved=self.client.post('/api/session/name',json={'name':'Successful'},headers=self.headers)
         self.assertEqual(saved.status_code,200,saved.json)
         durable=json.loads(self.path.read_text())
@@ -75,6 +77,39 @@ class WorkspacePersistenceTests(unittest.TestCase):
         self.assertEqual(response.status_code,500);self.assertEqual(self.working(),before)
         self.assertEqual(self.path.read_bytes(),disk);self.assertEqual(previous.read_text(),'{"old":true}')
         self.assertFalse(list(self.path.parent.glob('inventory-*.json')))
+
+    def full_disk(self):
+        return patch('report_files.os.fsync',side_effect=OSError(errno.ENOSPC,'No space left on device'))
+
+    def leftovers(self):
+        return [str(p.relative_to(self.root)) for p in self.root.rglob('*') if p.name.endswith('.tmp')]
+
+    def test_failed_preset_save_keeps_saved_presets_and_leaves_no_temporary_file(self):
+        saved=self.client.post('/api/presets',json={'name':'Kept','criteria':{'q':'synthetic'}},headers=self.headers)
+        self.assertEqual(saved.status_code,200,saved.json);disk=(self.root/'filter-presets.json').read_bytes()
+        with self.full_disk():
+            response=self.client.post('/api/presets',json={'name':'Lost','criteria':{'q':'other'}},headers=self.headers)
+        self.assertEqual(response.status_code,500)
+        self.assertEqual((self.root/'filter-presets.json').read_bytes(),disk);self.assertEqual(self.leftovers(),[])
+
+    def test_failed_inventory_write_leaves_no_temporary_file(self):
+        result={'file_count':1,'counts':{},'warnings':[]}
+        with patch.object(application,'scan_media',return_value=result),patch.object(application,'launch',side_effect=lambda work,*_args,**_kwargs:work(lambda *_:None)),self.full_disk():
+            response=self.client.post('/api/inventory/scan',json={'workspace':self.session['id'],'roots':[]},headers=self.headers)
+        self.assertEqual(response.status_code,500)
+        self.assertFalse(list(self.path.parent.glob('inventory-*')));self.assertEqual(self.leftovers(),[])
+
+    def test_failed_storage_audit_write_leaves_no_temporary_file(self):
+        audit={'id':'c'*32,'created':'2026-01-01T00:00:00+00:00','policy_hint':None,'file_locations':[],'totals':{}}
+        with self.full_disk(),self.assertRaises(OSError):application.save_storage(audit)
+        self.assertFalse((self.root/'storage'/audit['id']/'audit.json').exists());self.assertEqual(self.leftovers(),[])
+
+    def test_workspace_state_reaches_the_disk_before_it_replaces_the_previous_state(self):
+        order=[]
+        with patch('report_files.os.fsync',side_effect=lambda descriptor:order.append('fsync')),\
+             patch('report_files.os.replace',side_effect=lambda *paths:order.append('replace') or os.rename(*paths)):
+            application.persist(self.session)
+        self.assertEqual(order,['fsync','replace']);self.assertEqual(self.leftovers(),[])
 
     def test_response_failure_after_commit_keeps_memory_and_disk_in_agreement(self):
         with patch.object(application,'summary',side_effect=RuntimeError('render failed')):

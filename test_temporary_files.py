@@ -1,7 +1,10 @@
+from contextlib import nullcontext
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
+import errno
 import json
+import sqlite3
 import tempfile
 import unittest
 import os
@@ -11,7 +14,7 @@ import sys
 import time
 import urllib.request
 
-from temporary_files import TemporaryWorkspace
+from temporary_files import OWNER, TemporaryWorkspace, file_lock
 from shutdown_cleanup import ShutdownController
 from file_workflow import pair_signature
 
@@ -87,6 +90,79 @@ class TemporaryFilesTests(unittest.TestCase):
             control.request(True);control.thread.join(5)
         self.assertEqual(control.status()['phase'],'error');self.assertFalse(stopped.is_set())
         control.request(True);control.thread.join(5);self.assertTrue(stopped.is_set())
+
+    def test_copies_are_removed_before_the_cache_and_a_failed_cache_or_record_still_stops(self):
+        # A full disk (#222): the copies are what frees space, and the rest is best-effort.
+        faults=(OSError(errno.ENOSPC,'No space left on device'),sqlite3.OperationalError('disk I/O error'))
+        for fault in faults:
+            for record_fails in (False,True):
+                with self.subTest(fault=type(fault).__name__,record_fails=record_fails):
+                    runtime=TemporaryWorkspace(self.root);self.addCleanup(runtime.best_effort_cleanup)
+                    (runtime.folder('upload')/'master.db').write_bytes(b'synthetic copy')
+                    (self.root/'cleanup-last.json').unlink(missing_ok=True)
+                    seen=[]
+                    def clean_cache():
+                        seen.append(runtime.path.exists());raise fault
+                    stopped=Event();control=ShutdownController(runtime,lambda:None,clean_cache,stopped.set)
+                    record=patch('report_files.os.fsync',side_effect=OSError(errno.ENOSPC,'No space left on device')) if record_fails else nullcontext()
+                    with record,patch('shutdown_cleanup.time.sleep'):
+                        control.request(True);control.thread.join(5)
+                    self.assertEqual(seen,[False]);self.assertFalse(runtime.path.exists());self.assertTrue(stopped.is_set())
+                    status=control.status();self.assertEqual(status['phase'],'complete')
+                    self.assertIn('MusicBrainz response cache was not cleared',status['message'])
+                    self.assertEqual(len(status['warnings']),2 if record_fails else 1)
+                    self.assertEqual((self.root/'cleanup-last.json').exists(),not record_fails)
+                    self.assertEqual([p.name for p in self.root.iterdir() if p.name.endswith('.tmp')],[])
+
+    def test_termination_request_stops_even_when_the_copies_cannot_be_removed(self):
+        stopped=Event();control=ShutdownController(self.runtime,lambda:None,lambda:None,stopped.set)
+        with patch.object(self.runtime,'cleanup',side_effect=OSError(errno.ENOSPC,'No space left on device')):
+            control.request(True,'operating system termination',force=True);control.thread.join(5)
+        self.assertTrue(stopped.is_set());self.assertEqual(control.status()['phase'],'stopped')
+        self.assertIn('removed at the next start',control.status()['message'])
+
+    def test_termination_during_a_running_cleanup_turns_its_failure_into_a_stop(self):
+        release=Event();entered=Event();stopped=Event()
+        def blocked_cleanup():
+            entered.set();release.wait(5);raise OSError('file busy')
+        control=ShutdownController(self.runtime,lambda:None,lambda:None,stopped.set)
+        with patch.object(self.runtime,'cleanup',side_effect=blocked_cleanup):
+            control.request(True);self.assertTrue(entered.wait(5))
+            control.request(True,'operating system termination',force=True);release.set();control.thread.join(5)
+        self.assertTrue(stopped.is_set());self.assertEqual(control.status()['phase'],'stopped')
+
+    def test_identity_is_written_only_while_the_lock_is_held(self):
+        write=Path.write_text;held=[]
+        def checking(path,*arguments,**options):
+            if path.name=='owner.json':held.append(file_lock(path.parent/'.lock'))
+            return write(path,*arguments,**options)
+        with patch('temporary_files.Path.write_text',checking):
+            runtime=TemporaryWorkspace(self.root);self.addCleanup(runtime.best_effort_cleanup)
+        self.assertEqual(held,[None])
+
+    def test_a_start_that_cannot_write_its_identity_leaves_no_folder(self):
+        before=set(self.runtime.parent.iterdir())
+        with patch('temporary_files.Path.write_text',side_effect=OSError(errno.ENOSPC,'No space left on device')):
+            with self.assertRaises(OSError):TemporaryWorkspace(self.root)
+        self.assertEqual(set(self.runtime.parent.iterdir()),before)
+
+    def test_a_folder_with_an_empty_or_invalid_identity_is_recovered_unless_its_lock_is_held(self):
+        cases={'0'*32:(b'',False),'1'*32:(b'{"owner":',False),'2'*32:(b'',True),'3'*32:(b'[]',False),'4'*32:(b'',None)}
+        held=[]
+        for name,(identity,lock) in cases.items():
+            folder=self.runtime.parent/name;folder.mkdir();(folder/'owner.json').write_bytes(identity)
+            (folder/'master.db').write_bytes(b'synthetic copy')
+            if lock is not None:
+                (folder/'.lock').write_bytes(b'0')
+                if lock:held.append(file_lock(folder/'.lock'))
+        for stream in held:self.addCleanup(stream.close)
+        not_hex=self.runtime.parent/('g'*32);not_hex.mkdir();(not_hex/'owner.json').write_bytes(b'')
+        valid_without_lock=self.runtime.parent/('5'*32);valid_without_lock.mkdir()
+        (valid_without_lock/'owner.json').write_text(json.dumps({'owner':OWNER,'id':valid_without_lock.name}))
+        recovered=TemporaryWorkspace(self.root);self.addCleanup(recovered.best_effort_cleanup)
+        self.assertEqual(sorted(recovered.recovered),['0'*32,'1'*32,'3'*32,'4'*32])
+        self.assertTrue((self.runtime.parent/('2'*32)/'master.db').exists())
+        self.assertTrue(not_hex.exists());self.assertTrue(valid_without_lock.exists());self.assertTrue(self.runtime.path.exists())
 
 
 class ResumeIdentityTests(unittest.TestCase):

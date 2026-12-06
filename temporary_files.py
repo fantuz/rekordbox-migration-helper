@@ -46,23 +46,37 @@ class TemporaryWorkspace:
         self.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.recovered=self.recover_stale();self.path=self.parent/uuid4().hex
         self.path.mkdir(mode=0o700)
-        (self.path/'owner.json').write_text(json.dumps({'owner':OWNER,'id':self.path.name}),encoding='utf-8')
-        self.lock=file_lock(self.path/'.lock');self.condition=Condition();self.active=0;self.closing=False;self.cleaned=False
+        # The lock comes first: another start never takes a folder whose identity is still being written.
+        self.lock=None
+        try:
+            self.lock=file_lock(self.path/'.lock')
+            (self.path/'owner.json').write_text(json.dumps({'owner':OWNER,'id':self.path.name}),encoding='utf-8')
+        except BaseException:
+            # A full disk fails here. Leave nothing behind; a folder left by a kill is recovered at the next start.
+            if self.lock:self.lock.close()
+            try:remove_marked(self.path)
+            except OSError:pass
+            raise
+        self.condition=Condition();self.active=0;self.closing=False;self.cleaned=False
         atexit.register(self.best_effort_cleanup)
 
     def recover_stale(self):
         recovered=[]
         for path in self.parent.iterdir():
             if path.is_symlink() or not path.is_dir() or len(path.name)!=32 or any(c not in '0123456789abcdef' for c in path.name):continue
-            marker=path/'owner.json'
-            if marker.is_symlink() or not (path/'.lock').is_file():continue
+            marker=path/'owner.json';mark=path/'.lock'
+            if marker.is_symlink() or mark.is_symlink() or not marker.is_file():continue
             try:
-                identity=json.loads(marker.read_text(encoding='utf-8'))
-                if identity!={'owner':OWNER,'id':path.name}:continue
-                lock=file_lock(path/'.lock')
-                if lock is None:continue
-                lock.close();remove_marked(path);recovered.append(path.name)
-            except (OSError,ValueError):continue
+                try:owned=json.loads(marker.read_text(encoding='utf-8'))=={'owner':OWNER,'id':path.name}
+                except ValueError:owned=False
+                if owned and not mark.is_file():continue
+                # An empty or invalid identity is a start that failed while writing it: a start writes
+                # its identity only while it holds the lock, so a folder whose lock nobody holds is abandoned.
+                lock=file_lock(mark) if mark.is_file() else None
+                if mark.is_file() and lock is None:continue
+                if lock:lock.close()
+                remove_marked(path);recovered.append(path.name)
+            except OSError:continue
         return recovered
 
     def folder(self,*parts):
