@@ -12,8 +12,57 @@ psutil and sqlcipher3-wheels, with their transitive dependencies. Build manifest
 record the exact versions and, for the Windows wheel assembly, source URLs and
 SHA-256 digests. Consult each included package license for its terms.
 
-This project is independent of AlphaTheta, Pioneer DJ, Dropbox and Google.
-Product names identify supported data sources or workflow documentation.
+PURPOSE, INDEPENDENCE AND TRADEMARKS
+
+The following statement is informational only. It is not a license term and
+forms no part of the MIT license in LICENSE or of any third-party license
+listed in this file. It grants no rights and imposes no conditions or
+restrictions on anyone.
+
+1. Nature and purpose. Library Workbench, published as the
+   rekordbox-migration-helper project (the "Software"), is a personal,
+   non-commercial work made with non-professional use in mind. It was
+   conceived and developed solely to meet its author's own need to reorganise,
+   tag, improve and clean up a DJ library. It is developed in conjunction with
+   its sibling project, fantuz/recordbox
+   (https://github.com/fantuz/recordbox). The two projects work in deliberate
+   symbiosis: together they explore how a rekordbox library can be preserved
+   and improved through consolidation, exports, imports, sharing and easy
+   review of its contents. The whole process is intended to be documented in
+   full and reproducible.
+
+2. No affiliation. The Software and its sibling project are independent works.
+   They are not affiliated with, authorised, sponsored, endorsed or approved
+   by AlphaTheta Corporation, Pioneer Corporation or any of their affiliates,
+   nor by Dropbox, Google, Serato or any other vendor named in the
+   documentation.
+
+3. Trademarks and copyright. rekordbox is a trademark or registered trademark
+   of AlphaTheta Corporation. Pioneer DJ is a trademark of Pioneer
+   Corporation, used by AlphaTheta Corporation under license. All other
+   product names, trademarks and registered trademarks are the property of
+   their respective owners. Such names are used solely to identify compatible
+   data formats, data sources and workflows. Nothing in the projects is
+   intended to infringe, dilute or otherwise prejudice any trademark,
+   copyright or other right of any person.
+
+4. No clone or substitute. The projects do not intend, by any means, to clone,
+   imitate, replace or compete with any licensed software, and they do not
+   include or redistribute the rekordbox application or its program code. They
+   are open-source "glue" between the user's own licensed software and the
+   many failed exports, lost libraries and unreadable playlists that can
+   occur. They help the user recover and keep their own library data.
+
+5. Non-commercial character. The Software is a work of art, made without any
+   commercial purpose. No fee is charged and no revenue is sought from its
+   distribution or use.
+
+6. Relationship to the licenses. This statement records the intent and context
+   of the projects only. It does not add to, restrict or amend the rights,
+   conditions or disclaimer of warranty in the MIT license (LICENSE), which
+   alone governs use, copying, modification and distribution of the Software.
+   Each user remains responsible for complying with the license terms of any
+   third-party software used alongside it, including rekordbox.
 
 The offline bubble explorer bundles d3-hierarchy 3.1.2 (ISC license),
 copyright 2010-2021 Mike Bostock. Its complete license and verified npm package

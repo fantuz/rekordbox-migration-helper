@@ -7,6 +7,13 @@ saved audio-folder mappings. It inspects filesystem attributes, logical size
 and local readability; it does not open audio, calculate audio hashes, launch a
 player or call a cloud API.
 
+![File health for a saved snapshot before any scan: Cloud location and File status filters, the Scan local files button, a closed Audio folders panel, provider and status filters at 0, and Unchecked · 401](screenshots/file-health-before-scan.png)
+
+Before the first scan every track counts as **Unchecked**, and the other
+status filters show 0. If the music has moved since the library was recorded,
+open **Audio folders** and map the recorded folder to the folder on this
+computer before you choose **Scan local files**.
+
 **Local access** and **Cloud presence** answer different questions. Local
 **Yes** means the scan found a nonempty, readable local audio file; **No**
 groups Missing and Inaccessible; **Unknown** means local access has not been

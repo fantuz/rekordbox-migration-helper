@@ -26,6 +26,12 @@ window.TrackAudition=(()=>{
     wma:'Windows Media Audio cannot be played in a browser. Open it in your default media player.',
     aifc:'This AIFF-C encoding cannot be played in this browser. Safari may play it, or open it in your default media player.'
   };
+  // How long a file the browser was given may take to report its length or an error, in milliseconds.
+  // Browser checks set window.auditionLoadTimeout to wait less. A value setTimeout cannot hold would fire at once.
+  const loadTimeout=()=>{
+    const value=Number(window.auditionLoadTimeout);
+    return Number.isFinite(value)&&value>0&&value<=2147483647?value:10000;
+  };
   let active=null;
   let statusKey='';
 
@@ -290,6 +296,7 @@ window.TrackAudition=(()=>{
     if(!entry)return;
     const heldFocus=dock.contains(document.activeElement);
     active=null;
+    unwatch(entry);
     entry.waveformRequest.abort();
     entry.probe?.abort();
     entry.audio.pause();
@@ -310,6 +317,7 @@ window.TrackAudition=(()=>{
   function fail(entry,key='Audio preview unavailable'){
     if(active!==entry||entry.failed)return false;
     entry.failed=true;
+    unwatch(entry);
     entry.waveformRequest.abort();
     entry.audio.pause();
     showStatus(key);
@@ -317,8 +325,29 @@ window.TrackAudition=(()=>{
     return true;
   }
 
+  function unwatch(entry){
+    clearTimeout(entry.watchdog);
+    entry.watchdog=0;
+  }
+
+  // Some engines neither play a file they cannot decode nor report an error, and never settle play().
+  // A file that gives neither its length nor an error in time is taken as one the browser cannot decode:
+  // with FFmpeg the player tries FFmpeg's output, without it the bar says the browser could not decode it.
+  // Each piece of the file that arrives starts the wait again, so a slow disk or network folder is not taken
+  // for a failure. FFmpeg's output is not watched: every browser decodes it, and the server bounds its waits.
+  function watch(entry){
+    unwatch(entry);
+    if(active!==entry||entry.failed||entry.decoded||entry.audio.readyState>=1)return;
+    const stream=entry.stream;
+    entry.watchdog=setTimeout(()=>{
+      entry.watchdog=0;
+      if(active===entry&&!entry.failed&&entry.audio.readyState<1)void failMedia(entry,true,stream,true);
+    },loadTimeout());
+  }
+
   // Play the file as WAV decoded by FFmpeg on this computer, through the same grant.
   function playDecoded(entry){
+    unwatch(entry);
     entry.decoded=true;
     entry.stream=entry.url+'/decoded';
     entry.audio.src=entry.stream;
@@ -341,7 +370,8 @@ window.TrackAudition=(()=>{
     }
   }
 
-  async function failMedia(entry,decodeFailed,stream=entry.stream){
+  // ``waited``: the browser reported nothing in time. That is no proof that it cannot decode the file.
+  async function failMedia(entry,decodeFailed,stream=entry.stream,waited=false){
     // A failure of a source the player has already replaced, or one already being examined, changes nothing.
     if(active!==entry||stream!==entry.stream||entry.examining===stream)return;
     let response=null;
@@ -365,7 +395,9 @@ window.TrackAudition=(()=>{
     }else if(entry.decoded?response.status===415:response.ok&&decodeFailed){
       // Every browser decodes FFmpeg's WAV: only a 415 says that FFmpeg cannot read the file either. Any other
       // failure of the decoded stream, such as a 503 while all FFmpeg processes are busy, stays retryable.
-      entry.retryable=false;
+      // After a wait that ran out, Retry stays too: the file may only have been slow to arrive, such as from
+      // a network folder that was still waking up.
+      entry.retryable=waited;
       showStatus('This browser could not decode the audio. Open it in your default media player.');
       render();
     }
@@ -379,10 +411,14 @@ window.TrackAudition=(()=>{
   function play(entry){
     if(!entry.hasPlayed||entry.audio.readyState<3)showStatus('Loading audio…');
     const stream=entry.stream;
+    watch(entry);
     entry.audio.play().catch(error=>{
       if(active!==entry||entry.failed||error.name==='AbortError')return;
-      if(error.name==='NotAllowedError')showStatus('Press Play to start audio');
-      else void failMedia(entry,error.name==='NotSupportedError',stream);
+      if(error.name==='NotAllowedError'){
+        // Some browsers load nothing until Play is pressed: wait for it.
+        if(stream===entry.stream)unwatch(entry);
+        showStatus('Press Play to start audio');
+      }else void failMedia(entry,error.name==='NotSupportedError',stream);
     });
   }
 
@@ -447,10 +483,15 @@ window.TrackAudition=(()=>{
     document.getElementById('audition-audio').replaceWith(audio);
     const entry={key,source,trackId,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],waveformKnown:false,
       failed:false,cues:[],retryable:true,hasPlayed:false,openingExternal:false,decoder:false,decoded:false,
-      waveformRequest:new AbortController()};
+      watchdog:0,waveformRequest:new AbortController()};
     active=entry;
     for(const event of ['play','loadedmetadata','durationchange']){
       audio.addEventListener(event,()=>{if(active===entry)render();});
+    }
+    audio.addEventListener('loadedmetadata',()=>unwatch(entry));
+    // Arriving audio, or a new load, gives a file that is still loading the full wait again.
+    for(const event of ['loadstart','progress']){
+      audio.addEventListener(event,()=>{if(entry.watchdog)watch(entry);});
     }
     audio.addEventListener('playing',()=>{
       if(active!==entry||entry.failed)return;
@@ -501,12 +542,13 @@ window.TrackAudition=(()=>{
       }));
       entry.url=entry.stream=previewPath+'/'+encodeURIComponent(entry.id);
       entry.decoder=data.decoder==='ffmpeg';
-      const unsupported=Object.hasOwn(undecodable,data.codec)&&typeof data.media_type==='string'
-        &&!audio.canPlayType(data.media_type)?undecodable[data.codec]:'';
-      if(unsupported&&entry.decoder){
+      // A file type this browser says it cannot play goes to FFmpeg at once, whatever its format.
+      const playable=typeof data.media_type!=='string'||Boolean(audio.canPlayType(data.media_type));
+      if(!playable&&entry.decoder){
         playDecoded(entry);
         return;
       }
+      const unsupported=!playable&&Object.hasOwn(undecodable,data.codec)?undecodable[data.codec]:'';
       if(unsupported){
         entry.retryable=false;
         fail(entry,unsupported);

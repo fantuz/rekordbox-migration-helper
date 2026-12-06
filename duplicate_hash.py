@@ -44,7 +44,7 @@ def saved_hash_results(saved, source, keys):
 
 def save_hash_result(saved, source, key, result):
     with saved.connection() as db:
-        db.execute('INSERT OR REPLACE INTO duplicate_hash_evidence VALUES (?,?,?)',
+        db.execute('INSERT OR REPLACE INTO duplicate_hash_evidence(source,proof_key,result) VALUES (?,?,?)',
                    (source, key, encoded(result)))
 
 

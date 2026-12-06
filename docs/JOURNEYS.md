@@ -1,8 +1,12 @@
 # Guided library journeys
 
-The home page offers four starting points: **Check library health**, **Migrate a library**, **Review duplicates**, and **Share & offline summary**. They use the same source captures, immutable Library lab snapshots, media inventories and staged decisions as the existing tools.
+Workbench opens on the **Workflow map**. The **Files & workflow** page offers four starting points: **Check library health**, **Migrate a library**, **Review duplicates**, and **Share & offline summary**. **Library journeys** in the sidebar holds the guided checklists. They use the same source captures, immutable Library lab snapshots, media inventories and staged decisions as the existing tools.
 
 ## Collection context
+
+![Workflow map on first run with invented data: the Collection context and Collection snapshot pills at the top read Choose a collection and Choose a snapshot](screenshots/first-run-workflow-map.png)
+
+The **Collection context** and **Collection snapshot** pills sit at the top of the window. Before you load a library, they read **Choose a collection** and **Choose a snapshot**. Click **Collection context** to choose or check the source.
 
 The collection selector records which loaded workspace, existing Source analyzer capture or saved snapshot you are inspecting. For a saved snapshot, it carries the original capture date, scope, track count and available capabilities. Source captures and loaded workspaces offer a link to save an immutable snapshot before using snapshot-only tools. The selector synchronizes the snapshot choices in Library lab, DJ insights, Library bubbles, Tonality and Play history when that snapshot is available there. Selecting a source does not scan a folder, change the original database, or apply cleanup decisions.
 

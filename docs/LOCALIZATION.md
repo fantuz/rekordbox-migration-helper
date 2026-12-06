@@ -8,6 +8,10 @@ Controls, short guidance, confirmations, accessibility labels and offline-explor
 
 Track titles, artists, albums, genres, playlists, comments, cue labels, file paths and user-defined colour meanings are data. They are never looked up in a translation dictionary. A song titled “Unknown” remains “Unknown” in every interface language. Format identifiers, database fields, API values, output filenames and JSON keys remain stable. Display formatting uses the selected locale; grouping identities and saved values remain independent of it.
 
+In the image, Library bubbles is split by saved genre tag in the English interface. The tags シティポップ, طرب and Λαϊκά keep their saved spelling and script in the bubbles and the legend.
+
+![Library bubbles in English, split by Saved genre tag, with twelve genre bubbles including シティポップ, طرب and Λαϊκά and a legend listing each saved tag with its track count](screenshots/library-bubbles-genres.png)
+
 Switching language refreshes views without submitting edit forms. Pending uploads or mutations finish first. Unsaved form values, filters and open editor panels are retained. The audio player bar is left as it is: it redraws itself in the new language, and its seek bar and focus keep up with what you do while the views reload. The offline explorer carries all language resources and remains usable without the application. CSV headings follow its displayed table; source metadata remains unchanged and spreadsheet-formula protection still applies.
 
 ## Contributing translations
@@ -27,5 +31,13 @@ New languages can be added to the supported-language registry after their catalo
 Portuguese (Portugal) and Portuguese (Brazil) have separate catalogue entries and selector options. Browser preferences such as `pt-BR` select Brazilian Portuguese; bare `pt` and other Portuguese regions fall back to European Portuguese. An explicitly saved choice takes precedence. Japanese and Arabic regional preferences select `ja` and `ar` respectively. Language changes also update the document language and direction.
 
 Arabic uses right-to-left navigation and text flow in the live application and offline exports. Local font fallbacks support Arabic shaping and Japanese text without downloading fonts. Paths, code, numeric inputs and timeline coordinates retain their appropriate direction. Mixed-script metadata and interpolated values are isolated without modifying the stored or copied characters. English Markdown documentation retains left-to-right flow.
+
+The image shows DJ insights in Arabic. The sidebar is on the right and the results table is mirrored, with the track column on the right. Track titles and artists stay in their saved Latin script. Genre family names, such as Techno and Other / unmapped, are not in the catalogue yet and stay in English.
+
+![DJ insights in Arabic, right to left: the sidebar on the right with DJ تحليلات selected, the results card كل المقاطع المطابقة with a mirrored table of synthetic tracks, and the play distribution panel توزيع التشغيل on the left](screenshots/dj-insights-arabic-rtl.png)
+
+The next image shows the Workflow map in Japanese at phone width. Long labels wrap inside their buttons.
+
+![Workflow map in Japanese at phone width: the title ワークフロー図, the introduction card with the 元データ解析ツール and XML と ZIP をインポート buttons, and the first step heading 1 入力](screenshots/workflow-map-japanese-phone.png)
 
 Translations cover the shared web-interface catalogue, including guidance and accessibility text; they do not translate the full Markdown documentation. Native-speaker corrections are welcome through the translation issue template, especially for DJ terminology. CI checks catalogue completeness, placeholder preservation, regional selection, direction changes and browser rendering; these checks are not a substitute for linguistic review.

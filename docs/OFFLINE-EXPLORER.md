@@ -4,6 +4,10 @@
 
 You can use the loaded XML/ZIP workspace or a Source analyzer capture. For a lighter workflow, analyze a standalone XML collection export first: a native library ZIP is unnecessary when the XML has the metadata you want to share. Fields absent from that source remain unknown.
 
+![Share & offline summary with invented data: a Read-only snapshot badge, cards 01 Choose captured metadata, 02 Generate the explorer and 03 Open it whenever you like, and the Start with XML only card with a Collection XML file input and a Read XML metadata button](screenshots/offline-summary-steps.png)
+
+Open **Share & offline summary** in the sidebar, or choose **Collection XML** on the Workflow map. Cards 01 to 03 summarise the steps. To start from an XML export alone, choose the file under **Start with XML only**, then choose **Read XML metadata**. The XML copy is removed on exit; your original stays unchanged.
+
 ## Choose the audience
 
 | Preset | What is saved | Suitable use |

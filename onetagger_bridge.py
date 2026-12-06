@@ -630,8 +630,8 @@ def register(owner,unlocked):
                     report_origin={'report':scan['report'],'attempts':checked[track_id]['report']['attempts']}
                 source='OneTagger CLI' if scan.get('mode')=='cli' else 'OneTagger bridge'
                 origin=encoded({**report_origin,'provider':source,'selection_id':identity,'review_revision':scan['review_revision'],'scanned_at':scan['created'],'reviewed_at':now()})
-                db.execute('INSERT INTO override_history VALUES (?,?,?,?,?,?,?)',(uuid4().hex,snapshot['scope_key'],track_id,field,old['value'] if old else None,encoded(value),now()))
-                db.execute('INSERT OR REPLACE INTO overrides VALUES (?,?,?,?,?,?,?)',(snapshot['scope_key'],track_id,field,encoded(value),encoded(baseline),origin,now()))
+                db.execute('INSERT INTO override_history(id,scope_key,track_id,field,previous,current,created) VALUES (?,?,?,?,?,?,?)',(uuid4().hex,snapshot['scope_key'],track_id,field,old['value'] if old else None,encoded(value),now()))
+                db.execute('INSERT OR REPLACE INTO overrides(scope_key,track_id,field,value,baseline,origin,updated) VALUES (?,?,?,?,?,?,?)',(snapshot['scope_key'],track_id,field,encoded(value),encoded(baseline),origin,now()))
             # If files changed while staging, roll back values, history and revisions.
             for track_id in {i for i,_ in pairs}:
                 path=path_for(tracks[track_id],selected_rows[track_id],mappings)

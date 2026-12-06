@@ -58,6 +58,9 @@ def select_inputs(values):
     return paths
 
 
+MISSING_INPUT="The source {kind} file has moved or is unavailable. Restore its recorded location."
+
+
 def fingerprint_inputs(metadata, *, content=False, progress=None):
     result={}
     for kind in ("zip","xml"):
@@ -66,7 +69,7 @@ def fingerprint_inputs(metadata, *, content=False, progress=None):
             stat=path.stat()
             if not path.is_file():raise OSError()
         except OSError:
-            raise ValueError("The source "+kind.upper()+" file has moved or is unavailable. Restore its recorded location.") from None
+            raise ValueError(MISSING_INPUT.format(kind=kind.upper())) from None
         result[kind]={"path":str(path.resolve()),"bytes":stat.st_size,"mtime_ns":stat.st_mtime_ns}
         if content:
             value=sha256()
@@ -112,14 +115,26 @@ def require_contents(metadata):
     rekordbox writes that manifest into every Backup Library ZIP. A repacked
     or partly extracted archive can lack it, and the writer would otherwise
     stop part-way with the archive library's own wording.
+
+    A recorded "present" is trusted. A recorded "missing" is checked again in
+    the archive while it is still there: 1.3.19 to 1.3.22 recorded every backup
+    with cues as missing the manifest (#204). Returns True when that check
+    found it, so the caller can correct and save the record once
+    ``check_inputs`` has confirmed that the archive is the analysed one.
     """
     parts=metadata.get('backup_parts')
-    if isinstance(parts,dict) and isinstance(parts.get('contents_xml'),bool):
-        present=parts['contents_xml']
-    else:
-        # An import made before the parts were recorded.
+    recorded=parts['contents_xml'] if isinstance(parts,dict) and isinstance(parts.get('contents_xml'),bool) else None
+    if recorded:return False
+    try:
         with zipfile.ZipFile(metadata['zip_path']) as archive:present='contents.xml' in archive.namelist()
+    except (KeyError,OSError,zipfile.BadZipFile) as error:
+        # An import made before the parts were recorded has no other answer.
+        if recorded is None:raise
+        # A backup that is gone is reported as such, not as one to create again.
+        if isinstance(error,OSError):raise ValueError(MISSING_INPUT.format(kind='ZIP')) from None
+        present=False
     if not present:raise ValueError(NO_CONTENTS)
+    return recorded is False
 
 
 def prepare_export(catalog,decisions,relocations,snapshot,root,export_id,kind,progress,
@@ -203,7 +218,8 @@ def list_exports(root):
         try:
             record=json.loads(manifest.read_text(encoding="utf-8"))
             if record.get("status")=="complete" and all((manifest.parent/f["name"]).is_file() for f in record["files"]):
-                records.append(record)
+                # The folder moves with the data folder; the recorded one may be an earlier location.
+                records.append({**record,"directory":str(manifest.parent.resolve())})
         except (OSError,ValueError,KeyError):
             continue
     return sorted(records,key=lambda r:r["created"],reverse=True)[:20]

@@ -93,6 +93,9 @@ If the collection records an old folder prefix, supply that **recorded root**.
 The preview translates its relative paths into the chosen local and remote
 folders. It can propose a source-scoped Audio folders mapping, but it does not
 rewrite the saved collection or overwrite a conflicting mapping.
+A Windows share such as `//NAS/Music` cannot be the recorded root here.
+Instead, map the share under **Audio folders** to the chosen local folder (or a
+folder inside it); the preview then follows that mapping.
 
 ### Browser, Workbench host and captured paths
 

@@ -1,9 +1,12 @@
 # Python files kept in `ruff format` layout; CI checks exactly these.
 # Add a new module here when it is created. Add an existing module in a commit
 # that only reformats it, and record that commit in .git-blame-ignore-revs.
+data_folder.py
 ffmpeg_decoder.py
 health_check.py
+packaging/capture_docs_screenshots.py
 packaging/check_audition_waveform_ui.py
+packaging/run_unit_suite.py
 packaging/ui_requests.py
 preview_formats.py
 quality_upgrades.py

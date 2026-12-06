@@ -2,11 +2,14 @@ from hashlib import sha256
 import importlib.util
 from io import BytesIO
 import json
+import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -18,6 +21,7 @@ spec=importlib.util.spec_from_file_location('workbench_release_tools',Path(__fil
 release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
 with patch.object(sys,'path',[str(Path(__file__).parent/'packaging'),*sys.path]):
     from prepare_release import validate_release_target
+RUNNER=Path(__file__).parent/'packaging/run_unit_suite.py'
 
 
 class ReleaseTests(unittest.TestCase):
@@ -342,6 +346,88 @@ class ReleaseTests(unittest.TestCase):
         self.packages()
         next(self.root.glob('*.zip')).write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError,'checksum'):release.verify_assets(self.root,self.version,self.commit)
+
+
+class UnitSuiteRunnerTests(unittest.TestCase):
+    """The CI runner behaves like `python -m unittest` but prints every stack when a test hangs."""
+    def setUp(self):
+        directory=tempfile.TemporaryDirectory();self.addCleanup(directory.cleanup);self.root=Path(directory.name)
+
+    def write(self,name,body):(self.root/name).write_text('import threading\nimport time\nimport unittest\n'+body,encoding='utf-8')
+
+    def run_suite(self,*args,timeout='',module=False):
+        env={**os.environ,'LIBRARY_WORKBENCH_TEST_TIMEOUT':str(timeout)}
+        command=[sys.executable,'-m','unittest'] if module else [sys.executable,str(RUNNER)]
+        return subprocess.run([*command,*args],cwd=self.root,env=env,capture_output=True,text=True,encoding='utf-8',timeout=90)
+
+    def test_a_hanging_test_dumps_every_thread_and_fails_instead_of_waiting(self):
+        self.write('test_hang.py','def waits_in_helper(event):event.wait()\n'
+                   'class Hang(unittest.TestCase):\n'
+                   '    def test_waits_forever(self):\n'
+                   '        event=threading.Event();threading.Thread(target=waits_in_helper,args=(event,),daemon=True).start()\n'
+                   '        event.wait()\n')
+        started=time.monotonic();result=self.run_suite('-v',timeout=1)
+        self.assertLess(time.monotonic()-started,60)
+        self.assertEqual(result.returncode,1,result.stderr)
+        self.assertIn('test_waits_forever (test_hang.Hang',result.stderr)
+        self.assertIn('Timeout (0:00:01)!',result.stderr)
+        # Both the test's thread and the helper it waits for are shown, so a deadlock can be read.
+        self.assertGreaterEqual(result.stderr.count('Thread 0x'),2,result.stderr)
+        self.assertIn('in test_waits_forever',result.stderr);self.assertIn('in waits_in_helper',result.stderr)
+
+    def test_a_thread_that_keeps_the_process_from_exiting_is_dumped(self):
+        # A non-daemon thread blocks the interpreter's exit after the report says OK.
+        self.write('test_leak.py','def left_running(event):event.wait()\n'
+                   'class Leak(unittest.TestCase):\n'
+                   '    def test_leaves_a_thread(self):\n'
+                   '        threading.Thread(target=left_running,args=(threading.Event(),)).start()\n')
+        started=time.monotonic();result=self.run_suite('-v',timeout=2)
+        self.assertLess(time.monotonic()-started,60)
+        self.assertIn('Ran 1 test',result.stderr);self.assertIn('OK',result.stderr)
+        self.assertEqual(result.returncode,1,result.stderr)
+        self.assertIn('Timeout (0:00:02)!',result.stderr);self.assertIn('in left_running',result.stderr)
+
+    def test_a_run_that_ends_normally_exits_at_once(self):
+        self.write('test_quick.py','class Quick(unittest.TestCase):\n    def test_passes(self):pass\n')
+        started=time.monotonic();result=self.run_suite('-v',timeout=30)
+        self.assertLess(time.monotonic()-started,20)
+        self.assertEqual(result.returncode,0,result.stderr);self.assertNotIn('Timeout',result.stderr)
+
+    def test_the_limit_applies_to_each_test_not_to_the_whole_run(self):
+        self.write('test_slow.py','class Slow(unittest.TestCase):\n'+''.join(f'    def test_{n}(self):time.sleep(0.5)\n' for n in range(5)))
+        result=self.run_suite('-v',timeout=2)
+        self.assertEqual(result.returncode,0,result.stderr);self.assertIn('Ran 5 tests',result.stderr)
+
+    def test_output_and_exit_status_match_python_m_unittest(self):
+        self.write('test_cases.py','class Cases(unittest.TestCase):\n'
+                   '    def test_passes(self):pass\n'
+                   '    def test_fails(self):self.fail("expected")\n')
+        for args in (('-v',),('discover','-v'),('test_cases.Cases.test_passes',),('test_cases.Cases.test_fails',),('-k','nothing')):
+            with self.subTest(args=args):
+                runner,reference=self.run_suite(*args),self.run_suite(*args,module=True)
+                self.assertEqual(runner.returncode,reference.returncode,runner.stderr)
+                strip=lambda text:re.sub(r'Ran (\d+) tests? in [0-9.]+s','Ran \\1 tests',text)
+                self.assertEqual(strip(runner.stderr),strip(reference.stderr))
+        self.assertEqual(self.run_suite('-k','nothing').returncode,5)
+        self.assertEqual(self.run_suite('-v').returncode,1)
+
+    def test_the_limit_can_be_changed_or_turned_off_but_not_set_to_nonsense(self):
+        spec=importlib.util.spec_from_file_location('workbench_run_unit_suite',RUNNER)
+        runner=importlib.util.module_from_spec(spec);spec.loader.exec_module(runner)
+        self.assertEqual(runner.watchdog_seconds({}),120)
+        self.assertEqual(runner.watchdog_seconds({runner.TIMEOUT_VARIABLE:' 30 '}),30)
+        self.assertEqual(runner.watchdog_seconds({runner.TIMEOUT_VARIABLE:'0'}),0)
+        for value in ('soon','-1','nan','inf'):
+            with self.subTest(value=value),self.assertRaises(SystemExit):runner.watchdog_seconds({runner.TIMEOUT_VARIABLE:value})
+
+    def test_every_ci_unit_suite_step_uses_the_watchdog_and_a_step_time_limit(self):
+        path=Path(__file__).parent/'.github/workflows/check-and-package.yml'
+        if not path.exists():self.skipTest('the source archive does not include the GitHub workflows')
+        workflow=path.read_text(encoding='utf-8')
+        self.assertEqual(workflow.count('unittest discover'),0)
+        steps=[step for step in re.split(r'\n      - ',workflow) if 'packaging/run_unit_suite.py' in step]
+        self.assertEqual(len(steps),3)
+        for step in steps:self.assertRegex(step,r'\n        timeout-minutes: \d+\n')
 
 
 if __name__=='__main__':unittest.main()

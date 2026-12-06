@@ -190,7 +190,7 @@ def keep_facets(path, identity, facets):
     try:
         with closing(sqlite3.connect(path, timeout=0.2)) as db, db:
             db.execute(
-                'INSERT OR REPLACE INTO report_facets SELECT ?,? WHERE EXISTS (SELECT 1 FROM reports WHERE id=?)',
+                'INSERT OR REPLACE INTO report_facets(report_id,facets) SELECT ?,? WHERE EXISTS (SELECT 1 FROM reports WHERE id=?)',
                 (identity, compact(facets), identity),
             )
     except sqlite3.OperationalError:

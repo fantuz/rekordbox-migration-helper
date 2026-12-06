@@ -3,7 +3,7 @@ from collections import defaultdict
 from hashlib import sha256
 import json
 
-from audio_paths import FIELDS, mapping_applies
+from audio_paths import FIELDS, mapping_applies, recorded
 from cloud_analysis import classify
 from cloud_file_status import lexical_path
 from cleanup_paths import _path_text
@@ -210,8 +210,11 @@ def build_context(owner, store, snapshot, *, db=None):
             if lexical_path(path) is not None:
                 roots.append({'kind': provider, 'root': path})
     mappings = _setting(db, 'audio_paths:' + scope, [])
+    # A Windows share is a recorded text prefix only, never a path to inspect.
     if not isinstance(mappings, list) or any(not isinstance(m, dict)
-            or lexical_path(m.get('recorded_root')) is None or lexical_path(m.get('local_root')) is None
+            or (lexical_path(m.get('recorded_root')) is None
+                and not (recorded(m.get('recorded_root')) or '').startswith('//'))
+            or lexical_path(m.get('local_root')) is None
             for m in mappings):
         raise ValueError('The saved audio path mappings cannot be verified.')
     cloud = _cloud_evidence(db, sources) & track_ids

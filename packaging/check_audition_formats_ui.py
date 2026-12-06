@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import time
 
 import numpy as np
 
@@ -25,6 +26,24 @@ AIFC_MESSAGE = ('This AIFF-C encoding cannot be played in this browser. '
                 'Safari may play it, or open it in your default media player.')
 DECODE_MESSAGE = 'This browser could not decode the audio. Open it in your default media player.'
 UNAVAILABLE_MESSAGE = 'Audio preview unavailable'
+# How long the page waits for the length of a file that never reports one, in the silent failure checks (ms).
+SILENT_WAIT = 4000
+# An engine that neither plays a file it cannot decode nor reports it: while window.silentMediaFailure is set, media
+# errors never reach the page and the promise of play() never settles.
+SILENT_MEDIA = """(() => {
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    if (!window.silentMediaFailure) return play.call(this);
+    play.call(this).catch(() => {});
+    return new Promise(() => {});
+  };
+  window.swallowedMediaErrors = 0;
+  window.addEventListener('error', event => {
+    if (!window.silentMediaFailure || !(event.target instanceof HTMLMediaElement)) return;
+    window.swallowedMediaErrors++;
+    event.stopImmediatePropagation();
+  }, true);
+})();"""
 
 
 # Sample layouts Workbench sends as WAV, by track: (bits, channels, floating point, seconds).
@@ -174,6 +193,7 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
 
     context = browser.new_context(locale='en-US', viewport={'width': 1440, 'height': 1000})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');")
+    context.add_init_script(SILENT_MEDIA)
     page = context.new_page()
     dock = page.locator('#audition-dock')
     status = dock.locator('#audition-status')
@@ -326,12 +346,14 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         }"""
         if browser.browser_type.name == 'webkit':
             # WebKit on Linux may neither play a file it cannot decode nor report an error (see the AIFF-C
-            # note in docs/TRACK-PLAYBACK.md); then the page has no failure to retry, as in 1.3.20.
+            # note in docs/TRACK-PLAYBACK.md). Until the file gives its length, the page stops waiting after
+            # 10 seconds and retries with FFmpeg; once WebKit has read the length, there is no failure to retry.
             try:
-                page.wait_for_function(playing, arg=[stream, stream + '/decoded'], timeout=15000)
+                page.wait_for_function(playing, arg=[stream, stream + '/decoded'], timeout=25000)
             except PlaywrightTimeout:
+                assert page.evaluate('document.querySelector("#audition-audio").readyState') >= 1
                 toggle.click()
-                return 'no decode error reported'
+                return 'no decode error reported after its length'
         page.wait_for_function(playing, arg=[stream, stream + '/decoded'])
         if page.evaluate('document.querySelector("#audition-audio").currentSrc') == stream:
             toggle.click()
@@ -346,6 +368,65 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         toggle.click()
         page.wait_for_function('document.querySelector("#audition-audio").paused')
         return 'retried with FFmpeg'
+
+    def unreadable_stream(route):
+        """The file as a 200 response no browser can decode; header requests reach the server."""
+        if route.request.method == 'GET':
+            route.fulfill(status=200, content_type='audio/wav', body=b'Not audio, only synthetic text.\n' * 512)
+        else:
+            route.continue_()
+
+    def silent_failure(identity, waiting):
+        """Open a track whose file the browser can neither decode nor report, until `waiting` returns."""
+        original = re.compile(re.escape(grant_url) + r'/[a-f0-9]{48}$')
+        # Close the bar, so that Play starts a new preview of a track that is still open there.
+        if dock.is_visible():
+            dock.locator('#audition-close').click()
+            expect(dock).to_be_hidden()
+        page.evaluate('wait => {window.silentMediaFailure=true;window.auditionLoadTimeout=wait;'
+                      'window.swallowedMediaErrors=0;}', SILENT_WAIT)
+        page.route(original, unreadable_stream)
+        try:
+            before = len(requests)
+            started = time.monotonic()
+            preview = open_audition(identity)
+            stream = grant_url + '/' + preview['id']
+            # The bar waits for the file at first, as for any file.
+            expect(status).to_have_text('Loading audio…')
+            waiting(stream)
+            waited = time.monotonic() - started
+        finally:
+            page.unroute(original, unreadable_stream)
+            page.evaluate('() => {window.silentMediaFailure=false;delete window.auditionLoadTimeout;}')
+        assert waited >= SILENT_WAIT / 1000 * 0.9, waited
+        urls = [url for _, url in requests[before:]]
+        assert stream in urls, urls
+        return {'seconds': round(waited, 1), 'swallowed_errors': page.evaluate('window.swallowedMediaErrors')}
+
+    def check_silent_retry(identity):
+        """With FFmpeg, a file the browser neither plays nor reports, while play() never settles, is played
+        from FFmpeg's output once the page stops waiting for its length."""
+        result = silent_failure(identity, lambda stream: page.wait_for_function("""src => {
+            const player=document.querySelector('#audition-audio');
+            return player.currentSrc===src && player.readyState>=2 && !player.paused && player.currentTime>0;
+        }""", arg=stream + '/decoded', timeout=SILENT_WAIT + 20000))
+        expect(status).to_have_text('')
+        dock.locator('#audition-close').click()
+        expect(dock).to_be_hidden()
+        return {'outcome': 'retried with FFmpeg after the wait', **result}
+
+    def check_silent_failure(identity):
+        """Without FFmpeg, the same file ends the wait with the message that this browser could not decode it.
+        Retry stays: the browser reported nothing, and the file may only have been slow to arrive."""
+        result = silent_failure(identity, lambda stream: expect(status).to_have_text(
+            DECODE_MESSAGE, timeout=SILENT_WAIT + 20000))
+        expect(toggle).to_be_enabled()
+        expect(toggle).to_have_attribute('data-transport', 'retry')
+        expect(dock.locator('#audition-external')).to_be_enabled()
+        assert not page.evaluate('document.querySelector("#audition-audio").currentSrc').endswith('/decoded')
+        dock.locator('#audition-close').click()
+        expect(dock).to_be_hidden()
+        return {'outcome': 'named after the wait', **result}
 
     def check_page_first(identity):
         """With FFmpeg, the page still samples a large MP3 the browser plays itself and does not ask FFmpeg."""
@@ -462,6 +543,8 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
                 decoded[identity] = check_decoded(identity)
             phase = 'retry a WAV the browser cannot decode with FFmpeg'
             decoded['adpcm'] = check_retry('adpcm')
+            phase = 'retry with FFmpeg a file the browser neither plays nor reports'
+            decoded['silent'] = check_silent_retry('adpcm')
             phase = 'sample a large MP3 in the page with FFmpeg offered'
             decoded['mix'] = check_page_first('mix')
             phase = 'draw the waveform of a large MP3 from FFmpeg when the page gives none'
@@ -507,6 +590,9 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
             phase = 'sample a large MP3 in the page without FFmpeg'
             decoded['mix_without_ffmpeg'] = check_page_waveform('mix')
 
+        phase = 'name a file the browser neither plays nor reports, without FFmpeg'
+        silent = check_silent_failure('aiff')
+
         phase = 'name Apple Lossless at once'
         alac = check_undecodable('alac', 'alac', 'audio/mp4; codecs="alac"', ALAC_MESSAGE)
         if alac == 'named at once':
@@ -543,7 +629,7 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         assert store.snapshot(sid) == original_snapshot
         assert all(path.read_bytes() == before for path, before in original_audio.items())
         return {'aiff_as_wav': list(played.values()), 'aiff_range': True, 'aiff_waveform': True, 'aiff_seek': True,
-                'ffmpeg': decoded or 'not installed', 'alac': alac, 'aifc': aifc, 'wma': wma}
+                'ffmpeg': decoded or 'not installed', 'alac': alac, 'aifc': aifc, 'wma': wma, 'silent': silent}
     except Exception as error:
         page.screenshot(path=str(output / 'audition-formats-failure.png'))
         state = page.evaluate("""() => {const player=document.querySelector('#audition-audio');

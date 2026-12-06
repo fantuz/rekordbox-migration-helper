@@ -6,12 +6,13 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
+import time
 from uuid import uuid4
 from metadata_overrides import validate,baseline,comparable
 from metadata_concurrency import revision, require_revision
 from report_pages import FacetTally
 from stems_formats import REPORT_FILTERS
-from stored_json import pack, unpack
+from stored_json import pack, readable, unpack
 
 _INTERNAL_EDIT = object()
 
@@ -28,6 +29,34 @@ def snapshot_record(payload, label, identity=None):
     raw = encoded(dict(payload, id=identity, label=label, saved_at=created))
     return dict(id=identity, label=label, created=created, source_kind=payload.get('source_kind'),
                 scope_key=payload.get('scope_key', identity), digest=sha256(raw.encode()).hexdigest(), payload=pack(raw))
+
+
+# Every INSERT names its columns, so a column that a later release adds does
+# not break this release's writes after a rollback.
+OVERRIDE_INSERT = 'INSERT OR REPLACE INTO overrides(scope_key,track_id,field,value,baseline,origin,updated) VALUES (?,?,?,?,?,?,?)'
+OVERRIDE_HISTORY_INSERT = 'INSERT INTO override_history(id,scope_key,track_id,field,previous,current,created) VALUES (?,?,?,?,?,?,?)'
+REVISION_TRIGGERS = {
+    name: 'CREATE TRIGGER ' + name + ' AFTER ' + event + ' ON overrides BEGIN\n'
+    '  INSERT INTO override_revisions(scope_key,revision) VALUES (' + row + '.scope_key,1)\n'
+    '  ON CONFLICT(scope_key) DO UPDATE SET revision=revision+1;\nEND'
+    for name, event, row in (('override_insert_revision', 'INSERT', 'NEW'), ('override_update_revision', 'UPDATE', 'NEW'),
+                             ('override_delete_revision', 'DELETE', 'OLD'))
+}
+
+
+def write_ahead_log(db, timeout):
+    """Switch to WAL once. Connections that open a new file at the same moment can be refused the
+    switch without waiting for the busy timeout, so a refusal is retried until it runs out."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if db.execute('PRAGMA journal_mode').fetchone()[0].lower() != 'wal':
+                db.execute('PRAGMA journal_mode=WAL')
+            return
+        except sqlite3.OperationalError as error:
+            if 'locked' not in str(error).lower() or time.monotonic() > deadline:
+                raise
+            time.sleep(0.01)
 
 
 def insert_snapshot(db, record):
@@ -52,18 +81,6 @@ class Store:
               CREATE INDEX IF NOT EXISTS catalog_assignments_scope_provider_id ON catalog_assignments(scope_key,provider,catalog_track_id);
               CREATE TABLE IF NOT EXISTS duplicate_hash_evidence(source TEXT NOT NULL, proof_key TEXT NOT NULL, result TEXT NOT NULL,
                    PRIMARY KEY(source,proof_key)) WITHOUT ROWID;
-              CREATE TRIGGER IF NOT EXISTS override_insert_revision AFTER INSERT ON overrides BEGIN
-                INSERT INTO override_revisions VALUES (NEW.scope_key,1)
-                ON CONFLICT(scope_key) DO UPDATE SET revision=revision+1;
-              END;
-              CREATE TRIGGER IF NOT EXISTS override_update_revision AFTER UPDATE ON overrides BEGIN
-                INSERT INTO override_revisions VALUES (NEW.scope_key,1)
-                ON CONFLICT(scope_key) DO UPDATE SET revision=revision+1;
-              END;
-              CREATE TRIGGER IF NOT EXISTS override_delete_revision AFTER DELETE ON overrides BEGIN
-                INSERT INTO override_revisions VALUES (OLD.scope_key,1)
-                ON CONFLICT(scope_key) DO UPDATE SET revision=revision+1;
-              END;
               CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY,value TEXT);
               CREATE TABLE IF NOT EXISTS mb_batches(id TEXT PRIMARY KEY,snapshot_id TEXT,created TEXT,status TEXT,summary TEXT,sample TEXT);
               CREATE TABLE IF NOT EXISTS mb_results(batch_id TEXT,track_id TEXT,status TEXT,payload TEXT,PRIMARY KEY(batch_id,track_id));
@@ -93,14 +110,32 @@ class Store:
                             # Another first request may have completed the same migration.
                             if 'duplicate column name' not in str(error).lower():raise
             db.execute('CREATE INDEX IF NOT EXISTS file_health_cloud_state ON file_health_records(source,cloud_state)')
+            if self.stale_triggers(db):
+                # Earlier releases created these triggers with positional INSERT statements. They are replaced in
+                # one write transaction, checked again inside it: another Store opened at the same time may have
+                # replaced them already, and no override is written while a trigger is missing.
+                if db.in_transaction:db.commit()
+                db.execute('BEGIN IMMEDIATE')
+                try:
+                    for name in self.stale_triggers(db):
+                        db.execute('DROP TRIGGER IF EXISTS '+name)
+                        db.execute(REVISION_TRIGGERS[name].replace('CREATE TRIGGER ','CREATE TRIGGER IF NOT EXISTS ',1))
+                    db.commit()
+                except BaseException:
+                    db.rollback();raise
+
+    @staticmethod
+    def stale_triggers(db):
+        present=dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'override_%_revision'").fetchall())
+        return [name for name,sql in REVISION_TRIGGERS.items() if present.get(name)!=sql]
 
     @contextmanager
     def connection(self, *, timeout=30):
         with closing(sqlite3.connect(self.path, timeout=timeout)) as db:
             db.row_factory = sqlite3.Row
             # Lets SQL read one key of a snapshot payload whichever way it is stored.
-            db.create_function('stored_text', 1, unpack, deterministic=True)
-            db.execute('PRAGMA journal_mode=WAL')
+            db.create_function('stored_text', 1, readable, deterministic=True)
+            write_ahead_log(db, timeout)
             with db:
                 yield db
 
@@ -127,9 +162,9 @@ class Store:
                        str(row.get('track_id', '')), str(row).casefold(), encoded(row))
         # Rows and their counts are written in one transaction: a failed save leaves no part of the report.
         with self.connection() as db:
-            db.execute('INSERT INTO reports VALUES (?,?,?,?,?)',(identity,kind,created,encoded(sources),encoded(summary)))
-            db.executemany('INSERT INTO report_rows VALUES (?,?,?,?,?,?,?)', records())
-            db.execute('INSERT INTO report_facets VALUES (?,?)', (identity, encoded(tally.document(db, identity))))
+            db.execute('INSERT INTO reports(id,kind,created,sources,summary) VALUES (?,?,?,?,?)',(identity,kind,created,encoded(sources),encoded(summary)))
+            db.executemany('INSERT INTO report_rows(report_id,ordinal,section,severity,track_id,search_text,payload) VALUES (?,?,?,?,?,?,?)', records())
+            db.execute('INSERT INTO report_facets(report_id,facets) VALUES (?,?)', (identity, encoded(tally.document(db, identity))))
         return {"id":identity,"kind":kind,"created":created,"summary":summary,"rows":len(rows)}
 
     def reports(self, exclude_kind=None):
@@ -187,8 +222,8 @@ class Store:
             if expected_revision is not _INTERNAL_EDIT:require_revision(db,scope,expected_revision)
             old=db.execute('SELECT value,baseline FROM overrides WHERE scope_key=? AND track_id=? AND field=?',(scope,track_id,field)).fetchone()
             if old is not None and comparable(field,json.loads(old[1]))!=comparable(field,baseline):raise ValueError('Metadata baseline changed; reset this edit and review the current snapshot')
-            db.execute('INSERT INTO override_history VALUES (?,?,?,?,?,?,?)',(uuid4().hex,scope,track_id,field,old[0] if old else None,encoded(value),now()))
-            db.execute('INSERT OR REPLACE INTO overrides VALUES (?,?,?,?,?,?,?)',(scope,track_id,field,encoded(value),encoded(baseline),str(origin)[:120],now()))
+            db.execute(OVERRIDE_HISTORY_INSERT,(uuid4().hex,scope,track_id,field,old[0] if old else None,encoded(value),now()))
+            db.execute(OVERRIDE_INSERT,(scope,track_id,field,encoded(value),encoded(baseline),str(origin)[:120],now()))
             state=self.edit_state(scope,db=db)
         return value if expected_revision is _INTERNAL_EDIT else {'value':value,**state}
 
@@ -202,8 +237,8 @@ class Store:
             for identity in sorted(set(track_ids)):
                 old=db.execute('SELECT value,baseline FROM overrides WHERE scope_key=? AND track_id=? AND field=?',(scope,identity,field)).fetchone()
                 if old is not None and comparable(field,json.loads(old[1]))!=comparable(field,baseline(field,tracks[identity])):raise ValueError('Metadata baseline changed; reset this edit and review the current snapshot')
-                db.execute('INSERT INTO override_history VALUES (?,?,?,?,?,?,?)',(uuid4().hex,scope,identity,field,old[0] if old else None,encoded(value),created))
-                db.execute('INSERT OR REPLACE INTO overrides VALUES (?,?,?,?,?,?,?)',(scope,identity,field,encoded(value),encoded(baseline(field,tracks[identity])),'manual normalization',created))
+                db.execute(OVERRIDE_HISTORY_INSERT,(uuid4().hex,scope,identity,field,old[0] if old else None,encoded(value),created))
+                db.execute(OVERRIDE_INSERT,(scope,identity,field,encoded(value),encoded(baseline(field,tracks[identity])),'manual normalization',created))
             stamp=revision(db,scope)
         return len(set(track_ids)) if expected_revision is _INTERNAL_EDIT else {'count':len(set(track_ids)),'edit_revision':stamp}
 
@@ -212,7 +247,7 @@ class Store:
             db.execute('BEGIN IMMEDIATE')
             if expected_revision is not _INTERNAL_EDIT:require_revision(db,scope,expected_revision)
             old=db.execute('SELECT value FROM overrides WHERE scope_key=? AND track_id=? AND field=?',(scope,track_id,field)).fetchone()
-            if old:db.execute('INSERT INTO override_history VALUES (?,?,?,?,?,?,?)',(uuid4().hex,scope,track_id,field,old[0],None,now()))
+            if old:db.execute(OVERRIDE_HISTORY_INSERT,(uuid4().hex,scope,track_id,field,old[0],None,now()))
             db.execute('DELETE FROM overrides WHERE scope_key=? AND track_id=? AND field=?',(scope,track_id,field))
             return self.edit_state(scope,db=db)
 
@@ -229,7 +264,7 @@ class Store:
         return json.loads(r[0]) if r else default
 
     def set_setting(self,name,value):
-        with self.connection() as db:db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',(name,encoded(value)))
+        with self.connection() as db:db.execute('INSERT OR REPLACE INTO settings(name,value) VALUES (?,?)',(name,encoded(value)))
 
     def effective(self,snapshot,overrides=None):
         result=deepcopy(snapshot);count=0

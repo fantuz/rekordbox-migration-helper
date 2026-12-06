@@ -18,7 +18,7 @@ import secrets
 import sqlite3
 import sys
 
-from report_files import save_json
+from report_files import atomic_write, save_json
 from flask import Flask, g, has_request_context, jsonify, request, send_file, send_from_directory
 from engine import Catalog, analyze, enrich_usage, decision_map, fingerprint_notice
 from media import scan as scan_media, verify_pair
@@ -44,6 +44,21 @@ DATA = Path(os.environ.get("LIBRARY_WORKBENCH_DATA_DIR",str(default_data_directo
 DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
 if keep_private(DATA)=='open':
     print('Other users of this computer can read the data folder, and its permissions could not be changed:',DATA,file=sys.stderr)
+
+
+def application_version():
+    candidates=[ROOT/"VERSION",ROOT.parent/"VERSION"]
+    if getattr(sys,"frozen",False):candidates.insert(0,Path(sys.executable).parent.parent/"Resources/VERSION")
+    for path in candidates:
+        if path.is_file():return path.read_text(encoding="utf-8").strip()
+    return "development"
+
+
+import data_folder
+# Refuses a data folder written by a newer release before anything is written into it.
+try:data_folder.prepare(DATA,application_version())
+except sqlite3.Error as error:
+    print('The working database in the data folder could not be checked:',error,file=sys.stderr)
 from temporary_files import TemporaryWorkspace
 from shutdown_cleanup import ShutdownController
 TEMPORARY=TemporaryWorkspace(DATA)
@@ -95,26 +110,12 @@ shutdown=ShutdownController(TEMPORARY,lambda:cancel_lab_jobs(),clean_provider_ca
 app.config['REQUEST_SHUTDOWN']=shutdown.request
 
 
-def application_version():
-    candidates=[ROOT/"VERSION",ROOT.parent/"VERSION"]
-    if getattr(sys,"frozen",False):candidates.insert(0,Path(sys.executable).parent.parent/"Resources/VERSION")
-    for path in candidates:
-        if path.is_file():return path.read_text(encoding="utf-8").strip()
-    return "development"
-
-
 def persist(session):
     dest = DATA / session["id"] / "state.json"
     dest.parent.mkdir(parents=True,exist_ok=True)
     payload = {k:v for k,v in session.items() if k not in ("catalog","inventory","_state_commit")}
-    temp = dest.with_suffix(".tmp")
-    try:
-        temp.write_text(json.dumps(payload,ensure_ascii=False,indent=2),encoding="utf-8")
-        os.replace(temp,dest)
-        session['_state_commit']=uuid4().hex
-    finally:
-        try:temp.unlink(missing_ok=True)
-        except OSError:pass
+    atomic_write(dest,json.dumps(payload,ensure_ascii=False,indent=2))
+    session['_state_commit']=uuid4().hex
 
 
 def log(session, text):
@@ -237,12 +238,16 @@ def load_session(metadata, sid, progress):
     state=session_dir/"state.json"
     saved=json.loads(state.read_text(encoding="utf-8")) if state.exists() else {}
     inventory=saved.get("inventory")
-    if saved.get("inventory_path") and Path(saved["inventory_path"]).is_file():
-        inventory=json.loads(Path(saved["inventory_path"]).read_text(encoding="utf-8"))
+    # Found in this data folder even when the folder has moved since the search.
+    inventory_path=data_folder.inventory_file(DATA,sid,saved.get("inventory_path"))
+    if inventory_path:
+        inventory=json.loads(inventory_path.read_text(encoding="utf-8"))
     catalog.policy=saved.get("policy","newest")
     catalog.refresh_counts()
-    session={"id":sid,"_workspace_generation":uuid4().hex,"metadata":metadata,"catalog":catalog,"decisions":saved.get("decisions",{}),
-             "export_target":saved.get("export_target","auto"),"relocations":saved.get("relocations",{}),"events":saved.get("events",[]),"policy":catalog.policy,"last_batch":saved.get("last_batch",[]),"batches":saved.get("batches",[]),"held_pairs":saved.get("held_pairs",{}),"inventory":inventory,"inventory_path":saved.get("inventory_path"),"name":saved.get("name",metadata["name"]),"media_verifications":saved.get("media_verifications",{}),"backup_acknowledged":saved.get("backup_acknowledged")}
+    # Fields that a later release added are kept, so saving this workspace again does not drop them.
+    session={key:value for key,value in saved.items() if key not in ("catalog","inventory","_state_commit") and not key.startswith("_")}
+    session.update({"id":sid,"_workspace_generation":uuid4().hex,"metadata":metadata,"catalog":catalog,"decisions":saved.get("decisions",{}),
+             "export_target":saved.get("export_target","auto"),"relocations":saved.get("relocations",{}),"events":saved.get("events",[]),"policy":catalog.policy,"last_batch":saved.get("last_batch",[]),"batches":saved.get("batches",[]),"held_pairs":saved.get("held_pairs",{}),"inventory":inventory,"inventory_path":str(inventory_path) if inventory_path else saved.get("inventory_path"),"name":saved.get("name",metadata["name"]),"media_verifications":saved.get("media_verifications",{}),"backup_acknowledged":saved.get("backup_acknowledged")})
     with lock:
         log(session,f"Loaded {len(catalog.tracks):,} tracks and {len(catalog.pairs):,} candidate pairs")
         notice=fingerprint_notice(metadata.get('backup_parts'))
@@ -484,7 +489,8 @@ def analyzer_report(report_id):
     path=DATA/"analyzers"/report_id/"report.json"
     if not path.is_file():return jsonify(error="Report not found"),404
     if request.path.endswith("/report"):return send_file(path,as_attachment=True,download_name="read-only-library-report.json")
-    return jsonify(json.loads(path.read_text(encoding="utf-8")))
+    # The report names the folder it was saved in, which moves with the data folder.
+    return jsonify({**json.loads(path.read_text(encoding="utf-8")),"directory":str(path.parent)})
 
 
 @app.get("/api/quick-export")
@@ -601,10 +607,7 @@ def quick_download(export_id,kind):
 def save_storage(audit):
     folder=DATA/"storage"/audit["id"]
     folder.mkdir(parents=True,exist_ok=True)
-    path=folder/"audit.json"
-    temp=path.with_suffix(".tmp")
-    temp.write_text(json.dumps(audit,ensure_ascii=False),encoding="utf-8")
-    os.replace(temp,path)
+    atomic_write(folder/"audit.json",json.dumps(audit,ensure_ascii=False))
     summary={key:audit[key] for key in ("id","created","policy_hint","file_locations","totals")}
     summary["source_report"]=audit.get("source_report")
     save_json(folder/"summary.json",summary)
@@ -1044,8 +1047,14 @@ def export():
         catalog=reference_catalog(session)
         if kind in ("zip","pair") and str(catalog.metadata.get("version","")).split(".")[0]!="7":
             raise ValueError("Native ZIP generation is currently available for v7 inputs only. Older libraries can be inspected with Source analyzer; native round-trip validation for v6 is pending.")
-        if kind in ("zip","pair"):require_contents(catalog.metadata)
+        stale_contents=kind in ("zip","pair") and require_contents(session["metadata"])
         check_inputs(catalog.metadata)
+        if stale_contents:
+            # A workspace saved by 1.3.19 to 1.3.22 can record a present contents.xml as missing (#204).
+            # It is corrected only now that the archive that has it is known to be the analysed one.
+            session["metadata"]["backup_parts"]["contents_xml"]=True
+            catalog.metadata["backup_parts"]=deepcopy(session["metadata"]["backup_parts"])
+            persist(session)
         from lab_routes import workspace_overrides
         from workbench_store import Store
         from workspace_safety import revision,WorkspaceConflict
@@ -1204,7 +1213,7 @@ def resume_state(sid):
 
 
 def reattach_inputs(sid,paths,progress,mode):
-    saved=resume_state(sid);metadata=deepcopy(saved['metadata'])
+    saved=resume_state(sid);metadata=data_folder.workspace_metadata(DATA,sid,saved['metadata'])
     if not metadata.get('pair_signature'):raise ValueError('This older workspace has no input identity. Restore its recorded paths once to upgrade it, or start a new workspace.')
     if not Path(metadata['source']).is_file():raise ValueError('Saved review metadata is unavailable; import as a new workspace')
     inputs={'zip_path':str(paths['zip']),'xml_path':str(paths['xml'])};inputs['input_fingerprints']=fingerprint_inputs(inputs,content=True,progress=progress)
@@ -1318,9 +1327,7 @@ def inventory_scan():
             result['scan_id']=uuid4().hex
         progress(99,'Saving the media search results')
         inventory_path=DATA/session["id"]/('inventory-'+uuid4().hex+'.json')
-        temporary=inventory_path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(result,ensure_ascii=False),encoding="utf-8")
-        os.replace(temporary,inventory_path)
+        atomic_write(inventory_path,json.dumps(result,ensure_ascii=False))
         try:
             with lock, transaction(session):
                 session["inventory"]=result
@@ -1433,7 +1440,7 @@ def saved_sessions():
     for state in DATA.glob("*/state.json"):
         try:
             value=json.loads(state.read_text(encoding="utf-8"))
-            meta=value["metadata"]
+            meta=data_folder.workspace_metadata(DATA,state.parent.name,value["metadata"])
             entries.append({"id":value["id"],"name":value.get("name",meta["name"]),
                             "updated":state.stat().st_mtime,"staged":sum(d["action"]=="merge" for d in value.get("decisions",{}).values()),
                             "available":all(Path(meta[k]).is_file() for k in ("source","zip_path","xml_path"))})
@@ -1448,7 +1455,7 @@ def resume_session(sid):
     state=DATA/sid/"state.json"
     if not state.is_file():raise ValueError("Saved session is unavailable")
     saved=json.loads(state.read_text(encoding="utf-8"))
-    metadata=saved["metadata"]
+    metadata=data_folder.workspace_metadata(DATA,sid,saved["metadata"])
     if not all(Path(metadata[k]).is_file() for k in ("source","zip_path","xml_path")):
         raise ValueError("The temporary inputs were cleaned or originals moved. Use Reattach originals for this saved workspace.")
     check_inputs(metadata)
@@ -1478,9 +1485,7 @@ def filter_presets():
             allowed={"min","max","cohort","feature","q","evidence","album","artist","genre","label","format",
                      "bpm_min","bpm_max","bitrate_min","playlist","availability"}
             saved[name]={k:v for k,v in body.get("criteria",{}).items() if k in allowed}
-            temp=path.with_suffix(".tmp")
-            temp.write_text(json.dumps(saved,ensure_ascii=False,indent=2),encoding="utf-8")
-            os.replace(temp,path)
+            atomic_write(path,json.dumps(saved,ensure_ascii=False,indent=2))
     return jsonify(presets=saved)
 
 

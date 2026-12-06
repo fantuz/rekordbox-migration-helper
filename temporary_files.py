@@ -11,6 +11,7 @@ import time
 
 OWNER='LibraryWorkbench temporary analysis v1'
 MARKS=('.lock','owner.json')
+LOCK_ONLY_GRACE=60  # seconds; a start takes its new lock within moments of creating it
 
 
 def remove_marked(path):
@@ -26,8 +27,11 @@ def remove_marked(path):
 def file_lock(path):
     if path.is_symlink():return None
     stream=path.open('a+b')
-    if stream.seek(0,2)==0:stream.write(b'0');stream.flush()
-    stream.seek(0)
+    try:
+        if stream.seek(0,2)==0:stream.write(b'0');stream.flush()
+        stream.seek(0)
+    except BaseException:
+        stream.close();raise  # On a full disk: an open stream would keep Windows from removing the file.
     try:
         if os.name=='nt':
             import msvcrt
@@ -46,24 +50,63 @@ class TemporaryWorkspace:
         self.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.recovered=self.recover_stale();self.path=self.parent/uuid4().hex
         self.path.mkdir(mode=0o700)
-        (self.path/'owner.json').write_text(json.dumps({'owner':OWNER,'id':self.path.name}),encoding='utf-8')
-        self.lock=file_lock(self.path/'.lock');self.condition=Condition();self.active=0;self.closing=False;self.cleaned=False
+        # The lock comes first: another start never takes a folder whose identity is still being written.
+        self.lock=None
+        try:
+            self.lock=file_lock(self.path/'.lock')
+            (self.path/'owner.json').write_text(json.dumps({'owner':OWNER,'id':self.path.name}),encoding='utf-8')
+        except BaseException:
+            # A full disk fails here. Leave nothing behind; a folder left by a kill (only a free lock, or an
+            # empty or invalid identity) is recovered at the next start.
+            if self.lock:self.lock.close()
+            try:remove_marked(self.path)
+            except OSError:pass
+            raise
+        self.condition=Condition();self.active=0;self.closing=False;self.cleaned=False
         atexit.register(self.best_effort_cleanup)
 
     def recover_stale(self):
         recovered=[]
         for path in self.parent.iterdir():
             if path.is_symlink() or not path.is_dir() or len(path.name)!=32 or any(c not in '0123456789abcdef' for c in path.name):continue
-            marker=path/'owner.json'
-            if marker.is_symlink() or not (path/'.lock').is_file():continue
+            marker=path/'owner.json';mark=path/'.lock'
+            if marker.is_symlink() or mark.is_symlink():continue
             try:
-                identity=json.loads(marker.read_text(encoding='utf-8'))
-                if identity!={'owner':OWNER,'id':path.name}:continue
-                lock=file_lock(path/'.lock')
-                if lock is None:continue
-                lock.close();remove_marked(path);recovered.append(path.name)
-            except (OSError,ValueError):continue
+                if not marker.is_file():
+                    # A start killed between creating its lock and writing its identity leaves only the lock.
+                    if not self.lock_only(path,mark):continue
+                    owned=False
+                else:
+                    owned=self.identity(path,marker)
+                    if owned is None:continue
+                if owned and not mark.is_file():continue
+                # An empty or cut-short identity is a start that failed while writing it: a start writes
+                # its identity only while it holds the lock, so a folder whose lock nobody holds is abandoned.
+                lock=file_lock(mark) if mark.is_file() else None
+                if mark.is_file() and lock is None:continue
+                if lock:lock.close()
+                remove_marked(path);recovered.append(path.name)
+            except OSError:continue
         return recovered
+
+    @staticmethod
+    def identity(path,marker):
+        """True for this app's identity, False for one a full disk or a kill cut short (empty, or the start
+        of the exact text a start writes), and None for anything else: another owner's folder is kept."""
+        try:text=marker.read_bytes().decode('utf-8')
+        except UnicodeDecodeError:return None
+        try:
+            if json.loads(text)=={'owner':OWNER,'id':path.name}:return True
+        except ValueError:pass
+        expected=json.dumps({'owner':OWNER,'id':path.name});written=text.strip()
+        return False if expected.startswith(written) else None
+
+    @staticmethod
+    def lock_only(path,mark):
+        """A folder holding nothing but an old lock file. The age check keeps a start that has just
+        created its lock, and is about to take it, from losing its folder to another start."""
+        with os.scandir(path) as listing:names=[entry.name for entry in listing]
+        return names==['.lock'] and mark.is_file() and time.time()-mark.stat().st_mtime>LOCK_ONLY_GRACE
 
     def folder(self,*parts):
         path=self.path.joinpath(*parts)

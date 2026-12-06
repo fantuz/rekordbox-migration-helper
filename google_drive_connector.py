@@ -166,7 +166,10 @@ def register(owner):
             paths = {row['remote_path'] for row in destinations if row}
             entries, complete = files.inventory(client, mapped, checkpoint, targets=paths)
             rows=[]
-            coverage={name:getattr(entries,name,None) for name in ('entries_listed','pages_read')}
+            coverage={name:getattr(entries,name,None) for name in ('entries_listed','pages_read','unsupported_paths')}
+            unsupported=int(getattr(entries,'unsupported_paths',0))
+            scan_note=('Some Google Drive names cannot match a recorded path, for example names containing / or \\. '
+                       'Tracks not found in those folders stay unverified.') if unsupported else None
             for track, destination in zip(matching_tracks(snapshot['tracks'], 'Google Drive', progress), destinations):
                 remote,state=files.lookup(entries,destination['relative_path']) if destination else (None,'unmapped')
                 if state=='not_found' and not complete:state='unverified'
@@ -175,9 +178,9 @@ def register(owner):
             checkpoint(98,CloudProgress('Google Drive','Saving file evidence',unit='tracks',total=len(rows)));checked=time.time()
             with task_store.connection() as db:
                 db.execute('DELETE FROM google_drive_records WHERE binding=? AND source=?',(key,source))
-                db.executemany('INSERT INTO google_drive_records VALUES (?,?,?,?)',evidence_records(rows,key,source,'Google Drive',progress))
-                db.execute('INSERT OR REPLACE INTO google_drive_scans VALUES (?,?,?)',(key,source,json.dumps({'checked_at':checked,'complete':complete,'tracks':len(rows),'coverage':coverage})))
-            return {'checked':len(rows),'complete':complete,'coverage':coverage,'audio_contents_read':False,'downloads':0}
+                db.executemany('INSERT INTO google_drive_records(binding,source,track_id,payload) VALUES (?,?,?,?)',evidence_records(rows,key,source,'Google Drive',progress))
+                db.execute('INSERT OR REPLACE INTO google_drive_scans(binding,source,payload) VALUES (?,?,?)',(key,source,json.dumps({'checked_at':checked,'complete':complete,'tracks':len(rows),'unsupported_paths':unsupported,'scan_note':scan_note,'coverage':coverage})))
+            return {'checked':len(rows),'complete':complete,'unsupported_paths':unsupported,'scan_note':scan_note,'coverage':coverage,'audio_contents_read':False,'downloads':0}
         def finished(_state):
             with guard:running.pop(identity,None)
         with guard:

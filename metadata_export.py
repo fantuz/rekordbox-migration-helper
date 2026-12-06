@@ -321,7 +321,8 @@ def list_metadata_exports(root):
         try:
             item = json.loads(path.read_text(encoding="utf-8"))
             if item["status"] == "complete" and all((path.parent/f["name"]).is_file() for f in item["files"]):
-                records.append(item)
+                # The folder moves with the data folder; the recorded one may be an earlier location.
+                records.append({**item, "directory": str(path.parent.resolve())})
         except (OSError, ValueError, KeyError):
             continue
     return sorted(records, key=lambda item: item["created"], reverse=True)[:20]

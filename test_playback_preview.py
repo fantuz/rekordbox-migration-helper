@@ -10,6 +10,7 @@ import struct
 import threading
 import time
 import json
+import shutil
 
 from flask import Flask, jsonify, request
 from werkzeug.wsgi import FileWrapper
@@ -854,3 +855,263 @@ class FFmpegPreviewTests(TestCase):
         for response in open_responses:
             response.close()
         self.assertTrue(self.ended(processes))
+
+
+# Runs static/audition.js in Node with a stand-in page, an audio element that never answers on its own and a
+# clock moved by hand, then runs one scenario from SCENARIOS.
+AUDITION_HARNESS = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const [source, scenario] = process.argv.slice(2);
+
+let now = 0;
+let nextTimer = 1;
+const timers = new Map();
+const setTimeout = (callback, delay = 0) => {
+  timers.set(nextTimer, {at: now + delay, callback});
+  return nextTimer++;
+};
+const clearTimeout = id => timers.delete(id);
+const flush = () => new Promise(resolve => setImmediate(resolve));
+async function advance(ms) {
+  const end = now + ms;
+  for (;;) {
+    await flush();
+    const due = [...timers].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+    if (!due) break;
+    timers.delete(due[0]);
+    now = due[1].at;
+    due[1].callback();
+  }
+  now = end;
+  await flush();
+}
+
+class Element {
+  constructor(id) {
+    Object.assign(this, {id, textContent: '', title: '', hidden: false, disabled: false, value: '80', max: '1',
+      dataset: {}, attributes: {}, listeners: {}});
+    this.style = {setProperty() {}, removeProperty() {}};
+  }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  toggleAttribute() {}
+  addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }
+  dispatch(type) { for (const listener of this.listeners[type] || []) listener({type, target: this}); }
+  querySelectorAll() { return []; }
+  replaceChildren() {}
+  contains() { return false; }
+  getBoundingClientRect() { return {width: 0, height: 0, top: 0, bottom: 0, left: 0, right: 0}; }
+  getClientRects() { return []; }
+  getContext() { return null; }
+  focus() {}
+  get parentElement() { return new Element('parent'); }
+  replaceWith(node) { elements[this.id] = node; }
+}
+
+const players = [];
+class Audio extends Element {
+  constructor() {
+    super('');
+    Object.assign(this, {readyState: 0, paused: true, error: null, currentTime: 0, duration: NaN, sources: []});
+    players.push(this);
+  }
+  set src(value) { this.sources.push(value); this.attributes.src = value; this.readyState = 0; }
+  get src() { return this.attributes.src || ''; }
+  canPlayType(type) { return playable(type); }
+  // An engine that neither plays the file nor reports an error: play() never settles.
+  play() { this.paused = false; return new Promise(() => {}); }
+  pause() { this.paused = true; }
+  load() {}
+}
+
+let playable = () => 'maybe';
+let grant = {};
+const heads = [];
+const elements = {};
+for (const name of ['dock', 'audio', 'title', 'artist', 'toggle', 'seek', 'volume', 'time', 'status', 'waveform',
+  'waveform-note', 'cues', 'cue-summary', 'external', 'close']) {
+  elements['audition-' + name] = new Element('audition-' + name);
+}
+const root = new Element('root');
+const context = {
+  document: {
+    getElementById: id => elements[id],
+    createElement: tag => tag === 'audio' ? new Audio() : new Element(tag),
+    documentElement: root, activeElement: null, addEventListener() {}, querySelector: () => null,
+  },
+  I18n: {t: key => key, apply() {}},
+  Activity: {responseStatus: () => null},
+  api: async (path, options = {}) => {
+    if (options.method === 'POST' && path === '/api/playback/preview') return {...grant};
+    if (path.endsWith('/waveform')) return {peaks: []};
+    return {};
+  },
+  fetch: async (url, options) => { heads.push([options.method, url]); return {ok: true, status: 200}; },
+  notify() {}, setTimeout, clearTimeout, AbortController, getComputedStyle: () => ({getPropertyValue: () => ''}),
+  ResizeObserver: class { observe() {} }, requestAnimationFrame() {}, devicePixelRatio: 1,
+  addEventListener() {},
+};
+context.window = context;
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(source, 'utf8'), context);
+const {TrackAudition} = context;
+const status = () => elements['audition-status'].textContent;
+const player = () => players.at(-1);
+const stream = id => '/api/playback/preview/' + id;
+const DECODE = 'This browser could not decode the audio. Open it in your default media player.';
+async function open(id, details = {}) {
+  grant = {id, title: 'Synthetic ' + id, media_type: 'audio/ogg', codec: null, decoder: 'ffmpeg', ...details};
+  void TrackAudition.start({snapshot: 'synthetic'}, id, null, async () => false);
+  await advance(0);
+  return player();
+}
+
+const SCENARIOS = {
+  // With FFmpeg, a file that gives neither its length nor an error is played from FFmpeg's output after 10 s.
+  async silent_failure_retries_with_ffmpeg() {
+    const audio = await open('opus');
+    assert.deepEqual(audio.sources, [stream('opus')]);
+    await advance(9999);
+    assert.equal(status(), 'Loading audio…');
+    assert.deepEqual(heads, []);
+    await advance(1);
+    assert.deepEqual(heads, [['HEAD', stream('opus')]]);
+    assert.deepEqual(audio.sources, [stream('opus'), stream('opus') + '/decoded']);
+    assert.equal(audio.paused, false);
+    // FFmpeg's output is not watched: a slow decode is left to the server's own limits.
+    await advance(60000);
+    assert.equal(heads.length, 1);
+    assert.equal(audio.src, stream('opus') + '/decoded');
+  },
+  // Without FFmpeg, the bar says the browser could not decode the file, instead of loading for ever. The file
+  // may only be slow to arrive, so Retry stays available and loads it again.
+  async silent_failure_without_ffmpeg_is_named() {
+    const audio = await open('opus', {decoder: undefined});
+    await advance(10000);
+    assert.deepEqual(heads, [['HEAD', stream('opus')]]);
+    assert.equal(status(), DECODE);
+    assert.equal(elements['audition-toggle'].disabled, false);
+    assert.equal(elements['audition-toggle'].dataset.transport, 'retry');
+    assert.deepEqual(audio.sources, [stream('opus')]);
+    elements['audition-toggle'].dispatch('click');
+    await advance(0);
+    assert.notEqual(player(), audio);
+    assert.deepEqual(player().sources, [stream('opus')]);
+    assert.equal(status(), 'Loading audio…');
+  },
+  // A decode error the browser reports still ends the preview without Retry.
+  async reported_decode_error_without_ffmpeg_cannot_be_retried() {
+    const audio = await open('opus', {decoder: undefined});
+    audio.error = {code: 4};
+    audio.dispatch('error');
+    await advance(0);
+    assert.equal(status(), DECODE);
+    assert.equal(elements['audition-toggle'].disabled, true);
+  },
+  // Pages may wait less; the browser checks do. A wait setTimeout cannot hold is ignored.
+  async wait_can_be_shortened() {
+    context.auditionLoadTimeout = 1500;
+    await open('opus');
+    await advance(1499);
+    assert.deepEqual(heads, []);
+    await advance(1);
+    assert.equal(heads.length, 1);
+    for (const wait of [Infinity, 2 ** 31, -1, 'soon']) {
+      context.auditionLoadTimeout = wait;
+      heads.length = 0;
+      await open('wait-' + String(wait));
+      await advance(9999);
+      assert.deepEqual(heads, [], String(wait));
+      await advance(1);
+      assert.equal(heads.length, 1, String(wait));
+    }
+  },
+  // Audio that keeps arriving starts the wait again; the length ends it.
+  async progress_restarts_the_wait_and_metadata_ends_it() {
+    const audio = await open('slow');
+    await advance(8000);
+    audio.dispatch('progress');
+    await advance(8000);
+    audio.dispatch('progress');
+    await advance(9999);
+    assert.deepEqual(heads, []);
+    audio.readyState = 1;
+    audio.dispatch('loadedmetadata');
+    await advance(60000);
+    assert.deepEqual(heads, []);
+    assert.deepEqual(audio.sources, [stream('slow')]);
+    assert.equal(status(), 'Loading audio…');
+  },
+  // Closing the bar, or playing another track, stops the wait for the earlier file.
+  async closing_or_replacing_stops_the_wait() {
+    await open('first');
+    await advance(5000);
+    elements['audition-close'].dispatch('click');
+    await advance(60000);
+    assert.deepEqual(heads, []);
+    await open('second');
+    await advance(5000);
+    const third = await open('third');
+    await advance(9999);
+    assert.deepEqual(heads, []);
+    await advance(1);
+    assert.deepEqual(heads, [['HEAD', stream('third')]]);
+    assert.equal(third.src, stream('third') + '/decoded');
+  },
+  // A browser that names no decoder for the file type gets FFmpeg's output at once, for any format.
+  async unplayable_type_is_decoded_at_once() {
+    playable = type => type === 'audio/ogg' ? '' : 'maybe';
+    const audio = await open('opus');
+    assert.deepEqual(audio.sources, [stream('opus') + '/decoded']);
+    // Without FFmpeg, a format the server does not name is still given to the browser.
+    const plain = await open('vorbis', {decoder: undefined});
+    assert.deepEqual(plain.sources, [stream('vorbis')]);
+  },
+};
+SCENARIOS[scenario]().then(() => console.log('passed ' + scenario), error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+
+NODE = shutil.which('node')
+
+
+@skipUnless(NODE, 'Node.js is not installed on this computer')
+class AuditionLoadWatchdogTests(TestCase):
+    """The player stops waiting for a file the browser neither plays nor reports (#214)."""
+
+    def run_scenario(self, scenario):
+        script = Path(__file__).resolve().parent / 'static' / 'audition.js'
+        with TemporaryDirectory() as temp:
+            harness = Path(temp) / 'audition-harness.cjs'
+            harness.write_text(AUDITION_HARNESS, encoding='utf-8')
+            result = subprocess.run(
+                [NODE, str(harness), str(script), scenario], capture_output=True, text=True, timeout=60
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'passed ' + scenario)
+
+    def test_silent_failure_retries_with_ffmpeg(self):
+        self.run_scenario('silent_failure_retries_with_ffmpeg')
+
+    def test_silent_failure_without_ffmpeg_is_named(self):
+        self.run_scenario('silent_failure_without_ffmpeg_is_named')
+
+    def test_reported_decode_error_without_ffmpeg_cannot_be_retried(self):
+        self.run_scenario('reported_decode_error_without_ffmpeg_cannot_be_retried')
+
+    def test_wait_can_be_shortened(self):
+        self.run_scenario('wait_can_be_shortened')
+
+    def test_progress_restarts_the_wait_and_metadata_ends_it(self):
+        self.run_scenario('progress_restarts_the_wait_and_metadata_ends_it')
+
+    def test_closing_or_replacing_stops_the_wait(self):
+        self.run_scenario('closing_or_replacing_stops_the_wait')
+
+    def test_unplayable_type_is_decoded_at_once(self):
+        self.run_scenario('unplayable_type_is_decoded_at_once')

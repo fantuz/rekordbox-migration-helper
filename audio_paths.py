@@ -16,25 +16,56 @@ from workbench_store import Store,encoded
 FIELDS = ('current_path', 'xml_location', 'original_path')
 
 
+# A Windows share server name: no separators, ports, credentials, wildcards or
+# device namespaces (\\?\ and \\.\ are not servers).
+UNC_SERVER=re.compile(r'(?!\.+$)[^\s<>:"/\\|?*@%\[\]]+')
+
+
 def recorded(value):
+    """Normalize a recorded location as text. A Windows share (//server/share)
+    is kept as a prefix to compare and map, never a path to open."""
     if not isinstance(value, str) or not value or any(ord(c)<32 for c in value):
         return None
     if value.lower().startswith('file:'):
         try:parsed=urlsplit(value)
         except ValueError:return None
-        if parsed.netloc.lower() not in ('','localhost') or parsed.query or parsed.fragment:
+        if parsed.query or parsed.fragment:
             return None
+        host=parsed.netloc
         value=unquote(parsed.path)
+        if host.lower() not in ('','localhost'):
+            # file://server/share/... names a Windows share.
+            if not UNC_SERVER.fullmatch(host) or not value.startswith('/') or value.startswith('//'):
+                return None
+            value='//'+host+value
     value=value.replace('\\','/')
     if re.match(r'^/[A-Za-z]:/',value):value=value[1:]
-    if any(ord(c)<32 for c in value) or value.startswith('//') or '..' in value.split('/'):
+    if any(ord(c)<32 for c in value) or '..' in value.split('/'):
         return None
+    if value.startswith('//'):
+        server,_,rest=value[2:].partition('/')
+        parts=[p for p in rest.split('/') if p and p!='.']
+        # At least a server and a share, named in place: a '.' there would make the next folder the share.
+        # Windows names hold no colon.
+        if (not UNC_SERVER.fullmatch(server) or rest.split('/')[0] in ('','.') or not parts
+                or len(parts)>64 or any(':' in p for p in parts)):
+            return None
+        return '//'+server+'/'+'/'.join(parts)
     windows=bool(re.match(r'^[A-Za-z]:/',value))
     if not windows and not value.startswith('/'):return None
     parts=[p for p in value.split('/') if p and p!='.']
     if len(parts)>64:return None
     if windows and any(':' in p for p in parts[1:]):return None
     return '/'.join(parts) if windows else '/'+ '/'.join(parts)
+
+
+def windows_style(value):
+    """Drive letters and Windows shares compare case-insensitively; POSIX paths do not."""
+    return bool(re.match('^(?:[A-Za-z]:|//)',value))
+
+
+def prefix_key(value):
+    return value.casefold() if windows_style(value) else value
 
 
 def signature(mappings):
@@ -103,7 +134,7 @@ def validate(mappings, roots):
             stat=path.stat()
             if not path.is_dir():raise ValueError('The local audio folder must be a directory.')
         except OSError as error:raise ValueError('Connect the local audio folder before saving its mapping.') from error
-        key=prefix.casefold() if re.match('^[A-Za-z]:',prefix) else prefix
+        key=prefix_key(prefix)
         if key in seen:raise ValueError('A recorded folder can have only one local mapping.')
         seen.add(key)
         result.append({'recorded_root':prefix,'local_root':str(path),'device':stat.st_dev,'inode':stat.st_ino})
@@ -127,10 +158,13 @@ def mapping_reference(value, mappings):
     value = recorded(value)
     if value is None:
         return None
-    windows = bool(re.match('^[A-Za-z]:', value))
+    windows = windows_style(value)
     compared = value.casefold() if windows else value
     for row in sorted(mappings or [], key=lambda r: -len(r['recorded_root'])):
         prefix = row['recorded_root'].rstrip('/')
+        # A share is not inside a POSIX folder, even the root folder /.
+        if prefix.startswith('//') != value.startswith('//'):
+            continue
         match = prefix.casefold() if windows else prefix
         if compared == match or compared.startswith(match + '/'):
             parts = tuple(part for part in value[len(prefix):].split('/') if part)
@@ -144,7 +178,7 @@ def mapped_path(value, mappings):
         return None
     row, parts = reference
     root = Path(row['local_root'])
-    windows = bool(re.match('^[A-Za-z]:', row['recorded_root']))
+    windows = windows_style(row['recorded_root'])
     try:
         stat = root.stat()
         # A disconnected/replaced mount must not be mistaken for the saved volume.
@@ -221,9 +255,10 @@ def register(owner):
         for track in s['tracks'][:1000]:
             for key in FIELDS:
                 value=recorded(track.get(key))
-                if value and re.match('^[A-Za-z]:',value):
-                    root=value[:2]+'/'
-                    if root not in roots:roots.append(root)
+                if value and re.match('^[A-Za-z]:',value):root=value[:2]+'/'
+                elif value and value.startswith('//'):root='/'.join(value.split('/')[:4])
+                else:continue
+                if root not in roots:roots.append(root)
         return jsonify(scope=s['scope_key'],mappings=rows,revision=signature(rows),
                        recorded_roots=roots,mounted_roots=mounts,allowed_roots=[str(p) for p in allowed_roots(owner)])
 
@@ -243,7 +278,7 @@ def register(owner):
             if b.get('revision')!=signature(mappings_for(saved,s)):
                 raise Conflict('Audio folder mappings changed. Reload them before saving.')
             with saved.connection() as db:
-                db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',('audio_paths:'+s['scope_key'],encoded(rows)))
+                db.execute('INSERT OR REPLACE INTO settings(name,value) VALUES (?,?)',('audio_paths:'+s['scope_key'],encoded(rows)))
                 sources=[s['scope_key'],*('snapshot:'+r[0] for r in db.execute('SELECT id FROM snapshots WHERE scope_key=?',(s['scope_key'],)))]
                 for source in sources:
                     db.execute('DELETE FROM file_health_records WHERE source=?',(source,))

@@ -9,10 +9,12 @@ import os
 import unittest
 
 import app
-from audio_paths import allowed_roots, inherit, mappings_for, mapped_path, signature, validate
+from audio_paths import allowed_roots, inherit, mappings_for, mapped_path, recorded, signature, validate
 from enrichment_context import playable_collection
+from file_health import recovery_references
 from file_status_cache import inspect
 from musicbrainz_pilot import create_batch, run_batch
+from test_support import no_share_access
 from track_playback import available_audio, inspect_audio
 from workbench_store import Store
 
@@ -77,6 +79,87 @@ class MountedAudioTests(unittest.TestCase):
         try:(self.volume/'link').symlink_to(outside,target_is_directory=True)
         except OSError:return
         self.assertIsNone(mapped_path('D:/link/outside.wav',self.maps))
+
+    def test_windows_share_locations_are_recorded_as_text(self):
+        for value in ('//NAS/Music/Music 日本/Café.wav','\\\\NAS\\Music\\Music 日本\\Café.wav',
+                      'file://localhost//NAS/Music/Music%20%E6%97%A5%E6%9C%AC/Caf%C3%A9.wav',
+                      'file://NAS/Music/Music%20%E6%97%A5%E6%9C%AC/Caf%C3%A9.wav',
+                      'file:////NAS/Music/Music 日本/Café.wav','//NAS/Music//./Music 日本/Café.wav'):
+            with self.subTest(value=value):
+                self.assertEqual(recorded(value),'//NAS/Music/Music 日本/Café.wav')
+        for value in ('//NAS','//NAS/','\\\\NAS','///NAS/Music/a.wav','//NAS//Music/a.wav',
+                      '//?/C:/Music/a.wav','\\\\?\\UNC\\NAS\\Music\\a.wav','//./C:/Music/a.wav','//../Music/a.wav',
+                      '//NAS/Music/../a.wav','//NAS/C:/a.wav','//NAS/Music/a.wav:stream','//NA S/Music/a.wav',
+                      'file://user@NAS/Music/a.wav','file://NAS:445/Music/a.wav','file://NAS//Music/a.wav',
+                      'file://NAS','file://NAS/Music/a.wav?x','file://other/D:/Music/a.wav',
+                      '//NAS/./Music/a.wav','file://NAS/./Music/a.wav'):
+            with self.subTest(value=value):
+                self.assertIsNone(recorded(value))
+
+    def test_windows_share_recorded_root_maps_to_a_local_folder(self):
+        for root in ('//NAS/Music','\\\\NAS\\Music\\','file://localhost//NAS/Music','file://NAS/Music'):
+            with self.subTest(root=root):
+                saved=validate([{'recorded_root':root,'local_root':str(self.volume)}],[self.root])
+                self.assertEqual(saved[0]['recorded_root'],'//NAS/Music')
+        maps=validate([{'recorded_root':'\\\\NAS\\Music','local_root':str(self.volume)}],[self.root])
+        track={'id':'2','current_path':'//nas/MUSIC/Music 日本/CAFÉ.wav',
+               'xml_location':'file://localhost//NAS/Music/Music%20%E6%97%A5%E6%9C%AC/Caf%C3%A9.wav'}
+        with no_share_access():
+            for field in ('current_path','xml_location'):
+                self.assertTrue(mapped_path(track[field],maps).samefile(self.audio),field)
+            self.assertEqual(inspect_audio(track,maps)[0],'playable')
+            self.assertTrue(available_audio(track,maps).samefile(self.audio))
+            owner=SimpleNamespace(DATA=self.root)
+            self.assertEqual(inspect(owner,{'2':track},mappings=maps,refresh=True)[0],{'2':'playable'})
+            reference=recovery_references(track,maps)[0]
+            self.assertEqual(reference['recorded_root'],'//NAS/Music')
+            self.assertEqual(reference['expected_path'],str(self.volume.resolve()/'Music 日本'/'CAFÉ.wav'))
+            # Another share, a sibling prefix and an unmapped share are never opened.
+            for value in ('//NAS/Musical/Music 日本/Café.wav','//OTHER/Music/Music 日本/Café.wav'):
+                self.assertIsNone(mapped_path(value,maps),value)
+                self.assertEqual(inspect_audio({'current_path':value},maps),('unverified',None))
+            self.assertEqual(inspect_audio(track,self.maps),('unverified',None))
+            # A POSIX root mapping does not reach into a share.
+            posix=validate([{'recorded_root':'/','local_root':str(self.volume)}],[self.root])
+            self.assertIsNone(mapped_path(track['current_path'],posix))
+        with self.assertRaisesRegex(ValueError,'only one'):
+            validate([{'recorded_root':'//NAS/Music','local_root':str(self.volume)},
+                      {'recorded_root':'//nas/MUSIC/','local_root':str(self.root)}],[self.root])
+        for root in ('//NAS','\\\\NAS\\','//?/C:/Music'):
+            with self.subTest(root=root),self.assertRaisesRegex(ValueError,'absolute recorded folder'):
+                validate([{'recorded_root':root,'local_root':str(self.volume)}],[self.root])
+
+    def test_windows_share_is_still_refused_as_the_local_folder(self):
+        with no_share_access():
+            for local in ('//NAS/Music','\\\\NAS\\Music','file://NAS/Music','file://localhost//NAS/Music'):
+                with self.subTest(local=local),self.assertRaises(ValueError):
+                    validate([{'recorded_root':'//NAS/Music','local_root':local}],[self.root,Path('//NAS/Music')])
+
+    def test_api_suggests_maps_and_plays_a_windows_share_location(self):
+        headers={'X-Workbench-Token':app.TOKEN}
+        track={'id':'1','title':'Café','current_path':'\\\\NAS\\Music\\Music 日本\\Café.wav'}
+        snapshot={'scope_key':'capture:'+'c'*32,'tracks':[track],'playlists':[]}
+        sid=self.store.save_snapshot(snapshot,'Share collection')['id'];source='snapshot:'+sid
+        mappings=[{'recorded_root':'//NAS/Music','local_root':str(self.volume)}]
+        with patch.object(app,'DATA',self.root),patch.object(app,'tasks',{}),\
+                patch('audio_paths.allowed_roots',return_value=[self.root]):
+            client=app.app.test_client()
+            info=client.get('/api/audio-paths',query_string={'source':source}).json
+            self.assertEqual(info['recorded_roots'],['//NAS/Music'])
+            with no_share_access():
+                response=client.post('/api/audio-paths/preview',json={'source':source,'mappings':mappings},headers=headers)
+                self.assertEqual(response.status_code,200,response.json)
+                self.assertEqual(response.json['examples'][0]['status'],'playable')
+                response=client.post('/api/audio-paths',json={'source':source,'revision':info['revision'],'mappings':mappings},headers=headers)
+                self.assertEqual(response.status_code,200,response.json)
+                self.assertEqual(response.json['mappings'][0]['recorded_root'],'//NAS/Music')
+                with patch('track_playback.open_audio') as launch:
+                    response=client.post('/api/playback/open',json={'snapshot':sid,'track_id':'1'},headers=headers)
+                    self.assertEqual(response.status_code,200,response.json)
+                    self.assertTrue(launch.call_args.args[0].samefile(self.audio))
+            bad={'source':source,'mappings':[{'recorded_root':'//NAS/Music','local_root':'//NAS/Music'}]}
+            self.assertEqual(client.post('/api/audio-paths/preview',json=bad,headers=headers).status_code,400)
+        self.assertEqual(self.store.snapshot(sid)['tracks'][0],track)
 
     @unittest.skipIf(os.name=='nt','Case-sensitive directory ambiguity is a Linux/macOS fixture')
     def test_ambiguous_case_matches_are_held(self):
