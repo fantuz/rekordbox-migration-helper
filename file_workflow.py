@@ -58,6 +58,9 @@ def select_inputs(values):
     return paths
 
 
+MISSING_INPUT="The source {kind} file has moved or is unavailable. Restore its recorded location."
+
+
 def fingerprint_inputs(metadata, *, content=False, progress=None):
     result={}
     for kind in ("zip","xml"):
@@ -66,7 +69,7 @@ def fingerprint_inputs(metadata, *, content=False, progress=None):
             stat=path.stat()
             if not path.is_file():raise OSError()
         except OSError:
-            raise ValueError("The source "+kind.upper()+" file has moved or is unavailable. Restore its recorded location.") from None
+            raise ValueError(MISSING_INPUT.format(kind=kind.upper())) from None
         result[kind]={"path":str(path.resolve()),"bytes":stat.st_size,"mtime_ns":stat.st_mtime_ns}
         if content:
             value=sha256()
@@ -124,9 +127,11 @@ def require_contents(metadata):
     if recorded:return False
     try:
         with zipfile.ZipFile(metadata['zip_path']) as archive:present='contents.xml' in archive.namelist()
-    except (KeyError,OSError,zipfile.BadZipFile):
+    except (KeyError,OSError,zipfile.BadZipFile) as error:
         # An import made before the parts were recorded has no other answer.
         if recorded is None:raise
+        # A backup that is gone is reported as such, not as one to create again.
+        if isinstance(error,OSError):raise ValueError(MISSING_INPUT.format(kind='ZIP')) from None
         present=False
     if not present:raise ValueError(NO_CONTENTS)
     return recorded is False

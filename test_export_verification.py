@@ -113,11 +113,12 @@ class IndependentExportTests(ExportFixture):
         with mock.patch('file_workflow.zipfile.ZipFile',side_effect=AssertionError('archive opened')):
             self.assertFalse(require_contents({'backup_parts':{'contents_xml':True},'zip_path':str(self.backup)}))
         # A recorded "missing" is looked up again (1.3.19 to 1.3.22 recorded it wrongly, #204)
-        # and kept when the archive really lacks the manifest or is gone.
-        for path in (str(self.backup),str(self.root/'moved.zip')):
+        # and kept when the archive really lacks the manifest or is gone. A backup that is gone is named so.
+        for path,message in ((str(self.backup),NO_CONTENTS),
+                             (str(self.root/'moved.zip'),'The source ZIP file has moved or is unavailable. Restore its recorded location.')):
             stale={'backup_parts':{'contents_xml':False},'zip_path':path}
             with self.assertRaises(ValueError) as refused:require_contents(stale)
-            self.assertEqual((str(refused.exception),stale['backup_parts']['contents_xml']),(NO_CONTENTS,False))
+            self.assertEqual((str(refused.exception),stale['backup_parts']['contents_xml']),(message,False))
         # The verifier and the writer say the same if they are reached without that request, and nothing is published.
         for kind in ('pair','zip'):
             with self.assertRaises(ValueError) as refused:self.prepare(kind)
