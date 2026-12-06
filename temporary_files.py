@@ -77,10 +77,10 @@ class TemporaryWorkspace:
                     if not self.lock_only(path,mark):continue
                     owned=False
                 else:
-                    try:owned=json.loads(marker.read_text(encoding='utf-8'))=={'owner':OWNER,'id':path.name}
-                    except ValueError:owned=False
+                    owned=self.identity(path,marker)
+                    if owned is None:continue
                 if owned and not mark.is_file():continue
-                # An empty or invalid identity is a start that failed while writing it: a start writes
+                # An empty or cut-short identity is a start that failed while writing it: a start writes
                 # its identity only while it holds the lock, so a folder whose lock nobody holds is abandoned.
                 lock=file_lock(mark) if mark.is_file() else None
                 if mark.is_file() and lock is None:continue
@@ -88,6 +88,18 @@ class TemporaryWorkspace:
                 remove_marked(path);recovered.append(path.name)
             except OSError:continue
         return recovered
+
+    @staticmethod
+    def identity(path,marker):
+        """True for this app's identity, False for one a full disk or a kill cut short (empty, or the start
+        of the exact text a start writes), and None for anything else: another owner's folder is kept."""
+        try:text=marker.read_bytes().decode('utf-8')
+        except UnicodeDecodeError:return None
+        try:
+            if json.loads(text)=={'owner':OWNER,'id':path.name}:return True
+        except ValueError:pass
+        expected=json.dumps({'owner':OWNER,'id':path.name});written=text.strip()
+        return False if expected.startswith(written) else None
 
     @staticmethod
     def lock_only(path,mark):

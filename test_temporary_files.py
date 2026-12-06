@@ -157,8 +157,8 @@ class TemporaryFilesTests(unittest.TestCase):
             with self.assertRaises(OSError):TemporaryWorkspace(self.root)
         self.assertEqual(set(self.runtime.parent.iterdir()),before)
 
-    def test_a_folder_with_an_empty_or_invalid_identity_is_recovered_unless_its_lock_is_held(self):
-        cases={'0'*32:(b'',False),'1'*32:(b'{"owner":',False),'2'*32:(b'',True),'3'*32:(b'[]',False),'4'*32:(b'',None)}
+    def test_a_folder_with_an_empty_or_cut_short_identity_is_recovered_unless_its_lock_is_held(self):
+        cases={'0'*32:(b'',False),'1'*32:(b'{"owner":',False),'2'*32:(b'',True),'3'*32:(b' \n',False),'4'*32:(b'',None)}
         held=[]
         for name,(identity,lock) in cases.items():
             folder=self.runtime.parent/name;folder.mkdir();(folder/'owner.json').write_bytes(identity)
@@ -174,6 +174,26 @@ class TemporaryFilesTests(unittest.TestCase):
         self.assertEqual(sorted(recovered.recovered),['0'*32,'1'*32,'3'*32,'4'*32])
         self.assertTrue((self.runtime.parent/('2'*32)/'master.db').exists())
         self.assertTrue(not_hex.exists());self.assertTrue(valid_without_lock.exists());self.assertTrue(self.runtime.path.exists())
+
+    def test_a_folder_whose_identity_is_not_this_apps_is_kept(self):
+        # Only an identity cut short by a full disk or a kill marks an abandoned start (#223).
+        def folder(name,identity,lock):
+            path=self.runtime.parent/name;path.mkdir();(path/'owner.json').write_bytes(identity)
+            (path/'master.db').write_bytes(b'synthetic copy')
+            if lock:(path/'.lock').write_bytes(b'0')
+            return path
+        cut=json.dumps({'owner':OWNER,'id':'b'*32})[:30].encode()
+        kept=[
+            folder('c'*32,json.dumps({'owner':'Other tool','id':'c'*32}).encode(),False),
+            folder('d'*32,b'[]',True),
+            folder('e'*32,json.dumps({'owner':OWNER,'id':'0'*32}).encode(),True),
+            folder('f'*32,json.dumps({'owner':OWNER,'id':'0'*32})[:-5].encode(),False),
+            folder('ab'*16,b'\xff\xfe{\x00',False),
+        ]
+        removed=folder('b'*32,cut,False)
+        recovered=TemporaryWorkspace(self.root);self.addCleanup(recovered.best_effort_cleanup)
+        self.assertEqual(recovered.recovered,['b'*32]);self.assertFalse(removed.exists())
+        for path in kept:self.assertTrue((path/'master.db').exists(),path.name)
 
 
     def test_a_folder_holding_only_an_old_free_lock_is_recovered(self):
