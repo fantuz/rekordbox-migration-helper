@@ -42,7 +42,7 @@ class ArchiveWriter:
     def add(self, section, key, value):
         raw = encoded([section, key, value]).encode()
         self.db.executemany(
-            'INSERT INTO investigation_archive_entries VALUES (?,?,?,?)',
+            'INSERT INTO investigation_archive_entries(archive_id,ordinal,fragment,payload) VALUES (?,?,?,?)',
             ((self.identity, self.entries, fragment, raw[start:start + self.chunk_size])
              for fragment, start in enumerate(range(0, len(raw), self.chunk_size))),
         )
@@ -335,13 +335,13 @@ def register(owner):
                             if old:
                                 writer.add('setting', name, old[0])
                                 db.execute('DELETE FROM settings WHERE name=?', (name,))
-                    db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('journey_plans', encoded(plans)))
+                    db.execute('INSERT OR REPLACE INTO settings(name,value) VALUES (?,?)', ('journey_plans', encoded(plans)))
                     context = read_setting(db, 'collection_context', '')
                     if fresh or any(context == ('capture:' if r['kind'] == 'captures' else 'snapshot:') + r['id']
                                     for r in chosen if r['kind'] in ('captures', 'snapshots')):
-                        db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('collection_context', encoded('')))
+                        db.execute('INSERT OR REPLACE INTO settings(name,value) VALUES (?,?)', ('collection_context', encoded('')))
                     manifest = {'format': ARCHIVE_FORMAT, 'count': len(chosen), 'entries': writer.entries}
-                    db.execute('INSERT INTO investigation_archives VALUES (?,?,?)', (identity, now(), encoded(manifest)))
+                    db.execute('INSERT INTO investigation_archives(id,created,payload) VALUES (?,?,?)', (identity, now(), encoded(manifest)))
                 rollback.pop_all()
             for r in chosen:
                 if r['kind'] == 'workspaces':
@@ -384,14 +384,14 @@ def register(owner):
                     elif section == 'table':
                         restore_row(db, schemas, key, value)
                     elif section == 'setting':
-                        db.execute('INSERT INTO settings VALUES (?,?)', (key, value))
+                        db.execute('INSERT INTO settings(name,value) VALUES (?,?)', (key, value))
                     elif section == 'plan':
                         if key in plans:
                             raise ValueError('A journey with this identity already exists')
                         plans[key] = value
                     else:
                         raise ValueError('Invalid archived investigation')
-                db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('journey_plans', encoded(plans)))
+                db.execute('INSERT OR REPLACE INTO settings(name,value) VALUES (?,?)', ('journey_plans', encoded(plans)))
                 delete_archive(db, identity)
                 # Commit before removing rollback callbacks, including file moves.
                 db.commit()

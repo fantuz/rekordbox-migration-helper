@@ -175,8 +175,8 @@ def register(owner):
             checkpoint(98,CloudProgress('Google Drive','Saving file evidence',unit='tracks',total=len(rows)));checked=time.time()
             with task_store.connection() as db:
                 db.execute('DELETE FROM google_drive_records WHERE binding=? AND source=?',(key,source))
-                db.executemany('INSERT INTO google_drive_records VALUES (?,?,?,?)',evidence_records(rows,key,source,'Google Drive',progress))
-                db.execute('INSERT OR REPLACE INTO google_drive_scans VALUES (?,?,?)',(key,source,json.dumps({'checked_at':checked,'complete':complete,'tracks':len(rows),'coverage':coverage})))
+                db.executemany('INSERT INTO google_drive_records(binding,source,track_id,payload) VALUES (?,?,?,?)',evidence_records(rows,key,source,'Google Drive',progress))
+                db.execute('INSERT OR REPLACE INTO google_drive_scans(binding,source,payload) VALUES (?,?,?)',(key,source,json.dumps({'checked_at':checked,'complete':complete,'tracks':len(rows),'coverage':coverage})))
             return {'checked':len(rows),'complete':complete,'coverage':coverage,'audio_contents_read':False,'downloads':0}
         def finished(_state):
             with guard:running.pop(identity,None)

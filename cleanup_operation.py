@@ -219,7 +219,7 @@ def _run(store, parent, report, selected, recheck, token, publication_lock, chec
                 db.execute('DELETE FROM collection_cleanup_previews WHERE result_id IS NULL AND expires<=?', (now,))
                 token = uuid4().hex
                 expires = int(now) + PREVIEW_SECONDS
-                db.execute('INSERT INTO collection_cleanup_previews VALUES (?,?,?,?,?,?,NULL)',
+                db.execute('INSERT INTO collection_cleanup_previews(token,parent,report,selection,binding,expires,result_id) VALUES (?,?,?,?,?,?,NULL)',
                            (token,parent,report,encoded(selected),binding,expires))
                 keys = ('id','title','path','candidate','proof','keeper_id','keeper_path')
                 answer = {'token': token, 'selected': [{k:rows[i].get(k) for k in keys} for i in selected],

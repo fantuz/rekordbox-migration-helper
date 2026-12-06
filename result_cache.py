@@ -89,7 +89,7 @@ def cached_collection(owner,vary=None):
                 raw=response.get_data(as_text=True)
                 if len(raw.encode())<=MAX_BYTES:
                     with connection(owner) as db:
-                        db.execute('INSERT OR REPLACE INTO result_cache VALUES (?,?,?)',(key,now,raw))
+                        db.execute('INSERT OR REPLACE INTO result_cache(key,created,payload) VALUES (?,?,?)',(key,now,raw))
                         db.execute('DELETE FROM result_cache WHERE created<?',(now-7*86400,))
                         rows=db.execute('SELECT key,length(CAST(payload AS BLOB)) AS size FROM result_cache ORDER BY created DESC').fetchall()
                         used=0

@@ -243,7 +243,7 @@ class MusicBrainzClient:
                 if len(data)>4*1024**2:raise ValueError('Provider response exceeded the pilot size limit')
                 result=json.loads(data)
                 if not isinstance(result,dict):raise ValueError('Unexpected provider response')
-                with self.store.connection() as db:db.execute('INSERT OR REPLACE INTO mb_cache VALUES (?,?,?,?)',(key,time.time(),time.time()+30*86400,encoded(result)))
+                with self.store.connection() as db:db.execute('INSERT OR REPLACE INTO mb_cache(key,created,expires,payload) VALUES (?,?,?,?)',(key,time.time(),time.time()+30*86400,encoded(result)))
                 return result
             except urllib.error.HTTPError as error:
                 if error.code==404:return {}
@@ -268,7 +268,7 @@ def create_batch(store,snapshot,top=5,seed='preview',delay=2.0,sample_size=None,
              'rating_available':0,'genre_available':0,'year_available':0,'experimental':True,'queries_include_audio':False,'queries_include_paths':False,
              'playable_only':playable_only,'excluded_unplayable':excluded_unplayable,
              'audio_mapping_revision':snapshot.get('audio_mapping_revision')}
-    with store.connection() as db:db.execute('INSERT INTO mb_batches VALUES (?,?,?,?,?,?)',(identity,snapshot['id'],now(),'preview',encoded(summary),encoded(sample)))
+    with store.connection() as db:db.execute('INSERT INTO mb_batches(id,snapshot_id,created,status,summary,sample) VALUES (?,?,?,?,?,?)',(identity,snapshot['id'],now(),'preview',encoded(summary),encoded(sample)))
     return {'id':identity,'summary':summary,'sample':sample,'status':'preview'}
 
 
@@ -412,7 +412,7 @@ def run_batch(store,identity,client,progress):
         totals['tags_available']+=bool(proposal.get('tags'))
         totals['genre_available']+=bool(proposal.get('genre'));totals['year_available']+=proposal.get('year') is not None
         with store.connection() as db:
-            if not reused:db.execute('INSERT OR REPLACE INTO mb_results VALUES (?,?,?,?)',(identity,t['id'],result['status'],encoded(result)))
+            if not reused:db.execute('INSERT OR REPLACE INTO mb_results(batch_id,track_id,status,payload) VALUES (?,?,?,?)',(identity,t['id'],result['status'],encoded(result)))
             summary.update(done=n+1,requests=prior_requests+client.requests,cache_hits=prior_hits+client.cache_hits,**totals)
             db.execute('UPDATE mb_batches SET summary=? WHERE id=?',(encoded(summary),identity))
         progress(100*(n+1)/max(1,len(sample)),f"MusicBrainz {n+1}/{len(sample)} · {client.requests} requests · {client.cache_hits} cached")
