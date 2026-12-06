@@ -106,4 +106,26 @@ class MacWorkspaceTests(unittest.TestCase):
         self.assertEqual(list(source.parent.iterdir()), [source])
 
 
+class NewerDataFolderTests(unittest.TestCase):
+    def test_desktop_start_shows_why_a_newer_data_folder_is_refused(self):
+        from types import ModuleType
+        import data_folder
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary).resolve()
+            class Refusing(ModuleType):
+                def __getattr__(self, name):
+                    raise data_folder.NewerDataFolder(data, data_folder.FORMAT + 1, '9.0.0')
+            with patch.object(sys, "argv", ["Library Workbench", "--no-browser"]), \
+                    patch.dict(os.environ, {"LIBRARY_WORKBENCH_DATA_DIR": str(data)}), \
+                    patch.dict(sys.modules, {"app": Refusing("app")}), \
+                    patch.object(desktop_launcher, "RotatingFileHandler"), \
+                    patch.object(desktop_launcher.logging, "basicConfig"), \
+                    patch.object(desktop_launcher, "alert") as alert, \
+                    patch.object(desktop_launcher, "serve_application") as serve:
+                desktop_launcher.main()
+            serve.assert_not_called()
+            self.assertIn("was written by Library Workbench 9.0.0", alert.call_args.args[0])
+            self.assertIn("Update Library Workbench to open it", alert.call_args.args[0])
+
+
 if __name__=='__main__':unittest.main()

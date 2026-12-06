@@ -1,10 +1,13 @@
 """Exercise real catalog SQL, cancellation, same-upload retries and missing metadata."""
 from contextlib import closing
+from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 import json
+import os
+import shutil
 import sqlite3
 import unittest
 import zipfile
@@ -162,3 +165,120 @@ class ImportReliabilityTests(unittest.TestCase):
             self.assertEqual(len(application.sessions[sid]['catalog'].tracks),3)
             state=json.loads((self.root/sid/'state.json').read_text())
             self.assertEqual(state['id'],sid)
+
+
+class MovedDataFolderTests(unittest.TestCase):
+    """A data folder moved or copied as a whole keeps its saved workspaces (#208)."""
+    def setUp(self):
+        fixture=ImportReliabilityTests('run_analysis');fixture.setUp();self.addCleanup(fixture.doCleanups)
+        self.root,self.backup,self.xml=fixture.root,fixture.backup,fixture.xml
+        self.first=self.root/'first';self.first.mkdir()
+        self.tasks={}
+        for name,value in [('tasks',self.tasks),('active',None),('sessions',{})]:
+            p=patch.object(application,name,value);p.start();self.addCleanup(p.stop)
+        for p in (patch.object(application,'enrich_usage'),patch.object(application,'launch',side_effect=self.launch)):
+            p.start();self.addCleanup(p.stop)
+        self.headers={'X-Workbench-Token':application.TOKEN}
+
+    def launch(self,work,*_args,**_kwargs):
+        job=str(len(self.tasks));self.tasks[job]={'id':job,'status':'running'}
+        try:self.tasks[job].update(status='complete',result=work(lambda *_:None))
+        except (OSError,ValueError) as error:self.tasks[job].update(status='error',message=str(error))
+        return job
+
+    def start(self,data):
+        """Start the application on ``data``, as a new process would."""
+        import data_folder
+        runtime=TemporaryWorkspace(data);self.addCleanup(runtime.best_effort_cleanup)
+        for name,value in [('DATA',data),('TEMPORARY',runtime)]:
+            p=patch.object(application,name,value);p.start();self.addCleanup(p.stop)
+        application.sessions.clear();application.active=None
+        data_folder.prepare(data,'test')
+        return runtime
+
+    def import_workspace(self):
+        from audio_paths import validate
+        runtime=self.start(self.first)
+        client=application.app.test_client()
+        response=client.post('/api/import/local',json={'zip':str(self.backup),'xml':str(self.xml)},headers=self.headers)
+        self.assertEqual(self.tasks[response.json['job']]['status'],'complete',self.tasks[response.json['job']])
+        sid=response.json['session'];session=application.sessions[sid]
+        inventory=self.first/sid/('inventory-'+'1'*32+'.json')
+        inventory.write_text(json.dumps({'scan_id':'scan','matches':{},'counts':{},'file_count':4,'roots':[],'warnings':[]}),encoding='utf-8')
+        (self.first/'music').mkdir()
+        mapping=validate([{'recorded_root':'D:/Music','local_root':str(self.first/'music')}],[self.first])
+        from workbench_store import Store
+        Store(self.first/'workbench-sidecar.sqlite3').set_setting('audio_paths:session:'+sid,mapping)
+        with application.lock:
+            session['decisions']={'a~b':{'action':'merge','keeper':'a'},'c~d':{'action':'merge','keeper':'c'},'e~f':{'action':'skip'}}
+            session['relocations']={'known':'file://localhost/E:/Music/known.wav'}
+            session['inventory']=json.loads(inventory.read_text(encoding='utf-8'));session['inventory_path']=str(inventory)
+            application.log(session,'Staged two merges and one skip')
+        runtime.best_effort_cleanup()
+        return sid,deepcopy({key:session[key] for key in ('decisions','relocations')})
+
+    def test_a_moved_data_folder_keeps_workspaces_available_resumable_and_reviewed(self):
+        sid,reviewed=self.import_workspace()
+        # Written by the previous release, which did not record where the data folder was.
+        with closing(sqlite3.connect(self.first/'workbench-sidecar.sqlite3')) as db,db:db.execute("DELETE FROM settings WHERE name='data_folder'")
+        second=self.root/'second';os.replace(self.first,second);self.start(second)
+        client=application.app.test_client()
+        entry,=client.get('/api/sessions').json['sessions']
+        self.assertEqual((entry['id'],entry['available'],entry['staged']),(sid,True,2))
+        response=client.post('/api/sessions/'+sid+'/resume',headers=self.headers)
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertEqual(self.tasks[response.json['job']]['status'],'complete',self.tasks[response.json['job']])
+        session=application.sessions[sid]
+        self.assertEqual({key:session[key] for key in reviewed},reviewed)
+        self.assertEqual((session['inventory']['scan_id'],session['inventory']['file_count']),('scan',4))
+        self.assertEqual(session['metadata']['source'],str(second/sid/'catalog.sqlite3'))
+        saved=json.loads((second/sid/'state.json').read_text(encoding='utf-8'))
+        self.assertEqual(saved['metadata']['source'],str(second/sid/'catalog.sqlite3'))
+        self.assertEqual(saved['inventory_path'],str(second/sid/('inventory-'+'1'*32+'.json')))
+        from workbench_store import Store
+        mapping,=Store(second/'workbench-sidecar.sqlite3').setting('audio_paths:session:'+sid)
+        self.assertEqual(mapping['local_root'],str(second/'music'))
+        self.assertEqual((mapping['device'],mapping['inode']),((second/'music').stat().st_dev,(second/'music').stat().st_ino))
+        # Reattaching the same originals also finds the saved review in the moved folder.
+        result=application.reattach_inputs(sid,{'zip':self.backup,'xml':self.xml},lambda *_:None,'linked')
+        self.assertEqual(result['session'],sid)
+        self.assertEqual({key:application.sessions[sid][key] for key in reviewed},reviewed)
+
+    def test_a_copied_data_folder_uses_its_own_catalog_and_inventory(self):
+        sid,reviewed=self.import_workspace()
+        second=self.root/'second';shutil.copytree(self.first,second,ignore=shutil.ignore_patterns('.temporary'))
+        self.start(second)
+        client=application.app.test_client()
+        response=client.post('/api/sessions/'+sid+'/resume',headers=self.headers)
+        self.assertEqual(self.tasks[response.json['job']]['status'],'complete',self.tasks[response.json['job']])
+        session=application.sessions[sid]
+        self.assertEqual(session['metadata']['source'],str(second/sid/'catalog.sqlite3'))
+        self.assertTrue(session['inventory_path'].startswith(str(second)))
+        self.assertEqual({key:session[key] for key in reviewed},reviewed)
+        # The original folder is left as it was.
+        self.assertEqual(json.loads((self.first/sid/'state.json').read_text(encoding='utf-8'))['metadata']['source'],
+                         str(self.first/sid/'catalog.sqlite3'))
+
+    def test_originals_in_the_inputs_folder_and_saved_folders_move_with_the_data_folder(self):
+        import data_folder
+        sid='a'*32;first=self.first;(first/sid).mkdir();(first/sid/'catalog.sqlite3').write_bytes(b'catalog')
+        (first/'inputs').mkdir()
+        for name in ('library.zip','library.xml'):(first/'inputs'/name).write_bytes(b'original')
+        stamps={kind:{'path':str((first/'inputs'/('library.'+kind)).resolve()),'bytes':8} for kind in ('zip','xml')}
+        metadata={'source':str(first/sid/'catalog.sqlite3'),'zip_path':str(first/'inputs'/'library.zip'),
+                  'xml_path':str(first/'inputs'/'library.xml'),'input_fingerprints':stamps}
+        report=first/'analyzers'/('b'*32);report.mkdir(parents=True)
+        (report/'report.json').write_text(json.dumps({'id':'b'*32,'directory':str(report)}),encoding='utf-8')
+        export=first/'exports'/('c'*32);export.mkdir(parents=True)
+        (export/'export.json').write_text(json.dumps({'id':'c'*32,'status':'complete','created':'now','files':[],'directory':str(export)}),encoding='utf-8')
+        second=self.root/'second';os.replace(first,second)
+        moved=data_folder.workspace_metadata(second,sid,metadata)
+        self.assertEqual(moved['source'],str(second/sid/'catalog.sqlite3'))
+        for kind in ('zip','xml'):
+            self.assertEqual(moved[kind+'_path'],str(second/'inputs'/('library.'+kind)))
+            self.assertEqual(moved['input_fingerprints'][kind]['path'],str((second/'inputs'/('library.'+kind)).resolve()))
+        self.assertEqual(metadata['source'],str(first/sid/'catalog.sqlite3'))
+        self.start(second)
+        client=application.app.test_client()
+        self.assertEqual(client.get('/api/analyzer/'+'b'*32).json['directory'],str(second/'analyzers'/('b'*32)))
+        self.assertEqual(client.get('/api/workspace').json['exports'][0]['directory'],str((second/'exports'/('c'*32)).resolve()))

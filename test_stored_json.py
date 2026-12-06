@@ -82,6 +82,21 @@ class StoredDocumentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stored_json.unpack(packed[:-8])
 
+    def test_a_form_from_a_later_release_is_reported_as_such(self):
+        for stored in ('z2:AAAA', 'q12:payload', 'Z1:AAAA'):
+            with self.subTest(stored=stored), self.assertRaisesRegex(ValueError, 'newer Library Workbench; update'):
+                stored_json.unpack(stored)
+        with self.assertRaisesRegex(ValueError, 'damaged'):
+            stored_json.unpack('z1:AAAA')
+        self.assertEqual(stored_json.unpack(' \n{"a":1}'), ' \n{"a":1}')
+        for name, data in (('zstd', b'\x28\xb5\x2f\xfd' + b'\0' * 8), ('prefix', b'n2:payload'), ('xz', b'\xfd7zXZ\0')):
+            path = self.root / (name + '.json')
+            path.write_bytes(data)
+            with self.subTest(name=name), self.assertRaises(stored_json.NewerFormat):
+                stored_json.load(path)
+        (self.root / 'plain.json').write_text('\n  [1, null, true]', encoding='utf-8')
+        self.assertEqual(stored_json.load(self.root / 'plain.json'), [1, None, True])
+
 
 class SnapshotPayloadTests(unittest.TestCase):
     def setUp(self):
@@ -146,6 +161,21 @@ class SnapshotPayloadTests(unittest.TestCase):
                 )
             ]
         self.assertEqual(found, ['a' * 32, 'a' * 32])
+
+    def test_a_snapshot_from_a_later_release_is_listed_and_reported_when_opened(self):
+        saved = self.store.save_snapshot(library(3), 'Synthetic')
+        with self.store.connection() as db:
+            db.execute(
+                'INSERT INTO snapshots(id,label,created,source_kind,scope_key,digest,payload) VALUES (?,?,?,?,?,?,?)',
+                ('e' * 32, 'Later', 'now', None, 'scope', 'digest', 'z2:AAAA'),
+            )
+            found = dict(
+                db.execute("SELECT id,json_extract(stored_text(payload),'$.source_capture') FROM snapshots").fetchall()
+            )
+        self.assertEqual(found, {saved['id']: 'a' * 32, 'e' * 32: None})
+        self.assertEqual({row['id'] for row in self.store.snapshots()}, {saved['id'], 'e' * 32})
+        with self.assertRaisesRegex(ValueError, 'written by a newer Library Workbench; update to open it'):
+            self.store.snapshot('e' * 32)
 
 
 class CompressedCaptureTests(unittest.TestCase):
@@ -214,6 +244,26 @@ class CompressedCaptureTests(unittest.TestCase):
         stored_json.save(self.folder, 'metadata.json', value)
         again = self.client.get('/api/collection/statistics', query_string=query)
         self.assertEqual((again.headers['X-Workbench-Cache'], again.json['counters']['total']), ('miss', 1))
+
+    def test_views_report_a_document_from_a_later_release(self):
+        with Store(self.root / 'workbench-sidecar.sqlite3').connection() as db:
+            db.execute(
+                'INSERT INTO snapshots(id,label,created,source_kind,scope_key,digest,payload) VALUES (?,?,?,?,?,?,?)',
+                ('e' * 32, 'Later', 'now', None, 'snapshot:' + 'e' * 32, 'digest', 'z2:AAAA'),
+            )
+        (self.folder / 'metadata.json.gz').unlink()
+        (self.folder / 'metadata.json').write_bytes(b'\x28\xb5\x2f\xfd' + b'\0' * 8)
+        for path, query in (
+            ('/api/lab/tracks', {'snapshot': 'e' * 32}),
+            ('/api/collection/statistics', {'source': 'snapshot:' + 'e' * 32}),
+            ('/api/collection/duplicates', {'source': 'snapshot:' + 'e' * 32}),
+            ('/api/collection/statistics', {'source': 'capture:' + self.identity}),
+        ):
+            with self.subTest(path=path, query=query):
+                response = self.client.get(path, query_string=query)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json['error'], stored_json.NEWER)
+        self.assertIn('e' * 32, [row['id'] for row in self.client.get('/api/lab').json['snapshots']])
 
 
 if __name__ == '__main__':

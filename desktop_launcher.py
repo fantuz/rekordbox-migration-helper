@@ -150,7 +150,14 @@ def main():
         return
     handler=RotatingFileHandler(data/"application.log",maxBytes=2*1024**2,backupCount=2,encoding="utf-8")
     logging.basicConfig(level=logging.INFO,handlers=[handler])
-    from app import app
+    from data_folder import NewerDataFolder
+    try:
+        from app import app
+    except NewerDataFolder as error:
+        logging.error("%s",error)
+        alert(str(error))
+        file_lock.close()
+        return
     serve_application(app,args.port,args.no_browser,instance)
     file_lock.close()
 

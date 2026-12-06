@@ -203,7 +203,8 @@ def list_exports(root):
         try:
             record=json.loads(manifest.read_text(encoding="utf-8"))
             if record.get("status")=="complete" and all((manifest.parent/f["name"]).is_file() for f in record["files"]):
-                records.append(record)
+                # The folder moves with the data folder; the recorded one may be an earlier location.
+                records.append({**record,"directory":str(manifest.parent.resolve())})
         except (OSError,ValueError,KeyError):
             continue
     return sorted(records,key=lambda r:r["created"],reverse=True)[:20]
