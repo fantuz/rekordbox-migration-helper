@@ -201,3 +201,97 @@ The same workflow runs in Chromium, Firefox and WebKit in CI. Its report and
 trace remain test artifacts; only the four reviewed PNGs are source-package
 inputs. These checks do not establish live account, team-policy or desktop
 client synchronization behavior.
+
+## Guide screenshots from a synthetic library
+
+These 18 captures illustrate the user guides. `packaging/capture_docs_screenshots.py`
+takes them in Chromium from one invented library. It is a manual documentation
+tool, not a check: no workflow runs it and it asserts nothing about the
+application.
+
+- Workflow map: `first-run-workflow-map.png`, `start-view-loaded.png`
+- Share & offline summary: `offline-summary-steps.png`
+- DJ insights: `dj-insights-overview.png`, `play-button-hints.png`
+- Collection statistics, Tonality & tempo and Library bubbles:
+  `collection-statistics-counters.png`, `tonality-tempo.png`,
+  `library-bubbles-genres.png`
+- Track details and the player bar: `track-details-panel.png`,
+  `audition-player-bar.png`, `close-cue-flags.png`,
+  `close-cue-flags-dark.png`, `vbr-mp3-waveform.png`
+- Duplicate review, Collection cleanup and File health:
+  `duplicate-pair-comparison.png`, `collection-cleanup-read-only.png`,
+  `file-health-before-scan.png`
+- Other languages: `dj-insights-arabic-rtl.png` (Arabic, right to left) and
+  `workflow-map-japanese-phone.png` (Japanese, iPhone 13 width)
+
+All of them use the light theme, except `close-cue-flags-dark.png`, which shows
+the same player bar after choosing **Dark** in **Theme**. The desktop captures
+use a 1440 by 900 window; `play-button-hints.png` uses 1600 by 900, where the
+whole results table fits in its card.
+
+The script writes a rekordbox 6.8.5 XML (`synthetic.xml`) of 401 tracks:
+"Synthetic Title 1" to "Synthetic Title 400" by "Synthetic Artist 1" to
+"Synthetic Artist 48", plus "Synthetic Artist 49" for the three play-hint
+tracks. It is seeded with `random.Random(203)`, so the data is the same on
+every run.
+
+- Track 401 is a second copy of Synthetic Title 7 under `Old downloads/`. This
+  makes the one likely-duplicate pair (same artist and title).
+- Genres: House, Techno, Trance, Drum & Bass, Disco, Ambient, Hip-hop,
+  Breakbeat, Japanese シティポップ, Arabic طرب, Greek Λαϊκά and a blank tag.
+- The tracks also carry 16 alphabetical keys (17 tracks have none), BPMs from
+  about 83 to 178, exponential play counts, ratings, years, added dates,
+  colours and 3 playlists.
+- Cues are `POSITION_MARK` entries: a memory cue and hot cue A on every fourth
+  track; on Title 2, a memory cue, a memory loop and hot cues A and B; on
+  Title 399, `CLOSE_CUES` from `packaging/check_audition_ui.py`, with close
+  pairs A/B near 2:00 and C/D at the end.
+- Recorded paths are `file://localhost/D:/Music/Synthetic/<artist>/<title>.<ext>`,
+  a Windows drive. On a Linux host, collection cleanup is therefore read-only.
+
+The audio is generated while the script runs, with `write_tone` (standard
+library WAV) and `write_audio` (FFmpeg, from
+`packaging/check_audition_waveform_ui.py`):
+
+- a 40-second WAV for Title 2 and a 10-minute 8 kHz WAV for Title 399;
+- 8-second sine WAVs (Titles 1, 4 and 397), a silent WAV (Title 6) and 128k
+  MP3 files (Titles 3, 5, 8 and 395);
+- a WMA file for Title 396 that holds only an ASF header (`ASF_HEADER` from
+  `packaging/check_playback_hints_ui.py`);
+- an 11-minute variable-bitrate "step" MP3 for Title 398, quiet in the first
+  half and loud in the second.
+
+The application runs as `desktop_launcher.py --port 0` from the checkout, with
+a temporary data folder and home folder. `LIBRARY_WORKBENCH_AUDIO_ROOTS` points
+at the temporary audio folder, MusicBrainz is off, and the stand-in for the
+system player comes from `fake_player_environment`. `WORKBENCH_FFMPEG` points at
+a missing file, so the hint for files the browser cannot play shows on the WMA
+track. The XML is loaded through **Share & offline summary** > **Start with XML
+only** and saved as a snapshot from the preparation dialog. `D:/Music/Synthetic`
+is mapped to the audio folder through the page's own request to
+`/api/audio-paths`. The theme and language are set with the page's own
+**Theme** and **Language** controls.
+
+The temporary folder, with the XML, the audio and the data folder, is removed
+at the end. Only the reviewed PNG files and the generator script are packaged;
+no library, audio or data folder is included.
+
+Some views are deliberately not captured until their issues are fixed: the
+empty Duplicate review list and the import error message
+([#193](https://github.com/fantuz/rekordbox-migration-helper/issues/193)), and
+Duplicate review at phone width
+([#195](https://github.com/fantuz/rekordbox-migration-helper/issues/195)).
+
+Regenerate the captures from the checkout root:
+
+```sh
+python packaging/capture_docs_screenshots.py --output ci-output/docs-screenshots
+```
+
+Add `--only` with file names to retake single images, for example
+`--only duplicate-pair-comparison.png play-button-hints.png`. If a step fails,
+the page at that moment is saved as `capture-failure.png`. Look at every image
+before copying it into `docs/screenshots/`. The arrangement of the bubbles in
+`library-bubbles-genres.png` and the dates shown in the Workflow map and
+Collection cleanup captures change from run to run. When an image is added,
+add it to the list in `packaging/build_source.py` too.

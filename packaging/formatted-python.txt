@@ -4,6 +4,7 @@
 data_folder.py
 ffmpeg_decoder.py
 health_check.py
+packaging/capture_docs_screenshots.py
 packaging/check_audition_waveform_ui.py
 packaging/run_unit_suite.py
 packaging/ui_requests.py

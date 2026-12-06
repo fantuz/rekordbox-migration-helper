@@ -35,7 +35,15 @@ def main():
                                                        "cloud-file-evidence.png","release-year-order.png",
                                                        "cloud-recorded-root-suggestions.png","google-drive-byte-progress.png",
                                                        "compact-workspace-toolbar.png","inline-star-ratings.png",
-                                                       "cloud-analysis-statistics.png","metadata-sidecar-statistics.png")]
+                                                       "cloud-analysis-statistics.png","metadata-sidecar-statistics.png",
+                                                       "first-run-workflow-map.png","start-view-loaded.png","offline-summary-steps.png",
+                                                       "dj-insights-overview.png","collection-statistics-counters.png","tonality-tempo.png",
+                                                       "library-bubbles-genres.png","duplicate-pair-comparison.png",
+                                                       "collection-cleanup-read-only.png","file-health-before-scan.png",
+                                                       "track-details-panel.png","audition-player-bar.png",
+                                                       "close-cue-flags.png","close-cue-flags-dark.png",
+                                                       "play-button-hints.png","vbr-mp3-waveform.png",
+                                                       "dj-insights-arabic-rtl.png","workflow-map-japanese-phone.png")]
     with tarfile.open(destination,"w:gz") as archive:
         for file in sorted(files):
             if file.is_file():archive.add(file,arcname="library-workbench/"+str(file.relative_to(ROOT)),recursive=False)

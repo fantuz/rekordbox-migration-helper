@@ -1,6 +1,6 @@
 # Review more than two copies
 
-Choose **Duplicate review → Review as → Groups** to inspect a recording with several candidate copies. One keeper can receive preparation from multiple donors. Pair view remains available for detailed cue comparisons.
+Choose **Duplicate review → Review as → Recording groups** to inspect a recording with several candidate copies. One keeper can receive preparation from multiple donors. Pair view remains available for detailed cue comparisons.
 
 The group panel lists **every member**, its title/artist/ID, manual/automatic cue counts, rating, addition date and reference path. Select one keeper, then use the member checkboxes to include or exclude donors. Exclude an alternate mix, edit or remaster that should remain a separate track. Selecting a keeper here applies to the group plan; choosing a card in the pair inspector applies to that individual comparison.
 
@@ -15,6 +15,19 @@ In a saved collection, **Same recorded ISRC** builds its own candidate groups.
 Use the evidence and review-status filters to find groups worth examining.
 Different editions can share an ISRC. Preserve distinct edits with
 **Keep separate**, which also protects those references during Collection cleanup.
+
+Select a candidate in a saved collection to compare its records, one above
+the other. Each record shows its recorded duration, size, rating, play count,
+cues, tonality, **Keeper score**, **Playlist membership** and **Current path**.
+The **Suggested keeper** badge marks the record with the highest keeper score.
+Keeper suggestions are advisory. On screen the comparison panel scrolls when
+the records do not fit at once.
+
+![Two records of Synthetic Title 7 by Synthetic Artist 7 with the same duration, size, rating, play count and tonality. The first, under Old downloads, has keeper score 33 and no playlists. The second has the Suggested keeper badge, keeper score 37 and membership of 2 playlists](screenshots/duplicate-pair-comparison.png)
+
+In this example both copies have the same recorded details. The second copy
+is in two playlists, which adds 4 points to its keeper score, so it is the
+suggested keeper.
 
 ## Read the plan before staging
 

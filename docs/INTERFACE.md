@@ -2,6 +2,10 @@
 
 Use the language selector for interface labels, short guidance and confirmations. MusicBrainz batch states, provider counters, result sorting, file-health statuses, journal-monitor guidance and offline bubble selectors use the shared translated catalogue. Dynamic labels refresh with language changes while preserving selected bubble dimensions; user-provided tags, paths, identifiers, provider text and technical diagnostics remain unchanged. Library metadata, file paths, cue labels, technical identifiers and raw diagnostics retain their source values. The full project documentation currently uses English. The Documentation page renders the bundled Markdown; it does not download documentation or images from the internet.
 
+The image shows the Workflow map in Japanese at phone width: the buttons wrap their labels, and the first step, 1 入力 (Inputs), follows below the introduction.
+
+![Workflow map in Japanese at phone width: the title ワークフロー図, the introduction card with the 元データ解析ツール and XML と ZIP をインポート buttons and a ドキュメント link, and the first step heading 1 入力](screenshots/workflow-map-japanese-phone.png)
+
 ## Import and source analysis
 
 New browser tabs open a clickable **Workflow map** connecting inputs,
@@ -69,6 +73,12 @@ Snapshot controls follow the active tool, while Collection context remains the
 shared source for collection views. Choosing a tool snapshot retains that
 tool's existing scope rules; it does not silently change the shared context.
 
+The interface has a light and a dark theme. **Theme** in the toolbar offers
+**Dark**, **Light** and **System**; **System** follows the light or dark
+setting of the operating system. Workbench starts in Dark, and the browser
+remembers your choice where local storage is available. Most screenshots in
+this documentation use the light theme.
+
 **Use local library** opens Source analyzer. **Use XML/ZIP backup** opens the
 existing import dialog for a matching collection XML and Backup Library ZIP.
 Neither entry creates or changes a library merely by opening its dialog. The
@@ -77,7 +87,15 @@ that need more explanation.
 
 ![Compact workspace toolbar with synthetic data](screenshots/compact-workspace-toolbar.png)
 
-**Collection statistics** shows addition-year, track-length, release-year and
+**Collection statistics** opens with counter cards for the selected source.
+Set **Source**, the minute range or **Quick range**, then choose **Update
+counters**; the cards change together. A card shows **Unverified** when the
+captured metadata cannot establish the value. For example, **Missing audio
+files** needs a Media inventory.
+
+![Collection statistics for 401 synthetic tracks: the Source, minutes, Quick range and Cloud location filters with Update counters, and counter cards such as Total songs 401, Starred songs 313, Full manual cues 102 and Songs with no cues 299, with several cards reading Unverified](screenshots/collection-statistics-counters.png)
+
+**Collection statistics** also shows addition-year, track-length, release-year and
 saved-genre distributions. Release dates contribute their year only when a
 valid captured year or ISO release date is available. Genre names retain their
 saved spelling. For very many genres, an explicit Other saved genres bucket
@@ -95,6 +113,21 @@ genre does not remove a known release year or duration. Known zero values remain
 visible. Unverified scalar counters can be hidden too, without changing the
 captured collection or source totals. Key notation is another remembered
 display choice; see [key grouping and evidence](DJ-INSIGHTS.md).
+
+**Tonality & tempo** counts tracks with known and unknown tonality and with a
+captured track colour. Known BPM values are grouped in 10-BPM bands; click a
+band to inspect it. Unknown BPM stays outside the histogram. See [tonality and
+tempo](DJ-INSIGHTS.md#tonality-and-tempo).
+
+![Tonality & tempo for 401 synthetic tracks: counters for known and unknown tonality and colour, the mean, median and range of BPM, the BPM distribution from 80–89.99 to 170–179.99, and the top of the Tonality coverage table](screenshots/tonality-tempo.png)
+
+**Library bubbles** draws one circle per category. In the image, **Split this
+branch by** is set to **Saved genre tag**. The selected category, Techno, is
+summarised above the map, and the legend lists each category with its track
+count. Saved tags keep their own spelling and script, such as シティポップ,
+طرب and Λαϊκά.
+
+![Library bubbles split by Saved genre tag: the map controls, a summary of the selected Techno category with 35 tracks, twelve genre bubbles including シティポップ, طرب and Λαϊκά, and the legend with a count for each tag](screenshots/library-bubbles-genres.png)
 
 **Hide metadata sidecars** is another shared, remembered display choice and
 starts off. It recognizes filename hints for `._*`, `.DS_Store`, `desktop.ini`
@@ -140,6 +173,14 @@ captured filters and evidence continue to describe the captured collection,
 rather than being rewritten by a working edit. Detached offline exports remain
 read-only. Comments retain their separate Save action, and copy exports still
 require normal review and the matching workspace.
+
+Select a track title in an insight table to open its **File view**. The dialog
+shows the captured artist, album, genre, tonality, BPM, duration, track colour
+and play count, followed by the **Personal stars** and **Track colour**
+palettes. When the key is recognised, **Find nearby tracks** opens Tonality &
+tempo with a search around this track's key and BPM.
+
+![File view for Synthetic Title 2: cards for artist, album, saved genre House, tonality Am, BPM 124, duration, track colour Green and saved play count, the Find nearby tracks button, Personal stars with 1 star selected, and the top of the Track colour palette with Green selected](screenshots/track-details-panel.png)
 
 ## Export and cleanup
 

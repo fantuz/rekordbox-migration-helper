@@ -248,7 +248,7 @@ Library intelligence accepts a saved `master.db` capture directly, including pla
 
 ## Start with a goal
 
-Choose **Check library health**, **Migrate a library**, **Review duplicates** or **Share & offline summary** on the home page. Migration progress is saved locally. A shared collection context keeps the selected snapshot and evidence scope visible.
+Choose **Check library health**, **Migrate a library**, **Review duplicates** or **Share & offline summary** on the **Files & workflow** page. Migration progress is saved locally. A shared collection context keeps the selected snapshot and evidence scope visible.
 
 **Share & offline summary** turns your collection into a standalone HTML page or an offline minisite ZIP. Start with XML alone, preview the included fields, then choose a public aggregate summary, selected track list or private explorer. Recipients can browse it with the app closed; no music is included. [Sharing guide](docs/OFFLINE-EXPLORER.md).
 
@@ -296,6 +296,18 @@ On Windows x64, choose **Windows x64 installer** from the release downloads when
 **Windows first launch:** Setup and the portable launcher are currently unsigned. If Microsoft Defender SmartScreen shows **Windows protected your PC**, and you downloaded this copy from this project’s [GitHub Releases](https://github.com/fantuz/rekordbox-migration-helper/releases), click **More info**, check that the file is the versioned Workbench setup or **Library Workbench.exe**, then choose whether to continue. **Unknown publisher** is expected for the unsigned build. If your organization prevents this option, follow its software approval process. You do not need to disable SmartScreen.
 
 Mac users choose the Apple Silicon (`arm64`) or Intel (`x86_64`) archive. The [macOS first-launch guide](docs/MACOS-FIRST-LAUNCH.md) explains how to verify your download, open **Library Workbench.app** and diagnose macOS alerts. Source checkout remains available for developers.
+
+### First steps
+
+Workbench opens on the **Workflow map**. Until you load a library, the **Collection context** and **Collection snapshot** pills at the top read **Choose a collection** and **Choose a snapshot**.
+
+![Workflow map on first run: the Collection context and Collection snapshot pills read Choose a collection and Choose a snapshot, above the Source analyzer and Import XML + ZIP buttons and five columns from Inputs to Outputs](docs/screenshots/first-run-workflow-map.png)
+
+Choose **Source analyzer** to read a rekordbox data folder, or **Import XML + ZIP** to load a backup pair. To start from a collection XML alone, choose **Collection XML** in the Inputs column. On **Share & offline summary**, select the file and choose **Read XML metadata**. When **Prepare library** opens, choose **Save a snapshot for insight tools**.
+
+![Workflow map after loading an invented 401-track XML, with the Collection context panel open: file name, rekordbox 6.8.5 XML metadata, 401 tracks, capture and snapshot dates, and 0 staged metadata fields](docs/screenshots/start-view-loaded.png)
+
+Click **Collection context** to see which library the tools use. It names the source and shows the track count, the capture and snapshot dates and the number of staged metadata fields. The screenshots use invented data.
 
 ## Prepare your ZIP and XML
 

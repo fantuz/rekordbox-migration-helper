@@ -33,6 +33,12 @@ Review the selection and exact paths before confirming the copy.
 
 ## Create a cleaned Workbench snapshot
 
+On a computer that runs neither Windows nor macOS, such as Linux, the page shows the note **Review only on this host. Open Workbench on the original Windows or macOS computer to create a cleaned snapshot.** You can still scan and read the report there, but no reference is eligible.
+
+![Collection cleanup on Linux for a collection recorded on Windows drive D:, with the note "Review only on this host", 401 file references, 0 eligible and 401 protected, all in the row Windows · D:](screenshots/collection-cleanup-read-only.png)
+
+In this example all 401 references were recorded on drive `D:` of a Windows computer, so all of them are protected. Scan the same collection again on that Windows computer to find eligible references.
+
 Use a newly captured Rekordbox XML collection or supported detached desktop database with relationship coverage. Choose **Save snapshot** for a workspace or source capture, then scan that saved snapshot. For an older capture, import the original source again first. A source that lacks the required evidence, including a USB export, can still be reviewed. Open the original linked workspace if the report marks its preparation state unavailable.
 
 1. On the Windows or macOS computer that originally imported the music, select **1–25** eligible references and choose **Review selected references**. At least one track must remain. Review the exact paths, keepers and before/after counts.

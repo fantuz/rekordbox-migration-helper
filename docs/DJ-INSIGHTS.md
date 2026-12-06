@@ -6,6 +6,10 @@ All these views run locally over retained Library lab/history snapshots. Choose 
 
 DJ insights offers most played, least played (positive counts), known zero usage, prepared with no recorded usage, highly rated but underplayed, rediscovery of past rotation, recently added, recently used, preparation opportunities, random discovery and all matching entries. Personal stars and saved plays remain separate signals; playing a track does not establish that it is a favourite.
 
+![DJ insights for 401 invented tracks with Most played selected: perspective buttons, metadata flag chips such as Missing genre 26, the filter form, counters (314 tracks in this view, 2,829 recorded usage, 243 with personal stars), BPM and length statistics, the first two Most played rows and the Play distribution panel](screenshots/dj-insights-overview.png)
+
+Choose a perspective button, such as **Most played**, at the top of the page. A metadata flag chip, such as **Missing genre**, narrows the collection at once. For the other criteria in the filter form, choose **Apply filters**. The counters, the BPM and length statistics and the track table describe the current view. The **Play distribution** panel compares genre families across the filtered collection.
+
 Select an evidence basis:
 
 - **Saved play count:** the captured native/XML counter. Its completeness and reset history are unknown. Missing stays unknown rather than becoming zero.
