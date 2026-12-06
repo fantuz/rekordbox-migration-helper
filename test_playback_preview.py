@@ -986,16 +986,32 @@ const SCENARIOS = {
     assert.equal(heads.length, 1);
     assert.equal(audio.src, stream('opus') + '/decoded');
   },
-  // Without FFmpeg, the bar says the browser could not decode the file, instead of loading for ever.
+  // Without FFmpeg, the bar says the browser could not decode the file, instead of loading for ever. The file
+  // may only be slow to arrive, so Retry stays available and loads it again.
   async silent_failure_without_ffmpeg_is_named() {
     const audio = await open('opus', {decoder: undefined});
     await advance(10000);
     assert.deepEqual(heads, [['HEAD', stream('opus')]]);
     assert.equal(status(), DECODE);
-    assert.equal(elements['audition-toggle'].disabled, true);
+    assert.equal(elements['audition-toggle'].disabled, false);
+    assert.equal(elements['audition-toggle'].dataset.transport, 'retry');
     assert.deepEqual(audio.sources, [stream('opus')]);
+    elements['audition-toggle'].dispatch('click');
+    await advance(0);
+    assert.notEqual(player(), audio);
+    assert.deepEqual(player().sources, [stream('opus')]);
+    assert.equal(status(), 'Loading audio…');
   },
-  // Pages may wait less; the browser checks do.
+  // A decode error the browser reports still ends the preview without Retry.
+  async reported_decode_error_without_ffmpeg_cannot_be_retried() {
+    const audio = await open('opus', {decoder: undefined});
+    audio.error = {code: 4};
+    audio.dispatch('error');
+    await advance(0);
+    assert.equal(status(), DECODE);
+    assert.equal(elements['audition-toggle'].disabled, true);
+  },
+  // Pages may wait less; the browser checks do. A wait setTimeout cannot hold is ignored.
   async wait_can_be_shortened() {
     context.auditionLoadTimeout = 1500;
     await open('opus');
@@ -1003,6 +1019,15 @@ const SCENARIOS = {
     assert.deepEqual(heads, []);
     await advance(1);
     assert.equal(heads.length, 1);
+    for (const wait of [Infinity, 2 ** 31, -1, 'soon']) {
+      context.auditionLoadTimeout = wait;
+      heads.length = 0;
+      await open('wait-' + String(wait));
+      await advance(9999);
+      assert.deepEqual(heads, [], String(wait));
+      await advance(1);
+      assert.equal(heads.length, 1, String(wait));
+    }
   },
   // Audio that keeps arriving starts the wait again; the length ends it.
   async progress_restarts_the_wait_and_metadata_ends_it() {
@@ -1075,6 +1100,9 @@ class AuditionLoadWatchdogTests(TestCase):
 
     def test_silent_failure_without_ffmpeg_is_named(self):
         self.run_scenario('silent_failure_without_ffmpeg_is_named')
+
+    def test_reported_decode_error_without_ffmpeg_cannot_be_retried(self):
+        self.run_scenario('reported_decode_error_without_ffmpeg_cannot_be_retried')
 
     def test_wait_can_be_shortened(self):
         self.run_scenario('wait_can_be_shortened')

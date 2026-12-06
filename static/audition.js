@@ -27,8 +27,11 @@ window.TrackAudition=(()=>{
     aifc:'This AIFF-C encoding cannot be played in this browser. Safari may play it, or open it in your default media player.'
   };
   // How long a file the browser was given may take to report its length or an error, in milliseconds.
-  // Browser checks set window.auditionLoadTimeout to wait less.
-  const loadTimeout=()=>Number(window.auditionLoadTimeout)>0?Number(window.auditionLoadTimeout):10000;
+  // Browser checks set window.auditionLoadTimeout to wait less. A value setTimeout cannot hold would fire at once.
+  const loadTimeout=()=>{
+    const value=Number(window.auditionLoadTimeout);
+    return Number.isFinite(value)&&value>0&&value<=2147483647?value:10000;
+  };
   let active=null;
   let statusKey='';
 
@@ -338,7 +341,7 @@ window.TrackAudition=(()=>{
     const stream=entry.stream;
     entry.watchdog=setTimeout(()=>{
       entry.watchdog=0;
-      if(active===entry&&!entry.failed&&entry.audio.readyState<1)void failMedia(entry,true,stream);
+      if(active===entry&&!entry.failed&&entry.audio.readyState<1)void failMedia(entry,true,stream,true);
     },loadTimeout());
   }
 
@@ -367,7 +370,8 @@ window.TrackAudition=(()=>{
     }
   }
 
-  async function failMedia(entry,decodeFailed,stream=entry.stream){
+  // ``waited``: the browser reported nothing in time. That is no proof that it cannot decode the file.
+  async function failMedia(entry,decodeFailed,stream=entry.stream,waited=false){
     // A failure of a source the player has already replaced, or one already being examined, changes nothing.
     if(active!==entry||stream!==entry.stream||entry.examining===stream)return;
     let response=null;
@@ -391,7 +395,9 @@ window.TrackAudition=(()=>{
     }else if(entry.decoded?response.status===415:response.ok&&decodeFailed){
       // Every browser decodes FFmpeg's WAV: only a 415 says that FFmpeg cannot read the file either. Any other
       // failure of the decoded stream, such as a 503 while all FFmpeg processes are busy, stays retryable.
-      entry.retryable=false;
+      // After a wait that ran out, Retry stays too: the file may only have been slow to arrive, such as from
+      // a network folder that was still waking up.
+      entry.retryable=waited;
       showStatus('This browser could not decode the audio. Open it in your default media player.');
       render();
     }

@@ -416,10 +416,12 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         return {'outcome': 'retried with FFmpeg after the wait', **result}
 
     def check_silent_failure(identity):
-        """Without FFmpeg, the same file ends the wait with the message that this browser could not decode it."""
+        """Without FFmpeg, the same file ends the wait with the message that this browser could not decode it.
+        Retry stays: the browser reported nothing, and the file may only have been slow to arrive."""
         result = silent_failure(identity, lambda stream: expect(status).to_have_text(
             DECODE_MESSAGE, timeout=SILENT_WAIT + 20000))
-        expect(toggle).to_be_disabled()
+        expect(toggle).to_be_enabled()
+        expect(toggle).to_have_attribute('data-transport', 'retry')
         expect(dock.locator('#audition-external')).to_be_enabled()
         assert not page.evaluate('document.querySelector("#audition-audio").currentSrc').endswith('/decoded')
         dock.locator('#audition-close').click()
