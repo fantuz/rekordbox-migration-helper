@@ -359,6 +359,25 @@ class MovedDataFolderTests(unittest.TestCase):
             self.assertIn('changed',response.json['error'])
         self.assertNotIn(sid,application.sessions)
 
+    def test_paths_recorded_through_a_symbolic_link_still_move_with_the_data_folder(self):
+        # macOS reaches its temporary folders through /var, a link to /private/var: one path can be recorded either way.
+        import data_folder
+        real=self.root/'real';real.mkdir();link=self.root/'link'
+        try:link.symlink_to(real,target_is_directory=True)
+        except (OSError,NotImplementedError):self.skipTest('symbolic links are not available')
+        sid='d'*32;first=link/'first';(first/sid).mkdir(parents=True);(first/sid/'catalog.sqlite3').write_bytes(b'catalog')
+        (first/'inputs').mkdir();(first/'inputs'/'library.xml').write_bytes(b'original')
+        metadata={'source':str(first/sid/'catalog.sqlite3'),'xml_path':str(real/'first'/'inputs'/'library.xml'),
+                  'input_fingerprints':{'xml':{'path':str(real/'first'/'inputs'/'library.xml'),'bytes':8,'sha256':'0'*64,'mtime_ns':1}}}
+        second=link/'second';os.replace(first,second)
+        moved=data_folder.workspace_metadata(second,sid,metadata)
+        self.assertEqual(moved['xml_path'],str(second/'inputs'/'library.xml'))
+        self.assertEqual(moved['input_fingerprints']['xml']['path'],str((second/'inputs'/'library.xml').resolve()))
+        self.assertNotIn('mtime_ns',moved['input_fingerprints']['xml'])
+        # The same folder named through the link is not an earlier location.
+        same=data_folder.workspace_metadata(real/'second',sid,{**metadata,'source':str(second/sid/'catalog.sqlite3')})
+        self.assertEqual(same['input_fingerprints']['xml']['mtime_ns'],1)
+
     def test_originals_in_the_inputs_folder_and_saved_folders_move_with_the_data_folder(self):
         import data_folder
         sid='a'*32;first=self.first;(first/sid).mkdir();(first/sid/'catalog.sqlite3').write_bytes(b'catalog')

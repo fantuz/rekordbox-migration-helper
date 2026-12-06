@@ -97,11 +97,30 @@ def prepare(data, release):
 
 
 def _inside(value, root):
-    """``value`` relative to ``root``, or None when it lies elsewhere."""
+    """``value`` relative to ``root``, or None when it lies elsewhere.
+
+    The two may be recorded on either side of a symbolic link, for example
+    ``/var`` and ``/private/var`` on macOS, so the places they lead to are
+    compared when the recorded forms differ.
+    """
     try:
         return PurePath(value).relative_to(root)
     except (TypeError, ValueError):
+        pass
+    try:
+        return Path(value).resolve().relative_to(Path(root).resolve())
+    except (TypeError, ValueError, OSError, RuntimeError):
         return None
+
+
+def _same_folder(first, second):
+    """Whether two recorded folders are the same place, also through a symbolic link."""
+    if PurePath(first) == PurePath(second):
+        return True
+    try:
+        return Path(first).resolve() == Path(second).resolve()
+    except (OSError, RuntimeError):
+        return False
 
 
 def _earlier_folder(data, sid, recorded):
@@ -112,7 +131,7 @@ def _earlier_folder(data, sid, recorded):
     if not path.is_absolute() or path.name != CATALOG or path.parent.name != sid:
         return None
     root = path.parent.parent
-    return None if root == PurePath(data) else root
+    return None if _same_folder(root, data) else root
 
 
 def earlier_folders(data):

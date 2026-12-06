@@ -113,7 +113,7 @@ class MountedAudioTests(unittest.TestCase):
             self.assertEqual(inspect(owner,{'2':track},mappings=maps,refresh=True)[0],{'2':'playable'})
             reference=recovery_references(track,maps)[0]
             self.assertEqual(reference['recorded_root'],'//NAS/Music')
-            self.assertEqual(reference['expected_path'],str(self.volume/'Music 日本'/'CAFÉ.wav'))
+            self.assertEqual(reference['expected_path'],str(self.volume.resolve()/'Music 日本'/'CAFÉ.wav'))
             # Another share, a sibling prefix and an unmapped share are never opened.
             for value in ('//NAS/Musical/Music 日本/Café.wav','//OTHER/Music/Music 日本/Café.wav'):
                 self.assertIsNone(mapped_path(value,maps),value)
