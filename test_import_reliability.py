@@ -113,6 +113,20 @@ class ImportReliabilityTests(unittest.TestCase):
             self.assertIs(state['metadata']['backup_parts']['contents_xml'],True)
             metadata['backup_parts']['contents_xml']=False
         self.assertEqual(len(launched),4)
+        # A different backup in the analysed one's place does not correct the record, even when it has the manifest.
+        from file_workflow import fingerprint_inputs
+        analysed=self.backup.read_bytes();metadata['input_fingerprints']=fingerprint_inputs(metadata)
+        application.persist(session)
+        with zipfile.ZipFile(self.backup,'w') as archive:
+            archive.write(self.root/'master.db','master.db');archive.writestr('contents.xml','<ROOT/>');archive.writestr('other','x')
+        for kind in ('zip','pair'):
+            status,error=export(kind)
+            self.assertEqual(status,400,kind);self.assertIn('An input file has changed',error)
+            self.assertIs(metadata['backup_parts']['contents_xml'],False)
+            state=json.loads((self.root/session['id']/'state.json').read_text(encoding='utf-8'))
+            self.assertIs(state['metadata']['backup_parts']['contents_xml'],False)
+        self.assertEqual(len(launched),4)
+        self.backup.write_bytes(analysed);del metadata['input_fingerprints']
         # A backup that really lacks contents.xml is still refused, whatever was recorded.
         with zipfile.ZipFile(self.backup,'w') as archive:archive.write(self.root/'master.db','master.db')
         for recorded in (False,None):

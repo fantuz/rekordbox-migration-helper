@@ -1047,11 +1047,14 @@ def export():
         catalog=reference_catalog(session)
         if kind in ("zip","pair") and str(catalog.metadata.get("version","")).split(".")[0]!="7":
             raise ValueError("Native ZIP generation is currently available for v7 inputs only. Older libraries can be inspected with Source analyzer; native round-trip validation for v6 is pending.")
-        if kind in ("zip","pair") and require_contents(session["metadata"]):
+        stale_contents=kind in ("zip","pair") and require_contents(session["metadata"])
+        check_inputs(catalog.metadata)
+        if stale_contents:
             # A workspace saved by 1.3.19 to 1.3.22 can record a present contents.xml as missing (#204).
+            # It is corrected only now that the archive that has it is known to be the analysed one.
+            session["metadata"]["backup_parts"]["contents_xml"]=True
             catalog.metadata["backup_parts"]=deepcopy(session["metadata"]["backup_parts"])
             persist(session)
-        check_inputs(catalog.metadata)
         from lab_routes import workspace_overrides
         from workbench_store import Store
         from workspace_safety import revision,WorkspaceConflict

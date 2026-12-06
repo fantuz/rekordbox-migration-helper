@@ -116,7 +116,8 @@ def require_contents(metadata):
     A recorded "present" is trusted. A recorded "missing" is checked again in
     the archive while it is still there: 1.3.19 to 1.3.22 recorded every backup
     with cues as missing the manifest (#204). Returns True when that check
-    corrected the record, so the caller can save the workspace.
+    found it, so the caller can correct and save the record once
+    ``check_inputs`` has confirmed that the archive is the analysed one.
     """
     parts=metadata.get('backup_parts')
     recorded=parts['contents_xml'] if isinstance(parts,dict) and isinstance(parts.get('contents_xml'),bool) else None
@@ -128,10 +129,7 @@ def require_contents(metadata):
         if recorded is None:raise
         present=False
     if not present:raise ValueError(NO_CONTENTS)
-    if recorded is False:
-        parts['contents_xml']=True
-        return True
-    return False
+    return recorded is False
 
 
 def prepare_export(catalog,decisions,relocations,snapshot,root,export_id,kind,progress,
