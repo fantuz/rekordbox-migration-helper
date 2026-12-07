@@ -304,10 +304,16 @@ def protect():
         return jsonify(error="Reload the local page to authorize this action"),403
 
 
+# Pages run only the app's own script files: an inline handler that slips past esc() in a library value is
+# refused, and so are plugins, other origins and a changed <base>. Media and images may also come from blob: and data:.
+CONTENT_SECURITY_POLICY=("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                         "media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
 @app.after_request
 def response_protection(response):
     # Another site must not show this app in a frame and steer clicks onto its buttons.
-    response.headers.setdefault('Content-Security-Policy',"frame-ancestors 'none'")
+    response.headers.setdefault('Content-Security-Policy',CONTENT_SECURITY_POLICY)
     response.headers.setdefault('X-Frame-Options','DENY')
     response.headers.setdefault('X-Content-Type-Options','nosniff')
     response.headers.setdefault('Referrer-Policy','no-referrer')
