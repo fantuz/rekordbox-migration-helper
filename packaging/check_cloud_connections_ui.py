@@ -15,6 +15,8 @@ from threading import Thread
 import time
 from urllib.parse import parse_qs,urlencode,urlsplit
 
+from ui_policy import PolicyWatch
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 
@@ -49,7 +51,7 @@ def main():
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     try:
         with sync_playwright() as playwright:
-            browser=getattr(playwright,args.browser).launch(headless=not args.headed)
+            browser=getattr(playwright,args.browser).launch(headless=not args.headed);policy=PolicyWatch(browser)
             context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
             context.add_init_script("if(location.protocol==='http:')localStorage.setItem('library-workbench.language.v1','en')")
             context.tracing.start(screenshots=True,snapshots=True,sources=True)
@@ -503,6 +505,7 @@ def main():
                     check_native_dropbox_attachment_review)
                 report['cloud_root_suggestions_ui']=check_cloud_root_suggestions_ui(browser,base,fixture,output)
                 report['native_dropbox_attachment_review']=check_native_dropbox_attachment_review(browser,base,fixture)
+                policy.check()
             except Exception:
                 page.screenshot(path=str(output/'cloud-connections-failure.png'),full_page=True);raise
             finally:

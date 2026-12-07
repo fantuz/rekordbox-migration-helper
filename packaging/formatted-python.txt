@@ -9,6 +9,7 @@ packaging/check_audition_waveform_ui.py
 packaging/macho_minos.py
 packaging/check_storage_notice_ui.py
 packaging/run_unit_suite.py
+packaging/ui_policy.py
 packaging/ui_requests.py
 preview_formats.py
 quality_upgrades.py

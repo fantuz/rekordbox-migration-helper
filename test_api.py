@@ -39,7 +39,7 @@ class ExportProtectionTests(unittest.TestCase):
         self.assertEqual((planned.status_code,planned.json['error']),(400,'Choose a folder'))
 
     def test_every_response_forbids_framing_and_type_sniffing(self):
-        expected={'Content-Security-Policy':"frame-ancestors 'none'",'X-Frame-Options':'DENY',
+        expected={'Content-Security-Policy':application.CONTENT_SECURITY_POLICY,'X-Frame-Options':'DENY',
                   'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
         requests=[('get','/'),('get','/static/app.js'),('get','/static/style.css'),('get','/api/i18n.js'),('get','/api/status'),
                   ('get','/api/missing-route'),('post','/api/export')]
@@ -53,6 +53,21 @@ class ExportProtectionTests(unittest.TestCase):
         with patch.object(application,'discover_locations',side_effect=RuntimeError('x')),self.assertLogs(application.app.logger,'ERROR'):
             failed=self.client.get('/api/discovery')
         self.assertEqual((failed.status_code,failed.headers['X-Frame-Options']),(500,'DENY'))
+
+    def test_pages_run_only_the_apps_own_scripts(self):
+        response=self.client.get('/');policy=response.headers['Content-Security-Policy'];response.close()
+        directives={part.split()[0]:part.split()[1:] for part in policy.split(';') if part.strip()}
+        # No inline script or handler, no plugin, no other origin; a frame elsewhere is still refused.
+        self.assertEqual(directives['script-src'],["'self'"]);self.assertEqual(directives['object-src'],["'none'"])
+        self.assertEqual(directives['default-src'],["'self'"]);self.assertEqual(directives['base-uri'],["'none'"])
+        self.assertEqual(directives['frame-ancestors'],["'none'"])
+        # Audition plays blob: audio and the page draws data: and blob: images.
+        self.assertIn('blob:',directives['media-src']);self.assertIn('blob:',directives['img-src']);self.assertIn('data:',directives['img-src'])
+        # The served pages keep every script in a file, so the policy breaks nothing.
+        for page in ('index.html','explorer.html'):
+            text=(Path(application.ROOT)/'static'/page).read_text(encoding='utf-8')
+            self.assertNotRegex(text,r'<script(?![^>]*\bsrc=)[^>]*>',page)
+            self.assertNotRegex(text,r'\son[a-z]+\s*=',page);self.assertNotIn('javascript:',text,page)
 
     def test_only_a_token_protected_post_refreshes_cloud_locations(self):
         # Any web page can make the browser send a GET to the local app, so a GET must not change state.
