@@ -22,7 +22,8 @@ def analyze_xml(source,output,progress,display_name=None):
     if before['size']>4*1024**3:raise ValueError('XML exceeds the 4 GB analysis limit')
     records,_,version,digest=parse_xml(source,progress)
     tracks=[];by_location=defaultdict(list)
-    for identity,record in records.items():
+    for count,(identity,record) in enumerate(records.items()):
+        if count%2000==0:progress(35+int(30*count/len(records)),'Reading XML track and cue records')
         a=record['attrs'];marks=record['marks'];rating=None
         try:
             raw=float(a['Rating']);rating=raw/51 if raw in (0,51,102,153,204,255) else None
@@ -69,6 +70,7 @@ def analyze_xml(source,output,progress,display_name=None):
     with source.open('rb') as stream:
         while chunk:=stream.read(2*1024**2):
             second_digest.update(chunk);parser.Parse(chunk,False)
+            progress(70,'Reading XML track and cue records')
         parser.Parse(b'',True)
     if file_record(source)!=before or second_digest.hexdigest()!=digest:raise ValueError('The XML changed while being read; capture it again')
     captured=datetime.now(timezone.utc).isoformat();output.mkdir(parents=True,exist_ok=True)

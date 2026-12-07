@@ -184,6 +184,41 @@ def check_activity_ui(browser,base,output):
         expect(page.locator('#progress')).to_be_hidden()
         context.unroute('**/api/tasks/activity-older')
         context.unroute('**/api/tasks/activity-newer')
+        # A lost status request and a server error do not end the wait: the dialog stays open,
+        # says it is reconnecting, and the job is followed to its result.
+        flaky={'count':0}
+        def flaky_status(route):
+            flaky['count']+=1
+            if flaky['count']==1:route.fulfill(json={'status':'running','progress':20,'message':'Synthetic long operation'})
+            elif flaky['count']==2:route.abort()
+            elif flaky['count']==3:held['flaky']=route
+            elif flaky['count']==4:route.fulfill(status=502,json={'error':'Bad gateway'})
+            else:route.fulfill(json={'status':'complete','progress':100,'result':{'kept':True}})
+        context.route('**/api/tasks/activity-flaky',flaky_status)
+        page.evaluate("() => {void poll('activity-flaky').then(result=>waitResults.flaky=result,error=>waitResults.flakyError=error.message);}")
+        expect(page.locator('#progress-label')).to_have_text('Synthetic long operation')
+        expect(page.locator('#progress-label')).to_have_text('Reconnecting…')
+        expect(page.locator('#progress')).to_be_visible()
+        expect(page.locator('#progress-bar')).to_have_attribute('value','20')
+        expect(page.locator('#progress-cancel')).to_be_enabled()
+        expect(page.locator('#toast')).to_be_hidden()
+        assert page.evaluate('busy && document.querySelector("main").inert')
+        while 'flaky' not in held:page.wait_for_timeout(100)
+        held.pop('flaky').fulfill(json={'status':'running','progress':60,'message':'Synthetic long operation'})
+        expect(page.locator('#progress-label')).to_have_text('Synthetic long operation')
+        expect(page.locator('#progress-bar')).to_have_attribute('value','60')
+        page.wait_for_function('window.waitResults.flaky?.kept===true || window.waitResults.flakyError',timeout=15000)
+        assert page.evaluate('window.waitResults.flaky?.kept===true && !window.waitResults.flakyError && !busy')
+        assert flaky['count']==5,flaky
+        expect(page.locator('#progress')).to_be_hidden()
+        expect(page.locator('#toast')).to_be_hidden()
+        context.unroute('**/api/tasks/activity-flaky')
+        # A missing job (404) still ends the wait at once.
+        context.route('**/api/tasks/activity-missing',lambda route:route.fulfill(status=404,json={'error':'Task not found or expired; completed reports and exports remain saved'}))
+        page.evaluate("() => {void poll('activity-missing').then(()=>waitResults.missing='resolved',()=>waitResults.missing='rejected');}")
+        page.wait_for_function('window.waitResults.missing==="rejected"',timeout=3000)
+        expect(page.locator('#progress')).to_be_hidden()
+        context.unroute('**/api/tasks/activity-missing')
         # A quiet Dropbox checkpoint keeps its exact status and stable controls
         # without adding a second waiting indicator to the shared dialog.
         page.evaluate('''() => {
@@ -229,11 +264,30 @@ def check_activity_ui(browser,base,output):
         page.screenshot(path=str(output/'activity-modal-arabic-mobile.png'))
         held['modal'].continue_();page.wait_for_function('window.waitResults.modal && document.querySelector("#request-activity").hidden')
         page.evaluate('document.querySelector("#sessions-dialog").close()')
+        # After a reload the page follows again the job it was following, if that job still runs.
+        page.evaluate("sessionStorage.setItem('library-workbench.jobs.v1',JSON.stringify(['activity-resumed','activity-finished']))")
+        context.route(lambda url:url.endswith('/api/tasks?active=1'),lambda route:route.fulfill(
+            json={'tasks':[{'id':'activity-resumed','status':'running','progress':50,'cancel_requested':False}]}))
+        resumed={'count':0}
+        def resumed_status(route):
+            resumed['count']+=1
+            if resumed['count']==1:route.fulfill(json={'status':'running','progress':50,'message':'Synthetic resumed operation'})
+            else:held['resumed']=route
+        context.route('**/api/tasks/activity-resumed',resumed_status)
+        page.reload(wait_until='domcontentloaded')
+        expect(page.locator('#progress-label')).to_have_text('Synthetic resumed operation')
+        expect(page.locator('#progress-cancel')).to_be_enabled()
+        assert page.evaluate("JSON.parse(sessionStorage.getItem('library-workbench.jobs.v1'))")==['activity-resumed']
+        while 'resumed' not in held:page.wait_for_timeout(100)
+        held.pop('resumed').fulfill(json={'status':'complete','progress':100,'result':{}})
+        expect(page.locator('#progress')).to_be_hidden()
+        expect(page.locator('#toast')).to_have_text('The operation that was running when the page reloaded has finished.')
+        assert page.evaluate("sessionStorage.getItem('library-workbench.jobs.v1')") is None
         assert not errors,errors
         return {'navigation':True,'scoped_initial_loading':True,'scoped_navigation_failure_releases_controls':True,'concurrent_requests':True,'fast_requests_quiet':True,'background_quiet':True,
                 'error_and_abort_cleanup':True,'locked_progress_single_status':True,'pending_feedback_resumes':True,
                 'dropbox_progress_counts':True,'cancellation':True,'inert_overlay_and_restored_focus':True,
-                'cancel_retry':True,'overlapping_progress':True,'safe_diagnostics':True,
+                'cancel_retry':True,'overlapping_progress':True,'poll_reconnects':True,'reload_resumes_job':True,'safe_diagnostics':True,
                 'modal_mobile_rtl':True,'reduced_motion':True,'show_after_ms':200,'wait_after_ms':1000,'synthetic':True}
     finally:
         context.close()

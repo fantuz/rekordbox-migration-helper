@@ -168,8 +168,10 @@ def register(owner):
         # One limit for every capped job of this check, read once when the check starts.
         limit=chosen_row_limit(store())
         def work(progress):
-            if kind=='consistency':summary,rows=metadata_consistency(working)
-            elif kind=='coverage':summary,rows=collection_coverage(working,b.get('min_cues',1),b.get('min_manual',0),b.get('require_analysis',True) is True)
+            # Reports every few thousand tracks; each report is a Cancel checkpoint.
+            def checked(done,total):progress(10+int(80*done/max(total,1)),'Checking '+str(kind))
+            if kind=='consistency':summary,rows=metadata_consistency(working,checked)
+            elif kind=='coverage':summary,rows=collection_coverage(working,b.get('min_cues',1),b.get('min_manual',0),b.get('require_analysis',True) is True,checked)
             elif kind=='assets':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True,max_rows=limit)
             elif kind=='formats':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True,inspect=True,max_rows=limit)
             elif kind=='stems':
@@ -177,8 +179,8 @@ def register(owner):
                                           b.get('verify') is True,recordbox_sources=b.get('recordbox_sources'),max_rows=limit)
             elif kind=='source_insights':summary,rows=source_insights(s,progress,max_rows=limit)
             elif kind=='backup':summary,rows=backup_manifest(s,b.get('path',''),progress,b.get('verify') is True)
-            elif kind=='readiness':summary,rows=export_readiness(working,b.get('profile','generic'),b.get('filesystem','not_checked'))
-            elif kind=='tempo':summary,rows=tempo_key_review(working)
+            elif kind=='readiness':summary,rows=export_readiness(working,b.get('profile','generic'),b.get('filesystem','not_checked'),checked)
+            elif kind=='tempo':summary,rows=tempo_key_review(working,checked)
             else:raise ValueError('Choose a Library lab check')
             summary['working_metadata_applied']=working.get('metadata_overrides_applied',0)
             summary['edit_revision']=edit_revision

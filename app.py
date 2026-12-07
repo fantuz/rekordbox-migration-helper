@@ -183,6 +183,28 @@ def conclude(job, on_finished):
             prune_tasks()
 
 
+PLANNED_JOB_ERRORS=(ValueError,InterruptedError)
+
+
+def unexpected_message(reference):
+    return ('Library Workbench could not complete this request because of an unexpected error. '
+            'Quote reference '+reference+' when reporting it.')
+
+
+def unexpected_job_failure(title, error):
+    """Log an unplanned job failure under a short reference. The page gets no path, value or exception text."""
+    reference=secrets.token_hex(4)
+    app.logger.error('Unexpected error %s in background job %s',reference,title,exc_info=error)
+    return {'message':unexpected_message(reference),'reference':reference}
+
+
+def job_failure(title, error):
+    """The status fields of a failed job: a planned error keeps its own message."""
+    from werkzeug.exceptions import HTTPException
+    if isinstance(error,(*PLANNED_JOB_ERRORS,HTTPException)):return {'message':str(error)}
+    return unexpected_job_failure(title,error)
+
+
 def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False):
     job = uuid4().hex
     chosen = pool or executor
@@ -201,13 +223,17 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
             task_controls[job].checkpoint()
             with TEMPORARY.operation():result=work(lambda n,s:task_progress(job,n,s))
             with lock:
+                # A Cancel that arrived while the work was finishing wins, unless the work had
+                # already reported its result as published (100%).
+                task_controls[job].checkpoint(tasks[job].get('progress') or 0)
                 tasks[job].update(status="complete",progress=100,result=result,message="Complete")
         except OperationCancelled as error:
             with lock:
                 tasks[job].update(status="cancelled",message=str(error))
         except Exception as error:
+            failure=job_failure(tasks[job]['_title'],error)
             with lock:
-                tasks[job].update(status="error",message=str(error),progress=0)
+                tasks[job].update(status="error",progress=0,**failure)
         finally:
             conclude(job,on_finished)
     try:
@@ -335,8 +361,7 @@ def unexpected(error):
     """Log an unplanned failure under a short reference. The reply names no path, value or exception text."""
     reference=secrets.token_hex(4)
     app.logger.error('Unexpected error %s on %s %s',reference,request.method,request.path,exc_info=error)
-    return jsonify(error='Library Workbench could not complete this request because of an unexpected error. '
-                         'Quote reference '+reference+' when reporting it.',reference=reference),500
+    return jsonify(error=unexpected_message(reference),reference=reference),500
 
 
 from dropbox_http import DropboxError
@@ -688,6 +713,21 @@ def example():
     if not metadata:
         raise ValueError("The example catalog is unavailable. Import a backup and XML.")
     return jsonify(job=launch(lambda p:load_session(metadata,"october",p),"Loading the configured local example"))
+
+
+@app.get("/api/tasks")
+def active_tasks():
+    """Running jobs (``?active=1``), so a reloaded page can follow the ones it started. Finished jobs are not listed."""
+    from file_health import local_request
+    local=local_request()
+    with lock:
+        prune_tasks()
+        rows=[{'id':identity,'status':task['status'],'progress':task.get('progress',0),
+               'cancel_requested':task.get('cancel_requested',False)}
+              for identity,task in tasks.items() if task['status']=='running' and (local or not task.get('_local_only'))]
+    response=jsonify(tasks=rows)
+    response.headers['Cache-Control']='no-store'
+    return response
 
 
 @app.get("/api/tasks/<job>")

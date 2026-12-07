@@ -37403,6 +37403,48 @@
       "ar": "بعض أسماء Google Drive لا يمكن أن تطابق مسارًا مسجلًا، مثل الأسماء التي تحتوي على / أو \\. تبقى المقاطع غير الموجودة في تلك المجلدات غير متحقق منها.",
       "pt-PT": "Alguns nomes do Google Drive não podem corresponder a um caminho registado, por exemplo nomes que contêm / ou \\. As faixas não encontradas nessas pastas ficam não verificadas.",
       "pt-BR": "Alguns nomes do Google Drive não podem corresponder a um caminho registrado, por exemplo nomes que contêm / ou \\. As faixas não encontradas nessas pastas ficam não verificadas."
+    },
+    "Library Workbench could not complete this request because of an unexpected error. Quote reference {reference} when reporting it.": {
+      "de": "Library Workbench konnte diese Anfrage wegen eines unerwarteten Fehlers nicht abschließen. Geben Sie beim Melden die Referenz {reference} an.",
+      "fr": "Library Workbench n’a pas pu terminer cette demande en raison d’une erreur inattendue. Indiquez la référence {reference} lorsque vous la signalez.",
+      "it": "Library Workbench non ha potuto completare questa richiesta a causa di un errore imprevisto. Indica il riferimento {reference} quando lo segnali.",
+      "es": "Library Workbench no pudo completar esta solicitud por un error inesperado. Indica la referencia {reference} al notificarlo.",
+      "el": "Το Library Workbench δεν μπόρεσε να ολοκληρώσει αυτό το αίτημα λόγω απρόσμενου σφάλματος. Αναφέρετε τον κωδικό {reference} όταν το αναφέρετε.",
+      "pl": "Library Workbench nie mógł ukończyć tego żądania z powodu nieoczekiwanego błędu. Podaj odniesienie {reference} podczas zgłaszania.",
+      "cs": "Library Workbench nemohl tento požadavek dokončit kvůli neočekávané chybě. Při nahlášení uveďte referenci {reference}.",
+      "ru": "Library Workbench не удалось выполнить этот запрос из-за непредвиденной ошибки. При сообщении о ней укажите код {reference}.",
+      "ja": "予期しないエラーのため、Library Workbench はこの要求を完了できませんでした。報告するときは参照番号 {reference} を伝えてください。",
+      "ar": "تعذّر على Library Workbench إكمال هذا الطلب بسبب خطأ غير متوقع. اذكر المرجع {reference} عند الإبلاغ عنه.",
+      "pt-PT": "O Library Workbench não conseguiu concluir este pedido devido a um erro inesperado. Indique a referência {reference} ao comunicá-lo.",
+      "pt-BR": "O Library Workbench não conseguiu concluir esta solicitação por causa de um erro inesperado. Informe a referência {reference} ao relatar o problema."
+    },
+    "Reconnecting…": {
+      "de": "Verbindung wird wiederhergestellt…",
+      "fr": "Reconnexion…",
+      "it": "Riconnessione…",
+      "es": "Reconectando…",
+      "el": "Επανασύνδεση…",
+      "pl": "Ponowne łączenie…",
+      "cs": "Obnovování připojení…",
+      "ru": "Переподключение…",
+      "ja": "再接続中…",
+      "ar": "جارٍ إعادة الاتصال…",
+      "pt-PT": "A restabelecer a ligação…",
+      "pt-BR": "Reconectando…"
+    },
+    "The operation that was running when the page reloaded has finished.": {
+      "de": "Der Vorgang, der beim Neuladen der Seite lief, ist abgeschlossen.",
+      "fr": "L’opération en cours lors du rechargement de la page est terminée.",
+      "it": "L’operazione in corso quando la pagina è stata ricaricata è terminata.",
+      "es": "La operación que estaba en curso cuando se recargó la página ha terminado.",
+      "el": "Η λειτουργία που εκτελούνταν κατά την επαναφόρτωση της σελίδας ολοκληρώθηκε.",
+      "pl": "Operacja trwająca podczas ponownego wczytania strony została zakończona.",
+      "cs": "Operace, která běžela při opětovném načtení stránky, je dokončena.",
+      "ru": "Операция, выполнявшаяся во время перезагрузки страницы, завершена.",
+      "ja": "ページの再読み込み時に実行中だった処理が完了しました。",
+      "ar": "انتهت العملية التي كانت قيد التشغيل عند إعادة تحميل الصفحة.",
+      "pt-PT": "A operação que estava em curso quando a página foi recarregada terminou.",
+      "pt-BR": "A operação que estava em andamento quando a página foi recarregada terminou."
     }
   }
 }
