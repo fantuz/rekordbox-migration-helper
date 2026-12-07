@@ -113,7 +113,7 @@ def scan_bundle(root, architecture):
             try:
                 versions = minimum_versions(data)
             except (ValueError, struct.error) as error:
-                raise ValueError(f"{path.relative_to(root)}: {error}") from None
+                raise ValueError(f"{path.relative_to(root).as_posix()}: {error}") from None
             if cputype in versions:
                 found.append((path, versions[cputype]))
     return found
@@ -132,7 +132,7 @@ def check_bundle(root, architecture):
         reverse=True,
     )
     if newer:
-        listed = "\n".join(f"  {version_text(version)}  {path.relative_to(root)}" for path, version in newer[:20])
+        listed = "\n".join(f"  {version_text(version)}  {path.relative_to(root).as_posix()}" for path, version in newer[:20])
         raise RuntimeError(
             f"{len(newer)} {architecture} binaries need a newer macOS than the declared minimum "
             f"{version_text(floor)}:\n{listed}"
