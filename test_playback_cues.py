@@ -84,10 +84,22 @@ class CueDetailTests(TestCase):
 
     def test_native_hot_cue_palette_only_uses_explicit_confirmed_indices(self):
         indices = [1, 5, 9, 14, 22, 36, 42, 49, 56, 60, 62, 0, None, 48, 64, True, '49']
-        expected = ['#305aff', '#50b4ff', '#00e0ff', '#1fa392', '#28e214', '#ff8c00', '#e62828',
-                    '#de44cf', '#b432ff', '#aa72ff', '#6473ff'] + [None] * 6
-        entries = [{'kind': 1, 'in_ms': n * 1000, 'color': 49, 'color_table_index': index}
-                   for n, index in enumerate(indices)]
+        expected = [
+            '#305aff',
+            '#50b4ff',
+            '#00e0ff',
+            '#1fa392',
+            '#28e214',
+            '#ff8c00',
+            '#e62828',
+            '#de44cf',
+            '#b432ff',
+            '#aa72ff',
+            '#6473ff',
+        ] + [None] * 6
+        entries = [
+            {'kind': 1, 'in_ms': n * 1000, 'color': 49, 'color_table_index': index} for n, index in enumerate(indices)
+        ]
         self.assertEqual([cue.get('color') for cue in playback({'cues': entries})], expected)
         self.assertNotIn('color', playback({'cues': [{'kind': 0, 'in_ms': 1400, 'color_table_index': 49}]})[0])
 

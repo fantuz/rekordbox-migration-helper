@@ -328,7 +328,7 @@ class NativeKeeperTagTests(FixtureEdits):
     def test_changed_mp4_kind_fails_independent_verification(self):
         self.edit_master(("UPDATE djmdContent SET FileType=3 WHERE ID='b'", ()))
         self.assert_mutation_blocked(
-            self.MERGE, lambda root: root.find(".//COLLECTION/TRACK[@TrackID='b']").set('Kind','Unknown Format')
+            self.MERGE, lambda root: root.find(".//COLLECTION/TRACK[@TrackID='b']").set('Kind', 'Unknown Format')
         )
 
     def test_donor_kind_is_not_used_for_another_file_type(self):
