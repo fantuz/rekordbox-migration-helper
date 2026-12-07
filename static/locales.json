@@ -37432,6 +37432,34 @@
       "pt-PT": "Sem forma de onda para este ficheiro",
       "pt-BR": "Sem forma de onda para este arquivo"
     },
+    "Measuring waveform…": {
+      "de": "Wellenform wird gemessen…",
+      "fr": "Mesure de la forme d’onde…",
+      "it": "Misurazione della forma d’onda…",
+      "es": "Midiendo la forma de onda…",
+      "el": "Μέτρηση κυματομορφής…",
+      "pl": "Mierzenie przebiegu falowego…",
+      "cs": "Měření průběhu vlny…",
+      "ru": "Измерение волновой формы…",
+      "ja": "波形を測定中…",
+      "ar": "جارٍ قياس الشكل الموجي…",
+      "pt-PT": "A medir a forma de onda…",
+      "pt-BR": "Medindo a forma de onda…"
+    },
+    "Waveform ready": {
+      "de": "Wellenform bereit",
+      "fr": "Forme d’onde prête",
+      "it": "Forma d’onda pronta",
+      "es": "Forma de onda lista",
+      "el": "Η κυματομορφή είναι έτοιμη",
+      "pl": "Przebieg falowy gotowy",
+      "cs": "Průběh vlny je připraven",
+      "ru": "Волновая форма готова",
+      "ja": "波形の準備ができました",
+      "ar": "الشكل الموجي جاهز",
+      "pt-PT": "Forma de onda pronta",
+      "pt-BR": "Forma de onda pronta"
+    },
     "Unsupported folder name": {
       "de": "Nicht unterstützter Ordnername",
       "fr": "Nom de dossier non pris en charge",

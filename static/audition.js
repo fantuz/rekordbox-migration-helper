@@ -2,12 +2,13 @@
 window.TrackAudition=(()=>{
   const dock=document.getElementById('audition-dock');
   const elements=Object.fromEntries(
-    ['audio','title','artist','toggle','seek','volume','time','status','waveform','waveform-note','cues','cue-summary',
-      'external','close']
+    ['audio','title','artist','toggle','seek','volume','time','status','waveform','waveform-note','waveform-measuring',
+      'waveform-live','cues','cue-summary','external','close']
       .map(name=>[name,document.getElementById('audition-'+name)])
   );
   const {title,artist,toggle,seek,volume,time,status,waveform,cues,external,close}=elements;
   const cueSummary=elements['cue-summary'],waveformNote=elements['waveform-note'];
+  const waveformMeasuring=elements['waveform-measuring'],waveformLive=elements['waveform-live'];
   const root=document.documentElement;
   const previewPath='/api/playback/preview';
   const t=(key,params)=>I18n.t(key,params);
@@ -35,6 +36,11 @@ window.TrackAudition=(()=>{
   let active=null;
   let statusKey='';
 
+  // Says politely, without moving focus, how the wait for a waveform ended.
+  function announceWaveform(key){
+    waveformLive.textContent=key?t(key):'';
+  }
+
   function showStatus(key){
     statusKey=key;
     const message=key?t(key):'';
@@ -54,6 +60,9 @@ window.TrackAudition=(()=>{
     waveform.hidden=!peaks?.length;
     // Say so once it is known that a track has no waveform, so the time line is not read as one.
     waveformNote.hidden=!active?.waveformKnown||!waveform.hidden;
+    // While the waveform is read or measured, the row says so in the same place, so an empty row is not
+    // taken for a track without a waveform.
+    waveformMeasuring.hidden=!active?.measuringWaveform||active.failed||!waveform.hidden;
     if(waveform.hidden)return;
     const bounds=waveform.getBoundingClientRect();
     const scale=Math.min(window.devicePixelRatio || 1,2);
@@ -307,6 +316,7 @@ window.TrackAudition=(()=>{
     delete root.dataset.auditionOpen;
     root.style.removeProperty('--audition-dock-height');
     showStatus('');
+    announceWaveform('');
     if(restoreFocus&&heldFocus){
       const target=entry.trigger?.getClientRects().length&&!entry.trigger.disabled
         ?entry.trigger:document.querySelector('.nav[aria-current="page"]');
@@ -428,6 +438,17 @@ window.TrackAudition=(()=>{
   }
 
   async function updateWaveform(entry){
+    entry.measuringWaveform=true;
+    drawWaveform();
+    try{
+      await measureWaveform(entry);
+    }finally{
+      entry.measuringWaveform=false;
+      if(active===entry)drawWaveform();
+    }
+  }
+
+  async function measureWaveform(entry){
     const {url,size,stream,mediaType}=entry,signal=entry.waveformRequest.signal;
     let peaks=[];
     try{
@@ -462,7 +483,7 @@ window.TrackAudition=(()=>{
     if(signal.aborted||active!==entry)return;
     entry.peaks=peaks;
     entry.waveformKnown=true;
-    drawWaveform();
+    announceWaveform(peaks.length?'Waveform ready':'No waveform for this file');
   }
 
   async function start(source,trackId,trigger,openExternal){
@@ -482,8 +503,8 @@ window.TrackAudition=(()=>{
     audio.volume=Number(volume.value)/100;
     document.getElementById('audition-audio').replaceWith(audio);
     const entry={key,source,trackId,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],waveformKnown:false,
-      failed:false,cues:[],retryable:true,hasPlayed:false,openingExternal:false,decoder:false,decoded:false,
-      watchdog:0,waveformRequest:new AbortController()};
+      measuringWaveform:false,failed:false,cues:[],retryable:true,hasPlayed:false,openingExternal:false,decoder:false,
+      decoded:false,watchdog:0,waveformRequest:new AbortController()};
     active=entry;
     for(const event of ['play','loadedmetadata','durationchange']){
       audio.addEventListener(event,()=>{if(active===entry)render();});
@@ -628,7 +649,11 @@ window.TrackAudition=(()=>{
   });
   close.addEventListener('click',()=>dismiss(true));
   window.addEventListener('pagehide',()=>dismiss());
-  window.addEventListener('workbench-language',()=>{showStatus(statusKey);render(true);});
+  window.addEventListener('workbench-language',()=>{
+    showStatus(statusKey);
+    announceWaveform('');
+    render(true);
+  });
 
   function revealFocus(){
     const focused=document.activeElement;
