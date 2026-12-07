@@ -106,8 +106,10 @@ class CueDetailTests(TestCase):
     def test_workspace_exact_xml_precedes_confirmed_native_palette(self):
         entry = {'Kind': 1, 'InMsec': 12500, 'OutMsec': -1, 'ColorTableIndex': 49}
         mark = {'Type': '0', 'Start': '12.5', 'Num': '0', 'Red': '1', 'Green': '2', 'Blue': '3'}
+
         def color(marks):
             return cue_times(workspace_cue_fields([entry], marks), 'native')[0]['color']
+
         self.assertEqual(color([mark]), '#010203')
         self.assertEqual(color([{**mark, 'Start': '12.501'}]), '#de44cf')
         self.assertEqual(color([{**mark, 'Red': '300'}]), '#de44cf')
