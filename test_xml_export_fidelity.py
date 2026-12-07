@@ -312,6 +312,25 @@ class NativeKeeperTagTests(FixtureEdits):
             {**self.DONOR_TAGS, 'Composer': 'Composer B', 'TrackNumber': '3'},
         )
 
+    def assert_native_kind(self, file_type, expected):
+        self.edit_master(("UPDATE djmdContent SET FileType=? WHERE ID='b'", (file_type,)))
+        self.originals = (self.backup.read_bytes(), self.xml.read_bytes())
+        result = self.prepare('xml', decisions=self.MERGE)
+        self.assertEqual(self.keeper(result)['Kind'], expected)
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+
+    def test_native_mp4_kind_is_written_and_independently_verified(self):
+        self.assert_native_kind(3, 'MP4 File')
+
+    def test_native_m4a_kind_is_written_and_independently_verified(self):
+        self.assert_native_kind(4, 'M4A File')
+
+    def test_changed_mp4_kind_fails_independent_verification(self):
+        self.edit_master(("UPDATE djmdContent SET FileType=3 WHERE ID='b'", ()))
+        self.assert_mutation_blocked(
+            self.MERGE, lambda root: root.find(".//COLLECTION/TRACK[@TrackID='b']").set('Kind','Unknown Format')
+        )
+
     def test_donor_kind_is_not_used_for_another_file_type(self):
         self.edit_master(("UPDATE djmdContent SET FileType=NULL WHERE ID='b'", ()))
         self.catalog.tracks['b']['xml_location'] = 'file://localhost/D:/Music/b.flac'

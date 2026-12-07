@@ -133,7 +133,7 @@ def xml_cues(element,result,keeper,marks):
 # Kept apart from the writer, so a field the writer drops is still expected here.
 TRACK_NAMES={'Composer':('ComposerID','djmdArtist'),'Remixer':('RemixerID','djmdArtist'),'Label':('LabelID','djmdLabel')}
 TRACK_NUMBERS={'TrackNumber':'TrackNo','DiscNumber':'DiscNo'}
-TRACK_KINDS={1:'MP3 File',5:'FLAC File',11:'WAV File',12:'AIFF File'}
+TRACK_KINDS={1:'MP3 File',3:'MP4 File',4:'M4A File',5:'FLAC File',11:'WAV File',12:'AIFF File'}
 
 
 def native_track_attributes(db):

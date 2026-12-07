@@ -109,6 +109,13 @@ CUE_SOURCES={'workspace':('InMsec','OutMsec','Kind','Comment',None),
              'saved':('seconds','end','kind','name','color')}
 HOT_LETTERS='ABCDEFGHIJKLMNOP'
 MAX_CUE_NAME=40
+# Only explicit index/RGB pairs compared against Rekordbox 7.2.20 Windows XML.
+# See docs/TRACK-PLAYBACK.md. Not a fallback for unset cues or a mapping of Color.
+NATIVE_HOT_CUE_RGB={
+    1:'#305aff', 5:'#50b4ff', 9:'#00e0ff', 14:'#1fa392',
+    22:'#28e214', 36:'#ff8c00', 42:'#e62828', 49:'#de44cf',
+    56:'#b432ff', 60:'#aa72ff', 62:'#6473ff',
+}
 
 
 def cue_name(value):
@@ -153,6 +160,9 @@ def cue_fields(entries, source):
             if isinstance(kind,str) and re.fullmatch(r'-?[0-9]{1,2}',kind):kind=int(kind)
             elif not isinstance(kind,str) or kind not in CUE_KINDS:kind=None
         colour=cue_colour(entry if colour_field=='rgb' else entry.get(colour_field)) if colour_field else None
+        if source in ('native','workspace') and type(kind) is int and kind in HOT_NUMBERS:
+            index=entry.get('ColorTableIndex' if source=='workspace' else 'color_table_index')
+            if type(index) is int:colour=NATIVE_HOT_CUE_RGB.get(index)
         letter=entry.get('letter') if source=='saved' else None
         timing.append((value,kind,cue_number(entry.get(end_field)),cue_name(entry.get(name_field)),colour,
                        letter if isinstance(letter,str) and len(letter)==1 and letter in HOT_LETTERS else None))
@@ -238,7 +248,7 @@ def workspace_cue_fields(entries, marks):
             # Native rows use -1 (or no value) for the end of a point cue.
             if ((end in (None,-1) and match[0] is None)
                     or (end is not None and end>start and end==match[0])):
-                colour=match[1]
+                colour=match[1] or colour
         result.append((start,kind,end,name,colour,letter))
     return result
 

@@ -54,6 +54,23 @@ class SourceInsightTests(unittest.TestCase):
         self.assertEqual(old['artist_roles']['lyricist']['state'],'not_captured')
         self.assertIsNone(e['native_stems_readiness'])
 
+    def test_native_capture_keeps_explicit_cue_index_without_changing_raw_color(self):
+        from track_playback import cue_times, track_cue_fields
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.executescript(
+                "CREATE TABLE djmdContent(ID TEXT,Title TEXT,FolderPath TEXT);"
+                "CREATE TABLE djmdCue(ID TEXT,ContentID TEXT,Kind INTEGER,InMsec INTEGER,Color INTEGER,ColorTableIndex INTEGER);"
+                "INSERT INTO djmdContent VALUES('a','Colour fixture','/Synthetic/a.wav');"
+                "INSERT INTO djmdCue VALUES('hot','a',1,1000,255,49),('default','a',2,2000,255,NULL);"
+            )
+            before = db.total_changes
+            track = capture_private_database(db, 'synthetic:colour')['tracks'][0]
+            self.assertEqual(db.total_changes, before)
+        cues = {cue['id']: cue for cue in track['cues']}
+        self.assertEqual((cues['hot']['color'], cues['hot']['color_table_index']), (255, 49))
+        self.assertNotIn('color_table_index', cues['default'])
+        self.assertEqual([cue.get('color') for cue in cue_times(*track_cue_fields(track))], ['#de44cf', None])
+
     def test_native_units_and_null_flags_are_retained_without_stems_inference(self):
         source=native_snapshot();s,rows=source_insights(source)
         first=source['tracks'][0]['native_evidence'];last=source['tracks'][1]['native_evidence']

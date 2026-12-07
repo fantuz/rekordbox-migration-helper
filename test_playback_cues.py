@@ -75,12 +75,32 @@ class CueDetailTests(TestCase):
                 {'seconds': 3, 'kind': 'memory', 'end': 5, 'name': 'Intro loop'},
                 {'seconds': 4, 'kind': 'memory'},
                 {'seconds': 6, 'kind': 'cue'},
-                {'seconds': 9, 'kind': 'hot', 'letter': 'A', 'name': 'Drop'},
+                {'seconds': 9, 'kind': 'hot', 'letter': 'A', 'name': 'Drop', 'color': '#305aff'},
                 {'seconds': 12, 'kind': 'hot', 'letter': 'D', 'end': 16},
                 {'seconds': 20, 'kind': 'hot', 'letter': 'H'},
                 {'seconds': 21, 'kind': 'hot', 'letter': 'P'},
             ],
         )
+
+    def test_native_hot_cue_palette_only_uses_explicit_confirmed_indices(self):
+        indices = [1, 5, 9, 14, 22, 36, 42, 49, 56, 60, 62, 0, None, 48, 64, True, '49']
+        expected = ['#305aff', '#50b4ff', '#00e0ff', '#1fa392', '#28e214', '#ff8c00', '#e62828',
+                    '#de44cf', '#b432ff', '#aa72ff', '#6473ff'] + [None] * 6
+        entries = [{'kind': 1, 'in_ms': n * 1000, 'color': 49, 'color_table_index': index}
+                   for n, index in enumerate(indices)]
+        self.assertEqual([cue.get('color') for cue in playback({'cues': entries})], expected)
+        self.assertNotIn('color', playback({'cues': [{'kind': 0, 'in_ms': 1400, 'color_table_index': 49}]})[0])
+
+    def test_workspace_exact_xml_precedes_confirmed_native_palette(self):
+        entry = {'Kind': 1, 'InMsec': 12500, 'OutMsec': -1, 'ColorTableIndex': 49}
+        mark = {'Type': '0', 'Start': '12.5', 'Num': '0', 'Red': '1', 'Green': '2', 'Blue': '3'}
+        def color(marks):
+            return cue_times(workspace_cue_fields([entry], marks), 'native')[0]['color']
+        self.assertEqual(color([mark]), '#010203')
+        self.assertEqual(color([{**mark, 'Start': '12.501'}]), '#de44cf')
+        self.assertEqual(color([{**mark, 'Red': '300'}]), '#de44cf')
+        self.assertEqual(color([mark, mark]), '#de44cf')
+        self.assertEqual(entry['ColorTableIndex'], 49)
 
     def test_saved_native_snapshot_cues_use_the_captured_fields(self):
         track = {

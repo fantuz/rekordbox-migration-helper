@@ -257,7 +257,7 @@ class PlaybackPreviewTests(TestCase):
                                                  {'seconds': 1.25, 'kind': 'cue'}])
         self.assertNotIn('private-1', response.get_data(as_text=True))
 
-    def test_workspace_preview_uses_only_same_track_paired_xml_colour(self):
+    def test_workspace_preview_keeps_native_palette_and_only_overlays_same_track_xml(self):
         catalog = self.owner.sessions['fixture']['catalog']
         catalog.cues = {'track': [
             {'Kind': 3, 'InMsec': 750, 'Comment': 'Native label', 'Color': 0x0000ff},
@@ -270,13 +270,16 @@ class PlaybackPreviewTests(TestCase):
 
         unpaired = self.client.post(ROUTE, json=self.source, headers=self.headers)
         self.assertEqual(unpaired.status_code, 200, unpaired.json)
-        self.assertTrue(all('color' not in cue for cue in unpaired.json['cues']))
+        self.assertEqual(unpaired.json['cues'], [
+            {'seconds': 0.75, 'kind': 'hot', 'letter': 'A', 'color': '#305aff'},
+            {'seconds': 0.75, 'kind': 'hot', 'letter': 'C', 'name': 'Native label'},
+        ])
 
         track['october_xml'] = True
         paired = self.client.post(ROUTE, json=self.source, headers=self.headers)
         self.assertEqual(paired.status_code, 200, paired.json)
         self.assertEqual(paired.json['cues'], [
-            {'seconds': 0.75, 'kind': 'hot', 'letter': 'A'},
+            {'seconds': 0.75, 'kind': 'hot', 'letter': 'A', 'color': '#305aff'},
             {'seconds': 0.75, 'kind': 'hot', 'letter': 'C', 'name': 'Native label', 'color': '#ff0000'},
         ])
         self.assertNotIn('color', catalog.cues['track'][0])
