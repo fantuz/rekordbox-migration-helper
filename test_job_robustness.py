@@ -100,16 +100,52 @@ class UnplannedFailureTests(JobTestCase):
 
 
 class LateCancelTests(JobTestCase):
+    def cancel(self, job):
+        return self.client.post('/api/tasks/' + job + '/cancel', json={}, headers=TOKEN)
+
     def test_a_cancel_after_the_last_checkpoint_reports_cancelled(self):
         def work(progress):
             progress(60, 'Last checkpoint')
-            application.task_controls[job].cancel()
+            self.cancel(job)
             return {'id': 'saved anyway'}
 
         job = application.launch(work, 'Working', self.pool)
         self.pool.work()
         self.assertEqual(application.tasks[job]['status'], 'cancelled')
         self.assertNotIn('result', application.tasks[job])
+
+    def test_work_that_ends_its_own_cancel_event_reports_complete(self):
+        import threading
+
+        event = threading.Event()
+
+        def work(progress):
+            progress(90, 'Retrieving')
+            # Work such as a MusicBrainz retrieval sets its own event when it ends.
+            event.set()
+            return {'id': 'retrieved'}
+
+        job = application.launch(work, 'Working', self.pool, cancel_event=event)
+        self.pool.work()
+        self.assertEqual(application.tasks[job]['status'], 'complete')
+        self.assertEqual(application.tasks[job]['result'], {'id': 'retrieved'})
+
+    def test_work_with_its_own_cancel_event_reports_what_it_kept_after_a_cancel(self):
+        import threading
+
+        event = threading.Event()
+
+        def work(progress):
+            progress(50, 'Deleting')
+            self.cancel(job)
+            # This work handles Stop itself and says what was done before it stopped.
+            return {'deleted': True, 'reason': 'stopped'}
+
+        job = application.launch(work, 'Working', self.pool, cancel_event=event)
+        self.pool.work()
+        self.assertTrue(application.tasks[job]['cancel_requested'])
+        self.assertEqual(application.tasks[job]['status'], 'complete')
+        self.assertEqual(application.tasks[job]['result'], {'deleted': True, 'reason': 'stopped'})
 
     def test_work_that_finished_before_the_cancel_reports_complete(self):
         job = application.launch(lambda progress: {'id': 'done'}, 'Working', self.pool)
@@ -137,6 +173,16 @@ class ActiveTaskListTests(JobTestCase):
         self.assertEqual([row['id'] for row in remote['tasks']], [running])
         # Titles may name private folders; the listing carries none.
         self.assertNotIn('Running', response.get_data(as_text=True))
+
+    def test_running_jobs_are_listed_while_the_app_is_stopping(self):
+        running = application.launch(lambda progress: None, 'Running', self.pool)
+        application.shutdown.requested.set()
+        try:
+            response = self.client.get('/api/tasks?active=1')
+        finally:
+            application.shutdown.requested.clear()
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual([row['id'] for row in response.json['tasks']], [running])
 
 
 class Checkpoints:
@@ -268,6 +314,12 @@ class LargeLibraryCancelTests(unittest.TestCase):
                 analyze_xml(source, Path(folder) / 'out', checkpoints)
             checkpoints.assert_honoured(self)
             self.assertFalse((Path(folder) / 'out' / 'report.json').exists())
+            # Cancel requested once the second pass is over, while the outputs are written.
+            checkpoints = Checkpoints(arm=lambda amount, text: amount >= 75)
+            with self.assertRaises(OperationCancelled):
+                analyze_xml(source, Path(folder) / 'out', checkpoints)
+            checkpoints.assert_honoured(self)
+            self.assertFalse((Path(folder) / 'out' / 'report.json').exists())
 
     def test_xml_parsing_reports_every_two_megabytes(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -353,6 +405,51 @@ class LabRouteCheckpointTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200, response.json)
                 self.assertGreaterEqual(len(calls), 3)
                 self.assertTrue(all(text == 'Checking ' + kind for _, text in calls), calls)
+
+
+class LabRouteSaveCancelTests(unittest.TestCase):
+    """Saving the findings of a check on 100,000 tracks also honours Cancel, and keeps no part of the report."""
+
+    tracks = 100_000
+
+    def setUp(self):
+        from workbench_store import Store
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        for name, value in (('DATA', root), ('sessions', {}), ('active', None)):
+            patcher = patch.object(application, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.store = Store(root / 'workbench-sidecar.sqlite3')
+        self.sid = self.store.save_snapshot(
+            {'scope_key': 'invented:save', 'tracks': invented_tracks(self.tracks), 'playlists': []}, 'Invented'
+        )['id']
+        self.client = workspace_client(application)
+
+    def test_a_cancel_while_the_report_is_saved_is_honoured_promptly(self):
+        for kind in ('tempo', 'readiness', 'coverage'):
+            with self.subTest(kind=kind):
+                # Armed once the check is over and its findings are being saved (90% and above).
+                checkpoints = Checkpoints(arm=lambda amount, text: amount >= 90)
+                outcome = {}
+
+                def launch(work, *_args, **_kwargs):
+                    try:
+                        work(checkpoints)
+                    except OperationCancelled:
+                        outcome['cancelled'] = True
+                    return 'invented-job'
+
+                with patch.object(application, 'launch', side_effect=launch):
+                    response = self.client.post(
+                        '/api/lab/check', json={'kind': kind, 'snapshot': self.sid}, headers=TOKEN
+                    )
+                self.assertEqual(response.status_code, 200, response.json)
+                self.assertTrue(outcome.get('cancelled'))
+                checkpoints.assert_honoured(self)
+                self.assertEqual([report for report in self.store.reports() if report['kind'] == kind], [])
 
 
 if __name__ == '__main__':

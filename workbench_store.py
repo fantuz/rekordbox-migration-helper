@@ -153,10 +153,12 @@ class Store:
         if not r:raise ValueError('Choose a saved Library lab snapshot')
         return (decode or json.loads)(unpack(r[0]))
 
-    def save_report(self,kind,sources,summary,rows):
+    def save_report(self,kind,sources,summary,rows,checkpoint=None):
+        """``checkpoint(saved, total)`` is called every 2,000 rows; raising there (a Cancel) keeps no part of the report."""
         identity=uuid4().hex;created=now();tally=FacetTally()
         def records():
             for n, row in enumerate(rows):
+                if checkpoint and n%2000==0:checkpoint(n,len(rows))
                 tally.add(row)
                 yield (identity, n, row.get('section', 'info'), row.get('severity', 'info'),
                        str(row.get('track_id', '')), str(row).casefold(), encoded(row))
@@ -165,6 +167,8 @@ class Store:
             db.execute('INSERT INTO reports(id,kind,created,sources,summary) VALUES (?,?,?,?,?)',(identity,kind,created,encoded(sources),encoded(summary)))
             db.executemany('INSERT INTO report_rows(report_id,ordinal,section,severity,track_id,search_text,payload) VALUES (?,?,?,?,?,?,?)', records())
             db.execute('INSERT INTO report_facets(report_id,facets) VALUES (?,?)', (identity, encoded(tally.document(db, identity))))
+            # The last chance to stop before the report is committed.
+            if checkpoint:checkpoint(len(rows),len(rows))
         return {"id":identity,"kind":kind,"created":created,"summary":summary,"rows":len(rows)}
 
     def reports(self, exclude_kind=None):

@@ -135,6 +135,26 @@ class MusicBrainzReviewTests(unittest.TestCase):
             with self.assertRaises(InterruptedError):pending['work'](lambda *_:None)
         self.assertEqual(self.current(),before);self.assertFalse(application.lab_jobs_active())
 
+    def test_a_retrieval_through_the_job_framework_reports_complete(self):
+        # The work sets its own cancel event when it ends; that is not a Cancel from the person.
+        from contextlib import nullcontext
+        class Queued:
+            def submit(self,work):self.work=work
+        for p in (patch.object(application,'tasks',{}),patch.object(application,'task_controls',{}),patch.object(application,'pool_jobs',{}),
+                  patch.object(application.TEMPORARY,'operation',side_effect=lambda:nullcontext())):
+            p.start();self.addCleanup(p.stop)
+        pool=Queued();real=application.launch
+        def launch(work,message,*args,**kwargs):
+            kwargs.pop('pool',None);return real(work,message,pool,**kwargs)
+        with patch('enrichment_context.require_snapshot'),patch('lab_routes.MusicBrainzClient',return_value=self.fake()),patch.object(application,'launch',side_effect=launch):
+            response=self.post('candidate',candidate_mbid=B,query_consent=True)
+            self.assertEqual(response.status_code,200,response.json)
+            pool.work()
+        state=application.tasks[response.json['job']]
+        self.assertEqual(state['status'],'complete',state.get('message'))
+        self.assertEqual(self.current()['selected_mbid'],B)
+        self.assertFalse(application.lab_jobs_active())
+
     def test_revoking_approval_removes_only_batch_suggestions(self):
         self.choose();self.post('stage',field='album')
         self.assertEqual(self.post('review',approved=False).status_code,200)

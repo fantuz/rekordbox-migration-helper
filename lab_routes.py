@@ -184,7 +184,9 @@ def register(owner):
             else:raise ValueError('Choose a Library lab check')
             summary['working_metadata_applied']=working.get('metadata_overrides_applied',0)
             summary['edit_revision']=edit_revision
-            return store().save_report(kind,[s['id']],summary,rows)
+            # Saving 100,000 findings takes seconds; Cancel is honoured there too.
+            def saving(done,total):progress(90+int(9*done/max(total,1)),'Checking '+str(kind))
+            return store().save_report(kind,[s['id']],summary,rows,saving)
         return jsonify(job=owner.launch(work,'Checking '+str(kind)))
 
     def local_cleanup_report(saved,identity):

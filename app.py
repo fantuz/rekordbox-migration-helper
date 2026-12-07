@@ -223,9 +223,11 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
             task_controls[job].checkpoint()
             with TEMPORARY.operation():result=work(lambda n,s:task_progress(job,n,s))
             with lock:
-                # A Cancel that arrived while the work was finishing wins, unless the work had
-                # already reported its result as published (100%).
-                task_controls[job].checkpoint(tasks[job].get('progress') or 0)
+                # A Cancel the person requested while the work was finishing wins, unless the work had
+                # already reported its result as published (100%). Work launched with its own
+                # cancel_event handles Stop itself and reports what it kept, so its result stands.
+                if cancel_event is None and tasks[job].get('cancel_requested'):
+                    task_controls[job].checkpoint(tasks[job].get('progress') or 0)
                 tasks[job].update(status="complete",progress=100,result=result,message="Complete")
         except OperationCancelled as error:
             with lock:
@@ -324,7 +326,7 @@ def configured_example():
 
 @app.before_request
 def protect():
-    if shutdown.requested.is_set() and request.path not in ('/api/cleanup','/api/desktop/stop','/api/status') and not request.path.startswith('/api/tasks/'):
+    if shutdown.requested.is_set() and request.path not in ('/api/cleanup','/api/desktop/stop','/api/status') and request.path!='/api/tasks' and not request.path.startswith('/api/tasks/'):
         return jsonify(error='The app is stopping and cleaning its temporary copies'),503
     if request.method in ("POST","PUT","PATCH","DELETE") and request.headers.get("X-Workbench-Token")!=TOKEN:
         return jsonify(error="Reload the local page to authorize this action"),403
@@ -717,7 +719,8 @@ def example():
 
 @app.get("/api/tasks")
 def active_tasks():
-    """Running jobs (``?active=1``), so a reloaded page can follow the ones it started. Finished jobs are not listed."""
+    """Running jobs, so a reloaded page can follow the ones it started. The page asks with ``?active=1``;
+    finished jobs are never listed. Answered while the app is stopping, like the status of one job."""
     from file_health import local_request
     local=local_request()
     with lock:

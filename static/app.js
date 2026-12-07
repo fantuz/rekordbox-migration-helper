@@ -1240,11 +1240,12 @@ async function resumeTrackedJobs(){
   const running=new Set((await api('/api/tasks?active=1',{feedback:false})).tasks.map(task=>task.id));
   const resumed=tracked.filter(id=>running.has(id));
   trackedJobs.write(resumed);
-  for(const job of resumed){
+  // Each job is followed on its own, so a failed one does not leave the others untracked.
+  for(const job of resumed)await wrap(async()=>{
     await poll(job);
     await refresh();
     notify(I18n.t('The operation that was running when the page reloaded has finished.'));
-  }
+  })();
 }
 document.addEventListener('DOMContentLoaded',wrap(async()=>{
   await Activity.loadView($('#view-start'),[refresh()]);

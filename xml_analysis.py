@@ -73,6 +73,8 @@ def analyze_xml(source,output,progress,display_name=None):
             progress(70,'Reading XML track and cue records')
         parser.Parse(b'',True)
     if file_record(source)!=before or second_digest.hexdigest()!=digest:raise ValueError('The XML changed while being read; capture it again')
+    # Writing the outputs takes a while on a large XML; a Cancel before report.json is written leaves no listed summary.
+    progress(75,'Reading XML track and cue records')
     captured=datetime.now(timezone.utc).isoformat();output.mkdir(parents=True,exist_ok=True)
     metadata={'schema':1,'source_kind':'rekordbox XML metadata export','scope':'xml','version':version or None,'captured':captured,'scope_key':'capture:'+output.name,
               'colour_edit_support':xml_colour_support(),'tracks':tracks,'playlists':playlists,'asset_references':[],'capabilities':{'cue_positions':False,'playlist_order':True,'analysis_references':False,'history_details':False,'history_order':False},
@@ -81,7 +83,9 @@ def analyze_xml(source,output,progress,display_name=None):
               'cue_basis':'Counts of exported XML markers only; absence in XML does not establish absence in the native library.'}
     # One compressed document. An XML source has no separate comparison document: readers that
     # look for one fall back to this.
+    progress(80,'Reading XML track and cue records')
     stored_json.save(output,'metadata.json',metadata)
+    progress(90,'Reading XML track and cue records')
     counters={'tracks':len(tracks),'artists':len({t['artist'].casefold() for t in tracks if t['artist']}),'albums':len({t['album'].casefold() for t in tracks if t['album']}),
               'genres':len({t['genre'].casefold() for t in tracks if t['genre']}),'playlists':sum(not p['folder'] for p in playlists),
               'bpm_known':sum(t['bpm'] is not None for t in tracks),'duration_known':sum(t['duration'] is not None for t in tracks),
@@ -96,5 +100,6 @@ def analyze_xml(source,output,progress,display_name=None):
         report['messages'].append({'level':'warning','text':str(unresolved)+' playlist references could not be resolved. Their membership is incomplete; no track identity was guessed.'})
     if unsupported_keys:
         report['messages'].append({'level':'warning','text':'Unsupported playlist key types: '+', '.join(sorted(unsupported_keys))})
+    progress(95,'Reading XML track and cue records')
     (output/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     return report
