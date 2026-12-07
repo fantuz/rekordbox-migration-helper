@@ -9,6 +9,7 @@ from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -212,7 +213,8 @@ def main():
         description="Library Workbench desktop application",
         epilog="Use health-check --help for the headless library checker.",
     )
-    parser.add_argument("--port",type=int,default=8765)
+    parser.add_argument("--port",type=int,default=None,
+                        help=f"port to listen on; 0 lets the system choose (default: the port used last time, or {DEFAULT_PORT})")
     parser.add_argument("--no-browser",action="store_true",default=os.environ.get("LIBRARY_WORKBENCH_NO_BROWSER")=="1")
     parser.add_argument("--smoke-test",action="store_true")
     args=parser.parse_args()
@@ -246,17 +248,81 @@ def main():
         logging.error("%s",error)
         file_lock.close()
         raise  # run() shows the message in a dialog, and the launch ends with a failure status.
-    serve_application(app,args.port,args.no_browser,instance)
+    serve_application(app,args.port,args.no_browser,instance,port_file=data/PORT_FILE)
     file_lock.close()
 
 
-def serve_application(app,port,no_browser=True,instance=None):
-    from werkzeug.serving import make_server
+# The browser keeps the language choice, display options and layout per address, port included, so the
+# desktop app keeps to a short fixed range of ports and remembers the one it used in the data folder.
+DEFAULT_PORT=8765
+FALLBACK_PORTS=tuple(range(DEFAULT_PORT,DEFAULT_PORT+10))
+PORT_FILE="desktop-port.json"
+# A port another program listens on, or one Windows keeps for itself (WSAEADDRINUSE, WSAEACCES).
+UNAVAILABLE_PORT_ERRORS={errno.EADDRINUSE,errno.EACCES,10048,10013}
+
+
+def remembered_port(path):
+    """The port the previous launch used, when it is one of ``FALLBACK_PORTS``."""
+    try:port=json.loads(path.read_text(encoding="utf-8"))["port"]
+    except (OSError,ValueError,TypeError,KeyError):return None
+    return port if type(port) is int and port in FALLBACK_PORTS else None
+
+
+def port_candidates(port,remembered=None):
+    """The ports to try in order. ``None`` is the default: the remembered port first, then the fixed range.
+
+    An explicit port is tried first; port 0, last, asks the system for any free port.
+    """
+    if port==0:return [0]
+    first=[remembered] if port is None and remembered is not None else []
+    return list(dict.fromkeys([*first,DEFAULT_PORT if port is None else port,*FALLBACK_PORTS,0]))
+
+
+def listening_socket(host,port):
+    sock=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
     try:
-        server=make_server("127.0.0.1",port,app,threaded=True)
-    except SystemExit:
-        server=make_server("127.0.0.1",0,app,threaded=True)
-    url="http://127.0.0.1:"+str(server.server_port)
+        if os.name=="nt":
+            # Otherwise a socket of another program with SO_REUSEADDR could share the port with Workbench.
+            sock.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        else:
+            # As socket.create_server does: here it never shares a port another socket listens on, and it
+            # lets a restart bind the same port while connections of the previous run are in TIME_WAIT.
+            sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+        sock.bind((host,port))
+        sock.listen(128)
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
+def bind_first_available(host,candidates):
+    """A listening socket on the first port of ``candidates`` that can be bound."""
+    for port in candidates:
+        try:return listening_socket(host,port)
+        except OSError as error:
+            codes={error.errno,getattr(error,"winerror",None)}
+            if port==0 or not codes&UNAVAILABLE_PORT_ERRORS:raise
+    raise OSError(errno.EADDRINUSE,"No port is available")
+
+
+def serve_application(app,port=None,no_browser=True,instance=None,port_file=None):
+    from werkzeug.serving import make_server
+    remembered=remembered_port(port_file) if port_file and port is None else None
+    candidates=port_candidates(port,remembered)
+    sock=bind_first_available("127.0.0.1",candidates)
+    try:
+        bound=sock.getsockname()[1]
+        # werkzeug serves a duplicate of the socket, so it never binds (or prints) on its own.
+        server=make_server("127.0.0.1",bound,app,threaded=True,fd=sock.fileno())
+    finally:
+        sock.close()
+    if candidates[0] and bound!=candidates[0]:
+        print(f"Port {candidates[0]} is in use or reserved, so Library Workbench is using port {bound}.",flush=True)
+    if port_file and port is None and bound in FALLBACK_PORTS and bound!=remembered:
+        try:port_file.write_text(json.dumps({"port":bound}),encoding="utf-8")
+        except OSError as error:logging.warning("Could not remember the port in %s: %s",port_file,error)
+    url="http://127.0.0.1:"+str(bound)
     if instance:instance.write_text(json.dumps({"url":url,"pid":os.getpid()}),encoding="utf-8")
     app.config["SHUTDOWN_CALLBACK"]=server.shutdown
     interrupted=False
