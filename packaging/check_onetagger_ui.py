@@ -283,7 +283,14 @@ def check_onetagger_ui(browser,base,store,root,output):
         identity=page.locator('#onetagger-selections').input_value()
         with page.expect_download() as downloaded:page.locator('#onetagger-playlist').click()
         destination=output/'synthetic-onetagger-selection.m3u';downloaded.value.save_as(destination)
-        assert unquote(destination.read_text().splitlines()[1])==str(audio.resolve())
+        assert destination.read_text(encoding='utf-8').splitlines()==['#EXTM3U',str(audio.resolve())]
+        legacy=page.request.get(base+'/api/onetagger/'+identity+'/playlist?format=legacy-percent')
+        assert legacy.ok
+        assert 'legacy-percent.m3u' in legacy.headers['content-disposition']
+        legacy_rows=legacy.text().splitlines()
+        assert legacy_rows[0]=='#EXTM3U'
+        assert unquote(legacy_rows[1])==str(audio.resolve())
+        assert legacy_rows[1]!=str(audio.resolve())
         manifest=json.loads(page.request.get(base+'/api/onetagger/'+identity+'/manifest').text())
         assert manifest['tracks'][0]['recorded_references']['current_path']=='D:/Music/'+audio.name
         add_tags(audio);retagged=audio.read_bytes()

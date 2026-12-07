@@ -172,8 +172,8 @@ class KeeperCueColourTests(FixtureEdits):
         self.assertEqual((marks[0], marks[2]), (('0', (None, None, None)), ('0', (None, None, None))))
         self.assertEqual(result['validation']['cue_colours_omitted'], 2)
 
-    def test_confirmed_palette_index_fills_a_missing_xml_colour(self):
-        # #231: 42 matched rekordbox's XML, 45 its picker swatch; index 2 is not confirmed and stays out.
+    def test_only_xml_confirmed_palette_index_fills_a_missing_xml_colour(self):
+        # 42 matched rekordbox's XML; picker-only 45 and unconfirmed 2 stay out.
         indices = {'cue-a0': 42, 'cue-a2': 2, 'cue-a3': 45}
         self.edit_master(
             ('ALTER TABLE djmdCue ADD COLUMN ColorTableIndex INTEGER', ()),
@@ -194,9 +194,9 @@ class KeeperCueColourTests(FixtureEdits):
         self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
         marks = self.marks(result, 'a')
         self.assertEqual((marks[0], marks[2]), (('0', (230, 40, 40)), ('0', (None, None, None))))
-        self.assertEqual(marks[3], ('0', (255, 18, 123)))
+        self.assertEqual(marks[3], ('0', (None, None, None)))
         self.assertEqual(marks[1], ('0', KEEPER_RGB[1]))
-        self.assertEqual(result['validation']['cue_colours_omitted'], 1)
+        self.assertEqual(result['validation']['cue_colours_omitted'], 2)
 
     def test_native_only_keeper_takes_the_colours_of_its_xml_donor(self):
         def edit(tree):
@@ -336,6 +336,25 @@ class NativeKeeperTagTests(FixtureEdits):
         self.assertEqual(
             {attr: track.get(attr) for attr in self.DONOR_TAGS},
             {**self.DONOR_TAGS, 'Composer': 'Composer B', 'TrackNumber': '3'},
+        )
+
+    def assert_native_kind(self, file_type, expected):
+        self.edit_master(("UPDATE djmdContent SET FileType=? WHERE ID='b'", (file_type,)))
+        self.originals = (self.backup.read_bytes(), self.xml.read_bytes())
+        result = self.prepare('xml', decisions=self.MERGE)
+        self.assertEqual(self.keeper(result)['Kind'], expected)
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+
+    def test_native_mp4_kind_is_written_and_independently_verified(self):
+        self.assert_native_kind(3, 'MP4 File')
+
+    def test_native_m4a_kind_is_written_and_independently_verified(self):
+        self.assert_native_kind(4, 'M4A File')
+
+    def test_changed_mp4_kind_fails_independent_verification(self):
+        self.edit_master(("UPDATE djmdContent SET FileType=3 WHERE ID='b'", ()))
+        self.assert_mutation_blocked(
+            self.MERGE, lambda root: root.find(".//COLLECTION/TRACK[@TrackID='b']").set('Kind', 'Unknown Format')
         )
 
     def test_donor_kind_is_not_used_for_another_file_type(self):

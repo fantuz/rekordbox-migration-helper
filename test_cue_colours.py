@@ -2,7 +2,7 @@
 
 from unittest import TestCase
 
-from cue_colours import CONFIRMED, PALETTE, PICKER, XML_CONFIRMED, confirmed_rgb, palette_colour, palette_rgb
+from cue_colours import PALETTE, PICKER, XML_CONFIRMED, confirmed_rgb, palette_colour, palette_rgb
 
 # Red, Green and Blue that rekordbox wrote to its own XML export for cues with these indices.
 REKORDBOX_XML = {
@@ -49,12 +49,13 @@ class PaletteTests(TestCase):
 
     def test_picker_swatches_match_and_agree_with_xml(self):
         self.assertEqual(tuple(REKORDBOX_PICKER), PICKER)
-        self.assertEqual(CONFIRMED, XML_CONFIRMED | set(PICKER))
         for index, rgb in REKORDBOX_PICKER.items():
             self.assertEqual(palette_rgb(index), rgb, index)
-            self.assertIsNotNone(confirmed_rgb(index), index)
             if index in REKORDBOX_XML:
                 self.assertEqual(REKORDBOX_XML[index], rgb, index)
+                self.assertIsNotNone(confirmed_rgb(index), index)
+            else:
+                self.assertIsNone(confirmed_rgb(index), index)
 
     def test_table_shape(self):
         self.assertEqual(len(PALETTE), 64)

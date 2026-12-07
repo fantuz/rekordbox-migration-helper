@@ -23,7 +23,7 @@ HOT_NUMBERS = dict(zip((1, 2, 3, 5, *range(6, 18)), range(16)))
 MAX_CATALOG_DAT = 20 * 1024**2
 GRID_HASH_PREFIX = "pqtz-timing-v1:"
 # djmdContent.FileType codes with one XML Kind; other codes take the kind of a replaced XML donor of the same file type.
-NATIVE_FILE_KINDS = {1: "MP3 File", 5: "FLAC File", 11: "WAV File", 12: "AIFF File"}
+NATIVE_FILE_KINDS = {1: "MP3 File", 3: "MP4 File", 4: "M4A File", 5: "FLAC File", 11: "WAV File", 12: "AIFF File"}
 
 
 def is_auto(cue):

@@ -6,12 +6,10 @@ loops) or the colour its hot cue colour preference assigns, so it is not
 decoded here. djmdCue.Color is a different field and is never read as RGB
 (#174).
 
-The table follows HOTCUE_PALETTE in fantuz/recordbox (app/src/model.rs).
-CONFIRMED holds the indices whose RGB rekordbox itself showed: the values it
-wrote to an XML export for the same cues (XML_CONFIRMED), and the solid swatch
-pixels of its 16-colour cue picker (PICKER). For every index in both sets the
-swatch equals the XML value exactly. Only CONFIRMED entries are written to an
-exported XML; the other entries are used for display only.
+The display table follows HOTCUE_PALETTE in fantuz/recordbox (app/src/model.rs).
+XML_CONFIRMED holds the values rekordbox wrote to XML for the same cues.
+The six additional picker swatches match the display palette but have not
+been observed in exported XML, so Workbench does not synthesize XML for them.
 """
 
 PALETTE = (
@@ -86,8 +84,6 @@ PICKER = (49, 56, 60, 62, 1, 5, 9, 14, 18, 22, 26, 30, 32, 38, 42, 45)
 
 # Indices whose RGB matched rekordbox's own XML export.
 XML_CONFIRMED = frozenset((1, 5, 9, 14, 22, 36, 42, 49, 56, 60, 62))
-# Indices whose RGB rekordbox confirmed: its XML export or its picker swatches.
-CONFIRMED = XML_CONFIRMED | frozenset(PICKER)
 
 
 def palette_index(value):
@@ -111,6 +107,6 @@ def palette_colour(value):
 
 
 def confirmed_rgb(value):
-    """XML Red, Green and Blue strings, only for an index confirmed against rekordbox."""
+    """XML Red, Green and Blue strings, only for an index observed in rekordbox XML."""
     rgb = palette_rgb(value)
-    return dict(zip(('Red', 'Green', 'Blue'), map(str, rgb))) if rgb and value in CONFIRMED else None
+    return dict(zip(('Red', 'Green', 'Blue'), map(str, rgb))) if rgb and value in XML_CONFIRMED else None

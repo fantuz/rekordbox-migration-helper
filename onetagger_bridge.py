@@ -156,10 +156,15 @@ def copy_audio(path,target,expected,checkpoint):
             raise Conflict('An audio file changed during OneTagger enrichment. Try again.')
 
 
-def playlist(manifest):
-    # OneTagger percent-decodes M3U entries. Encode literal percent signs too,
-    # so a filename such as "100%20Mix" does not become "100 Mix".
-    return '#EXTM3U\n'+'\n'.join(quote(row['local_path'],safe='/:\\') for row in manifest['tracks'])+'\n'
+def playlist(manifest, *, legacy_percent=False):
+    # Plain entries are literal paths in current OneTagger, not file URIs.
+    paths=[row['local_path'] for row in manifest['tracks']]
+    if any(not path or path.startswith('#') or any(ord(c)<32 for c in path) for path in paths):
+        raise ValueError('A selected filename cannot be represented safely in an M3U playlist')
+    if legacy_percent:
+        # Historical OneTagger builds decoded every entry. This format is opt-in.
+        paths=[quote(path,safe='/:\\') for path in paths]
+    return '#EXTM3U\n'+'\n'.join(paths)+'\n'
 
 
 def register(owner,unlocked):
@@ -336,7 +341,13 @@ def register(owner,unlocked):
     @owner.app.get('/api/onetagger/<identity>/<kind>',endpoint='onetagger_download')
     def download(identity,kind):
         local();manifest=record(store(),identity)
-        if kind=='playlist':content=playlist(manifest);mime='audio/x-mpegurl';filename='onetagger-selection.m3u'
+        if kind=='playlist':
+            format=request.args.get('format','literal')
+            if format not in ('literal','legacy-percent'):
+                raise ValueError('Unknown OneTagger playlist format')
+            legacy=format=='legacy-percent'
+            content=playlist(manifest,legacy_percent=legacy);mime='audio/x-mpegurl'
+            filename='onetagger-selection-legacy-percent.m3u' if legacy else 'onetagger-selection.m3u'
         elif kind=='manifest':
             content=json.dumps({k:v for k,v in manifest.items() if k not in ('scan','scan_generation')},ensure_ascii=False,indent=2)
             mime='application/json';filename='onetagger-selection.json'
