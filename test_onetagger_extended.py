@@ -9,7 +9,7 @@ from unittest.mock import patch
 from xml.etree.ElementTree import Element
 
 from metadata_overrides import apply_xml,apply_native,validate
-from export_verification import native_state,xml_edits
+from export_verification import native_difference,native_state,xml_edits
 from onetagger_bridge import ReadBatch,read_tags
 from onetagger_results import EXTENDED_FIELDS,validate_report
 import test_onetagger_results as fixtures
@@ -125,5 +125,8 @@ class ExtendedResultsTests(TestCase):
             db.execute('UPDATE '+table+' SET '+','.join(k+'=?' for k in values)+' WHERE '+where,(*values.values(),*args))
         self.assertEqual(apply_native(db,tables,{'one':fields},update,'now',lambda:1),2)
         self.assertEqual(db.execute('SELECT a.Name,l.Name,c.ArtistID,c.BPM FROM djmdContent c JOIN djmdArtist a ON a.ID=c.ComposerID JOIN djmdLabel l ON l.ID=c.LabelID').fetchone(),('Composer','Independent label','performer',12800))
-        self.assertEqual(native_state(db,edits={'one':fields}),expected)
+        self.assertIsNone(native_difference(expected,native_state(db,edits={'one':fields})))
         self.assertEqual(apply_native(db,tables,{'one':fields},update,'now',lambda:2),0)
+        # Only the planned names may be added to a lookup table (#207).
+        db.execute("INSERT INTO djmdLabel VALUES ('spare','Spare label','spare-uuid',0)")
+        self.assertEqual(native_difference(expected,native_state(db,edits={'one':fields})),'original rows or planned additions differ in djmdLabel')

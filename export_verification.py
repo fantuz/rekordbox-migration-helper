@@ -17,6 +17,8 @@ import zipfile
 from lxml import etree
 
 BOOKKEEPING={'created_at','updated_at','rb_local_usn','usn','rb_local_synced','rb_local_deleted'}
+# Tables that no planned change touches keep their deletion flags as compared values.
+UNCHANGED_BOOKKEEPING=BOOKKEEPING-{'rb_local_deleted'}
 NAMED={'artist':('ArtistID','djmdArtist'),'album':('AlbumID','djmdAlbum'),'genre':('GenreID','djmdGenre'),
        'label':('LabelID','djmdLabel'),'composer':('ComposerID','djmdArtist')}
 XML_FIELDS={'title':'Name','artist':'Artist','album':'Album','genre':'Genre','year':'Year','rating':'Rating','comment':'Comments','colour':'Colour','label':'Label','composer':'Composer'}
@@ -33,9 +35,13 @@ def node(element):
 
 
 def xml_state(path, transform=None, mapping=None):
-    tracks={};playlists=[];declared=None;source_ids=set();references=[]
+    tracks={};playlists=[];declared=None;source_ids=set();references=[];children=[];product=None;stray=0;root=None
     for _,element in etree.iterparse(str(path),events=('end',),resolve_entities=False,no_network=True,huge_tree=True):
         parent=element.getparent()
+        if parent is not None and parent.getparent() is None:
+            children.append(element.tag)
+            if element.tag=='PRODUCT':product=node(element)
+        if parent is not None and parent.tag=='COLLECTION' and element.tag!='TRACK':stray+=1
         if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
             identity=element.get('TrackID')
             if not identity or identity in source_ids:raise ValueError('Independent XML verification found missing or repeated track IDs')
@@ -55,9 +61,22 @@ def xml_state(path, transform=None, mapping=None):
                     reference.set('Key',mapping.get(reference.get('Key'),reference.get('Key')))
             references.extend(r.get('Key') for r in element.iter('TRACK'))
             playlists.append(digest(node(element)));element.clear()
-        if element.getparent() is None and element.getroottree().docinfo.doctype:
-            raise ValueError('Independent XML verification rejects DTD declarations')
-    return {'tracks':tracks,'playlists':playlists,'declared':declared,'source_ids':sorted(source_ids),'references':references}
+        if element.getparent() is None:
+            if element.getroottree().docinfo.doctype:raise ValueError('Independent XML verification rejects DTD declarations')
+            root=[element.tag,dict(element.attrib)]
+    return {'tracks':tracks,'playlists':playlists,'declared':declared,'source_ids':sorted(source_ids),'references':references,
+            'root':root,'children':children,'product':product,'stray':stray}
+
+
+def planned_document(catalog, state):
+    """Freeze the root, its children and PRODUCT that an export of ``state`` consists of.
+
+    The export keeps one PLAYLISTS element per source PLAYLISTS and nothing else
+    from the source root. PRODUCT names the rekordbox version recorded at import.
+    """
+    product=etree.Element('PRODUCT',Name='rekordbox',Version=str(catalog.metadata.get('version','7.2.19')),Company='AlphaTheta')
+    state.update(root=['DJ_PLAYLISTS',{'Version':'1.0.0'}],children=['PRODUCT','COLLECTION',*['PLAYLISTS']*len(state['playlists'])],
+                 product=node(product),stray=0)
 
 
 def xml_edits(element, fields):
@@ -164,7 +183,7 @@ def native_state(db, mapping=None, results=None, edits=None, relocations=None):
         for row in rows(db,'contentCue',active=False):
             for cue in json.loads(row.get('Cues') or '[]'):
                 cue_rows.setdefault(str(cue.get('ID')),cue)
-    selected={};merged={}
+    selected={};merged={};additions={}
     if expected:
         with closing(StoredValues(db)) as stored:
             for keeper,result in results.items():
@@ -177,9 +196,18 @@ def native_state(db, mapping=None, results=None, edits=None, relocations=None):
                     if 'ContentUUID' in tables.get('djmdCue',[]):original['ContentUUID']=uuids[keeper]
                     selected[keeper].append(stored.row('djmdCue',original))
                 merged[keeper]=stored.row('djmdContent',{'Rating':result['rating'],'CueUpdated':1})
-    checks={}
+            additions=planned_lookups(db,tables,edits,stored)
+    checks={};unchanged={};lookups={}
     for table,columns in tables.items():
-        if table not in ('djmdContent','djmdCue','djmdPlaylist','contentCue') and table.casefold() != 'hotcuebanklistcue' and not any(k in columns for k in ('ContentID','ContentID1','ContentID2')):continue
+        if table.startswith('sqlite_'):continue
+        if table not in ('djmdContent','djmdCue','djmdPlaylist','contentCue') and table.casefold() != 'hotcuebanklistcue' and not any(k in columns for k in ('ContentID','ContentID1','ContentID2')):
+            entries=whole_rows(db,table)
+            if table not in LOOKUPS:unchanged[table]=Counter(full for _,full,_ in entries)
+            elif expected:
+                lookups[table]={'rows':Counter(full for _,full,_ in entries),'ids':sorted({identity for identity,_,_ in entries}),
+                                'added':Counter(additions.get(table,[]))}
+            else:lookups[table]=entries
+            continue
         values=Counter()
         source=list(rows(db,table)) if expected and results and table in ('djmdCue','contentCue') else rows(db,table)
         if expected and results and table=='djmdCue':
@@ -220,7 +248,59 @@ def native_state(db, mapping=None, results=None, edits=None, relocations=None):
             ignored=BOOKKEEPING|({'UUID'} if table=='djmdCue' else set())
             values[digest({k:v for k,v in row.items() if k not in ignored})]+=1
         checks[table]=values
-    return {'schema':tables,'tables':checks}
+    return {'schema':tables,'tables':checks,'unchanged':unchanged,'lookups':lookups}
+
+
+LOOKUPS={table for _,table in NAMED.values()}
+# Planned field values that the native writer may add as lookup rows. Their IDs and UUIDs are generated.
+GENERATED=('ID','UUID')
+
+
+def whole_rows(db, table):
+    """Return (ID, row digest, digest without generated identities) for every row, deleted ones included."""
+    entries=[]
+    for raw in rows(db,table,active=False):
+        row=dict(raw)
+        # The writer advances only this update counter in the registry.
+        if table=='agentRegistry' and row.get('registry_id')=='localUpdateCount':row.pop('int_1',None)
+        kept={k:v for k,v in row.items() if k not in UNCHANGED_BOOKKEEPING}
+        entries.append((str(row.get('ID')),digest(kept),digest({k:v for k,v in kept.items() if k not in GENERATED}) if table in LOOKUPS else None))
+    return entries
+
+
+def planned_lookups(db, tables, edits, stored):
+    """Return digests of the lookup rows that planned named values add.
+
+    A value adds one row to its table when no active row there has exactly that
+    name. The row holds the name, is active, is no compilation and takes the
+    declared default of every other column.
+    """
+    additions={}
+    for table in sorted(LOOKUPS&tables.keys()):
+        wanted={fields[field] for fields in edits.values() for field,(_,lookup) in NAMED.items() if lookup==table and fields.get(field)}
+        if not wanted:continue
+        existing={r.get('Name') for r in rows(db,table)}
+        for name in sorted(wanted-existing):
+            row=stored.row(table,{'Name':name,'rb_local_deleted':0,'Compilation':0})
+            additions.setdefault(table,[]).append(digest({k:v for k,v in row.items() if k not in UNCHANGED_BOOKKEEPING and k not in GENERATED}))
+    return additions
+
+
+def native_difference(expected, actual):
+    """Return why a written database differs from the frozen expectations, or None when it matches."""
+    if actual['schema']!=expected['schema']:return 'database schema differs'
+    for table,values in expected['tables'].items():
+        if actual['tables'].get(table)!=values:return 'metadata, cues or ordered references differ in '+table
+    for table,values in expected['unchanged'].items():
+        if actual['unchanged'].get(table)!=values:return 'rows that no planned change touches differ in '+table
+    for table,plan in expected['lookups'].items():
+        remaining=Counter(plan['rows']);added=Counter();identities=[]
+        for identity,full,reduced in actual['lookups'].get(table,[]):
+            if remaining[full]:remaining[full]-=1
+            else:added[reduced]+=1;identities.append(identity)
+        if +remaining or added!=plan['added'] or len(set(identities))!=len(identities) or set(identities)&set(plan['ids']):
+            return 'original rows or planned additions differ in '+table
+    return None
 
 
 class ExportExpectations:
@@ -256,6 +336,7 @@ class ExportExpectations:
                             xml_edits(element,edits.get(keeper,{}))
                             return keeper,element
                         self.xml=xml_state(Path(catalog.metadata['xml_path']),transform,mapping)
+                        planned_document(catalog,self.xml)
                         # Missing native keepers and native-only playlist references
                         # are reconstructed from the original database and grids.
                         wanted={mapping.get(i,i) for i in self.xml['source_ids']}|set(self.xml['references'])
@@ -295,7 +376,11 @@ class ExportExpectations:
                 raise ValueError('Independent XML verification failed: playlist hierarchy, order or references differ')
             if actual['declared']!=str(len(actual['tracks'])):
                 raise ValueError('Independent XML verification failed: collection count differs')
-            checks=['track_ids','metadata','file_references','cue_labels_positions_colours','tempo_grids','playlist_hierarchy_and_order']
+            if (actual['root'],actual['children'],actual['stray'])!=(self.xml['root'],self.xml['children'],self.xml['stray']):
+                raise ValueError('Independent XML verification failed: the document holds elements outside PRODUCT, COLLECTION tracks and PLAYLISTS')
+            if actual['product']!=self.xml['product']:
+                raise ValueError('Independent XML verification failed: PRODUCT differs from the planned rekordbox version')
+            checks=['track_ids','metadata','file_references','cue_labels_positions_colours','tempo_grids','playlist_hierarchy_and_order','document_root_and_product']
         else:
             target=self.folder/'.verify-readback.db'
             try:
@@ -309,12 +394,10 @@ class ExportExpectations:
                     if digest(node(contents))!=self.contents:raise ValueError('Independent ZIP verification failed: contents manifest differs')
                     with archive.open('master.db') as src,target.open('wb') as dst:shutil.copyfileobj(src,dst,2*1024**2)
                 with closing(open_master(target.resolve())) as db:actual=native_state(db,edits=self.edits)
-                if actual['schema']!=self.native['schema']:raise ValueError('Independent ZIP verification failed: database schema differs')
-                for table,expected in self.native['tables'].items():
-                    if actual['tables'].get(table)!=expected:
-                        raise ValueError('Independent ZIP verification failed: metadata, cues or ordered references differ in '+table)
+                difference=native_difference(self.native,actual)
+                if difference:raise ValueError('Independent ZIP verification failed: '+difference)
             finally:target.unlink(missing_ok=True)
-            checks=['active_track_ids','metadata','file_references','cue_rows_and_serialized_cues','playlist_hierarchy_and_order','content_relations','archive_member_directory']
+            checks=['active_track_ids','metadata','file_references','cue_rows_and_serialized_cues','playlist_hierarchy_and_order','content_relations','unchanged_tables_and_lookup_rows','archive_member_directory']
         return {'status':'passed','basis':'original inputs and frozen review decisions','expectation_sha256':self.expectation_sha256,'checks':checks}
 
 
