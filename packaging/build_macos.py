@@ -1,5 +1,6 @@
 """Build and smoke-test an architecture-specific, self-contained macOS app."""
 from hashlib import sha256
+import importlib
 import importlib.metadata
 import json
 import os
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from release_tools import build_version,archive_name
+from macho_minos import MINIMUM_MACOS, NUMPY_PLATFORMS, check_bundle, version_text
 from check_macos_launch import (
     APP_NAME, BUNDLE_IDENTIFIER, BUNDLE_NAME, EXECUTABLE, IDENTITY_NAME, check_launch, digest, verify_bundle,
 )
@@ -18,7 +20,37 @@ ROOT=Path(__file__).resolve().parents[1]
 VERSION=build_version()
 
 
-def prepare_plist(app, version):
+def install_portable_numpy(architecture):
+    """Replace the build's NumPy with the same release's wheel for the oldest supported macOS.
+
+    On a current runner pip picks the newest wheel, whose binaries need macOS 14 (Accelerate's
+    ILP64 LAPACK). The OpenBLAS wheels for the declared minimum run on every supported version.
+    """
+    tag = NUMPY_PLATFORMS[architecture]
+    version = importlib.metadata.version("numpy")
+    release = f"{sys.version_info.major}.{sys.version_info.minor}"
+    python = release.replace(".", "")
+    with tempfile.TemporaryDirectory(prefix="workbench-numpy-") as folder:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "download", "--no-deps", "--only-binary=:all:", "--platform", tag,
+             "--python-version", release, "--implementation", "cp", "--abi", "cp" + python,
+             "--dest", folder, "numpy==" + version],
+            check=True,
+        )
+        wheels = list(Path(folder).glob("numpy-*.whl"))
+        if len(wheels) != 1 or not wheels[0].name.endswith(f"-{tag}.whl"):
+            raise RuntimeError(f"Expected one NumPy {version} wheel for {tag}")
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--no-deps", "--no-index", "--force-reinstall", str(wheels[0])],
+            check=True,
+        )
+    importlib.invalidate_caches()
+    installed = importlib.metadata.distribution("numpy")
+    if installed.version != version or f"Tag: cp{python}-cp{python}-{tag}" not in (installed.read_text("WHEEL") or ""):
+        raise RuntimeError(f"NumPy {version} for {tag} was not installed")
+
+
+def prepare_plist(app, version, architecture):
     plist = str(app / "Contents/Info.plist")
     current = subprocess.run(
         ["/usr/bin/plutil", "-convert", "json", "-o", "-", plist],
@@ -29,7 +61,8 @@ def prepare_plist(app, version):
         raise RuntimeError("Unexpected macOS bundle identity from PyInstaller")
     # Finder version keys require numeric components. The manifest retains SemVer.
     numeric_version = version.split("-", 1)[0]
-    values.update(CFBundleShortVersionString=numeric_version, CFBundleVersion=numeric_version)
+    values.update(CFBundleShortVersionString=numeric_version, CFBundleVersion=numeric_version,
+                  LSMinimumSystemVersion=version_text(MINIMUM_MACOS[architecture]))
     subprocess.run(
         ["/usr/bin/plutil", "-convert", "xml1", "-o", plist, "-"],
         input=json.dumps(values).encode("utf-8"), check=True,
@@ -38,7 +71,7 @@ def prepare_plist(app, version):
 
 
 def seal_bundle(app, architecture, manifest):
-    prepare_plist(app, manifest["version"])
+    prepare_plist(app, manifest["version"], architecture)
     # PyInstaller has already signed the collected native code and frameworks.
     # The final metadata only changes the outer .app and its resource envelope.
     subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", str(app)], check=True)
@@ -95,6 +128,7 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     version_path = build / "VERSION"
     version_path.write_text(VERSION + "\n", encoding="utf-8")
+    install_portable_numpy(architecture)
     command=[sys.executable,"-m","PyInstaller","--noconfirm","--clean","--windowed","--onedir",
              "--name",APP_NAME,"--distpath",str(dist),"--workpath",str(build/"work"),
              "--specpath",str(build),"--target-architecture",architecture,
@@ -109,12 +143,17 @@ def main():
         if (ROOT/name).is_file():command[-1:-1]=["--add-data",str(ROOT/name)+":."]
     subprocess.run(command,cwd=ROOT,env={**os.environ,"PYINSTALLER_STRICT_BUNDLE_CODESIGN_ERROR":"1"},check=True)
     app=dist/BUNDLE_NAME
+    # Fail before testing or publishing a bundle that would quit on a macOS version it claims to support.
+    highest,binaries=check_bundle(app,architecture)
+    minimum=version_text(MINIMUM_MACOS[architecture])
+    print(f"{binaries} {architecture} binaries need at most macOS {version_text(highest)}; declared minimum {minimum}")
     validation=build/"MACOS-VALIDATION.json"
     subprocess.run([sys.executable,str(ROOT/"packaging/smoke_desktop.py"),"--macos-app",str(app),"--report",str(validation)],cwd=ROOT,check=True)
     # Reject runtime changes to the initial seal before writing final release metadata.
     verify_bundle(app)
     manifest={"application":"Library Workbench","version":VERSION,"platform":"macos-"+architecture,
               "python":platform.python_version(),"macos_build":platform.mac_ver()[0],"macos_runtime_test":"passed",
+              "macos_minimum":minimum,"macos_binary_minimum":version_text(highest),
               "signing":"ad-hoc; not Apple Developer ID signed or notarized","rekordbox_restore":"not exercised",
               "commit":os.environ.get("GITHUB_SHA"),"runtime_validation":json.loads(validation.read_text(encoding="utf-8")),
               "dependencies":[{"name":d.metadata["Name"],"version":d.version} for d in importlib.metadata.distributions()],
@@ -123,6 +162,7 @@ def main():
     (resources/"BUILD-MANIFEST.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     (resources/"START HERE.txt").write_text(
         "LIBRARY WORKBENCH "+VERSION+" — macOS "+architecture+"\n\n"
+        "Requires macOS "+minimum+" or later.\n\n"
         "Extract the ZIP and open Library Workbench.app. The interface opens in\n"
         "your default browser. Python and application dependencies are bundled.\n"
         "Workspaces are saved under ~/Library/Application Support/LibraryWorkbench.\n"

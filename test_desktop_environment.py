@@ -263,6 +263,22 @@ class StartupFailureTests(unittest.TestCase):
         self.assertIn("Data folder: " + str(self.root), message)
         self.assertIn("Free space there:", message)
 
+    def test_a_failed_import_on_macos_opens_a_native_dialog(self):
+        # A NumPy built for a newer macOS fails at import; a Finder launch has no terminal to show it (#210).
+        failure = ImportError("dlopen(_multiarray_umath.so): Symbol not found: _cblas_sgemm$NEWLAPACK$ILP64")
+        calls = []
+        with patch.dict(os.environ, {"LIBRARY_WORKBENCH_DATA_DIR": str(self.root)}), \
+             patch.object(desktop_launcher.sys, "platform", "darwin"), \
+             patch.object(desktop_launcher, "main", side_effect=failure), \
+             patch.object(desktop_launcher.subprocess, "run", side_effect=lambda *a, **k: calls.append(a[0])), \
+             patch.object(desktop_launcher.logging, "exception"), patch("sys.stderr"):
+            with self.assertRaises(ImportError):
+                desktop_launcher.run()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "osascript")
+        self.assertIn("NEWLAPACK", calls[0][-1])
+        self.assertIn("Data folder: " + str(self.root), calls[0][-1])
+
     def test_a_launch_refused_with_a_message_shows_it_but_a_status_does_not(self):
         for code, shown in (("Choose a workspace outside the bundle.", True), (2, False), (None, False)):
             with self.subTest(code=code), patch.object(desktop_launcher, "main", side_effect=SystemExit(code)), \
