@@ -68,18 +68,78 @@ def xml_edits(element, fields):
         else:element.set(attr,str(value*51 if field=='rating' else value))
 
 
-def xml_cues(element,result):
+def input_marks(path, wanted):
+    """Colour and type of each input POSITION_MARK of the wanted tracks, by slot, start and end in milliseconds.
+
+    Also returns the wanted tracks' input attributes in document order. The
+    first mark at a slot and time counts, as it does on import.
+    """
+    marks={};attributes={}
+    for _,element in etree.iterparse(str(path),events=('end',),resolve_entities=False,no_network=True,huge_tree=True):
+        parent=element.getparent()
+        if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
+            identity=element.get('TrackID')
+            if identity in wanted:
+                attributes[identity]=dict(element.attrib);found=marks[identity]={}
+                for mark in element.iter('POSITION_MARK'):
+                    try:
+                        key=(int(mark.get('Num','-1')),round(float(mark.get('Start'))*1000),
+                             round(float(mark.get('End'))*1000) if mark.get('End') is not None else -1)
+                    except (TypeError,ValueError):continue
+                    found.setdefault(key,{name:mark.get(name) for name in ('Red','Green','Blue','Type') if mark.get(name) is not None})
+            element.clear()
+            while element.getprevious() is not None:del parent[0]
+        elif element.tag=='COLLECTION':break
+    return marks,attributes
+
+
+def xml_cues(element,result,keeper,marks):
+    """Expected marks; colour and type come from the input mark at the same slot and time (#205)."""
     element.set('Rating',str(result['rating']*51))
     for old in list(element.findall('POSITION_MARK')):element.remove(old)
     for cue in result['cues']:
         end=cue.get('OutMsec');end=end if end is not None and end>=0 else -1
-        attrs={'Name':cue.get('Comment') or '', 'Type':'4' if end>=0 else '0',
-               'Start':f"{cue['InMsec']/1000:.3f}",'Num':str(HOT_NUMBERS.get(cue['Kind'],-1))}
+        number=HOT_NUMBERS.get(cue['Kind'],-1);key=(number,cue['InMsec'],end)
+        source=next((marks[track][key] for track in (str(cue.get('ContentID')),keeper,*result.get('donors',()))
+                     if key in marks.get(track,{})),{})
+        loop='4' if end>=0 else '0'
+        attrs={'Name':cue.get('Comment') or '', 'Type':source['Type'] if (source.get('Type')=='4')==(end>=0) and source.get('Type') else loop,
+               'Start':f"{cue['InMsec']/1000:.3f}",'Num':str(number)}
         if end>=0:attrs['End']=f'{end/1000:.3f}'
-        color=cue.get('Color')
-        if color is not None and color>=0:
-            attrs.update(Red=str((color>>16)&255),Green=str((color>>8)&255),Blue=str(color&255))
+        if all(name in source for name in ('Red','Green','Blue')):attrs.update({name:source[name] for name in ('Red','Green','Blue')})
         etree.SubElement(element,'POSITION_MARK',**attrs)
+
+
+# Native columns of a track the XML must carry when it is rebuilt from master.db (#206).
+# Kept apart from the writer, so a field the writer drops is still expected here.
+TRACK_NAMES={'Composer':('ComposerID','djmdArtist'),'Remixer':('RemixerID','djmdArtist'),'Label':('LabelID','djmdLabel')}
+TRACK_NUMBERS={'TrackNumber':'TrackNo','DiscNumber':'DiscNo'}
+TRACK_KINDS={1:'MP3 File',5:'FLAC File',11:'WAV File',12:'AIFF File'}
+
+
+def native_track_attributes(db):
+    """Return a reader of a rebuilt track's names, colour, numbers and kind; the replaced XML donor fills what master.db lacks."""
+    from urllib.parse import unquote
+    from track_tags import native_colour,editable_colour
+    tables=schema(db)
+    names={table:{str(r['ID']):r.get('Name') for r in rows(db,table)} for table in ('djmdArtist','djmdLabel') if table in tables}
+    colours={str(r['ID']):r for r in rows(db,'djmdColor')} if 'djmdColor' in tables else None
+    def suffix(location):
+        name=unquote(str(location or '')).replace('\\','/').split('/')[-1]
+        return name.split('.')[-1].lower() if '.' in name else ''
+    def read(row,location,donor):
+        values={attr:names.get(table,{}).get(str(row.get(column))) if row.get(column) not in (None,'') else None
+                for attr,(column,table) in TRACK_NAMES.items()}
+        colour=editable_colour(native_colour(row['ColorID'],colours.get(str(row['ColorID'])))) if colours is not None and row.get('ColorID') not in (None,'') else None
+        values['Colour']='0x'+colour[1:] if colour else None
+        for attr,column in TRACK_NUMBERS.items():
+            values[attr]=row.get(column) if isinstance(row.get(column),int) and row.get(column)>0 else None
+        values['Kind']=TRACK_KINDS.get(row.get('FileType'))
+        for attr in values:
+            if not values[attr] and donor and attr in donor and (attr!='Kind' or suffix(donor.get('Location'))==suffix(location)):
+                values[attr]=donor[attr]
+        return {attr:value for attr,value in values.items() if value is not None}
+    return read
 
 
 def rows(db, table, active=True):
@@ -248,10 +308,12 @@ class ExportExpectations:
                             if value.get('name')=='CONTENT_NUM':value.set('val',str(count))
                         self.contents=digest(node(self.contents))
                     if kind in ('xml','pair'):
+                        wanted={*mapping,*results,*(str(c.get('ContentID')) for r in results.values() for c in r['cues'])}
+                        marks,donors=input_marks(Path(catalog.metadata['xml_path']),wanted)
                         def transform(identity,element):
                             keeper=mapping.get(identity,identity)
                             if identity in mapping:return None
-                            if keeper in results:xml_cues(element,results[keeper])
+                            if keeper in results:xml_cues(element,results[keeper],keeper,marks)
                             if keeper in relocations:element.set('Location',relocations[keeper])
                             xml_edits(element,edits.get(keeper,{}))
                             return keeper,element
@@ -259,7 +321,7 @@ class ExportExpectations:
                         # Missing native keepers and native-only playlist references
                         # are reconstructed from the original database and grids.
                         wanted={mapping.get(i,i) for i in self.xml['source_ids']}|set(self.xml['references'])
-                        index=analysis_dat_index(archive.infolist())
+                        index=analysis_dat_index(archive.infolist());track_attributes=native_track_attributes(db)
                         for identity in wanted-self.xml['tracks'].keys():
                             if identity not in catalog.tracks:raise ValueError('Independent verification found an unknown playlist reference')
                             cursor=db.execute('''SELECT c.*,a.Name AS Artist,al.Name AS Album,g.Name AS Genre,k.ScaleName AS Tonality
@@ -276,10 +338,13 @@ class ExportExpectations:
                             for attr,column in (('Size','FileSize'),('TotalTime','Length')):
                                 if row[column] is not None:attrs[attr]=row[column]
                             if row.get('ReleaseYear'):attrs['Year']=row['ReleaseYear']
+                            # The XML track a native-only keeper replaces is its first donor in the input order.
+                            donor=next((donors[i] for i in donors if mapping.get(i)==identity),None)
+                            attrs.update(track_attributes(row,location,donor))
                             element=etree.Element('TRACK',{k:str(v) for k,v in attrs.items()})
                             for beat,bpm,ms in restored_grid_beats(archive,index,track.get('analysis_path')):
                                 etree.SubElement(element,'TEMPO',Inizio=f'{ms/1000:.3f}',Bpm=f'{bpm/100:.2f}',Metro='4/4',Battito=str(beat))
-                            xml_cues(element,results.get(identity,{'cues':catalog.cues[identity],'rating':row['Rating'] or 0}))
+                            xml_cues(element,results.get(identity,{'cues':catalog.cues[identity],'rating':row['Rating'] or 0}),identity,marks)
                             xml_edits(element,edits.get(identity,{}));self.xml['tracks'][identity]=digest(node(element))
         finally:source.unlink(missing_ok=True)
         self.expectation_sha256=digest({'xml':self.xml,'native':self.native})
