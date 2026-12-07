@@ -4,6 +4,7 @@ from datetime import datetime,timezone
 import unicodedata
 
 from engine import path_key
+from migration_readiness import tracks_checked
 
 
 def normalized(value):return ' '.join(unicodedata.normalize('NFKC',str(value or '')).casefold().split())
@@ -145,9 +146,10 @@ def compare_snapshots(before,after,tolerance_ms=0):
     return {'matched_tracks':len(mapping),'before_tracks':len(old),'after_tracks':len(new),'cue_tolerance_ms':tolerance_ms,**counts},rows
 
 
-def metadata_consistency(snapshot):
-    rows=[];counts=Counter();year=datetime.now(timezone.utc).year
-    for track in snapshot['tracks']:
+def metadata_consistency(snapshot,checkpoint=None):
+    rows=[];counts=Counter();year=datetime.now(timezone.utc).year;total=len(snapshot['tracks'])
+    for count,track in enumerate(snapshot['tracks']):
+        tracks_checked(checkpoint,count,4*total)
         missing=[f for f in ('title','artist','album','genre','year','bpm') if track.get(f) in (None,'')]
         if missing:rows.append(row('missing',track,'Missing or unavailable: '+', '.join(missing),fields=missing));counts['tracks_with_missing_tags']+=1
         raw=track.get('raw_tags',{})
@@ -157,9 +159,10 @@ def metadata_consistency(snapshot):
             try:unusual=not low<=float(value)<=high
             except (TypeError,ValueError):unusual=value not in (None,'')
             if unusual:rows.append(row('implausible',track,f'Unusual {field}: {value}',field=field,value=value,note='Review threshold, not proof of an error'));counts['implausible_values']+=1
-    for field in ('artist','genre','album'):
+    for step,field in enumerate(('artist','genre','album'),1):
         groups=defaultdict(Counter);identities=defaultdict(list)
-        for track in snapshot['tracks']:
+        for count,track in enumerate(snapshot['tracks']):
+            tracks_checked(checkpoint,count,4*total,step*total)
             if track.get(field):
                 key=normalized(track[field]);groups[key][track[field]]+=1;identities[key].append(track['id'])
         for variants in groups.values():
@@ -170,11 +173,12 @@ def metadata_consistency(snapshot):
     return {'tracks':len(snapshot['tracks']),**counts},rows
 
 
-def collection_coverage(snapshot,min_cues=1,min_manual=0,require_analysis=True):
+def collection_coverage(snapshot,min_cues=1,min_manual=0,require_analysis=True,checkpoint=None):
     min_cues,min_manual=int(min_cues),int(min_manual)
     if not 0<=min_cues<=16 or not 0<=min_manual<=16:raise ValueError('Cue requirements must be between 0 and 16')
     rows=[];groups=defaultdict(lambda:Counter());counts=Counter()
-    for t in snapshot['tracks']:
+    for count,t in enumerate(snapshot['tracks']):
+        tracks_checked(checkpoint,count,len(snapshot['tracks']))
         issues=[];unknown=[]
         if require_analysis:
             if t.get('analysed') is None:unknown.append('analysis status')

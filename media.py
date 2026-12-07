@@ -42,6 +42,12 @@ def scan(tracks,mappings,progress):
     indexes=defaultdict(list)
     exact=defaultdict(list)
     validated=[]
+    entries=0
+    def visited():
+        # Every directory entry counts, so a folder of non-audio files still reaches Cancel checkpoints.
+        nonlocal entries
+        entries+=1
+        if entries%500==0:progress(10,f"Indexed {len(files):,} media files")
     for mapping in mappings:
         root=Path(mapping.get("root","")).expanduser().resolve()
         if not root.is_dir():
@@ -57,7 +63,9 @@ def scan(tracks,mappings,progress):
             warnings.append(str(error))
         for directory,dirs,names in os.walk(root,followlinks=False,onerror=on_error):
             dirs[:]=[d for d in dirs if not Path(directory,d).is_symlink() and not Path(directory,d).is_junction()]
+            visited()
             for name in names:
+                visited()
                 path=Path(directory,name)
                 if path.suffix.casefold() not in AUDIO or path.is_symlink():
                     continue
@@ -73,8 +81,6 @@ def scan(tracks,mappings,progress):
                 if mapping.get("recorded_prefix"):
                     recorded=mapping["recorded_prefix"].rstrip("/\\")+"/"+relative.as_posix()
                     exact[path_key(recorded),record["size"]].append(record)
-                if len(files)%500==0:
-                    progress(10,f"Indexed {len(files):,} media files")
     matches={};referenced=set()
     for n,(i,track) in enumerate(tracks.items()):
         recorded=[track.get(k) for k in ("current_path","original_path","xml_location") if track.get(k)]

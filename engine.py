@@ -356,8 +356,8 @@ def parse_xml(path, progress):
             except expat.ExpatError as error:raise ValueError('Invalid XML: '+str(error)) from error
             digest.update(chunk)
             done += len(chunk)
-            if done % (32 * 1024 * 1024) == 0:
-                progress(15 + int(20 * done / max(total, 1)), "Reading XML track and cue records")
+            # Every 2 MiB chunk is a Cancel checkpoint.
+            progress(15 + int(20 * done / max(total, 1)), "Reading XML track and cue records")
         try:parser.Parse(b"", True)
         except expat.ExpatError as error:raise ValueError('Invalid XML: '+str(error)) from error
     if not tracks:

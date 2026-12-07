@@ -457,6 +457,47 @@ class ReportDeletionTests(AppTestCase):
                 db.execute('SELECT count(*) FROM report_rows WHERE report_id=?', (self.keep,)).fetchone()[0], 300
             )
 
+    def test_a_stop_after_the_deletion_reports_the_deletion_through_the_job_framework(self):
+        from contextlib import nullcontext
+
+        class Queued:
+            def submit(self, work):
+                self.work = work
+
+        for patcher in (
+            patch.object(application, 'tasks', {}),
+            patch.object(application, 'task_controls', {}),
+            patch.object(application, 'pool_jobs', {}),
+            patch.object(application.TEMPORARY, 'operation', side_effect=lambda: nullcontext()),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        pool = Queued()
+        real = application.launch
+
+        def launch(work, message, *args, **kwargs):
+            kwargs.pop('pool', None)
+            return real(work, message, pool, **kwargs)
+
+        with patch.object(application, 'launch', side_effect=launch):
+            job = self.post(
+                f'/api/lab/reports/{self.victim}/delete', {'token': self.preview()['token'], 'confirmed': True}
+            )['job']
+
+        def busy():
+            # The person selects Stop once the report itself is deleted, while the file would be compacted.
+            self.client.post('/api/tasks/' + job + '/cancel', json={}, headers=TOKEN)
+            return False
+
+        with patch.object(application, 'lab_jobs_active', busy, create=True):
+            pool.work()
+        state = application.tasks[job]
+        self.assertTrue(state['cancel_requested'])
+        self.assertEqual(state['status'], 'complete', state.get('message'))
+        self.assertEqual((state['result']['deleted'], state['result']['reason']), (True, 'stopped'))
+        with closing(sqlite3.connect(self.store.path)) as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM reports WHERE id=?', (self.victim,)).fetchone())
+
     def test_compaction_is_skipped_while_lookups_write_to_the_database(self):
         big = self.store.save_report('stems', [], {}, mixed_rows(5_000, False))['id']
         token = self.preview(big)['token']

@@ -39,16 +39,22 @@ def camelot(value):
     return next(((i+1,'A' if minor else 'B') for i,n in enumerate(names) if PITCH[n]==pitch),None)
 
 
+def tracks_checked(checkpoint,count,total,offset=0):
+    """Call ``checkpoint(offset+count, total)`` every 2,000 tracks, where a Cancel can stop the check."""
+    if checkpoint and count%2000==0:checkpoint(offset+count,total)
+
+
 def finding(section,track,detail,**extra):
     return {'section':section,'severity':'review','track_id':track.get('id',''),
             'title':track.get('title',''),'artist':track.get('artist',''),'detail':detail,**extra}
 
 
-def export_readiness(snapshot,profile='generic',filesystem='not_checked'):
+def export_readiness(snapshot,profile='generic',filesystem='not_checked',checkpoint=None):
     if profile not in PROFILES:raise ValueError('Choose a supported player profile')
     if filesystem not in ('fat32','not_checked'):raise ValueError('Choose FAT32 or leave the filesystem unchecked')
     rule=PROFILES[profile];rows=[];counts=Counter(tracks_with_findings=0,tracks_with_unknowns=0)
-    for track in snapshot['tracks']:
+    for count,track in enumerate(snapshot['tracks']):
+        tracks_checked(checkpoint,count,len(snapshot['tracks']))
         issues=[];unknown=[]
         fmt=str(track.get('format') or '').upper()
         fmt={'AIF':'AIFF','APPLE LOSSLESS':'ALAC'}.get(fmt,fmt)
@@ -76,9 +82,10 @@ def export_readiness(snapshot,profile='generic',filesystem='not_checked'):
             'note':'Metadata preflight only. File decoding, sample rate, bit depth, device database, firmware and physical playback are not checked.'},rows
 
 
-def tempo_key_review(snapshot):
+def tempo_key_review(snapshot,checkpoint=None):
     rows=[];counts=Counter(tempo_disagreements=0,tempo_agreements=0,tempo_comparison_unknown=0,keys_recognized=0,keys_unknown=0)
-    for track in snapshot['tracks']:
+    for count,track in enumerate(snapshot['tracks']):
+        tracks_checked(checkpoint,count,len(snapshot['tracks']))
         saved=finite(track.get('bpm'));other=finite(track.get('xml_bpm'))
         grid=[n for v in (track.get('grid_bpms') or []) if (n:=finite(v)) is not None]
         evidence=sorted(set(([other] if other else [])+grid))

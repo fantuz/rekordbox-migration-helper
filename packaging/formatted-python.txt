@@ -28,3 +28,4 @@ test_shared_views.py
 test_stored_json.py
 test_track_identity.py
 test_xml_only_merges.py
+test_job_robustness.py
