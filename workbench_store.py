@@ -12,6 +12,7 @@ from metadata_overrides import validate,baseline,comparable
 from metadata_concurrency import revision, require_revision
 from report_pages import FacetTally
 from stems_formats import REPORT_FILTERS
+import storage_errors
 from stored_json import pack, readable, unpack
 
 _INTERNAL_EDIT = object()
@@ -131,11 +132,11 @@ class Store:
 
     @contextmanager
     def connection(self, *, timeout=30):
-        with closing(sqlite3.connect(self.path, timeout=timeout)) as db:
+        # On a full or read-only disk, saved work stays readable through a read-only connection.
+        with closing(storage_errors.connect(self.path, timeout=timeout, prepare=lambda db: write_ahead_log(db, timeout))) as db:
             db.row_factory = sqlite3.Row
             # Lets SQL read one key of a snapshot payload whichever way it is stored.
             db.create_function('stored_text', 1, readable, deterministic=True)
-            write_ahead_log(db, timeout)
             with db:
                 yield db
 

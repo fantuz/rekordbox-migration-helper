@@ -15,6 +15,7 @@ import unittest
 
 import app as application
 import data_folder
+import storage_errors
 from workbench_store import Store
 from workspace_safety import revision
 
@@ -95,14 +96,15 @@ class WorkspacePersistenceTests(unittest.TestCase):
         self.assertEqual(saved.status_code,200,saved.json);disk=(self.root/'filter-presets.json').read_bytes()
         with self.full_disk():
             response=self.client.post('/api/presets',json={'name':'Lost','criteria':{'q':'other'}},headers=self.headers)
-        self.assertEqual(response.status_code,500)
+        # A full disk is named, with the data folder, instead of reported as an unexpected error.
+        self.assertEqual((response.status_code,response.json['error_key']),(507,storage_errors.FULL))
         self.assertEqual((self.root/'filter-presets.json').read_bytes(),disk);self.assertEqual(self.leftovers(),[])
 
     def test_failed_inventory_write_leaves_no_temporary_file(self):
         result={'file_count':1,'counts':{},'warnings':[]}
         with patch.object(application,'scan_media',return_value=result),patch.object(application,'launch',side_effect=lambda work,*_args,**_kwargs:work(lambda *_:None)),self.full_disk():
             response=self.client.post('/api/inventory/scan',json={'workspace':self.session['id'],'roots':[]},headers=self.headers)
-        self.assertEqual(response.status_code,500)
+        self.assertEqual((response.status_code,response.json['error_key']),(507,storage_errors.FULL))
         self.assertFalse(list(self.path.parent.glob('inventory-*')));self.assertEqual(self.leftovers(),[])
 
     def test_failed_storage_audit_write_leaves_no_temporary_file(self):

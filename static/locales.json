@@ -36606,6 +36606,48 @@
       "pt-PT": "Tentar novamente a pré-escuta",
       "pt-BR": "Tentar novamente a prévia de áudio"
     },
+    "The disk holding the Library Workbench data folder ({path}) is full: {free} free. Free space and retry.": {
+      "de": "Der Datenträger mit dem Library Workbench-Datenordner ({path}) ist voll: {free} frei. Gib Speicherplatz frei und versuche es erneut.",
+      "fr": "Le disque qui contient le dossier de données de Library Workbench ({path}) est plein : {free} libres. Libérez de l’espace et réessayez.",
+      "it": "Il disco che contiene la cartella dati di Library Workbench ({path}) è pieno: {free} liberi. Libera spazio e riprova.",
+      "es": "El disco que contiene la carpeta de datos de Library Workbench ({path}) está lleno: {free} libres. Libera espacio y vuelve a intentarlo.",
+      "el": "Ο δίσκος με τον φάκελο δεδομένων του Library Workbench ({path}) είναι γεμάτος: {free} ελεύθερα. Ελευθέρωσε χώρο και δοκίμασε ξανά.",
+      "pl": "Dysk z folderem danych Library Workbench ({path}) jest pełny: wolne {free}. Zwolnij miejsce i spróbuj ponownie.",
+      "cs": "Disk se složkou dat Library Workbench ({path}) je plný: volno {free}. Uvolněte místo a zkuste to znovu.",
+      "ru": "Диск с папкой данных Library Workbench ({path}) заполнен: свободно {free}. Освободите место и повторите попытку.",
+      "ja": "Library Workbench のデータフォルダー ({path}) があるディスクがいっぱいです。空き容量: {free}。空き容量を確保してから再試行してください。",
+      "ar": "القرص الذي يحتوي على مجلد بيانات Library Workbench ‏({path}) ممتلئ: المساحة الحرة {free}. حرّر مساحة ثم أعد المحاولة.",
+      "pt-PT": "O disco que contém a pasta de dados do Library Workbench ({path}) está cheio: {free} livres. Liberte espaço e tente novamente.",
+      "pt-BR": "O disco que contém a pasta de dados do Library Workbench ({path}) está cheio: {free} livres. Libere espaço e tente novamente."
+    },
+    "The Library Workbench data folder ({path}) is read-only or not writable. Check its permissions and retry.": {
+      "de": "Der Library Workbench-Datenordner ({path}) ist schreibgeschützt oder nicht beschreibbar. Prüfe seine Berechtigungen und versuche es erneut.",
+      "fr": "Le dossier de données de Library Workbench ({path}) est en lecture seule ou n’est pas accessible en écriture. Vérifiez ses autorisations et réessayez.",
+      "it": "La cartella dati di Library Workbench ({path}) è di sola lettura o non scrivibile. Controlla i permessi e riprova.",
+      "es": "La carpeta de datos de Library Workbench ({path}) es de solo lectura o no se puede escribir. Comprueba sus permisos y vuelve a intentarlo.",
+      "el": "Ο φάκελος δεδομένων του Library Workbench ({path}) είναι μόνο για ανάγνωση ή δεν επιτρέπει εγγραφή. Έλεγξε τα δικαιώματά του και δοκίμασε ξανά.",
+      "pl": "Folder danych Library Workbench ({path}) jest tylko do odczytu lub nie można w nim zapisywać. Sprawdź jego uprawnienia i spróbuj ponownie.",
+      "cs": "Složka dat Library Workbench ({path}) je jen pro čtení nebo do ní nelze zapisovat. Zkontrolujte její oprávnění a zkuste to znovu.",
+      "ru": "Папка данных Library Workbench ({path}) доступна только для чтения или недоступна для записи. Проверьте её права доступа и повторите попытку.",
+      "ja": "Library Workbench のデータフォルダー ({path}) は読み取り専用か、書き込みできません。アクセス権を確認してから再試行してください。",
+      "ar": "مجلد بيانات Library Workbench ‏({path}) للقراءة فقط أو غير قابل للكتابة. تحقّق من أذوناته ثم أعد المحاولة.",
+      "pt-PT": "A pasta de dados do Library Workbench ({path}) é só de leitura ou não permite escrita. Verifique as permissões e tente novamente.",
+      "pt-BR": "A pasta de dados do Library Workbench ({path}) é somente leitura ou não permite gravação. Verifique as permissões e tente novamente."
+    },
+    "Retry": {
+      "de": "Erneut versuchen",
+      "fr": "Réessayer",
+      "it": "Riprova",
+      "es": "Reintentar",
+      "el": "Επανάληψη",
+      "pl": "Ponów",
+      "cs": "Zkusit znovu",
+      "ru": "Повторить",
+      "ja": "再試行",
+      "ar": "إعادة المحاولة",
+      "pt-PT": "Tentar novamente",
+      "pt-BR": "Tentar novamente"
+    },
     "This preview expired or the audio file changed. Retry the preview.": {
       "de": "Diese Vorschau ist abgelaufen oder die Audiodatei wurde geändert. Versuche es erneut.",
       "fr": "L’écoute a expiré ou le fichier audio a changé. Réessayez.",

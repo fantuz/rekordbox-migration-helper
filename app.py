@@ -32,6 +32,7 @@ from metadata_export import capture_catalog, export_metadata, list_metadata_expo
 from task_control import TaskControl, OperationCancelled
 from cloud_progress import CloudProgress
 import localization
+import storage_errors
 import documentation
 from workspace_safety import transaction
 from onetagger_catalog_ids import catalog_ids_for_tracks
@@ -233,7 +234,10 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
             with lock:
                 tasks[job].update(status="cancelled",message=str(error))
         except Exception as error:
-            failure=job_failure(tasks[job]['_title'],error)
+            # A full or read-only data disk is named, not hidden behind a reference (#221).
+            storage=storage_errors.describe(error,DATA)
+            if storage:app.logger.warning('Storage problem in background job %s: %s',tasks[job]['_title'],error)
+            failure={'message':storage} if storage else job_failure(tasks[job]['_title'],error)
             with lock:
                 tasks[job].update(status="error",progress=0,**failure)
         finally:
@@ -360,7 +364,13 @@ def bad(error):
 
 @app.errorhandler(Exception)
 def unexpected(error):
-    """Log an unplanned failure under a short reference. The reply names no path, value or exception text."""
+    """Log an unplanned failure under a short reference. The reply names no path, value or exception text.
+
+    A full or read-only data disk is not unplanned: the reply says so and names the data folder."""
+    message=storage_errors.describe(error,DATA)
+    if message:
+        app.logger.warning('Storage problem on %s %s: %s',request.method,request.path,error)
+        return jsonify(error=message,**storage_errors.fields(message,'error'),storage=storage_errors.storage(DATA)),507
     reference=secrets.token_hex(4)
     app.logger.error('Unexpected error %s on %s %s',reference,request.method,request.path,exc_info=error)
     return jsonify(error=unexpected_message(reference),reference=reference),500
@@ -379,9 +389,19 @@ def home():
     return send_from_directory(ROOT/"static","index.html")
 
 
+def status_summary(session):
+    """The workspace summary, or one without staged metadata edits when the working database cannot be read."""
+    try:
+        return summary(session)
+    except (sqlite3.Error,OSError) as error:
+        storage_errors.report_once('status','Workspace status without staged metadata edits: %s',error)
+        return {**summary(session,{'overrides':{},'edit_revision':'0'}),'degraded':True}
+
+
 @app.get("/api/status")
 def status():
-    return jsonify(app_id="library-workbench",version=application_version(),token=TOKEN,desktop=bool(app.config.get("SHUTDOWN_CALLBACK")),example_available=bool(configured_example()),cleanup=shutdown.status(),session=summary(sessions[active]) if active in sessions and not shutdown.requested.is_set() else None)
+    # The token, Stop and the disk notice must reach the page even when the data disk is full.
+    return jsonify(app_id="library-workbench",version=application_version(),token=TOKEN,desktop=bool(app.config.get("SHUTDOWN_CALLBACK")),example_available=bool(configured_example()),cleanup=shutdown.status(),storage=storage_errors.storage(DATA),session=status_summary(sessions[active]) if active in sessions and not shutdown.requested.is_set() else None)
 
 
 @app.get('/api/cleanup')
@@ -743,6 +763,7 @@ def task(job):
             from file_health import local_request
             if not local_request():return jsonify(error="Open this task on the computer running Library Workbench."),403
         value={k:v for k,v in tasks[job].items() if not k.startswith('_')}
+        value.update(storage_errors.fields(value.get('message'),'message'))
         held=waiting(job) if value.get('status')=='running' else None
         if held:value.update(held,message='Waiting for: '+held['waiting_for'])
         if 'cloud_progress' in value:
