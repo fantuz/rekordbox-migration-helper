@@ -13,6 +13,7 @@ import sqlite3
 import zipfile
 from tempfile import TemporaryDirectory
 from asset_formats import anlz_sections
+from cue_colours import confirmed_rgb, palette_index
 from duplicate_evidence import recorded_comparisons
 from migration_readiness import finite
 from native_grid import MAX_FILE_BYTES as MAX_GRID_DAT, grid_timing_digest, xml_grid_beats
@@ -121,7 +122,8 @@ def cue_xml_mark(catalog, cue, group):
 
     The track the cue came from is asked first, then the keeper and its donors
     in merge order, so a native-only keeper takes the colour its XML donor had
-    at the same slot and time. djmdCue.Color is never decoded as RGB (#174).
+    at the same slot and time. djmdCue.Color is never decoded as RGB (#174);
+    without an XML colour the writer uses a confirmed ColorTableIndex (#231).
     """
     key = (HOT_NUMBERS.get(cue["Kind"], -1), *position(cue))
     for identity in dict.fromkeys((str(cue.get("ContentID")), *group)):
@@ -803,10 +805,14 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                                Start=f"{start/1000:.3f}",Num=str(HOT_NUMBERS.get(kind,-1)))
                     if end>=0:
                         attrs["End"]=f"{end/1000:.3f}"
+                    palette=confirmed_rgb(cue.get("ColorTableIndex"))
                     if all(mark.get(channel) is not None for channel in ("Red","Green","Blue")):
                         attrs.update(Red=mark["Red"],Green=mark["Green"],Blue=mark["Blue"])
-                    elif isinstance(cue.get("Color"),int) and cue["Color"]>=0:
-                        # The native palette value has no verified RGB mapping (#174).
+                    elif palette:
+                        # A palette index whose RGB matched rekordbox's own XML (#231).
+                        attrs.update(palette)
+                    elif palette_index(cue.get("ColorTableIndex")) or (isinstance(cue.get("Color"),int) and cue["Color"]>=0):
+                        # djmdCue.Color is never decoded (#174); unconfirmed palette entries are not written.
                         colours_omitted+=1
                     etree.SubElement(element,"POSITION_MARK",**attrs)
 

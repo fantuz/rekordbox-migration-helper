@@ -17,6 +17,7 @@ from threading import Thread, RLock
 from urllib.parse import unquote,urlsplit
 
 from flask import jsonify,request
+from cue_colours import palette_colour
 from engine import HOT_NUMBERS
 from playback_preview import PlaybackPreviews, preview_headers
 from workbench_store import Store
@@ -103,8 +104,9 @@ def inspect_audio(track, mappings=None):
 
 
 # Where each library layout keeps a cue's start, loop end, kind, name and colour.
-CUE_SOURCES={'workspace':('InMsec','OutMsec','Kind','Comment',None),
-             'native':('in_ms','out_ms','kind','label',None),
+# Native layouts carry the djmdCue.ColorTableIndex palette index (#231).
+CUE_SOURCES={'workspace':('InMsec','OutMsec','Kind','Comment','ColorTableIndex'),
+             'native':('in_ms','out_ms','kind','label','color_index'),
              'xml':('Start','End','Num','Name','rgb'),
              'saved':('seconds','end','kind','name','color')}
 HOT_LETTERS='ABCDEFGHIJKLMNOP'
@@ -152,7 +154,8 @@ def cue_fields(entries, source):
         if type(kind) is not int:
             if isinstance(kind,str) and re.fullmatch(r'-?[0-9]{1,2}',kind):kind=int(kind)
             elif not isinstance(kind,str) or kind not in CUE_KINDS:kind=None
-        colour=cue_colour(entry if colour_field=='rgb' else entry.get(colour_field)) if colour_field else None
+        if source in ('workspace','native'):colour=palette_colour(entry.get(colour_field))
+        else:colour=cue_colour(entry if colour_field=='rgb' else entry.get(colour_field))
         letter=entry.get('letter') if source=='saved' else None
         timing.append((value,kind,cue_number(entry.get(end_field)),cue_name(entry.get(name_field)),colour,
                        letter if isinstance(letter,str) and len(letter)==1 and letter in HOT_LETTERS else None))
@@ -202,7 +205,7 @@ def _xml_milliseconds(value):
 
 
 def workspace_cue_fields(entries, marks):
-    """Use explicit RGB only for unique exact cues on the same validated workspace track."""
+    """Explicit XML RGB for unique exact cues on the same validated workspace track, else the palette index."""
     fields=cue_fields(entries,'workspace')
     limit=MAX_PLAYBACK_CUES*4
     if not isinstance(marks,(list,tuple)) or len(marks)>limit or not fields or len(entries)>limit:
@@ -238,7 +241,7 @@ def workspace_cue_fields(entries, marks):
             # Native rows use -1 (or no value) for the end of a point cue.
             if ((end in (None,-1) and match[0] is None)
                     or (end is not None and end>start and end==match[0])):
-                colour=match[1]
+                colour=match[1] or colour
         result.append((start,kind,end,name,colour,letter))
     return result
 

@@ -75,7 +75,7 @@ class CueDetailTests(TestCase):
                 {'seconds': 3, 'kind': 'memory', 'end': 5, 'name': 'Intro loop'},
                 {'seconds': 4, 'kind': 'memory'},
                 {'seconds': 6, 'kind': 'cue'},
-                {'seconds': 9, 'kind': 'hot', 'letter': 'A', 'name': 'Drop'},
+                {'seconds': 9, 'kind': 'hot', 'letter': 'A', 'name': 'Drop', 'color': '#305aff'},
                 {'seconds': 12, 'kind': 'hot', 'letter': 'D', 'end': 16},
                 {'seconds': 20, 'kind': 'hot', 'letter': 'H'},
                 {'seconds': 21, 'kind': 'hot', 'letter': 'P'},
@@ -166,6 +166,7 @@ class CueDetailTests(TestCase):
         self.assertEqual(cue_fields('not a list', 'native'), ())
 
     def test_workspace_cue_colours_require_exact_unique_paired_xml_marks(self):
+        # Without a matching XML mark the ColorTableIndex palette colour is kept (#231).
         cues = [
             {'Kind': 1, 'InMsec': 12500, 'OutMsec': -1, 'Comment': 'Native label', 'Color': 0xABCDEF},
             {'Kind': 0, 'InMsec': 19200, 'OutMsec': 20000, 'ColorTableIndex': 1},
@@ -181,11 +182,11 @@ class CueDetailTests(TestCase):
         self.assertEqual(colors([hot, loop]), ['#28e214', None, '#28e214'])
         colored = cue_times(workspace_cue_fields(cues, [hot, loop]), 'native')[0]
         self.assertEqual(colored['name'], 'Native label')
-        self.assertEqual(colors([hot, {**loop, 'End': '20.001'}]), ['#28e214', None, None])
+        self.assertEqual(colors([hot, {**loop, 'End': '20.001'}]), ['#28e214', None, '#305aff'])
         self.assertEqual(colors([{**hot, 'Start': '12.5000000000000001'}, loop]), [None, None, '#28e214'])
         self.assertEqual(colors([hot, {**hot, 'Red': '0'}, loop]), [None, None, '#28e214'])
         self.assertEqual(colors([hot, loop], [*cues, dict(cues[0])]), [None, None, '#28e214'])
-        self.assertEqual(colors([{**hot, 'Type': '4'}]), [None, None, None])
-        self.assertEqual(colors([{**hot, 'Red': '300'}]), [None, None, None])
-        self.assertEqual(colors([hot] * (MAX_PLAYBACK_CUES * 4 + 1)), [None, None, None])
-        self.assertEqual(colors(None), [None, None, None])
+        self.assertEqual(colors([{**hot, 'Type': '4'}]), [None, None, '#305aff'])
+        self.assertEqual(colors([{**hot, 'Red': '300'}]), [None, None, '#305aff'])
+        self.assertEqual(colors([hot] * (MAX_PLAYBACK_CUES * 4 + 1)), [None, None, '#305aff'])
+        self.assertEqual(colors(None), [None, None, '#305aff'])

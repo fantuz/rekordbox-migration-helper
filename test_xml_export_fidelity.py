@@ -172,6 +172,31 @@ class KeeperCueColourTests(FixtureEdits):
         self.assertEqual((marks[0], marks[2]), (('0', (None, None, None)), ('0', (None, None, None))))
         self.assertEqual(result['validation']['cue_colours_omitted'], 2)
 
+    def test_confirmed_palette_index_fills_a_missing_xml_colour(self):
+        # #231: index 42 matched rekordbox's own XML (230,40,40); index 18 is not confirmed and stays out.
+        indices = {'cue-a0': 42, 'cue-a2': 18}
+        self.edit_master(
+            ('ALTER TABLE djmdCue ADD COLUMN ColorTableIndex INTEGER', ()),
+            *(('UPDATE djmdCue SET ColorTableIndex=? WHERE ID=?', (index, cue)) for cue, index in indices.items()),
+        )
+        for cue in self.catalog.cues['a']:
+            if cue.get('ID') in indices:
+                cue['ColorTableIndex'] = indices[cue['ID']]
+
+        def edit(tree):
+            for m in tree.iterfind(".//COLLECTION/TRACK[@TrackID='a']/POSITION_MARK"):
+                if m.get('Num') in ('0', '2'):
+                    for channel in ('Red', 'Green', 'Blue'):
+                        del m.attrib[channel]
+
+        self.rewrite_xml(edit)
+        result = self.prepare('xml', decisions=self.MERGE)
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+        marks = self.marks(result, 'a')
+        self.assertEqual((marks[0], marks[2]), (('0', (230, 40, 40)), ('0', (None, None, None))))
+        self.assertEqual(marks[1], ('0', KEEPER_RGB[1]))
+        self.assertEqual(result['validation']['cue_colours_omitted'], 1)
+
     def test_native_only_keeper_takes_the_colours_of_its_xml_donor(self):
         def edit(tree):
             collection = tree.find('COLLECTION')

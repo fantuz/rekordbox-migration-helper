@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hot and memory cue colours now come from rekordbox's own cue palette. The player draws each native cue in the colour of its `ColorTableIndex` (1 to 64) when no XML colour is paired with it, so native-only library captures show their colours too. Cues without a colour of their own keep the theme colour. The XML export writes the palette colour for a cue without an XML colour when that entry matches what rekordbox itself exports (11 of the 16 picker colours so far); other entries are still left out and counted as `cue_colours_omitted`. Independent verification checks these colours against its own table. [#231](https://github.com/fantuz/rekordbox-migration-helper/issues/231)
+
 ## 1.3.24 — 2026-12-07
 
 - If Workbench stops during a OneTagger file write (closed, crashed or lost power), the next start removes the hidden partial copy (`.workbench-onetagger-….tmp`) it left beside the original and shows the write as interrupted instead of permanently running. The write controls stay usable. Originals that may already have been replaced are listed with their kept backups. [#185](https://github.com/fantuz/rekordbox-migration-helper/issues/185)
