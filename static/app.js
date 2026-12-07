@@ -107,7 +107,7 @@ async function api(url, options = {}) {
     });
     if (!res.ok) {
       if(res.status===409 && body?.conflict==='workspace')window.dispatchEvent(new CustomEvent('workbench-stale',{detail:{url}}));
-      throw Activity.failure(url,method,'response',res.status,typeof body?.error==='string'?I18n.error(body.error):'');
+      throw Activity.failure(url,method,'response',res.status,typeof body?.error==='string'?I18n.error(body.error,body.error_key,body.error_params):'');
     }
     return body;
   }finally{if(mutation)mutatingRequests--;finish();}
@@ -188,7 +188,7 @@ async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=nul
   try {
     while (true) {
       const state=entry.state=await api(url,{feedback:false});
-      if (state.status==="error") throw Activity.failure(url,'GET','task',null,state.message);
+      if (state.status==="error") throw Activity.failure(url,'GET','task',null,state.message_key?I18n.error(state.message,state.message_key,state.message_params):state.message);
       if (state.status==="cancelled") {const error=new Error(I18n.t('Operation cancelled. Completed reports and decisions are kept.'));error.name='OperationCancelled';throw error;}
       if (state.status==="complete") return state.result;
       onProgress?.(state);
@@ -228,8 +228,15 @@ function renderSession() {
   $("#activity-list").innerHTML=session.events.slice().reverse().map(e=>'<div class="event"><time>'+esc(new Date(e.time).toLocaleTimeString(I18n.language, {hour:"2-digit",minute:"2-digit"}))+'</time><span>'+esc(e.text)+'</span></div>').join("");
   renderWorkflow();
 }
+function renderStorageNotice(storage) {
+  // Stays until Retry finds free space again; saved work can still be read meanwhile.
+  const notice=$("#storage-notice");notice.hidden=!storage?.low;
+  if(storage?.low)I18n.text($("#storage-notice-text"),'The disk holding the Library Workbench data folder ({path}) is full: {free} free. Free space and retry.',{path:storage.data_dir,free:bytes(storage.free_bytes)});
+}
+$("#storage-retry").onclick=wrap(()=>refresh());
 async function refresh() {
   const state=await api("/api/status"); token=state.token;session=state.session;
+  renderStorageNotice(state.storage);$("#stop-desktop").hidden=!state.desktop;
   $(".version").textContent=I18n.t('Version')+' · '+(state.version || 'development');
   renderSession();
   // A saved workspace can be resumed while Prepare export is open. Its notice is read before the other views.

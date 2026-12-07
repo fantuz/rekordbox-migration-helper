@@ -6,6 +6,7 @@ ffmpeg_decoder.py
 health_check.py
 packaging/capture_docs_screenshots.py
 packaging/check_audition_waveform_ui.py
+packaging/check_storage_notice_ui.py
 packaging/run_unit_suite.py
 packaging/ui_requests.py
 preview_formats.py
@@ -14,6 +15,7 @@ report_limits.py
 report_pages.py
 report_removal.py
 shared_library.py
+storage_errors.py
 stored_json.py
 test_cloud_classifier.py
 test_ffmpeg_decoder.py
@@ -26,5 +28,6 @@ test_report_size.py
 test_shared_library.py
 test_shared_views.py
 test_stored_json.py
+test_storage_errors.py
 test_track_identity.py
 test_xml_only_merges.py

@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import sqlite3
+import storage_errors
 from result_cache import clear as clear_results,connection as cache_connection
 from threading import RLock
 from uuid import uuid4
@@ -137,12 +138,17 @@ def register(owner):
     gate = RLock()
     def store():
         result = Store(owner.DATA / 'workbench-sidecar.sqlite3', timeout=ARCHIVE_DB_TIMEOUT)
-        with result.connection(timeout=ARCHIVE_DB_TIMEOUT) as db:
-            db.execute('CREATE TABLE IF NOT EXISTS investigation_archives(id TEXT PRIMARY KEY,created TEXT,payload TEXT)')
-            db.execute('''CREATE TABLE IF NOT EXISTS investigation_archive_entries(
-                archive_id TEXT NOT NULL,ordinal INTEGER NOT NULL,fragment INTEGER NOT NULL,payload BLOB NOT NULL,
-                PRIMARY KEY(archive_id,ordinal,fragment)
-            ) WITHOUT ROWID''')
+        try:
+            with result.connection(timeout=ARCHIVE_DB_TIMEOUT) as db:
+                db.execute('CREATE TABLE IF NOT EXISTS investigation_archives(id TEXT PRIMARY KEY,created TEXT,payload TEXT)')
+                db.execute('''CREATE TABLE IF NOT EXISTS investigation_archive_entries(
+                    archive_id TEXT NOT NULL,ordinal INTEGER NOT NULL,fragment INTEGER NOT NULL,payload BLOB NOT NULL,
+                    PRIMARY KEY(archive_id,ordinal,fragment)
+                ) WITHOUT ROWID''')
+        except sqlite3.Error as error:
+            # On a full or read-only disk saved work is still listed; a change then reports the disk.
+            if storage_errors.classify(error, owner.DATA) is None:
+                raise
         return result
     def clear_archived_results(fresh=False):
         # The archive has committed. Cache cleanup must not report it as a failed archive.
@@ -267,8 +273,9 @@ def register(owner):
         with gate:
             items = inventory()
             with store().connection(timeout=ARCHIVE_DB_TIMEOUT) as db:
+                archived = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='investigation_archives'").fetchone()
                 archives = [dict(row) for row in db.execute(
-                    f'SELECT id,created,{ARCHIVE_COUNT} AS items FROM investigation_archives ORDER BY created DESC')]
+                    f'SELECT id,created,{ARCHIVE_COUNT} AS items FROM investigation_archives ORDER BY created DESC')] if archived else []
             return jsonify(items=[{k: v for k, v in r.items() if k not in ('stamp', 'refs')} for r in items], archives=archives)
 
     @app.post('/api/investigations/preview')

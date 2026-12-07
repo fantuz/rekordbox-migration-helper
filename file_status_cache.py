@@ -7,10 +7,12 @@ from collections import OrderedDict
 from hashlib import sha256
 from threading import RLock
 import json
+import sqlite3
 import sys
 import time
 
 from workbench_store import Store
+import storage_errors
 from track_playback import inspect_audio_details
 from cloud_file_status import provider_context
 
@@ -148,17 +150,21 @@ def inspect(owner, tracks, refresh=False, mappings=None, details=False, roots=No
                     evidence[identity]['observed_path'] = observed_path
 
     if writes:
-        with store.connection() as db:
-            # A delayed background probe must not replace a newer refresh.
-            db.executemany('''
-                INSERT INTO file_status_cache (key,status,checked_at,evidence) VALUES (?,?,?,?)
-                ON CONFLICT(key) DO UPDATE SET
-                    status=excluded.status, checked_at=excluded.checked_at, evidence=excluded.evidence
-                WHERE excluded.checked_at >= file_status_cache.checked_at
-                ''', writes)
-            count = db.execute('SELECT COUNT(*) FROM file_status_cache').fetchone()[0]
-            if count > MAX_ENTRIES:
-                db.execute('DELETE FROM file_status_cache WHERE key IN '
-                           '(SELECT key FROM file_status_cache ORDER BY checked_at ASC LIMIT ?)',
-                           (count - MAX_ENTRIES,))
+        try:
+            with store.connection() as db:
+                # A delayed background probe must not replace a newer refresh.
+                db.executemany('''
+                    INSERT INTO file_status_cache (key,status,checked_at,evidence) VALUES (?,?,?,?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        status=excluded.status, checked_at=excluded.checked_at, evidence=excluded.evidence
+                    WHERE excluded.checked_at >= file_status_cache.checked_at
+                    ''', writes)
+                count = db.execute('SELECT COUNT(*) FROM file_status_cache').fetchone()[0]
+                if count > MAX_ENTRIES:
+                    db.execute('DELETE FROM file_status_cache WHERE key IN '
+                               '(SELECT key FROM file_status_cache ORDER BY checked_at ASC LIMIT ?)',
+                               (count - MAX_ENTRIES,))
+        except (sqlite3.Error, OSError) as error:
+            # The statuses were checked; only remembering them failed, for example on a full disk.
+            storage_errors.report_once('file-status-cache', 'File statuses could not be cached: %s', error)
     return (statuses,hits,evidence) if details else (statuses,hits)

@@ -2,6 +2,8 @@
 from functools import wraps
 from hashlib import sha256
 import shared_library
+import sqlite3
+import storage_errors
 import stored_json
 import re
 import time
@@ -60,6 +62,10 @@ def signature(owner,source):
     except OSError:
         # Let the normal source reader report unavailable or changing evidence.
         return None
+    except sqlite3.Error as error:
+        # Without a signature the view is computed and not cached, for example on a full disk.
+        storage_errors.report_once('result-cache-signature','Collection results are not cached: %s',error)
+        return None
     return None
 
 
@@ -68,6 +74,17 @@ def connection(owner):
     with saved.connection() as db:
         db.execute('CREATE TABLE IF NOT EXISTS result_cache(key TEXT PRIMARY KEY,created REAL,payload TEXT)')
     return saved.connection()
+
+
+def remember(owner,key,now,raw):
+    with connection(owner) as db:
+        db.execute('INSERT OR REPLACE INTO result_cache(key,created,payload) VALUES (?,?,?)',(key,now,raw))
+        db.execute('DELETE FROM result_cache WHERE created<?',(now-7*86400,))
+        rows=db.execute('SELECT key,length(CAST(payload AS BLOB)) AS size FROM result_cache ORDER BY created DESC').fetchall()
+        used=0
+        for n,row in enumerate(rows):
+            used+=row['size']
+            if n>=MAX_ENTRIES or used>MAX_BYTES:db.execute('DELETE FROM result_cache WHERE key=?',(row['key'],))
 
 
 def cached_collection(owner,vary=None):
@@ -81,21 +98,20 @@ def cached_collection(owner,vary=None):
             context=vary() if vary else None
             key=sha256(encoded([SCHEMA,request.path,sorted(request.args.items(multi=True)),stamp,decisions,context]).encode()).hexdigest()
             now=time.time()
-            with connection(owner) as db:row=db.execute('SELECT payload FROM result_cache WHERE key=? AND created>?',(key,now-7*86400)).fetchone()
+            try:
+                with connection(owner) as db:row=db.execute('SELECT payload FROM result_cache WHERE key=? AND created>?',(key,now-7*86400)).fetchone()
+            except (sqlite3.Error,OSError) as error:
+                storage_errors.report_once('result-cache-read','Collection results are not cached: %s',error);row=None
             if row:
                 response=owner.app.response_class(row[0],mimetype='application/json');response.headers['X-Workbench-Cache']='hit';return response
             response=make_response(fn(*args,**kwargs))
             if response.status_code==200 and response.mimetype=='application/json' and signature(owner,source)==stamp and (vary is None or vary()==context) and (decisions is None or saved.setting('duplicate_reviews:'+source,{})==decisions):
                 raw=response.get_data(as_text=True)
                 if len(raw.encode())<=MAX_BYTES:
-                    with connection(owner) as db:
-                        db.execute('INSERT OR REPLACE INTO result_cache(key,created,payload) VALUES (?,?,?)',(key,now,raw))
-                        db.execute('DELETE FROM result_cache WHERE created<?',(now-7*86400,))
-                        rows=db.execute('SELECT key,length(CAST(payload AS BLOB)) AS size FROM result_cache ORDER BY created DESC').fetchall()
-                        used=0
-                        for n,row in enumerate(rows):
-                            used+=row['size']
-                            if n>=MAX_ENTRIES or used>MAX_BYTES:db.execute('DELETE FROM result_cache WHERE key=?',(row['key'],))
+                    try:remember(owner,key,now,raw)
+                    except (sqlite3.Error,OSError) as error:
+                        # The view was computed; only remembering it failed, for example on a full disk.
+                        storage_errors.report_once('result-cache-write','Collection results could not be cached: %s',error)
             response.headers['X-Workbench-Cache']='miss';return response
         return wrapped
     return decorate
