@@ -35696,6 +35696,20 @@
       "pt-PT": "O Workbench guarda as cópias de segurança.",
       "pt-BR": "O Workbench mantém as cópias de segurança."
     },
+    "Workbench stopped before this file write finished. Files marked interrupted may have been replaced; their backups are kept.": {
+      "de": "Workbench wurde beendet, bevor dieser Dateischreibvorgang abgeschlossen war. Als unterbrochen markierte Dateien wurden möglicherweise ersetzt; ihre Sicherungskopien bleiben erhalten.",
+      "fr": "Workbench s'est arrêté avant la fin de cette écriture de fichiers. Les fichiers marqués interrompus ont peut-être été remplacés ; leurs sauvegardes sont conservées.",
+      "it": "Workbench si è fermato prima che questa scrittura dei file fosse completata. I file contrassegnati come interrotti potrebbero essere stati sostituiti; le loro copie di sicurezza vengono conservate.",
+      "es": "Workbench se detuvo antes de que terminara esta escritura de archivos. Es posible que los archivos marcados como interrumpidos se hayan reemplazado; sus copias de seguridad se conservan.",
+      "el": "Το Workbench σταμάτησε πριν ολοκληρωθεί αυτή η εγγραφή αρχείων. Τα αρχεία που επισημαίνονται ως διακοπέντα μπορεί να έχουν αντικατασταθεί· τα αντίγραφα ασφαλείας τους διατηρούνται.",
+      "pl": "Workbench zatrzymał się przed zakończeniem tego zapisu plików. Pliki oznaczone jako przerwane mogły zostać zastąpione; ich kopie zapasowe są zachowane.",
+      "cs": "Workbench se zastavil dříve, než byl tento zápis souborů dokončen. Soubory označené jako přerušené mohly být nahrazeny; jejich zálohy zůstávají uchovány.",
+      "ru": "Workbench остановился до завершения этой записи файлов. Файлы, отмеченные как прерванные, могли быть заменены; их резервные копии сохранены.",
+      "ja": "このファイル書き込みが完了する前にWorkbenchが停止しました。中断と表示されたファイルは置き換えられている可能性があります。バックアップは保持されています。",
+      "ar": "توقف Workbench قبل اكتمال كتابة هذه الملفات. ربما تم استبدال الملفات المعلّمة بأنها متوقفة؛ ويحتفظ بنسخها الاحتياطية.",
+      "pt-PT": "O Workbench parou antes de esta escrita de ficheiros terminar. Os ficheiros marcados como interrompidos podem ter sido substituídos; as respetivas cópias de segurança são guardadas.",
+      "pt-BR": "O Workbench parou antes de esta gravação de arquivos terminar. Os arquivos marcados como interrompidos podem ter sido substituídos; as cópias de segurança deles são mantidas."
+    },
     "Originals replaced": {
       "de": "Ersetzte Originale",
       "fr": "Originaux remplacés",
@@ -36592,6 +36606,48 @@
       "pt-PT": "Tentar novamente a pré-escuta",
       "pt-BR": "Tentar novamente a prévia de áudio"
     },
+    "The disk holding the Library Workbench data folder ({path}) is full: {free} free. Free space and retry.": {
+      "de": "Der Datenträger mit dem Library Workbench-Datenordner ({path}) ist voll: {free} frei. Gib Speicherplatz frei und versuche es erneut.",
+      "fr": "Le disque qui contient le dossier de données de Library Workbench ({path}) est plein : {free} libres. Libérez de l’espace et réessayez.",
+      "it": "Il disco che contiene la cartella dati di Library Workbench ({path}) è pieno: {free} liberi. Libera spazio e riprova.",
+      "es": "El disco que contiene la carpeta de datos de Library Workbench ({path}) está lleno: {free} libres. Libera espacio y vuelve a intentarlo.",
+      "el": "Ο δίσκος με τον φάκελο δεδομένων του Library Workbench ({path}) είναι γεμάτος: {free} ελεύθερα. Ελευθέρωσε χώρο και δοκίμασε ξανά.",
+      "pl": "Dysk z folderem danych Library Workbench ({path}) jest pełny: wolne {free}. Zwolnij miejsce i spróbuj ponownie.",
+      "cs": "Disk se složkou dat Library Workbench ({path}) je plný: volno {free}. Uvolněte místo a zkuste to znovu.",
+      "ru": "Диск с папкой данных Library Workbench ({path}) заполнен: свободно {free}. Освободите место и повторите попытку.",
+      "ja": "Library Workbench のデータフォルダー ({path}) があるディスクがいっぱいです。空き容量: {free}。空き容量を確保してから再試行してください。",
+      "ar": "القرص الذي يحتوي على مجلد بيانات Library Workbench ‏({path}) ممتلئ: المساحة الحرة {free}. حرّر مساحة ثم أعد المحاولة.",
+      "pt-PT": "O disco que contém a pasta de dados do Library Workbench ({path}) está cheio: {free} livres. Liberte espaço e tente novamente.",
+      "pt-BR": "O disco que contém a pasta de dados do Library Workbench ({path}) está cheio: {free} livres. Libere espaço e tente novamente."
+    },
+    "The Library Workbench data folder ({path}) is read-only or not writable. Check its permissions and retry.": {
+      "de": "Der Library Workbench-Datenordner ({path}) ist schreibgeschützt oder nicht beschreibbar. Prüfe seine Berechtigungen und versuche es erneut.",
+      "fr": "Le dossier de données de Library Workbench ({path}) est en lecture seule ou n’est pas accessible en écriture. Vérifiez ses autorisations et réessayez.",
+      "it": "La cartella dati di Library Workbench ({path}) è di sola lettura o non scrivibile. Controlla i permessi e riprova.",
+      "es": "La carpeta de datos de Library Workbench ({path}) es de solo lectura o no se puede escribir. Comprueba sus permisos y vuelve a intentarlo.",
+      "el": "Ο φάκελος δεδομένων του Library Workbench ({path}) είναι μόνο για ανάγνωση ή δεν επιτρέπει εγγραφή. Έλεγξε τα δικαιώματά του και δοκίμασε ξανά.",
+      "pl": "Folder danych Library Workbench ({path}) jest tylko do odczytu lub nie można w nim zapisywać. Sprawdź jego uprawnienia i spróbuj ponownie.",
+      "cs": "Složka dat Library Workbench ({path}) je jen pro čtení nebo do ní nelze zapisovat. Zkontrolujte její oprávnění a zkuste to znovu.",
+      "ru": "Папка данных Library Workbench ({path}) доступна только для чтения или недоступна для записи. Проверьте её права доступа и повторите попытку.",
+      "ja": "Library Workbench のデータフォルダー ({path}) は読み取り専用か、書き込みできません。アクセス権を確認してから再試行してください。",
+      "ar": "مجلد بيانات Library Workbench ‏({path}) للقراءة فقط أو غير قابل للكتابة. تحقّق من أذوناته ثم أعد المحاولة.",
+      "pt-PT": "A pasta de dados do Library Workbench ({path}) é só de leitura ou não permite escrita. Verifique as permissões e tente novamente.",
+      "pt-BR": "A pasta de dados do Library Workbench ({path}) é somente leitura ou não permite gravação. Verifique as permissões e tente novamente."
+    },
+    "Retry": {
+      "de": "Erneut versuchen",
+      "fr": "Réessayer",
+      "it": "Riprova",
+      "es": "Reintentar",
+      "el": "Επανάληψη",
+      "pl": "Ponów",
+      "cs": "Zkusit znovu",
+      "ru": "Повторить",
+      "ja": "再試行",
+      "ar": "إعادة المحاولة",
+      "pt-PT": "Tentar novamente",
+      "pt-BR": "Tentar novamente"
+    },
     "This preview expired or the audio file changed. Retry the preview.": {
       "de": "Diese Vorschau ist abgelaufen oder die Audiodatei wurde geändert. Versuche es erneut.",
       "fr": "L’écoute a expiré ou le fichier audio a changé. Réessayez.",
@@ -37376,6 +37432,34 @@
       "pt-PT": "Sem forma de onda para este ficheiro",
       "pt-BR": "Sem forma de onda para este arquivo"
     },
+    "Measuring waveform…": {
+      "de": "Wellenform wird gemessen…",
+      "fr": "Mesure de la forme d’onde…",
+      "it": "Misurazione della forma d’onda…",
+      "es": "Midiendo la forma de onda…",
+      "el": "Μέτρηση κυματομορφής…",
+      "pl": "Mierzenie przebiegu falowego…",
+      "cs": "Měření průběhu vlny…",
+      "ru": "Измерение волновой формы…",
+      "ja": "波形を測定中…",
+      "ar": "جارٍ قياس الشكل الموجي…",
+      "pt-PT": "A medir a forma de onda…",
+      "pt-BR": "Medindo a forma de onda…"
+    },
+    "Waveform ready": {
+      "de": "Wellenform bereit",
+      "fr": "Forme d’onde prête",
+      "it": "Forma d’onda pronta",
+      "es": "Forma de onda lista",
+      "el": "Η κυματομορφή είναι έτοιμη",
+      "pl": "Przebieg falowy gotowy",
+      "cs": "Průběh vlny je připraven",
+      "ru": "Волновая форма готова",
+      "ja": "波形の準備ができました",
+      "ar": "الشكل الموجي جاهز",
+      "pt-PT": "Forma de onda pronta",
+      "pt-BR": "Forma de onda pronta"
+    },
     "Unsupported folder name": {
       "de": "Nicht unterstützter Ordnername",
       "fr": "Nom de dossier non pris en charge",
@@ -37403,6 +37487,48 @@
       "ar": "بعض أسماء Google Drive لا يمكن أن تطابق مسارًا مسجلًا، مثل الأسماء التي تحتوي على / أو \\. تبقى المقاطع غير الموجودة في تلك المجلدات غير متحقق منها.",
       "pt-PT": "Alguns nomes do Google Drive não podem corresponder a um caminho registado, por exemplo nomes que contêm / ou \\. As faixas não encontradas nessas pastas ficam não verificadas.",
       "pt-BR": "Alguns nomes do Google Drive não podem corresponder a um caminho registrado, por exemplo nomes que contêm / ou \\. As faixas não encontradas nessas pastas ficam não verificadas."
+    },
+    "Library Workbench could not complete this request because of an unexpected error. Quote reference {reference} when reporting it.": {
+      "de": "Library Workbench konnte diese Anfrage wegen eines unerwarteten Fehlers nicht abschließen. Geben Sie beim Melden die Referenz {reference} an.",
+      "fr": "Library Workbench n’a pas pu terminer cette demande en raison d’une erreur inattendue. Indiquez la référence {reference} lorsque vous la signalez.",
+      "it": "Library Workbench non ha potuto completare questa richiesta a causa di un errore imprevisto. Indica il riferimento {reference} quando lo segnali.",
+      "es": "Library Workbench no pudo completar esta solicitud por un error inesperado. Indica la referencia {reference} al notificarlo.",
+      "el": "Το Library Workbench δεν μπόρεσε να ολοκληρώσει αυτό το αίτημα λόγω απρόσμενου σφάλματος. Αναφέρετε τον κωδικό {reference} όταν το αναφέρετε.",
+      "pl": "Library Workbench nie mógł ukończyć tego żądania z powodu nieoczekiwanego błędu. Podaj odniesienie {reference} podczas zgłaszania.",
+      "cs": "Library Workbench nemohl tento požadavek dokončit kvůli neočekávané chybě. Při nahlášení uveďte referenci {reference}.",
+      "ru": "Library Workbench не удалось выполнить этот запрос из-за непредвиденной ошибки. При сообщении о ней укажите код {reference}.",
+      "ja": "予期しないエラーのため、Library Workbench はこの要求を完了できませんでした。報告するときは参照番号 {reference} を伝えてください。",
+      "ar": "تعذّر على Library Workbench إكمال هذا الطلب بسبب خطأ غير متوقع. اذكر المرجع {reference} عند الإبلاغ عنه.",
+      "pt-PT": "O Library Workbench não conseguiu concluir este pedido devido a um erro inesperado. Indique a referência {reference} ao comunicá-lo.",
+      "pt-BR": "O Library Workbench não conseguiu concluir esta solicitação por causa de um erro inesperado. Informe a referência {reference} ao relatar o problema."
+    },
+    "Reconnecting…": {
+      "de": "Verbindung wird wiederhergestellt…",
+      "fr": "Reconnexion…",
+      "it": "Riconnessione…",
+      "es": "Reconectando…",
+      "el": "Επανασύνδεση…",
+      "pl": "Ponowne łączenie…",
+      "cs": "Obnovování připojení…",
+      "ru": "Переподключение…",
+      "ja": "再接続中…",
+      "ar": "جارٍ إعادة الاتصال…",
+      "pt-PT": "A restabelecer a ligação…",
+      "pt-BR": "Reconectando…"
+    },
+    "The operation that was running when the page reloaded has finished.": {
+      "de": "Der Vorgang, der beim Neuladen der Seite lief, ist abgeschlossen.",
+      "fr": "L’opération en cours lors du rechargement de la page est terminée.",
+      "it": "L’operazione in corso quando la pagina è stata ricaricata è terminata.",
+      "es": "La operación que estaba en curso cuando se recargó la página ha terminado.",
+      "el": "Η λειτουργία που εκτελούνταν κατά την επαναφόρτωση της σελίδας ολοκληρώθηκε.",
+      "pl": "Operacja trwająca podczas ponownego wczytania strony została zakończona.",
+      "cs": "Operace, která běžela při opětovném načtení stránky, je dokončena.",
+      "ru": "Операция, выполнявшаяся во время перезагрузки страницы, завершена.",
+      "ja": "ページの再読み込み時に実行中だった処理が完了しました。",
+      "ar": "انتهت العملية التي كانت قيد التشغيل عند إعادة تحميل الصفحة.",
+      "pt-PT": "A operação que estava em curso quando a página foi recarregada terminou.",
+      "pt-BR": "A operação que estava em andamento quando a página foi recarregada terminou."
     }
   }
 }

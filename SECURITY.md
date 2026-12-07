@@ -21,6 +21,7 @@ Ordinary feature requests and non-sensitive bugs can use public issues. If you a
 
 - The local server binds to loopback and uses an action token for state-changing requests. Do not expose it through a reverse proxy or public network.
 - Every response forbids display inside a frame on another page (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), forbids content-type sniffing and sends no referrer.
+- Every response carries a strict Content-Security-Policy: pages run only the app's own script files (`script-src 'self'`), so an inline script or event handler hidden in a library value is refused, and plugins (`object-src 'none'`), other origins and a changed `<base>` are blocked. Images and media may also come from `data:` and `blob:` addresses that the page creates. The browser checks fail on any policy violation. The offline explorer export is a separate file with its own policy.
 - On Linux and macOS the workspace folder is readable by your account only. A folder that already existed with wider permissions is narrowed at start-up; the files inside are not changed.
 - Imported databases and XML/ZIP files are untrusted inputs. The source analyzer queries a private snapshot. Transformations write new copies, never the running rekordbox library.
 - Offline HTML contains the selected metadata and, only when explicitly requested, recorded paths. It includes no credentials or native database. Check what you share; an HTML explorer is not encrypted.

@@ -21,6 +21,8 @@ from threading import Event, Thread
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from ui_policy import PolicyWatch
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 
@@ -135,7 +137,7 @@ def main():
         base='http://127.0.0.1:'+str(server.server_port)
         try:
             with sync_playwright() as playwright:
-                browser=getattr(playwright,args.browser).launch(headless=not args.headed)
+                browser=getattr(playwright,args.browser).launch(headless=not args.headed);policy=PolicyWatch(browser)
                 context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
                 context.add_init_script("if(location.protocol==='http:')localStorage.setItem('library-workbench.language.v1','en')")
                 context.tracing.start(screenshots=True,snapshots=True,sources=True)
@@ -468,6 +470,7 @@ def main():
                     expect(page.locator('#dropbox-check')).to_be_disabled()
                     assert store.snapshot(sid)==before
                     assert not errors,errors
+                    policy.check()
                     assert not external,external
                     assert not playback_opens,playback_opens
                     assert sum(url.endswith('/api/dropbox/download') for url in requests)==2,requests

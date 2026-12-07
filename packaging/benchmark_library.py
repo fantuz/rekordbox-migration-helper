@@ -76,9 +76,11 @@ def measure(count,in_scope,media_evidence):
 # again: stars for five tracks, a later File references page, the Library intelligence options, a
 # repeated view and the header's two requests are held to fixed limits at either size, far below
 # one decode of the library. A Library lab page still merges working edits into every row, so its
-# limit grows with the library.
+# limit grows with the library. A second visit to Tonality or Bubbles asks for answers that the
+# first visit computed, so its requests together are held to a fixed limit at either size (#199).
 SNAPSHOT_BUDGETS={'first_load_seconds_per_1000_tracks':.08,'cached_repeat_seconds':.1,'header_request_seconds':.1,
-                  'shared_read_seconds':.1,'later_page_seconds':.25,'library_lab_page_seconds_per_1000_tracks':.006}
+                  'shared_read_seconds':.1,'later_page_seconds':.25,'library_lab_page_seconds_per_1000_tracks':.006,
+                  'insight_revisit_seconds':.3}
 
 
 def snapshot_library(count):
@@ -137,6 +139,12 @@ def measure_snapshot_views(count,application):
     reads={'ratings_five_tracks':'/api/ratings?'+urlencode([('source',source),*(('track_id',star) for star in stars)]),
            'library_intelligence_options':'/api/intelligence/options?'+urlencode({'snapshot':identity})}
     lab='/api/lab/tracks?'+urlencode({'snapshot':identity,'offset':30})
+    # The requests static/insights.js sends when Tonality or Bubbles opens with its default filters.
+    insight={'snapshot':identity,'basis':'saved','provider':'all','key_notation':'source','hide_unknown':0,'hide_metadata_sidecars':0}
+    insight_options='/api/insights/options?'+urlencode(insight);insight={**insight,'perspective':'all'}
+    revisits={'tonality':(insight_options,'/api/insights/tonality?'+urlencode(insight),'/api/insights/tracks?'+urlencode({**insight,'offset':0})),
+              'bubbles':(insight_options,'/api/insights/bubbles?'+urlencode({**insight,'path':'[]','dimension':'family','metric':'tracks'}),
+                         '/api/insights/tracks?'+urlencode({**insight,'path':'[]','offset':0,'presentation':'bubbles'}))}
     def timed(url):
         started=perf_counter();response=client.get(url);elapsed=perf_counter()-started
         if response.status_code!=200:raise AssertionError('Benchmark request failed: '+url.split('?')[0]+' '+str(response.status_code))
@@ -181,20 +189,24 @@ def measure_snapshot_views(count,application):
     header={}
     for name,url in (('journeys','/api/journeys'),('library_preparation','/api/library-preparation?'+urlencode({'source':source}))):
         timed(url);header[name]=round(min(timed(url)[0] for _ in range(3)),5)
+    insight_first={name:round(sum(timed(url)[0] for url in urls),5) for name,urls in revisits.items()}
+    insight_revisit={name:round(min(sum(timed(url)[0] for url in urls) for _ in range(3)),5) for name,urls in revisits.items()}
     lab_allowed=SNAPSHOT_BUDGETS['library_lab_page_seconds_per_1000_tracks']*count/1000
     if (max(new_process.values())>allowed or max(first.values())>allowed or repeat>SNAPSHOT_BUDGETS['cached_repeat_seconds']
             or max(header.values())>SNAPSHOT_BUDGETS['header_request_seconds']
             or max(shared.values())>SNAPSHOT_BUDGETS['shared_read_seconds']
-            or later_page>SNAPSHOT_BUDGETS['later_page_seconds'] or lab_page>lab_allowed):
+            or later_page>SNAPSHOT_BUDGETS['later_page_seconds'] or lab_page>lab_allowed
+            or max(insight_revisit.values())>SNAPSHOT_BUDGETS['insight_revisit_seconds']):
         raise AssertionError('A snapshot view exceeded its CI budget: '+json.dumps(
             {'first_in_a_new_process':new_process_runs,'first':first,'later_page':later_page,'shared':shared,
-             'library_lab_page':lab_page,'repeat':repeat,'header':header}))
+             'library_lab_page':lab_page,'repeat':repeat,'header':header,'insight_revisit':insight_revisit}))
     return {'tracks':count,'save_snapshot_seconds':round(save,5),
             'first_view_new_process_seconds':new_process,'first_view_new_process_runs_seconds':new_process_runs,
             'header_first_request_new_process_seconds':header_first,'first_load_seconds':first,
             'later_page_seconds':later_page,'later_pages_seconds':[round(elapsed,5) for elapsed,_ in later],
             'shared_read_seconds':shared,'library_lab_page_seconds':lab_page,'repeated_runs_seconds':runs,
             'cached_repeat_seconds':round(repeat,5),'header_request_seconds':header,
+            'insight_first_visit_seconds':insight_first,'insight_revisit_seconds':insight_revisit,
             'budgets':{**SNAPSHOT_BUDGETS,'first_load_seconds':allowed,'library_lab_page_seconds':lab_allowed}}
 
 

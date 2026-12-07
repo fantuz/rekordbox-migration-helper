@@ -11,7 +11,7 @@ cask "library-workbench" do
   desc "Local rekordbox library review and migration preparation"
   homepage "https://github.com/fantuz/rekordbox-migration-helper"
 
-  depends_on :macos
+  depends_on macos: ">= :big_sur"
 
   app "Library Workbench.app"
 

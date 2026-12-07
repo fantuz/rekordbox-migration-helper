@@ -21,6 +21,8 @@ AUTO_LABELS = {"cue(auto)", "1.1bars"}
 HOT_NUMBERS = dict(zip((1, 2, 3, 5, *range(6, 18)), range(16)))
 MAX_CATALOG_DAT = 20 * 1024**2
 GRID_HASH_PREFIX = "pqtz-timing-v1:"
+# djmdContent.FileType codes with one XML Kind; other codes take the kind of a replaced XML donor of the same file type.
+NATIVE_FILE_KINDS = {1: "MP3 File", 5: "FLAC File", 11: "WAV File", 12: "AIFF File"}
 
 
 def is_auto(cue):
@@ -43,6 +45,12 @@ def path_key(value):
         elif re.match(r"^/[a-z]:", value, re.I):
             value = value[1:]
     return ntpath.normpath(value.replace("/", "\\")).casefold()
+
+
+def file_suffix(location):
+    """Lower-case file extension of a path or file URI, without the dot."""
+    name = unquote(str(location or "")).replace("\\", "/").rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[-1].casefold() if "." in name else ""
 
 
 def asset_key(value):
@@ -97,6 +105,30 @@ def analysis_fingerprints(data):
 
 def primary_cues_equal(a, b):
     return a["Kind"] == b["Kind"] and position(a) == position(b)
+
+
+def xml_mark_key(mark):
+    """Slot number, start and end of an XML POSITION_MARK in the milliseconds a catalog cue records."""
+    try:
+        return (int(mark.get("Num", -1)), round(float(mark["Start"]) * 1000),
+                round(float(mark["End"]) * 1000) if "End" in mark else -1)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def cue_xml_mark(catalog, cue, group):
+    """The input XML mark at a cue's slot and timing (#205).
+
+    The track the cue came from is asked first, then the keeper and its donors
+    in merge order, so a native-only keeper takes the colour its XML donor had
+    at the same slot and time. djmdCue.Color is never decoded as RGB (#174).
+    """
+    key = (HOT_NUMBERS.get(cue["Kind"], -1), *position(cue))
+    for identity in dict.fromkeys((str(cue.get("ContentID")), *group)):
+        for mark in (catalog.tracks.get(identity) or {}).get("xml_marks") or ():
+            if xml_mark_key(mark) == key:
+                return mark
+    return None
 
 
 class Catalog:
@@ -356,8 +388,8 @@ def parse_xml(path, progress):
             except expat.ExpatError as error:raise ValueError('Invalid XML: '+str(error)) from error
             digest.update(chunk)
             done += len(chunk)
-            if done % (32 * 1024 * 1024) == 0:
-                progress(15 + int(20 * done / max(total, 1)), "Reading XML track and cue records")
+            # Every 2 MiB chunk is a Cancel checkpoint.
+            progress(15 + int(20 * done / max(total, 1)), "Reading XML track and cue records")
         try:parser.Parse(b"", True)
         except expat.ExpatError as error:raise ValueError('Invalid XML: '+str(error)) from error
     if not tracks:
@@ -691,7 +723,36 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                 dst.write(chunk)
         with closing(open_master(master.resolve())) as native:
             native.row_factory=__import__("sqlcipher3").Row
-            def native_element(i):
+            native_tables={r[0]:{c[1] for c in native.execute('PRAGMA table_info("'+r[0].replace('"','""')+'")')}
+                           for r in native.execute("SELECT name FROM sqlite_schema WHERE type='table'")
+                           if r[0] in ("djmdArtist","djmdLabel","djmdColor")}
+            def native_lookup(table,identity,columns="*"):
+                if identity in (None,"") or table not in native_tables:return {}
+                active=" AND coalesce(rb_local_deleted,0)=0" if "rb_local_deleted" in native_tables[table] else ""
+                found=native.execute("SELECT "+columns+" FROM "+table+" WHERE ID=?"+active,(identity,)).fetchone()
+                return dict(found) if found else {}
+
+            def native_track_fields(row,location,donor):
+                """Composer, remixer, label, colour, numbers and kind (#206); the replaced XML donor fills unknown values."""
+                from track_tags import editable_colour,native_colour
+                fields={attr:native_lookup(table,row.get(column),"Name").get("Name")
+                        for attr,column,table in (("Composer","ComposerID","djmdArtist"),("Remixer","RemixerID","djmdArtist"),("Label","LabelID","djmdLabel"))}
+                colour=None
+                if row.get("ColorID") not in (None,"") and "djmdColor" in native_tables:
+                    colour=editable_colour(native_colour(row["ColorID"],native_lookup("djmdColor",row["ColorID"])))
+                fields["Colour"]="0x"+colour[1:] if colour else None
+                for attr,column in (("TrackNumber","TrackNo"),("DiscNumber","DiscNo")):
+                    number=row.get(column)
+                    fields[attr]=str(number) if isinstance(number,int) and number>0 else None
+                fields["Kind"]=NATIVE_FILE_KINDS.get(row.get("FileType"))
+                for attr,value in fields.items():
+                    if value:continue
+                    if donor is not None and donor.get(attr) is not None and (
+                            attr!="Kind" or file_suffix(donor.get("Location"))==file_suffix(location)):
+                        fields[attr]=donor.get(attr)
+                return {attr:value for attr,value in fields.items() if value is not None}
+
+            def native_element(i,donor=None):
                 row=dict(native.execute("""SELECT c.*,a.Name AS Artist,al.Name AS Album,g.Name AS Genre,k.ScaleName AS Tonality
                     FROM djmdContent c LEFT JOIN djmdArtist a ON a.ID=c.ArtistID
                     LEFT JOIN djmdAlbum al ON al.ID=c.AlbumID LEFT JOIN djmdGenre g ON g.ID=c.GenreID
@@ -712,18 +773,22 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                            Tonality=row["Tonality"] or "")
                 for attr,column in (('Size','FileSize'),('TotalTime','Length')):
                     if row[column] is None:attrs.pop(attr)
+                attrs.update(native_track_fields(row,location,donor))
                 element=etree.Element("TRACK",{k:str(v) for k,v in attrs.items()})
                 if row.get('ReleaseYear'):element.set('Year',str(row['ReleaseYear']))
                 for beat,bpm,ms in restored_grid_beats(archive,member_index,t["analysis_path"]):
                     etree.SubElement(element,"TEMPO",Inizio=f"{ms/1000:.3f}",Bpm=f"{bpm/100:.2f}",Metro="4/4",Battito=str(beat))
-                apply_cues(element, results.get(i,{"cues":catalog.cues[i],"rating":row["Rating"] or 0}))
+                apply_cues(element, results.get(i,{"cues":catalog.cues[i],"rating":row["Rating"] or 0}), i)
                 apply_xml(element,field_edits.get(i,{}))
                 return element
 
-            def apply_cues(element,result):
+            colours_omitted=0
+            def apply_cues(element,result,keeper):
+                nonlocal colours_omitted
                 element.set("Rating",str(result["rating"]*51))
                 for old in list(element.findall("POSITION_MARK")):
                     element.remove(old)
+                group=(keeper,*result.get("donors",()))
                 for cue in result["cues"]:
                     kind=cue["Kind"]
                     if kind not in HOT_NUMBERS and kind!=0:
@@ -731,13 +796,18 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                     start,end=position(cue)
                     if start is None:
                         raise ValueError("Cue has no timestamp")
-                    attrs=dict(Name=cue.get("Comment") or "",Type="4" if end>=0 else "0",
+                    mark=cue_xml_mark(catalog,cue,group) or {}
+                    # The input mark's type is kept while it agrees with the loop end (4 is a loop).
+                    kept_type=mark.get("Type") if (mark.get("Type")=="4")==(end>=0) else None
+                    attrs=dict(Name=cue.get("Comment") or "",Type=kept_type or ("4" if end>=0 else "0"),
                                Start=f"{start/1000:.3f}",Num=str(HOT_NUMBERS.get(kind,-1)))
                     if end>=0:
                         attrs["End"]=f"{end/1000:.3f}"
-                    color=cue.get("Color")
-                    if color is not None and color>=0:
-                        attrs.update(Red=str((color>>16)&255),Green=str((color>>8)&255),Blue=str(color&255))
+                    if all(mark.get(channel) is not None for channel in ("Red","Green","Blue")):
+                        attrs.update(Red=mark["Red"],Green=mark["Green"],Blue=mark["Blue"])
+                    elif isinstance(cue.get("Color"),int) and cue["Color"]>=0:
+                        # The native palette value has no verified RGB mapping (#174).
+                        colours_omitted+=1
                     etree.SubElement(element,"POSITION_MARK",**attrs)
 
             progress(15,"Writing edited XML and preserving track grids")
@@ -754,11 +824,11 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                         i=mapping.get(original,original)
                         if i not in emitted and i in result_ids and (original not in mapping or i not in in_xml):
                             if original in replacements:
-                                element=native_element(i)
+                                element=native_element(i,e)
                             else:
                                 element=e
                                 if i in results:
-                                    apply_cues(element,results[i])
+                                    apply_cues(element,results[i],i)
                             if i in relocations:
                                 element.set("Location",relocations[i])
                             apply_xml(element,field_edits.get(i,{}))
@@ -794,4 +864,4 @@ def export_xml(catalog, decisions, relocations, destination, progress):
             "metadata_fields":sum(len(fields) for i,fields in field_edits.items() if i in result_ids),
             "metadata_tracks_outside_xml":len(field_edits.keys()-result_ids),
             "metadata_changes_by_field":change_summary({i:f for i,f in field_edits.items() if i in result_ids})["by_field"],
-            "relocations":len(relocations),"sha256":digest,"export_target":export_target,"native_backup_status":restore_note(export_target)}
+            "relocations":len(relocations),"cue_colours_omitted":colours_omitted,"sha256":digest,"export_target":export_target,"native_backup_status":restore_note(export_target)}

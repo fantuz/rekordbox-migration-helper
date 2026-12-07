@@ -47,6 +47,7 @@ from check_audition_waveform_ui import write_audio  # noqa: E402
 from check_display_workflows_ui import fake_player_environment  # noqa: E402
 from check_playback_hints_ui import ASF_HEADER  # noqa: E402
 from ui_navigation import select_collection  # noqa: E402
+from ui_policy import PolicyWatch  # noqa: E402
 
 DESKTOP = {'width': 1440, 'height': 900}
 # Wide enough for the DJ insights results table to fit in its card without its own scroll bar.
@@ -673,8 +674,11 @@ def main():
         try:
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
+                # The app's pages refuse eval, which Playwright's own wait_for_function needs.
+                policy = PolicyWatch(browser)
                 try:
                     capture(browser, playwright.devices['iPhone 13'], base, xml, audio, camera, set(args.only))
+                    policy.check()
                 finally:
                     browser.close()
         except Exception:

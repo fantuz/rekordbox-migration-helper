@@ -1,6 +1,6 @@
 """Persistent revisions for staged metadata, including resets and provider edits."""
 from contextlib import closing
-import sqlite3
+import storage_errors
 from werkzeug.exceptions import Conflict
 
 
@@ -18,7 +18,7 @@ def saved_revision(path, scope):
     # Reading workspace status must not create a sidecar just to obtain revision zero.
     if not path.is_file():
         return '0'
-    with closing(sqlite3.connect(path, timeout=30)) as db:
+    with closing(storage_errors.connect(path, timeout=30)) as db:
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='override_revisions'").fetchone():
             return '0'
         return revision(db, scope)

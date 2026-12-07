@@ -28,6 +28,17 @@ def spreadsheet_cell(value):
     return value
 
 
+# Answers derived from one cached index, kept per index. A saved snapshot is never changed, and the
+# index key names its digest and cloud locations, so an answer stays right while its index is kept.
+# Each one is a page or a summary, small next to the index, and at most two indexes are kept.
+DERIVED_LIMIT=16
+
+
+def derived_key(kind,args):
+    """The filters an answer depends on; values the route adds itself (leading '_') are left out."""
+    return kind,json.dumps({k:v for k,v in args.items() if not k.startswith('_')},sort_keys=True,default=str)
+
+
 def register(owner):
     app=owner.app;cache=OrderedDict();guard=RLock()
     def clear_cache():
@@ -37,7 +48,10 @@ def register(owner):
     def index_for(identity):
         working=store()
         with working.connection() as db:r=db.execute('SELECT digest,scope_key FROM snapshots WHERE id=?',(identity,)).fetchone()
-        if r is None:raise ValueError('Choose a saved snapshot for DJ insights. Save one in Library lab or capture the loaded library.')
+        if r is None:
+            with guard:
+                for gone in [k for k in cache if k[1]==identity]:cache.pop(gone)
+            raise ValueError('Choose a saved snapshot for DJ insights. Save one in Library lab or capture the loaded library.')
         cloud=cloud_analysis.context(owner,'snapshot:'+identity,{'scope_key':r['scope_key']},working)
         key=(str(owner.DATA.resolve()),identity,r[0],cloud_analysis.signature(cloud))
         with guard:
@@ -45,9 +59,26 @@ def register(owner):
             # Its rows all stay alive, so the cycle collector waits until they are built.
             if key not in cache:
                 with shared_library.collector_paused():cache[key]=InsightIndex(shared(owner,'snapshot:'+identity),cloud)
+                cache[key].derived=OrderedDict()
             cache.move_to_end(key)
             while len(cache)>2:cache.popitem(last=False)
             return cache[key]
+    def remembered(index,kind,args,compute):
+        """Return the answer for these filters, computing it once per index.
+
+        Answers that read state kept outside the snapshot (catalog IDs for a Beatport search) are not kept.
+        """
+        if '_catalog_ids' in args:return compute()
+        key=derived_key(kind,args)
+        with guard:
+            if key in index.derived:
+                index.derived.move_to_end(key);return index.derived[key]
+        value=compute()
+        with guard:
+            index.derived[key]=value
+            while len(index.derived)>DERIVED_LIMIT:index.derived.popitem(last=False)
+        return value
+
     def filters(values,index=None):
         args=dict(values)
         if isinstance(args.get('path'),str):
@@ -64,25 +95,33 @@ def register(owner):
         return args
 
     @app.get('/api/insights/options')
-    def options():return jsonify(**index_for(request.args.get('snapshot','')).options(request.args.get('key_notation','source'),request.args.get('hide_metadata_sidecars',False)),colour_meanings=store().setting('colour_meanings',{}))
+    def options():
+        index=index_for(request.args.get('snapshot',''));notation=request.args.get('key_notation','source');hide=request.args.get('hide_metadata_sidecars',False)
+        result=remembered(index,'options',{'key_notation':notation,'hide_metadata_sidecars':hide},lambda:index.options(notation,hide))
+        return jsonify(**result,colour_meanings=store().setting('colour_meanings',{}))
 
     @app.get('/api/insights/tracks')
     def tracks():
-        index=index_for(request.args.get('snapshot',''))
-        result=ranking(index,rank_args(request.args,index),compact=request.args.get('presentation')=='bubbles')
+        index=index_for(request.args.get('snapshot',''));args=rank_args(request.args,index)
+        statuses=args.pop('_file_statuses');compact=request.args.get('presentation')=='bubbles'
+        # File health scans change after a snapshot is saved. The kept page has none; the last scan is
+        # added to its rows below. Only an order by file status depends on them, so that order is not kept.
+        if args.get('sort')=='file_status':result=ranking(index,{**args,'_file_statuses':statuses},compact=compact)
+        else:result=remembered(index,'tracks',args,lambda:ranking(index,args,compact=compact))
         catalog=catalog_ids_for_tracks(store(),index.scope_key,[row['id'] for row in result['rows']])
-        for row in result['rows']:row['catalog_ids']=catalog.get(row['id'],{})
-        return jsonify(result)
+        return jsonify({**result,'rows':[{**row,'file_status':statuses.get(row['id']),'catalog_ids':catalog.get(row['id'],{})} for row in result['rows']]})
 
     @app.get('/api/insights/bubbles')
     def bubble_groups():
         index=index_for(request.args.get('snapshot',''))
-        return jsonify(bubbles(index,filters(request.args,index)))
+        args=filters(request.args,index)
+        return jsonify(remembered(index,'bubbles',args,lambda:bubbles(index,args)))
 
     @app.get('/api/insights/tonality')
     def tonality_groups():
         index=index_for(request.args.get('snapshot',''))
-        return jsonify(tonalities(index,filters(request.args,index)))
+        args=filters(request.args,index)
+        return jsonify(remembered(index,'tonality',args,lambda:tonalities(index,args)))
 
     @app.post('/api/insights/colour-meanings')
     def colour_meanings():

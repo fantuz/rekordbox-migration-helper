@@ -107,7 +107,7 @@ async function api(url, options = {}) {
     });
     if (!res.ok) {
       if(res.status===409 && body?.conflict==='workspace')window.dispatchEvent(new CustomEvent('workbench-stale',{detail:{url}}));
-      throw Activity.failure(url,method,'response',res.status,typeof body?.error==='string'?I18n.error(body.error):'');
+      throw Activity.failure(url,method,'response',res.status,unexpectedError(body) || (typeof body?.error==='string'?I18n.error(body.error,body.error_key,body.error_params):''));
     }
     return body;
   }finally{if(mutation)mutatingRequests--;finish();}
@@ -125,6 +125,18 @@ function wrap(fn) {
   };
 }
 const cancellingLabel='Cancelling at the next safe checkpoint';
+// An unplanned server failure names only a short reference that also appears in the application log.
+function unexpectedError(body){
+  return /^[0-9a-f]{8}$/u.test(body?.reference ?? '')?I18n.t('Library Workbench could not complete this request because of an unexpected error. Quote reference {reference} when reporting it.',{reference:body.reference}):'';
+}
+// Jobs this tab follows in the progress dialog, so it can follow them again after a reload.
+const trackedJobs={
+  key:'library-workbench.jobs.v1',
+  read(){try{const value=JSON.parse(sessionStorage.getItem(this.key) || '[]');return Array.isArray(value)?value.filter(id=>typeof id==='string'):[];}catch{return [];}},
+  write(ids){try{if(ids.length)sessionStorage.setItem(this.key,JSON.stringify(ids));else sessionStorage.removeItem(this.key);}catch{}},
+  add(id){const ids=this.read();if(!ids.includes(id))this.write([...ids,id]);},
+  remove(id){this.write(this.read().filter(item=>item!==id));}
+};
 const activePolls=new Map();
 let progressCancel=null,progressOwner=null,progressCancelling=false,pollBusyBaseline=false;
 function progress(n, text, cancel, cloud=null, cancelRequested=false) {
@@ -165,13 +177,14 @@ function renderPoll(entry) {
   entry.presented=true;
   const state=entry.state,detail=state?.cloud_progress || entry.cloud;
   if(!detail || !state || state.status==='running'){
-    progress(state?.progress,state?.message || I18n.t("Working"),entry.cancel,detail,state?.cancel_requested);
+    progress(state?.progress,entry.reconnecting?I18n.t('Reconnecting…'):state?.message || I18n.t("Working"),entry.cancel,detail,state?.cancel_requested);
   }
 }
 async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=null,onProgress=null}={}) {
   const url='/api/tasks/'+encodeURIComponent(job);
   const entry={owner,cloud,presented:false,state:null,cancel:()=>api(url+'/cancel',{method:'POST',body:'{}'})};
   if(!scoped){
+    trackedJobs.add(job);
     if(!activePolls.size)pollBusyBaseline=busy;
     activePolls.set(owner,entry);
     busy=true;
@@ -186,9 +199,25 @@ async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=nul
     });
   }
   try {
+    // A lost connection or a server error is retried for about a minute: the job keeps running
+    // on the server. Only a terminal state or a missing job (404) ends the wait.
+    let lostSince=null,retries=0;
     while (true) {
-      const state=entry.state=await api(url,{feedback:false});
-      if (state.status==="error") throw Activity.failure(url,'GET','task',null,state.message);
+      let state;
+      try{state=await api(url,{feedback:false});}
+      catch(error){
+        const status=Activity.responseStatus(error);
+        if(error?.name==='AbortError' || (status!==null && status<500))throw error;
+        lostSince??=Date.now();
+        if(Date.now()-lostSince>60000)throw error;
+        entry.reconnecting=true;
+        if(!scoped)renderPoll(entry);
+        await new Promise(resolve=>setTimeout(resolve,Math.min(900*2**retries++,8000)));
+        continue;
+      }
+      lostSince=null;retries=0;entry.reconnecting=false;
+      entry.state=state;
+      if (state.status==="error") throw Activity.failure(url,'GET','task',null,unexpectedError(state) || (state.message_key?I18n.error(state.message,state.message_key,state.message_params):state.message));
       if (state.status==="cancelled") {const error=new Error(I18n.t('Operation cancelled. Completed reports and decisions are kept.'));error.name='OperationCancelled';throw error;}
       if (state.status==="complete") return state.result;
       onProgress?.(state);
@@ -198,6 +227,7 @@ async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=nul
     }
   } finally {
     if(!scoped){
+      trackedJobs.remove(job);
       activePolls.delete(owner);
       if(!activePolls.size)busy=pollBusyBaseline;
       if(progressOwner===owner){
@@ -228,8 +258,15 @@ function renderSession() {
   $("#activity-list").innerHTML=session.events.slice().reverse().map(e=>'<div class="event"><time>'+esc(new Date(e.time).toLocaleTimeString(I18n.language, {hour:"2-digit",minute:"2-digit"}))+'</time><span>'+esc(e.text)+'</span></div>').join("");
   renderWorkflow();
 }
+function renderStorageNotice(storage) {
+  // Stays until Retry finds free space again; saved work can still be read meanwhile.
+  const notice=$("#storage-notice");notice.hidden=!storage?.low;
+  if(storage?.low)I18n.text($("#storage-notice-text"),'The disk holding the Library Workbench data folder ({path}) is full: {free} free. Free space and retry.',{path:storage.data_dir,free:bytes(storage.free_bytes)});
+}
+$("#storage-retry").onclick=wrap(()=>refresh());
 async function refresh() {
   const state=await api("/api/status"); token=state.token;session=state.session;
+  renderStorageNotice(state.storage);$("#stop-desktop").hidden=!state.desktop;
   $(".version").textContent=I18n.t('Version')+' · '+(state.version || 'development');
   renderSession();
   // A saved workspace can be resumed while Prepare export is open. Its notice is read before the other views.
@@ -1203,10 +1240,25 @@ $("#storage-form").onsubmit=wrap(async event=>{
   const started=await api("/api/storage/scan",{method:"POST",body:JSON.stringify({roots,policy:$("#storage-policy").value,source_report:$("#storage-source-report").value})});
   const result=await poll(started.job);storageOffset=0;await loadStorageAudit(result.id);await loadStorageInfo();$("#storage-result").scrollIntoView({behavior:"smooth",block:"start"});notify(I18n.t("Folder comparison saved · no media content read"));
 });
+// After a reload, follow again the jobs this tab was following that are still running.
+async function resumeTrackedJobs(){
+  const tracked=trackedJobs.read();
+  if(!tracked.length)return;
+  const running=new Set((await api('/api/tasks?active=1',{feedback:false})).tasks.map(task=>task.id));
+  const resumed=tracked.filter(id=>running.has(id));
+  trackedJobs.write(resumed);
+  // Each job is followed on its own, so a failed one does not leave the others untracked.
+  for(const job of resumed)await wrap(async()=>{
+    await poll(job);
+    await refresh();
+    notify(I18n.t('The operation that was running when the page reloaded has finished.'));
+  })();
+}
 document.addEventListener('DOMContentLoaded',wrap(async()=>{
   await Activity.loadView($('#view-start'),[refresh()]);
   // The initial refresh already populated the shared context and workspace.
   window.BrowseState?.start({refreshJourneys:false,refreshWorkspace:false});
+  await resumeTrackedJobs();
 }),{once:true});
 
 window.addEventListener('workbench-stale',()=>{

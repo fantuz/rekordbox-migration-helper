@@ -32,6 +32,7 @@ from metadata_export import capture_catalog, export_metadata, list_metadata_expo
 from task_control import TaskControl, OperationCancelled
 from cloud_progress import CloudProgress
 import localization
+import storage_errors
 import documentation
 from workspace_safety import transaction
 from onetagger_catalog_ids import catalog_ids_for_tracks
@@ -183,6 +184,28 @@ def conclude(job, on_finished):
             prune_tasks()
 
 
+PLANNED_JOB_ERRORS=(ValueError,InterruptedError)
+
+
+def unexpected_message(reference):
+    return ('Library Workbench could not complete this request because of an unexpected error. '
+            'Quote reference '+reference+' when reporting it.')
+
+
+def unexpected_job_failure(title, error):
+    """Log an unplanned job failure under a short reference. The page gets no path, value or exception text."""
+    reference=secrets.token_hex(4)
+    app.logger.error('Unexpected error %s in background job %s',reference,title,exc_info=error)
+    return {'message':unexpected_message(reference),'reference':reference}
+
+
+def job_failure(title, error):
+    """The status fields of a failed job: a planned error keeps its own message."""
+    from werkzeug.exceptions import HTTPException
+    if isinstance(error,(*PLANNED_JOB_ERRORS,HTTPException)):return {'message':str(error)}
+    return unexpected_job_failure(title,error)
+
+
 def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False):
     job = uuid4().hex
     chosen = pool or executor
@@ -201,13 +224,22 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
             task_controls[job].checkpoint()
             with TEMPORARY.operation():result=work(lambda n,s:task_progress(job,n,s))
             with lock:
+                # A Cancel the person requested while the work was finishing wins, unless the work had
+                # already reported its result as published (100%). Work launched with its own
+                # cancel_event handles Stop itself and reports what it kept, so its result stands.
+                if cancel_event is None and tasks[job].get('cancel_requested'):
+                    task_controls[job].checkpoint(tasks[job].get('progress') or 0)
                 tasks[job].update(status="complete",progress=100,result=result,message="Complete")
         except OperationCancelled as error:
             with lock:
                 tasks[job].update(status="cancelled",message=str(error))
         except Exception as error:
+            # A full or read-only data disk is named, not hidden behind a reference (#221).
+            storage=storage_errors.describe(error,DATA)
+            if storage:app.logger.warning('Storage problem in background job %s: %s',tasks[job]['_title'],error)
+            failure={'message':storage} if storage else job_failure(tasks[job]['_title'],error)
             with lock:
-                tasks[job].update(status="error",message=str(error),progress=0)
+                tasks[job].update(status="error",progress=0,**failure)
         finally:
             conclude(job,on_finished)
     try:
@@ -298,16 +330,22 @@ def configured_example():
 
 @app.before_request
 def protect():
-    if shutdown.requested.is_set() and request.path not in ('/api/cleanup','/api/desktop/stop','/api/status') and not request.path.startswith('/api/tasks/'):
+    if shutdown.requested.is_set() and request.path not in ('/api/cleanup','/api/desktop/stop','/api/status') and request.path!='/api/tasks' and not request.path.startswith('/api/tasks/'):
         return jsonify(error='The app is stopping and cleaning its temporary copies'),503
     if request.method in ("POST","PUT","PATCH","DELETE") and request.headers.get("X-Workbench-Token")!=TOKEN:
         return jsonify(error="Reload the local page to authorize this action"),403
 
 
+# Pages run only the app's own script files: an inline handler that slips past esc() in a library value is
+# refused, and so are plugins, other origins and a changed <base>. Media and images may also come from blob: and data:.
+CONTENT_SECURITY_POLICY=("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                         "media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
 @app.after_request
 def response_protection(response):
     # Another site must not show this app in a frame and steer clicks onto its buttons.
-    response.headers.setdefault('Content-Security-Policy',"frame-ancestors 'none'")
+    response.headers.setdefault('Content-Security-Policy',CONTENT_SECURITY_POLICY)
     response.headers.setdefault('X-Frame-Options','DENY')
     response.headers.setdefault('X-Content-Type-Options','nosniff')
     response.headers.setdefault('Referrer-Policy','no-referrer')
@@ -332,11 +370,16 @@ def bad(error):
 
 @app.errorhandler(Exception)
 def unexpected(error):
-    """Log an unplanned failure under a short reference. The reply names no path, value or exception text."""
+    """Log an unplanned failure under a short reference. The reply names no path, value or exception text.
+
+    A full or read-only data disk is not unplanned: the reply says so and names the data folder."""
+    message=storage_errors.describe(error,DATA)
+    if message:
+        app.logger.warning('Storage problem on %s %s: %s',request.method,request.path,error)
+        return jsonify(error=message,**storage_errors.fields(message,'error'),storage=storage_errors.storage(DATA)),507
     reference=secrets.token_hex(4)
     app.logger.error('Unexpected error %s on %s %s',reference,request.method,request.path,exc_info=error)
-    return jsonify(error='Library Workbench could not complete this request because of an unexpected error. '
-                         'Quote reference '+reference+' when reporting it.',reference=reference),500
+    return jsonify(error=unexpected_message(reference),reference=reference),500
 
 
 from dropbox_http import DropboxError
@@ -352,9 +395,19 @@ def home():
     return send_from_directory(ROOT/"static","index.html")
 
 
+def status_summary(session):
+    """The workspace summary, or one without staged metadata edits when the working database cannot be read."""
+    try:
+        return summary(session)
+    except (sqlite3.Error,OSError) as error:
+        storage_errors.report_once('status','Workspace status without staged metadata edits: %s',error)
+        return {**summary(session,{'overrides':{},'edit_revision':'0'}),'degraded':True}
+
+
 @app.get("/api/status")
 def status():
-    return jsonify(app_id="library-workbench",version=application_version(),token=TOKEN,desktop=bool(app.config.get("SHUTDOWN_CALLBACK")),example_available=bool(configured_example()),cleanup=shutdown.status(),session=summary(sessions[active]) if active in sessions and not shutdown.requested.is_set() else None)
+    # The token, Stop and the disk notice must reach the page even when the data disk is full.
+    return jsonify(app_id="library-workbench",version=application_version(),token=TOKEN,desktop=bool(app.config.get("SHUTDOWN_CALLBACK")),example_available=bool(configured_example()),cleanup=shutdown.status(),storage=storage_errors.storage(DATA),session=status_summary(sessions[active]) if active in sessions and not shutdown.requested.is_set() else None)
 
 
 @app.get('/api/cleanup')
@@ -690,6 +743,22 @@ def example():
     return jsonify(job=launch(lambda p:load_session(metadata,"october",p),"Loading the configured local example"))
 
 
+@app.get("/api/tasks")
+def active_tasks():
+    """Running jobs, so a reloaded page can follow the ones it started. The page asks with ``?active=1``;
+    finished jobs are never listed. Answered while the app is stopping, like the status of one job."""
+    from file_health import local_request
+    local=local_request()
+    with lock:
+        prune_tasks()
+        rows=[{'id':identity,'status':task['status'],'progress':task.get('progress',0),
+               'cancel_requested':task.get('cancel_requested',False)}
+              for identity,task in tasks.items() if task['status']=='running' and (local or not task.get('_local_only'))]
+    response=jsonify(tasks=rows)
+    response.headers['Cache-Control']='no-store'
+    return response
+
+
 @app.get("/api/tasks/<job>")
 def task(job):
     with lock:
@@ -700,6 +769,7 @@ def task(job):
             from file_health import local_request
             if not local_request():return jsonify(error="Open this task on the computer running Library Workbench."),403
         value={k:v for k,v in tasks[job].items() if not k.startswith('_')}
+        value.update(storage_errors.fields(value.get('message'),'message'))
         held=waiting(job) if value.get('status')=='running' else None
         if held:value.update(held,message='Waiting for: '+held['waiting_for'])
         if 'cloud_progress' in value:

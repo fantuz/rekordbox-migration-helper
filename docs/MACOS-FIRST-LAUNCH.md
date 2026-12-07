@@ -4,9 +4,13 @@ The ZIP contains the app and its Python runtime. Library Workbench opens in your
 
 ## Download and open
 
-1. In **Apple menu → About This Mac**, check whether your Mac has an Apple silicon chip or an Intel processor. Choose **arm64** for Apple silicon or **x86_64** for Intel. Download the ZIP and `SHA256SUMS` from the [same Workbench release](https://github.com/fantuz/rekordbox-migration-helper/releases).
+1. In **Apple menu → About This Mac**, check whether your Mac has an Apple silicon chip or an Intel processor. Choose **arm64** for Apple silicon or **x86_64** for Intel. The arm64 app needs macOS 11 Big Sur or later and the x86_64 app needs macOS 10.13 High Sierra or later. Download the ZIP and `SHA256SUMS` from the [same Workbench release](https://github.com/fantuz/rekordbox-migration-helper/releases).
 2. In Terminal, type `shasum -a 256` followed by a space. Drag the ZIP from Finder into Terminal and press Return. Compare the result with the hash next to that exact ZIP filename in `SHA256SUMS`. If they differ, download a fresh copy before opening the app.
 3. Double-click the verified ZIP in Finder, move **Library Workbench.app** to **Applications**, and open it. The app opens a local page in your default browser.
+
+## If the app does not start
+
+On a macOS version older than the minimum, Finder says that the app needs a newer version of macOS and does not open it. If the app opens but cannot start, an alert shows the reason and the data folder. The details are usually in `application.log` in that folder. Include the alert text when you report the problem.
 
 ## If macOS cannot verify the developer
 

@@ -231,17 +231,56 @@ class IndependentExportTests(ExportFixture):
           'cue_label':lambda t:t.find('.//POSITION_MARK').set('Name','Wrong label'),
           'metadata':lambda t:t.find('.//COLLECTION/TRACK').set('Name','Wrong title'),
           'grid':lambda t:t.find('.//TEMPO').set('Bpm','140.00'),
+          'stray_root_track':lambda t:t.getroot().append(etree.Element('TRACK',TrackID='999',Location='file://localhost/C:/evil.mp3')),
+          'stray_root_element':lambda t:t.getroot().insert(1,etree.Element('NOTES')),
+          'stray_collection_element':lambda t:t.find('COLLECTION').append(etree.Element('NOTES')),
+          'product_version':lambda t:t.find('PRODUCT').set('Version','6.0.0'),
+          'product_extra':lambda t:t.find('PRODUCT').set('Comment','Changed'),
+          'root_version':lambda t:t.getroot().set('Version','9.9.9'),
         }
         for name,mutate in mutations.items():
             with self.subTest(mutation=name):
                 def writer(c,d,r,path,p):
                     result=export_xml(c,d,r,path,p);tree=etree.parse(str(path));mutate(tree);tree.write(str(path),encoding='utf-8');return result
-                with self.assertRaisesRegex(ValueError,'Independent XML verification'):
+                with self.assertRaisesRegex(ValueError,'Independent XML verification failed'):
                     self.prepare('xml',xml_writer=writer)
                 self.assertEqual(list_exports(self.root/'exports'),[])
                 self.assertEqual(list((self.root/'exports').iterdir()),[])
 
+    def add_unrelated_rows(self):
+        """Add tables without a content relation, a second registry entry and an artist named only as a remixer."""
+        with closing(mutable_copy(self.master)) as db:
+            db.executescript('''
+              CREATE TABLE djmdMyTag(ID TEXT,Seq INTEGER,Name TEXT,Attribute INTEGER,ParentID TEXT,UUID TEXT,rb_local_deleted INTEGER,rb_local_usn INTEGER,updated_at TEXT);
+              INSERT INTO djmdMyTag VALUES('tag',1,'Warm-up',0,'root','tag-uuid',0,0,'old');
+              CREATE TABLE djmdHistory(ID TEXT,Seq INTEGER,Name TEXT,Attribute INTEGER,ParentID TEXT,DateCreated TEXT,UUID TEXT,rb_local_deleted INTEGER,rb_local_usn INTEGER,updated_at TEXT);
+              INSERT INTO djmdHistory VALUES('history',1,'2026-01-01',0,'root','2026-01-01','history-uuid',0,0,'old');
+              INSERT INTO agentRegistry VALUES('localDatabaseVersion',7,'old');
+              INSERT INTO djmdArtist VALUES('remixer','Remixer','remixer-uuid',0,0,'old');
+              ALTER TABLE djmdContent ADD COLUMN RemixerID TEXT;
+              UPDATE djmdContent SET RemixerID='remixer' WHERE ID='b';''')
+            db.commit()
+        self.write_backup();self.originals=(self.backup.read_bytes(),self.xml.read_bytes())
+
+    def test_unrelated_tables_and_planned_lookup_rows_pass(self):
+        with closing(mutable_copy(self.master)) as db:db.execute('ALTER TABLE djmdContent ADD COLUMN ComposerID TEXT');db.commit()
+        self.add_unrelated_rows()
+        self.catalog.metadata['field_overrides']['b']={'artist':'New artist','composer':'New artist','genre':'Techno'}
+        result=self.prepare(decisions={'a~b':{'action':'merge','keeper':'a'}})
+        for value in result['validation'].values():
+            self.assertEqual(value['independent_verification']['status'],'passed')
+        self.assertIn('unchanged_tables_and_lookup_rows',result['validation']['zip']['independent_verification']['checks'])
+        self.assertIn('document_root_and_product',result['validation']['xml']['independent_verification']['checks'])
+        target=self.root/'exported.db'
+        with zipfile.ZipFile(Path(result['directory'])/'edited-library.zip') as archive:target.write_bytes(archive.read('master.db'))
+        with closing(mutable_copy(target)) as db:
+            # Techno for a and one shared row for b's artist and composer are the planned additions.
+            self.assertEqual(sorted(r[0] for r in db.execute('SELECT Name FROM djmdGenre')),['House','Techno'])
+            self.assertEqual(sorted(r[0] for r in db.execute('SELECT Name FROM djmdArtist')),['DJ','New artist','Remixer'])
+        self.assertEqual((self.backup.read_bytes(),self.xml.read_bytes()),self.originals)
+
     def test_native_mutations_after_writer_validation_are_blocked(self):
+        self.add_unrelated_rows()
         for sql in ("UPDATE djmdSongPlaylist SET TrackNo=99 WHERE ID='1'",
                     "UPDATE djmdContent SET FolderPath='Z:/wrong.wav' WHERE ID='a'",
                     "UPDATE djmdCue SET Comment='Wrong label' WHERE ID='cue-a'",
@@ -250,7 +289,18 @@ class IndependentExportTests(ExportFixture):
                     "UPDATE djmdAlbum SET Name='Wrong album'",
                     "UPDATE djmdGenre SET Name='Wrong genre'",
                     "UPDATE djmdKey SET ScaleName='Wrong key'",
-                    "UPDATE contentCue SET Cues='[]' WHERE ContentID='a'"):
+                    "UPDATE contentCue SET Cues='[]' WHERE ContentID='a'",
+                    # Tables without a content relation and lookup rows no track names directly (#207).
+                    "DELETE FROM djmdMyTag",
+                    "UPDATE djmdMyTag SET Name='Corrupt'",
+                    "UPDATE djmdHistory SET DateCreated='1999-01-01'",
+                    "UPDATE djmdArtist SET Name='Wrong remixer' WHERE ID='remixer'",
+                    "UPDATE djmdArtist SET rb_local_deleted=1 WHERE ID='remixer'",
+                    "INSERT INTO djmdGenre VALUES('extra','Unplanned','extra-uuid',0,0,'old')",
+                    "INSERT INTO djmdGenre SELECT 'twin',Name,'twin-uuid',0,0,'old' FROM djmdGenre WHERE Name='Techno'",
+                    "UPDATE djmdGenre SET ID='genre' WHERE Name='Techno'",
+                    "UPDATE agentRegistry SET int_1=8 WHERE registry_id='localDatabaseVersion'",
+                    "DELETE FROM djmdPlaylist"):
             with self.subTest(sql=sql):
                 def writer(c,d,r,path,p):
                     result=export_native(c,d,r,path,p);changed=self.root/'mutated.db'
@@ -258,7 +308,7 @@ class IndependentExportTests(ExportFixture):
                     with closing(mutable_copy(changed)) as db:db.execute(sql);db.commit()
                     rewritten=self.root/'rewritten.zip';rewrite_archive(path,rewritten,{'master.db':changed},lambda *_:None);rewritten.replace(path)
                     return result
-                with self.assertRaisesRegex(ValueError,'Independent ZIP verification'):
+                with self.assertRaisesRegex(ValueError,'Independent ZIP verification failed'):
                     self.prepare('zip',native_writer=writer)
                 self.assertEqual(list_exports(self.root/'exports'),[])
 

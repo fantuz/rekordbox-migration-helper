@@ -57,14 +57,21 @@ def scan_storage(mappings,progress,policy="unknown",track_paths=None):
         if root==Path(root.anchor):raise ValueError("Choose a music folder rather than an entire system drive")
         if any(row["root"]==str(root) for row in validated):raise ValueError("The same folder was selected more than once")
         validated.append({"root":str(root),"kind":kind,"recorded_prefix":str(mapping.get("recorded_prefix","")).strip()})
-    records=[];seen_paths={};allocated_inodes=set();index=defaultdict(list)
+    records=[];seen_paths={};allocated_inodes=set();index=defaultdict(list);entries=0
+    def visited():
+        # Every directory entry counts, so a folder of non-audio files still reaches Cancel checkpoints.
+        nonlocal entries
+        entries+=1
+        if entries%1000==0:progress(25,f"Indexed {len(records):,} audio file locations without reading content")
     # More specific roots get first attribution when selected folders overlap.
     for mapping in sorted(validated,key=lambda row:len(Path(row["root"]).parts),reverse=True):
         root=Path(mapping["root"])
         def unreadable(error):warnings.append(str(error))
         for folder,dirs,names in os.walk(root,followlinks=False,onerror=unreadable):
             dirs[:]=[name for name in dirs if not (Path(folder)/name).is_symlink() and not (Path(folder)/name).is_junction()]
+            visited()
             for name in names:
+                visited()
                 path=Path(folder)/name
                 if path.suffix.casefold() not in AUDIO or path.is_symlink():continue
                 identity_path=os.path.normcase(str(path.resolve()))
@@ -92,7 +99,6 @@ def scan_storage(mappings,progress,policy="unknown",track_paths=None):
                 if mapping["recorded_prefix"]:
                     recorded=mapping["recorded_prefix"].rstrip("/\\")+"/"+path.relative_to(root).as_posix()
                     index[path_key(recorded),stat.st_size].append(record["id"])
-                if len(records)%1000==0:progress(25,f"Indexed {len(records):,} audio file locations without reading content")
     parent=list(range(len(records)))
     def find(value):
         while parent[value]!=value:parent[value]=parent[parent[value]];value=parent[value]

@@ -153,21 +153,34 @@ def _directory_index(directory, device, inode, modified, changed):
     return index
 
 
+def relative_components(value, prefix, windows):
+    """Return the components of value after prefix, or None when prefix does not
+    match component by component. Both are normalized recorded text. Windows
+    names compare with casefold(), which can change a name's length (ß and SS),
+    so the relative part is never cut by the prefix's string length."""
+    parts = value.split('/')
+    stem = prefix.rstrip('/').split('/')
+    if len(parts) < len(stem):
+        return None
+    for part, folder in zip(parts, stem):
+        if (part.casefold() != folder.casefold()) if windows else (part != folder):
+            return None
+    return tuple(part for part in parts[len(stem):] if part)
+
+
 def mapping_reference(value, mappings):
     """Return the matching saved root and relative components without touching disk."""
     value = recorded(value)
     if value is None:
         return None
     windows = windows_style(value)
-    compared = value.casefold() if windows else value
     for row in sorted(mappings or [], key=lambda r: -len(r['recorded_root'])):
         prefix = row['recorded_root'].rstrip('/')
         # A share is not inside a POSIX folder, even the root folder /.
         if prefix.startswith('//') != value.startswith('//'):
             continue
-        match = prefix.casefold() if windows else prefix
-        if compared == match or compared.startswith(match + '/'):
-            parts = tuple(part for part in value[len(prefix):].split('/') if part)
+        parts = relative_components(value, prefix, windows)
+        if parts is not None:
             return row, parts
     return None
 

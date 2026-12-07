@@ -29,9 +29,23 @@ def wait_offline(page,expression,arg=None,timeout=30):
 def check_sharing_ui(page,base,sid,output):
     page.select_option('#language','en')
     page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"')
-    page.locator('.nav[data-view="quick"]').click()
+    # Opening Share asks for the export preview from the view switch and from the source list.
+    # The same choices are sent once (#199).
+    previews=[]
+    def preview(request):
+        if request.method=='POST' and request.url==base+'/api/quick-export/preview':previews.append(request.post_data)
+    page.on('request',preview)
+    with page.expect_response(lambda r:r.url==base+'/api/quick-export' and r.request.method=='GET'):
+        page.locator('.nav[data-view="quick"]').click()
     page.wait_for_selector('#share-preset')
+    page.wait_for_function('!document.querySelector("#share-disclosure").textContent.includes("…")')
+    page.wait_for_timeout(500)
+    assert len(previews)==1,previews
+    opened=page.locator('#quick-source').input_value()
     page.select_option('#quick-source','lab:'+sid)
+    page.wait_for_timeout(500)
+    assert len(previews)==(1 if opened=='lab:'+sid else 2),(opened,previews)
+    page.remove_listener('request',preview)
     assert page.locator('#share-preset').input_value()=='public'
     page.wait_for_function('!document.querySelector("#quick-generate").disabled')
     assert page.locator('#quick-paths').is_disabled()

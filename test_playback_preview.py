@@ -929,12 +929,16 @@ class Audio extends Element {
 
 let playable = () => 'maybe';
 let grant = {};
+// The answer to the page's waveform requests. A scenario can hold it back to see the bar while it waits.
+let waveformReply = async () => ({peaks: []});
 const heads = [];
 const elements = {};
 for (const name of ['dock', 'audio', 'title', 'artist', 'toggle', 'seek', 'volume', 'time', 'status', 'waveform',
-  'waveform-note', 'cues', 'cue-summary', 'external', 'close']) {
+  'waveform-note', 'waveform-measuring', 'waveform-live', 'cues', 'cue-summary', 'external', 'close']) {
   elements['audition-' + name] = new Element('audition-' + name);
 }
+// As in index.html, the waveform and the notes in its row start hidden.
+for (const name of ['waveform', 'waveform-note', 'waveform-measuring']) elements['audition-' + name].hidden = true;
 const root = new Element('root');
 const context = {
   document: {
@@ -946,7 +950,7 @@ const context = {
   Activity: {responseStatus: () => null},
   api: async (path, options = {}) => {
     if (options.method === 'POST' && path === '/api/playback/preview') return {...grant};
-    if (path.endsWith('/waveform')) return {peaks: []};
+    if (path.endsWith('/waveform')) return waveformReply(path, options);
     return {};
   },
   fetch: async (url, options) => { heads.push([options.method, url]); return {ok: true, status: 200}; },
@@ -962,6 +966,27 @@ const status = () => elements['audition-status'].textContent;
 const player = () => players.at(-1);
 const stream = id => '/api/playback/preview/' + id;
 const DECODE = 'This browser could not decode the audio. Open it in your default media player.';
+// What the waveform row shows: the waveform, the wait, the note that there is none, and what was announced.
+const row = () => ({
+  waveform: !elements['audition-waveform'].hidden,
+  measuring: !elements['audition-waveform-measuring'].hidden,
+  note: !elements['audition-waveform-note'].hidden,
+  announced: elements['audition-waveform-live'].textContent,
+});
+// Holds the next waveform answer back until the scenario releases it.
+function holdWaveform() {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  waveformReply = () => held;
+  return peaks => { release({peaks}); return advance(0); };
+}
+async function startPlaying(id) {
+  const audio = await open(id, {decoder: undefined});
+  audio.paused = false;
+  audio.dispatch('playing');
+  await advance(0);
+  return audio;
+}
 async function open(id, details = {}) {
   grant = {id, title: 'Synthetic ' + id, media_type: 'audio/ogg', codec: null, decoder: 'ffmpeg', ...details};
   void TrackAudition.start({snapshot: 'synthetic'}, id, null, async () => false);
@@ -1070,6 +1095,44 @@ const SCENARIOS = {
     const plain = await open('vorbis', {decoder: undefined});
     assert.deepEqual(plain.sources, [stream('vorbis')]);
   },
+  // From the start of playback until its levels arrive, the row says that the waveform is being measured.
+  // The waveform then takes its place, and the end of the wait is announced (#228).
+  async measuring_shows_until_the_waveform_arrives() {
+    const release = holdWaveform();
+    await open('quiet', {decoder: undefined});
+    // Before playback starts, nothing is measured yet.
+    assert.deepEqual(row(), {waveform: false, measuring: false, note: false, announced: ''});
+    player().paused = false;
+    player().dispatch('playing');
+    await advance(0);
+    assert.deepEqual(row(), {waveform: false, measuring: true, note: false, announced: ''});
+    await release([0.2, 0.8]);
+    assert.deepEqual(row(), {waveform: true, measuring: false, note: false, announced: 'Waveform ready'});
+  },
+  // When the measurement gives no levels, the note replaces the wait and is announced.
+  async measuring_gives_way_to_the_note_when_there_is_no_waveform() {
+    const release = holdWaveform();
+    await startPlaying('silent');
+    assert.deepEqual(row(), {waveform: false, measuring: true, note: false, announced: ''});
+    await release([]);
+    assert.deepEqual(row(), {waveform: false, measuring: false, note: true, announced: 'No waveform for this file'});
+  },
+  // A preview that fails, or a bar that is closed, while the waveform is measured no longer says it is measured.
+  async measuring_ends_when_the_preview_fails_or_closes() {
+    holdWaveform();
+    const audio = await startPlaying('broken');
+    assert.equal(row().measuring, true);
+    audio.error = {code: 4};
+    audio.dispatch('error');
+    await advance(0);
+    assert.deepEqual(row(), {waveform: false, measuring: false, note: false, announced: ''});
+    holdWaveform();
+    await startPlaying('closed');
+    assert.equal(row().measuring, true);
+    elements['audition-close'].dispatch('click');
+    await advance(0);
+    assert.equal(row().announced, '');
+  },
 };
 SCENARIOS[scenario]().then(() => console.log('passed ' + scenario), error => {
   console.error(error);
@@ -1115,3 +1178,13 @@ class AuditionLoadWatchdogTests(TestCase):
 
     def test_unplayable_type_is_decoded_at_once(self):
         self.run_scenario('unplayable_type_is_decoded_at_once')
+
+    # The waveform row says that the waveform is being measured until it arrives or is known to be missing (#228).
+    def test_measuring_shows_until_the_waveform_arrives(self):
+        self.run_scenario('measuring_shows_until_the_waveform_arrives')
+
+    def test_measuring_gives_way_to_the_note_when_there_is_no_waveform(self):
+        self.run_scenario('measuring_gives_way_to_the_note_when_there_is_no_waveform')
+
+    def test_measuring_ends_when_the_preview_fails_or_closes(self):
+        self.run_scenario('measuring_ends_when_the_preview_fails_or_closes')

@@ -1,6 +1,7 @@
 """CI-only real browser checks; never load a user's library or query providers."""
 from ui_navigation import select_collection, open_collection_picker
 from ui_requests import RequestWatch
+from ui_policy import PolicyWatch
 import argparse
 import csv
 from copy import deepcopy
@@ -51,7 +52,7 @@ def main():
             with sync_playwright() as p:
                 # Headless Firefox injects a UA rule hiding every scrollbar;
                 # CI uses a virtual desktop to verify their actual appearance.
-                browser=getattr(p,args.browser).launch(headless=not args.headed)
+                browser=getattr(p,args.browser).launch(headless=not args.headed);policy=PolicyWatch(browser)
                 context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
                 page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
                 page.on('request',lambda request:requests.append({'url':request.url,'method':request.method}))
@@ -207,6 +208,8 @@ def main():
                 report['maintenance_ui']=check_workspace_maintenance_ui(browser,base,args.output)
                 from check_activity_ui import check_activity_ui
                 report['activity_ui']=check_activity_ui(browser,base,args.output)
+                from check_storage_notice_ui import check_storage_notice_ui
+                report['storage_notice_ui']=check_storage_notice_ui(browser,base,args.output)
                 from check_preparation_inventory_ui import check_preparation_inventory_ui
                 report['preparation_inventory_ui']=check_preparation_inventory_ui(browser,base,store,root,args.output)
                 from check_collection_cleanup_ui import check_collection_cleanup_ui
@@ -251,6 +254,7 @@ def main():
                 assert any(row[0]=="' =1+1" for row in csv_rows[1:])
                 assert any(row[0]=="'\ufeff@SUM(1,1)" for row in csv_rows[1:])
                 assert not errors,errors
+                policy.check()
                 browser.close()
             report.update(status='passed',errors=errors,language_changes_submit_no_mutations=True,unexpected_network_requests=0,unsaved_comment_preserved=True,locked_fields_preserved=True)
         except Exception as error:

@@ -5,6 +5,9 @@ whole by the page. A large or long one is sampled with byte ranges, and the chec
 ranges read. A variable-bitrate MP3 must place each level at its time, not at its byte position. A large
 FLAC file is not sampled, and the player says that it has no waveform.
 
+While the first request for a waveform is held back, the waveform row says that it is being measured, at
+the same height as the waveform and as the note that there is none, which replace it.
+
 Then, when the server finds FFmpeg, with the grant as it is: the page still samples the large and long MP3
 files and does not ask FFmpeg for them. FFmpeg measures the large FLAC file, which the page cannot, and an MP3
 whose byte ranges the page fails to read: in order up to 10 minutes and at 60 windows above.
@@ -69,6 +72,15 @@ BASELINE = """(force) => {
 }"""
 
 NOTE_SHOWN = '() => document.querySelector("#audition-waveform-note")?.hidden === false'
+
+# What the waveform row shows, its height, what was announced and where the focus is.
+WAVEFORM_ROW = """() => {
+  const shown = id => document.querySelector(id).hidden === false;
+  const live = document.querySelector('#audition-waveform-live');
+  return {waveform: shown('#audition-waveform'), measuring: shown('#audition-waveform-measuring'),
+          note: shown('#audition-waveform-note'), height: document.querySelector('.audition-scrubber').offsetHeight,
+          announced: live.textContent, live: live.getAttribute('aria-live'), focus: document.activeElement?.id || ''};
+}"""
 
 # Sampling reads at most 120 ranges of 24 KiB, up to two 4 KiB reads at the start of the file for the
 # tag size and the first audio frame, and 160 bytes at the end for trailing tags, three at a time.
@@ -209,6 +221,8 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
     grant_url = base + '/api/playback/preview'
     stream_url = re.compile(re.escape(grant_url) + r'/[a-f0-9]{48}')
     measured_url = re.compile(re.escape(grant_url) + r'/[a-f0-9]{48}/decoded/waveform')
+    # The page's first request for a waveform, which the server answers for the files it measures itself.
+    levels_url = re.compile(re.escape(grant_url) + r'/[a-f0-9]{48}/waveform')
     # Requests the page makes with fetch for the waveform. The media element's own requests have
     # the resource type "media" and are not counted.
     # "decoded" counts the page's requests for the waveform that FFmpeg measures.
@@ -352,6 +366,61 @@ def check_audition_waveform_ui(browser, base, store, root, output, original_sid)
                 results[identity].update(bytes=reads['bytes'], requests=reads['requests'], most_open=reads['most_open'])
             dock.locator('#audition-toggle').click()
             page.wait_for_function('document.querySelector("#audition-audio").paused')
+        close_dock()
+
+        # While the waveform is measured, the row says so; the waveform, or the note that there is none, then
+        # takes its place at the same height, and the end of the wait is announced without moving the focus.
+        # Without its own reads of the file, the page measures no levels for it. The media element's requests,
+        # which do not use fetch, still play the file.
+        refuse_reads = """(refuse) => {
+          window.originalFetch = window.originalFetch || window.fetch;
+          window.fetch = refuse ? (input, init) => {
+            const url = typeof input === 'string' ? input : input.url;
+            if (!/^\\/api\\/playback\\/preview\\/[a-f0-9]{48}$/.test(new URL(url, location.href).pathname)) {
+              return window.originalFetch(input, init);
+            }
+            return Promise.reject(new TypeError('Synthetic read failure'));
+          } : window.originalFetch;
+        }"""
+        held = []
+        page.route(levels_url, lambda route: held.append(route))
+        for identity, missing in (('mp3', False), ('mp3-cues', False), ('mp3', True)):
+            phase = 'show the wait for the waveform of ' + identity + (' that is missing' if missing else '')
+            height = heights[identity]
+            page.evaluate(refuse_reads, missing)
+            held.clear()
+            button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
+            button.scroll_into_view_if_needed()
+            button.click()
+            expect(dock).to_be_visible()
+            measuring = dock.locator('#audition-waveform-measuring')
+            expect(measuring).to_be_visible(timeout=20000)
+            expect(measuring).to_have_text('Measuring waveform…')
+            # The levels have not arrived while their request is held.
+            page.wait_for_timeout(300)
+            waiting = page.evaluate(WAVEFORM_ROW)
+            assert len(held) == 1, held
+            assert waiting['measuring'] and not waiting['waveform'] and not waiting['note'], waiting
+            assert waiting['height'] == height + 20 and waiting['live'] == 'polite', waiting
+            assert waiting['announced'] == '', waiting
+            focus = waiting['focus']
+            name = identity + ('-missing' if missing else '')
+            dock.screenshot(path=str(output / f'audition-waveform-wait-{name}.png'))
+            held.pop().fulfill(json={'peaks': []})
+            if missing:
+                expect(dock.locator('#audition-waveform-note')).to_be_visible(timeout=20000)
+            else:
+                page.wait_for_function('!document.querySelector("#audition-waveform").hidden', timeout=20000)
+            done = page.evaluate(WAVEFORM_ROW)
+            assert not done['measuring'] and done['waveform'] is not missing and done['note'] is missing, done
+            assert done['height'] == waiting['height'] and done['focus'] == focus, done
+            assert done['announced'] == ('No waveform for this file' if missing else 'Waveform ready'), done
+            dock.screenshot(path=str(output / f'audition-waveform-waited-{name}.png'))
+            results['wait ' + name] = {'height': done['height']}
+            dock.locator('#audition-toggle').click()
+            page.wait_for_function('document.querySelector("#audition-audio").paused')
+        page.evaluate(refuse_reads, False)
+        page.unroute(levels_url)
         close_dock()
         page.unroute(grant_url)
 

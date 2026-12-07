@@ -17,6 +17,8 @@ import zipfile
 from lxml import etree
 
 BOOKKEEPING={'created_at','updated_at','rb_local_usn','usn','rb_local_synced','rb_local_deleted'}
+# Tables that no planned change touches keep their deletion flags as compared values.
+UNCHANGED_BOOKKEEPING=BOOKKEEPING-{'rb_local_deleted'}
 NAMED={'artist':('ArtistID','djmdArtist'),'album':('AlbumID','djmdAlbum'),'genre':('GenreID','djmdGenre'),
        'label':('LabelID','djmdLabel'),'composer':('ComposerID','djmdArtist')}
 XML_FIELDS={'title':'Name','artist':'Artist','album':'Album','genre':'Genre','year':'Year','rating':'Rating','comment':'Comments','colour':'Colour','label':'Label','composer':'Composer'}
@@ -33,9 +35,13 @@ def node(element):
 
 
 def xml_state(path, transform=None, mapping=None):
-    tracks={};playlists=[];declared=None;source_ids=set();references=[]
+    tracks={};playlists=[];declared=None;source_ids=set();references=[];children=[];product=None;stray=0;root=None
     for _,element in etree.iterparse(str(path),events=('end',),resolve_entities=False,no_network=True,huge_tree=True):
         parent=element.getparent()
+        if parent is not None and parent.getparent() is None:
+            children.append(element.tag)
+            if element.tag=='PRODUCT':product=node(element)
+        if parent is not None and parent.tag=='COLLECTION' and element.tag!='TRACK':stray+=1
         if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
             identity=element.get('TrackID')
             if not identity or identity in source_ids:raise ValueError('Independent XML verification found missing or repeated track IDs')
@@ -55,9 +61,22 @@ def xml_state(path, transform=None, mapping=None):
                     reference.set('Key',mapping.get(reference.get('Key'),reference.get('Key')))
             references.extend(r.get('Key') for r in element.iter('TRACK'))
             playlists.append(digest(node(element)));element.clear()
-        if element.getparent() is None and element.getroottree().docinfo.doctype:
-            raise ValueError('Independent XML verification rejects DTD declarations')
-    return {'tracks':tracks,'playlists':playlists,'declared':declared,'source_ids':sorted(source_ids),'references':references}
+        if element.getparent() is None:
+            if element.getroottree().docinfo.doctype:raise ValueError('Independent XML verification rejects DTD declarations')
+            root=[element.tag,dict(element.attrib)]
+    return {'tracks':tracks,'playlists':playlists,'declared':declared,'source_ids':sorted(source_ids),'references':references,
+            'root':root,'children':children,'product':product,'stray':stray}
+
+
+def planned_document(catalog, state):
+    """Freeze the root, its children and PRODUCT that an export of ``state`` consists of.
+
+    The export keeps one PLAYLISTS element per source PLAYLISTS and nothing else
+    from the source root. PRODUCT names the rekordbox version recorded at import.
+    """
+    product=etree.Element('PRODUCT',Name='rekordbox',Version=str(catalog.metadata.get('version','7.2.19')),Company='AlphaTheta')
+    state.update(root=['DJ_PLAYLISTS',{'Version':'1.0.0'}],children=['PRODUCT','COLLECTION',*['PLAYLISTS']*len(state['playlists'])],
+                 product=node(product),stray=0)
 
 
 def xml_edits(element, fields):
@@ -68,18 +87,78 @@ def xml_edits(element, fields):
         else:element.set(attr,str(value*51 if field=='rating' else value))
 
 
-def xml_cues(element,result):
+def input_marks(path, wanted):
+    """Colour and type of each input POSITION_MARK of the wanted tracks, by slot, start and end in milliseconds.
+
+    Also returns the wanted tracks' input attributes in document order. The
+    first mark at a slot and time counts, as it does on import.
+    """
+    marks={};attributes={}
+    for _,element in etree.iterparse(str(path),events=('end',),resolve_entities=False,no_network=True,huge_tree=True):
+        parent=element.getparent()
+        if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
+            identity=element.get('TrackID')
+            if identity in wanted:
+                attributes[identity]=dict(element.attrib);found=marks[identity]={}
+                for mark in element.iter('POSITION_MARK'):
+                    try:
+                        key=(int(mark.get('Num','-1')),round(float(mark.get('Start'))*1000),
+                             round(float(mark.get('End'))*1000) if mark.get('End') is not None else -1)
+                    except (TypeError,ValueError):continue
+                    found.setdefault(key,{name:mark.get(name) for name in ('Red','Green','Blue','Type') if mark.get(name) is not None})
+            element.clear()
+            while element.getprevious() is not None:del parent[0]
+        elif element.tag=='COLLECTION':break
+    return marks,attributes
+
+
+def xml_cues(element,result,keeper,marks):
+    """Expected marks; colour and type come from the input mark at the same slot and time (#205)."""
     element.set('Rating',str(result['rating']*51))
     for old in list(element.findall('POSITION_MARK')):element.remove(old)
     for cue in result['cues']:
         end=cue.get('OutMsec');end=end if end is not None and end>=0 else -1
-        attrs={'Name':cue.get('Comment') or '', 'Type':'4' if end>=0 else '0',
-               'Start':f"{cue['InMsec']/1000:.3f}",'Num':str(HOT_NUMBERS.get(cue['Kind'],-1))}
+        number=HOT_NUMBERS.get(cue['Kind'],-1);key=(number,cue['InMsec'],end)
+        source=next((marks[track][key] for track in (str(cue.get('ContentID')),keeper,*result.get('donors',()))
+                     if key in marks.get(track,{})),{})
+        loop='4' if end>=0 else '0'
+        attrs={'Name':cue.get('Comment') or '', 'Type':source['Type'] if (source.get('Type')=='4')==(end>=0) and source.get('Type') else loop,
+               'Start':f"{cue['InMsec']/1000:.3f}",'Num':str(number)}
         if end>=0:attrs['End']=f'{end/1000:.3f}'
-        color=cue.get('Color')
-        if color is not None and color>=0:
-            attrs.update(Red=str((color>>16)&255),Green=str((color>>8)&255),Blue=str(color&255))
+        if all(name in source for name in ('Red','Green','Blue')):attrs.update({name:source[name] for name in ('Red','Green','Blue')})
         etree.SubElement(element,'POSITION_MARK',**attrs)
+
+
+# Native columns of a track the XML must carry when it is rebuilt from master.db (#206).
+# Kept apart from the writer, so a field the writer drops is still expected here.
+TRACK_NAMES={'Composer':('ComposerID','djmdArtist'),'Remixer':('RemixerID','djmdArtist'),'Label':('LabelID','djmdLabel')}
+TRACK_NUMBERS={'TrackNumber':'TrackNo','DiscNumber':'DiscNo'}
+TRACK_KINDS={1:'MP3 File',5:'FLAC File',11:'WAV File',12:'AIFF File'}
+
+
+def native_track_attributes(db):
+    """Return a reader of a rebuilt track's names, colour, numbers and kind; the replaced XML donor fills what master.db lacks."""
+    from urllib.parse import unquote
+    from track_tags import native_colour,editable_colour
+    tables=schema(db)
+    names={table:{str(r['ID']):r.get('Name') for r in rows(db,table)} for table in ('djmdArtist','djmdLabel') if table in tables}
+    colours={str(r['ID']):r for r in rows(db,'djmdColor')} if 'djmdColor' in tables else None
+    def suffix(location):
+        name=unquote(str(location or '')).replace('\\','/').split('/')[-1]
+        return name.split('.')[-1].lower() if '.' in name else ''
+    def read(row,location,donor):
+        values={attr:names.get(table,{}).get(str(row.get(column))) if row.get(column) not in (None,'') else None
+                for attr,(column,table) in TRACK_NAMES.items()}
+        colour=editable_colour(native_colour(row['ColorID'],colours.get(str(row['ColorID'])))) if colours is not None and row.get('ColorID') not in (None,'') else None
+        values['Colour']='0x'+colour[1:] if colour else None
+        for attr,column in TRACK_NUMBERS.items():
+            values[attr]=row.get(column) if isinstance(row.get(column),int) and row.get(column)>0 else None
+        values['Kind']=TRACK_KINDS.get(row.get('FileType'))
+        for attr in values:
+            if not values[attr] and donor and attr in donor and (attr!='Kind' or suffix(donor.get('Location'))==suffix(location)):
+                values[attr]=donor[attr]
+        return {attr:value for attr,value in values.items() if value is not None}
+    return read
 
 
 def rows(db, table, active=True):
@@ -164,7 +243,7 @@ def native_state(db, mapping=None, results=None, edits=None, relocations=None):
         for row in rows(db,'contentCue',active=False):
             for cue in json.loads(row.get('Cues') or '[]'):
                 cue_rows.setdefault(str(cue.get('ID')),cue)
-    selected={};merged={}
+    selected={};merged={};additions={}
     if expected:
         with closing(StoredValues(db)) as stored:
             for keeper,result in results.items():
@@ -177,9 +256,18 @@ def native_state(db, mapping=None, results=None, edits=None, relocations=None):
                     if 'ContentUUID' in tables.get('djmdCue',[]):original['ContentUUID']=uuids[keeper]
                     selected[keeper].append(stored.row('djmdCue',original))
                 merged[keeper]=stored.row('djmdContent',{'Rating':result['rating'],'CueUpdated':1})
-    checks={}
+            additions=planned_lookups(db,tables,edits,stored)
+    checks={};unchanged={};lookups={}
     for table,columns in tables.items():
-        if table not in ('djmdContent','djmdCue','djmdPlaylist','contentCue') and table.casefold() != 'hotcuebanklistcue' and not any(k in columns for k in ('ContentID','ContentID1','ContentID2')):continue
+        if table.startswith('sqlite_'):continue
+        if table not in ('djmdContent','djmdCue','djmdPlaylist','contentCue') and table.casefold() != 'hotcuebanklistcue' and not any(k in columns for k in ('ContentID','ContentID1','ContentID2')):
+            entries=whole_rows(db,table)
+            if table not in LOOKUPS:unchanged[table]=Counter(full for _,full,_ in entries)
+            elif expected:
+                lookups[table]={'rows':Counter(full for _,full,_ in entries),'ids':sorted({identity for identity,_,_ in entries}),
+                                'added':Counter(additions.get(table,[]))}
+            else:lookups[table]=entries
+            continue
         values=Counter()
         source=list(rows(db,table)) if expected and results and table in ('djmdCue','contentCue') else rows(db,table)
         if expected and results and table=='djmdCue':
@@ -220,7 +308,59 @@ def native_state(db, mapping=None, results=None, edits=None, relocations=None):
             ignored=BOOKKEEPING|({'UUID'} if table=='djmdCue' else set())
             values[digest({k:v for k,v in row.items() if k not in ignored})]+=1
         checks[table]=values
-    return {'schema':tables,'tables':checks}
+    return {'schema':tables,'tables':checks,'unchanged':unchanged,'lookups':lookups}
+
+
+LOOKUPS={table for _,table in NAMED.values()}
+# Planned field values that the native writer may add as lookup rows. Their IDs and UUIDs are generated.
+GENERATED=('ID','UUID')
+
+
+def whole_rows(db, table):
+    """Return (ID, row digest, digest without generated identities) for every row, deleted ones included."""
+    entries=[]
+    for raw in rows(db,table,active=False):
+        row=dict(raw)
+        # The writer advances only this update counter in the registry.
+        if table=='agentRegistry' and row.get('registry_id')=='localUpdateCount':row.pop('int_1',None)
+        kept={k:v for k,v in row.items() if k not in UNCHANGED_BOOKKEEPING}
+        entries.append((str(row.get('ID')),digest(kept),digest({k:v for k,v in kept.items() if k not in GENERATED}) if table in LOOKUPS else None))
+    return entries
+
+
+def planned_lookups(db, tables, edits, stored):
+    """Return digests of the lookup rows that planned named values add.
+
+    A value adds one row to its table when no active row there has exactly that
+    name. The row holds the name, is active, is no compilation and takes the
+    declared default of every other column.
+    """
+    additions={}
+    for table in sorted(LOOKUPS&tables.keys()):
+        wanted={fields[field] for fields in edits.values() for field,(_,lookup) in NAMED.items() if lookup==table and fields.get(field)}
+        if not wanted:continue
+        existing={r.get('Name') for r in rows(db,table)}
+        for name in sorted(wanted-existing):
+            row=stored.row(table,{'Name':name,'rb_local_deleted':0,'Compilation':0})
+            additions.setdefault(table,[]).append(digest({k:v for k,v in row.items() if k not in UNCHANGED_BOOKKEEPING and k not in GENERATED}))
+    return additions
+
+
+def native_difference(expected, actual):
+    """Return why a written database differs from the frozen expectations, or None when it matches."""
+    if actual['schema']!=expected['schema']:return 'database schema differs'
+    for table,values in expected['tables'].items():
+        if actual['tables'].get(table)!=values:return 'metadata, cues or ordered references differ in '+table
+    for table,values in expected['unchanged'].items():
+        if actual['unchanged'].get(table)!=values:return 'rows that no planned change touches differ in '+table
+    for table,plan in expected['lookups'].items():
+        remaining=Counter(plan['rows']);added=Counter();identities=[]
+        for identity,full,reduced in actual['lookups'].get(table,[]):
+            if remaining[full]:remaining[full]-=1
+            else:added[reduced]+=1;identities.append(identity)
+        if +remaining or added!=plan['added'] or len(set(identities))!=len(identities) or set(identities)&set(plan['ids']):
+            return 'original rows or planned additions differ in '+table
+    return None
 
 
 class ExportExpectations:
@@ -248,18 +388,21 @@ class ExportExpectations:
                             if value.get('name')=='CONTENT_NUM':value.set('val',str(count))
                         self.contents=digest(node(self.contents))
                     if kind in ('xml','pair'):
+                        wanted={*mapping,*results,*(str(c.get('ContentID')) for r in results.values() for c in r['cues'])}
+                        marks,donors=input_marks(Path(catalog.metadata['xml_path']),wanted)
                         def transform(identity,element):
                             keeper=mapping.get(identity,identity)
                             if identity in mapping:return None
-                            if keeper in results:xml_cues(element,results[keeper])
+                            if keeper in results:xml_cues(element,results[keeper],keeper,marks)
                             if keeper in relocations:element.set('Location',relocations[keeper])
                             xml_edits(element,edits.get(keeper,{}))
                             return keeper,element
                         self.xml=xml_state(Path(catalog.metadata['xml_path']),transform,mapping)
+                        planned_document(catalog,self.xml)
                         # Missing native keepers and native-only playlist references
                         # are reconstructed from the original database and grids.
                         wanted={mapping.get(i,i) for i in self.xml['source_ids']}|set(self.xml['references'])
-                        index=analysis_dat_index(archive.infolist())
+                        index=analysis_dat_index(archive.infolist());track_attributes=native_track_attributes(db)
                         for identity in wanted-self.xml['tracks'].keys():
                             if identity not in catalog.tracks:raise ValueError('Independent verification found an unknown playlist reference')
                             cursor=db.execute('''SELECT c.*,a.Name AS Artist,al.Name AS Album,g.Name AS Genre,k.ScaleName AS Tonality
@@ -276,10 +419,13 @@ class ExportExpectations:
                             for attr,column in (('Size','FileSize'),('TotalTime','Length')):
                                 if row[column] is not None:attrs[attr]=row[column]
                             if row.get('ReleaseYear'):attrs['Year']=row['ReleaseYear']
+                            # The XML track a native-only keeper replaces is its first donor in the input order.
+                            donor=next((donors[i] for i in donors if mapping.get(i)==identity),None)
+                            attrs.update(track_attributes(row,location,donor))
                             element=etree.Element('TRACK',{k:str(v) for k,v in attrs.items()})
                             for beat,bpm,ms in restored_grid_beats(archive,index,track.get('analysis_path')):
                                 etree.SubElement(element,'TEMPO',Inizio=f'{ms/1000:.3f}',Bpm=f'{bpm/100:.2f}',Metro='4/4',Battito=str(beat))
-                            xml_cues(element,results.get(identity,{'cues':catalog.cues[identity],'rating':row['Rating'] or 0}))
+                            xml_cues(element,results.get(identity,{'cues':catalog.cues[identity],'rating':row['Rating'] or 0}),identity,marks)
                             xml_edits(element,edits.get(identity,{}));self.xml['tracks'][identity]=digest(node(element))
         finally:source.unlink(missing_ok=True)
         self.expectation_sha256=digest({'xml':self.xml,'native':self.native})
@@ -295,7 +441,11 @@ class ExportExpectations:
                 raise ValueError('Independent XML verification failed: playlist hierarchy, order or references differ')
             if actual['declared']!=str(len(actual['tracks'])):
                 raise ValueError('Independent XML verification failed: collection count differs')
-            checks=['track_ids','metadata','file_references','cue_labels_positions_colours','tempo_grids','playlist_hierarchy_and_order']
+            if (actual['root'],actual['children'],actual['stray'])!=(self.xml['root'],self.xml['children'],self.xml['stray']):
+                raise ValueError('Independent XML verification failed: the document holds elements outside PRODUCT, COLLECTION tracks and PLAYLISTS')
+            if actual['product']!=self.xml['product']:
+                raise ValueError('Independent XML verification failed: PRODUCT differs from the planned rekordbox version')
+            checks=['track_ids','metadata','file_references','cue_labels_positions_colours','tempo_grids','playlist_hierarchy_and_order','document_root_and_product']
         else:
             target=self.folder/'.verify-readback.db'
             try:
@@ -309,12 +459,10 @@ class ExportExpectations:
                     if digest(node(contents))!=self.contents:raise ValueError('Independent ZIP verification failed: contents manifest differs')
                     with archive.open('master.db') as src,target.open('wb') as dst:shutil.copyfileobj(src,dst,2*1024**2)
                 with closing(open_master(target.resolve())) as db:actual=native_state(db,edits=self.edits)
-                if actual['schema']!=self.native['schema']:raise ValueError('Independent ZIP verification failed: database schema differs')
-                for table,expected in self.native['tables'].items():
-                    if actual['tables'].get(table)!=expected:
-                        raise ValueError('Independent ZIP verification failed: metadata, cues or ordered references differ in '+table)
+                difference=native_difference(self.native,actual)
+                if difference:raise ValueError('Independent ZIP verification failed: '+difference)
             finally:target.unlink(missing_ok=True)
-            checks=['active_track_ids','metadata','file_references','cue_rows_and_serialized_cues','playlist_hierarchy_and_order','content_relations','archive_member_directory']
+            checks=['active_track_ids','metadata','file_references','cue_rows_and_serialized_cues','playlist_hierarchy_and_order','content_relations','unchanged_tables_and_lookup_rows','archive_member_directory']
         return {'status':'passed','basis':'original inputs and frozen review decisions','expectation_sha256':self.expectation_sha256,'checks':checks}
 
 

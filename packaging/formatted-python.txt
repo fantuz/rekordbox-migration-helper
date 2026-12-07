@@ -6,7 +6,10 @@ ffmpeg_decoder.py
 health_check.py
 packaging/capture_docs_screenshots.py
 packaging/check_audition_waveform_ui.py
+packaging/macho_minos.py
+packaging/check_storage_notice_ui.py
 packaging/run_unit_suite.py
+packaging/ui_policy.py
 packaging/ui_requests.py
 preview_formats.py
 quality_upgrades.py
@@ -14,11 +17,14 @@ report_limits.py
 report_pages.py
 report_removal.py
 shared_library.py
+storage_errors.py
 stored_json.py
 test_cloud_classifier.py
 test_ffmpeg_decoder.py
 test_health_check.py
 test_large_reports.py
+test_macho_minos.py
+test_onetagger_recovery.py
 test_preview_formats.py
 test_playback_cues.py
 test_quality_upgrades.py
@@ -26,5 +32,8 @@ test_report_size.py
 test_shared_library.py
 test_shared_views.py
 test_stored_json.py
+test_storage_errors.py
 test_track_identity.py
+test_xml_export_fidelity.py
 test_xml_only_merges.py
+test_job_robustness.py

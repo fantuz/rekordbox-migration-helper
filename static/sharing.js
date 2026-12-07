@@ -4,7 +4,7 @@ window.SharingUI=(() => {
   const defaults=['title','artist','album','genre','year','bpm','duration','format'];
   const t=key=>I18n.t(key), q=id=>document.getElementById(id);
   const fieldLabel=field=>fields.includes(field)||['current_path','original_path'].includes(field)?(field==='id'?t('Track ID'):I18n.field(field)):t(field);
-  let revision=0,timer=null,ready=false,lastInfo=null;
+  let revision=0,timer=null,ready=false,lastInfo=null,pending=null,shown=null;
   function options(){
     if(!ready)return {preset:'public'};
     const preset=q('share-preset').value, choice={preset,working:q('share-working').checked};
@@ -22,7 +22,8 @@ window.SharingUI=(() => {
     refresh();
   }
   function requestOptions(){return {source:q('quick-source').value,scope:q('quick-scope').value,include_paths:q('quick-paths').checked,...options()};}
-  function schedule(){revision++;q('quick-generate').disabled=true;clearTimeout(timer);timer=setTimeout(refresh,250);}
+  function schedule(){q('quick-generate').disabled=true;clearTimeout(timer);timer=setTimeout(refresh,250);}
+  function settle(info){q('quick-generate').disabled=q('share-preset').value==='selected' && info.track_count===0;}
   function showDisclosure(info){
     const output=q('share-disclosure');output.replaceChildren();
     const summary=document.createElement('strong');summary.textContent=num(info.track_count)+' '+t('tracks')+' · '+t(info.aggregates_only?'Aggregate summary':'Selected metadata');output.append(summary);
@@ -31,20 +32,25 @@ window.SharingUI=(() => {
   async function refresh(){
     if(!ready || q('view-quick')?.hidden)return;
     clearTimeout(timer);
-    const serial=++revision, source=q('quick-source').value, output=q('share-disclosure');
+    const source=q('quick-source').value, output=q('share-disclosure'), fingerprint=JSON.stringify(requestOptions());
+    // Opening Share asks from both the view switch and the source list. The same choices are
+    // asked once: an open request answers them, and a shown answer stays until the view closes.
+    if(source && fingerprint===pending){q('quick-generate').disabled=true;return;}
+    if(source && fingerprint===shown && lastInfo){settle(lastInfo);return;}
+    const serial=++revision;pending=null;shown=null;
     q('quick-generate').disabled=true;
     if(!source){output.textContent=t('Choose a metadata source to preview the export.');return;}
     output.textContent=t('Checking export contents…');
+    pending=fingerprint;
     try{
-      const fingerprint=JSON.stringify(requestOptions());
       const info=await api('/api/quick-export/preview',{method:'POST',body:fingerprint});
       if(serial!==revision || fingerprint!==JSON.stringify(requestOptions()))return;
       const select=q('share-playlist'),old=select.value;
       select.replaceChildren(new Option(t('Choose a playlist'),''),...(info.available_playlists || []).map(name=>new Option(name,name)));
       if(Array.from(select.options).some(option=>option.value===old))select.value=old;
-      lastInfo=info;showDisclosure(info);
-      q('quick-generate').disabled=q('share-preset').value==='selected' && info.track_count===0;
+      lastInfo=info;shown=fingerprint;showDisclosure(info);settle(info);
     }catch(error){if(serial===revision)output.textContent=error.message;}
+    finally{if(serial===revision)pending=null;}
   }
   function init(){
     const form=q('quick-export-form');if(!form || ready)return;
@@ -56,7 +62,7 @@ window.SharingUI=(() => {
     q('share-preset').onchange=renderMode;q('share-playlist').onchange=schedule;q('share-track-ids').oninput=schedule;q('share-working').onchange=schedule;
     q('quick-scope').addEventListener('change',schedule);q('quick-paths').addEventListener('change',schedule);
     ready=true;renderMode();
-    new MutationObserver(()=>{if(!q('view-quick').hidden)refresh();}).observe(q('view-quick'),{attributes:true,attributeFilter:['hidden']});
+    new MutationObserver(()=>{if(q('view-quick').hidden)shown=null;else refresh();}).observe(q('view-quick'),{attributes:true,attributeFilter:['hidden']});
     window.addEventListener('workbench-language',()=>{for(const span of target.querySelectorAll('label span'))span.textContent=I18n.field(span.previousElementSibling.dataset.shareField);if(lastInfo)showDisclosure(lastInfo);});
   }
   return {init,refresh,options};

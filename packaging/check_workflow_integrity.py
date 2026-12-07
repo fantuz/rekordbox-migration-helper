@@ -3,6 +3,7 @@
 Uses disposable synthetic snapshots; no intercepted API responses or user data.
 """
 from ui_navigation import select_collection
+from ui_policy import PolicyWatch
 import argparse
 from copy import deepcopy
 from hashlib import sha256
@@ -98,6 +99,7 @@ def main():
             base = start()
             playwright = sync_playwright().start()
             browser = playwright.chromium.launch()
+            policy = PolicyWatch(browser)
             context = browser.new_context(locale='en-US', viewport={'width':1440, 'height':1000})
             context.add_init_script("if (location.protocol === 'http:') localStorage.setItem('library-workbench.language.v1','en')")
             context.tracing.start(screenshots=True, snapshots=True, sources=True)
@@ -225,6 +227,7 @@ def main():
             from check_grid_nudge_ui import check_grid_nudge_ui
             report['grid_nudge'] = check_grid_nudge_ui(browser, base, root, output)
             assert not errors, errors
+            policy.check()
             assert not unexpected_network, unexpected_network
             report.update(status='passed', page_errors=errors, unexpected_network_requests=unexpected_network)
         except Exception as error:

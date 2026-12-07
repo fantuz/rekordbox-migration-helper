@@ -138,6 +138,31 @@ class BubbleAggregationTests(unittest.TestCase):
             self.assertEqual(genre_family(tag),family)
         self.assertEqual(initial('Česka'),'C');self.assertEqual(initial('5 Artists'),'0–9');self.assertEqual(initial('The Band'),'T')
 
+    def test_accented_and_localized_tags_join_the_family_of_their_plain_spelling(self):
+        # Issue #198: diacritics used to send 'Électro' and 'Tëchno' to Other / unmapped.
+        for accented,plain in [('Électro','Electro'),('Tëchno','Techno'),('Hóuse','House'),('Electrónica','Electronica'),
+                               ('Drum & Bäss','Drum & Bass'),('Bossa Nóva','Bossa Nova'),('Reggaetón','Reggaeton'),('Ｔｅｃｈｎｏ','Techno')]:
+            self.assertEqual(genre_family(accented),genre_family(plain),accented)
+            self.assertNotEqual(genre_family(accented),'Other / unmapped',accented)
+        for tag,family in [('Électronique','Electronic · unspecific'),('Elektro','Electronic · unspecific'),('Eletrônica','Electronic · unspecific'),
+                           ('Техно','Techno'),('テクノ','Techno'),('Дабстеп','Dubstep & bass'),('Techno / Дабстеп','Mixed families'),
+                           ('Rock Progresivo','Rock & metal'),('Ambient','Ambient & downtempo')]:
+            self.assertEqual(genre_family(tag),family,tag)
+
+    def test_folding_keeps_non_latin_letters_distinct(self):
+        from dj_insights import folded
+        self.assertEqual(folded('Électro & Hóuse'),'electro and house')
+        # Japanese voicing marks and Hangul syllables are letters, not decorations.
+        self.assertEqual(folded('ドラム'),'ドラム');self.assertNotEqual(folded('ドラム'),folded('トラム'))
+        self.assertEqual(folded('하우스'),'하우스');self.assertEqual(genre_family('ハウス'),'Other / unmapped')
+
+    def test_search_ignores_diacritics_on_both_sides(self):
+        source={'tracks':[song('x',title='Café del Mar',artist='Sébastien'),song('y',title='Cafe Racer')],'capabilities':{}}
+        index=InsightIndex(source)
+        self.assertEqual(ranking(index,{'perspective':'all','q':'cafe'})['total'],2)
+        self.assertEqual(ranking(index,{'perspective':'all','q':'sebastien'})['total'],1)
+        self.assertEqual(ranking(index,{'perspective':'all','q':'Sébastien'})['total'],1)
+
     def test_bubble_weights_conserve_counts_plays_duration_and_unknowns(self):
         index=InsightIndex(snapshot())
         for metric in ('tracks','plays','duration'):
@@ -246,6 +271,61 @@ class InsightAPITests(unittest.TestCase):
         self.assertEqual([track['id'] for track in compact.json['rows']],['b'])
         self.assertEqual(compact.json['rows'][0]['file_status'],'playable')
         self.assertEqual(flags.call_count,len(compact.json['rows']))
+
+    def test_revisited_views_reuse_answers_kept_for_their_filters(self):
+        # #199: a second visit to Tonality, Bubbles or DJ insights computed everything again.
+        import insights_routes
+        identity=self.record['id']
+        views=(('/api/insights/options','dj_insights.InsightIndex.options',InsightIndex.options,None,{}),
+               ('/api/insights/tonality','insights_routes.tonalities',insights_routes.tonalities,{'genre':'House'},{}),
+               ('/api/insights/bubbles','insights_routes.bubbles',insights_routes.bubbles,{'dimension':'artist'},{'dimension':'family'}),
+               ('/api/insights/tracks','insights_routes.ranking',insights_routes.ranking,{'perspective':'most'},{'perspective':'zero'}))
+        for url,target,original,narrower,wider in views:
+            with self.subTest(url),patch(target,autospec=True,side_effect=original) as computed:
+                first=self.client.get(url,query_string={'snapshot':identity,**wider})
+                again=self.client.get(url,query_string={'snapshot':identity,**wider})
+                self.assertEqual((first.status_code,again.status_code),(200,200))
+                self.assertEqual(first.json,again.json)
+                self.assertEqual(computed.call_count,1)
+                if narrower is None:continue
+                other=self.client.get(url,query_string={'snapshot':identity,**narrower})
+                self.assertEqual(other.status_code,200)
+                self.assertEqual(computed.call_count,2)
+                self.assertNotEqual(other.json,first.json)
+                self.assertEqual(self.client.get(url,query_string={'snapshot':identity,**wider}).json,first.json)
+                self.assertEqual(computed.call_count,2)
+        tonal=self.client.get('/api/insights/tonality',query_string={'snapshot':identity,'genre':'House'}).json
+        self.assertEqual(tonal['summary']['entries'],1)
+        self.assertEqual(self.client.get('/api/insights/tonality',query_string={'snapshot':identity}).json['summary']['entries'],7)
+
+    def test_a_kept_track_page_shows_the_latest_file_health_scan(self):
+        args={'snapshot':self.record['id'],'perspective':'all'}
+        with patch('insights_routes.scan_statuses',return_value={'a':'missing'}):
+            before=self.client.get('/api/insights/tracks',query_string=args).json
+        with patch('insights_routes.scan_statuses',return_value={'a':'playable','b':'missing'}), \
+                patch('insights_routes.ranking',side_effect=AssertionError('The kept page was computed again')):
+            after=self.client.get('/api/insights/tracks',query_string=args).json
+        status=lambda result:{row['id']:row['file_status'] for row in result['rows']}
+        self.assertEqual(status(before),{'a':'missing','b':None,'c':None,'d':None,'e':None,'f':None,'g':None})
+        self.assertEqual(status(after),{'a':'playable','b':'missing','c':None,'d':None,'e':None,'f':None,'g':None})
+        # An order by file status follows the latest scan, so it is not kept.
+        for statuses,first in (({'g':'missing'},'g'),({'c':'missing'},'c')):
+            with patch('insights_routes.scan_statuses',return_value=statuses):
+                ordered=self.client.get('/api/insights/tracks',query_string={**args,'sort':'file_status','direction':'asc'}).json
+            self.assertEqual(ordered['rows'][0]['id'],first)
+
+    def test_a_removed_snapshot_frees_its_kept_index(self):
+        import gc
+        import weakref
+        built=[]
+        def keep(*args,**kwargs):
+            index=InsightIndex(*args,**kwargs);built.append(weakref.ref(index));return index
+        with patch('insights_routes.InsightIndex',side_effect=keep):
+            self.assertEqual(self.client.get('/api/insights/tonality',query_string={'snapshot':self.record['id']}).status_code,200)
+        self.assertEqual(len(built),1);gc.collect();self.assertIsNotNone(built[0]())
+        with self.store.connection() as db:db.execute('DELETE FROM snapshots WHERE id=?',(self.record['id'],))
+        self.assertEqual(self.client.get('/api/insights/tonality',query_string={'snapshot':self.record['id']}).status_code,400)
+        gc.collect();self.assertIsNone(built[0]())
 
     def test_csv_exports_complete_views_and_neutralizes_spreadsheet_formula_tags(self):
         s=snapshot();s['tracks'][0]['title']='=HYPERLINK("malicious")';s['tracks'][0]['artist']=' +SUM(1,2)'

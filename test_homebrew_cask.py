@@ -9,6 +9,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent
 with patch.object(sys, "path", [str(ROOT / "packaging"), *sys.path]):
     from homebrew_cask import macos_checksums, render_cask, write_cask
+    from macho_minos import MINIMUM_MACOS
 
 
 ARM = "1" * 64
@@ -33,9 +34,14 @@ class HomebrewCaskTests(unittest.TestCase):
         self.assertIn(f'sha256 arm:   "{ARM}",\n         intel: "{INTEL}"', output)
         self.assertIn('/releases/download/v#{version}/Library-Workbench-#{version}-macos-#{arch}.zip', output)
         self.assertIn('app "Library Workbench.app"', output)
-        self.assertIn('depends_on :macos', output)
+        self.assertIn('depends_on macos: ">= :big_sur"', output)
         self.assertNotIn(":no_check", output)
         self.assertNotIn("zap", output)
+
+    def test_macos_requirement_covers_the_newest_architecture_minimum(self):
+        # Homebrew names macOS 11 :big_sur; one floor serves both the arm64 and the x86_64 download (#210).
+        self.assertEqual(max(MINIMUM_MACOS.values()), (11, 0))
+        self.assertEqual(set(MINIMUM_MACOS), {"arm64", "x86_64"})
 
     def test_requires_distinct_matching_archives_from_the_requested_release(self):
         correct = checksums("1.4.5")
