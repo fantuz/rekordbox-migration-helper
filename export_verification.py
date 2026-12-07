@@ -24,11 +24,14 @@ NAMED={'artist':('ArtistID','djmdArtist'),'album':('AlbumID','djmdAlbum'),'genre
 XML_FIELDS={'title':'Name','artist':'Artist','album':'Album','genre':'Genre','year':'Year','rating':'Rating','comment':'Comments','colour':'Colour','label':'Label','composer':'Composer'}
 CONTENT_FIELDS={'title':'Title','year':'ReleaseYear','rating':'Rating','comment':'Commnt'}
 HOT_NUMBERS=dict(zip((1,2,3,5,*range(6,18)),range(16)))
-# Red, Green and Blue that rekordbox's own XML export wrote for these djmdCue.ColorTableIndex values (#231).
+# Red, Green and Blue that rekordbox itself showed for these djmdCue.ColorTableIndex values (#231):
+# its XML export, and the swatches of its cue colour picker (18, 26, 30, 32, 38, 45 come from the picker only).
 # Kept apart from the writer's palette, so a wrong table entry there is caught here.
 CUE_INDEX_RGB={1:('48','90','255'),5:('80','180','255'),9:('0','224','255'),14:('31','163','146'),
-               22:('40','226','20'),36:('255','140','0'),42:('230','40','40'),49:('222','68','207'),
-               56:('180','50','255'),60:('170','114','255'),62:('100','115','255')}
+               18:('16','177','118'),22:('40','226','20'),26:('165','225','22'),30:('180','190','4'),
+               32:('195','175','4'),36:('255','140','0'),38:('224','100','27'),42:('230','40','40'),
+               45:('255','18','123'),49:('222','68','207'),56:('180','50','255'),60:('170','114','255'),
+               62:('100','115','255')}
 
 
 def digest(value):

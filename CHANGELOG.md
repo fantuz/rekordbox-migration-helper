@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Hot and memory cue colours now come from rekordbox's own cue palette. The player draws each native cue in the colour of its `ColorTableIndex` (1 to 64) when no XML colour is paired with it, so native-only library captures show their colours too. Cues without a colour of their own keep the theme colour. The XML export writes the palette colour for a cue without an XML colour when that entry matches what rekordbox itself exports (11 of the 16 picker colours so far); other entries are still left out and counted as `cue_colours_omitted`. Independent verification checks these colours against its own table. [#231](https://github.com/fantuz/rekordbox-migration-helper/issues/231)
+- Hot and memory cue colours now come from rekordbox's own cue palette. The player draws each native cue in the colour of its `ColorTableIndex` (1 to 64) when no XML colour is paired with it, so native-only library captures show their colours too. Cues without a colour of their own keep the theme colour. The XML export writes the palette colour for a cue without an XML colour when rekordbox itself has shown that value: all 16 colours of its cue colour picker and the default loop orange. Other entries are still left out and counted as `cue_colours_omitted`. Independent verification checks these colours against its own table. [#231](https://github.com/fantuz/rekordbox-migration-helper/issues/231)
 
 ## 1.3.24 — 2026-12-07
 

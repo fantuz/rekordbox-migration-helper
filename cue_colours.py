@@ -6,10 +6,12 @@ loops) or the colour its hot cue colour preference assigns, so it is not
 decoded here. djmdCue.Color is a different field and is never read as RGB
 (#174).
 
-The table follows HOTCUE_PALETTE in fantuz/recordbox (app/src/model.rs). The
-indices in CONFIRMED were checked against the Red, Green and Blue values
-rekordbox itself wrote to an XML export for the same cues; only those are
-written to an exported XML. The other entries are used for display only.
+The table follows HOTCUE_PALETTE in fantuz/recordbox (app/src/model.rs).
+CONFIRMED holds the indices whose RGB rekordbox itself showed: the values it
+wrote to an XML export for the same cues (XML_CONFIRMED), and the solid swatch
+pixels of its 16-colour cue picker (PICKER). For every index in both sets the
+swatch equals the XML value exactly. Only CONFIRMED entries are written to an
+exported XML; the other entries are used for display only.
 """
 
 PALETTE = (
@@ -83,7 +85,9 @@ PALETTE = (
 PICKER = (49, 56, 60, 62, 1, 5, 9, 14, 18, 22, 26, 30, 32, 38, 42, 45)
 
 # Indices whose RGB matched rekordbox's own XML export.
-CONFIRMED = frozenset((1, 5, 9, 14, 22, 36, 42, 49, 56, 60, 62))
+XML_CONFIRMED = frozenset((1, 5, 9, 14, 22, 36, 42, 49, 56, 60, 62))
+# Indices whose RGB rekordbox confirmed: its XML export or its picker swatches.
+CONFIRMED = XML_CONFIRMED | frozenset(PICKER)
 
 
 def palette_index(value):
