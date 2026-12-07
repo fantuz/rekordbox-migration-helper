@@ -247,6 +247,61 @@ class InsightAPITests(unittest.TestCase):
         self.assertEqual(compact.json['rows'][0]['file_status'],'playable')
         self.assertEqual(flags.call_count,len(compact.json['rows']))
 
+    def test_revisited_views_reuse_answers_kept_for_their_filters(self):
+        # #199: a second visit to Tonality, Bubbles or DJ insights computed everything again.
+        import insights_routes
+        identity=self.record['id']
+        views=(('/api/insights/options','dj_insights.InsightIndex.options',InsightIndex.options,None,{}),
+               ('/api/insights/tonality','insights_routes.tonalities',insights_routes.tonalities,{'genre':'House'},{}),
+               ('/api/insights/bubbles','insights_routes.bubbles',insights_routes.bubbles,{'dimension':'artist'},{'dimension':'family'}),
+               ('/api/insights/tracks','insights_routes.ranking',insights_routes.ranking,{'perspective':'most'},{'perspective':'zero'}))
+        for url,target,original,narrower,wider in views:
+            with self.subTest(url),patch(target,autospec=True,side_effect=original) as computed:
+                first=self.client.get(url,query_string={'snapshot':identity,**wider})
+                again=self.client.get(url,query_string={'snapshot':identity,**wider})
+                self.assertEqual((first.status_code,again.status_code),(200,200))
+                self.assertEqual(first.json,again.json)
+                self.assertEqual(computed.call_count,1)
+                if narrower is None:continue
+                other=self.client.get(url,query_string={'snapshot':identity,**narrower})
+                self.assertEqual(other.status_code,200)
+                self.assertEqual(computed.call_count,2)
+                self.assertNotEqual(other.json,first.json)
+                self.assertEqual(self.client.get(url,query_string={'snapshot':identity,**wider}).json,first.json)
+                self.assertEqual(computed.call_count,2)
+        tonal=self.client.get('/api/insights/tonality',query_string={'snapshot':identity,'genre':'House'}).json
+        self.assertEqual(tonal['summary']['entries'],1)
+        self.assertEqual(self.client.get('/api/insights/tonality',query_string={'snapshot':identity}).json['summary']['entries'],7)
+
+    def test_a_kept_track_page_shows_the_latest_file_health_scan(self):
+        args={'snapshot':self.record['id'],'perspective':'all'}
+        with patch('insights_routes.scan_statuses',return_value={'a':'missing'}):
+            before=self.client.get('/api/insights/tracks',query_string=args).json
+        with patch('insights_routes.scan_statuses',return_value={'a':'playable','b':'missing'}), \
+                patch('insights_routes.ranking',side_effect=AssertionError('The kept page was computed again')):
+            after=self.client.get('/api/insights/tracks',query_string=args).json
+        status=lambda result:{row['id']:row['file_status'] for row in result['rows']}
+        self.assertEqual(status(before),{'a':'missing','b':None,'c':None,'d':None,'e':None,'f':None,'g':None})
+        self.assertEqual(status(after),{'a':'playable','b':'missing','c':None,'d':None,'e':None,'f':None,'g':None})
+        # An order by file status follows the latest scan, so it is not kept.
+        for statuses,first in (({'g':'missing'},'g'),({'c':'missing'},'c')):
+            with patch('insights_routes.scan_statuses',return_value=statuses):
+                ordered=self.client.get('/api/insights/tracks',query_string={**args,'sort':'file_status','direction':'asc'}).json
+            self.assertEqual(ordered['rows'][0]['id'],first)
+
+    def test_a_removed_snapshot_frees_its_kept_index(self):
+        import gc
+        import weakref
+        built=[]
+        def keep(*args,**kwargs):
+            index=InsightIndex(*args,**kwargs);built.append(weakref.ref(index));return index
+        with patch('insights_routes.InsightIndex',side_effect=keep):
+            self.assertEqual(self.client.get('/api/insights/tonality',query_string={'snapshot':self.record['id']}).status_code,200)
+        self.assertEqual(len(built),1);gc.collect();self.assertIsNotNone(built[0]())
+        with self.store.connection() as db:db.execute('DELETE FROM snapshots WHERE id=?',(self.record['id'],))
+        self.assertEqual(self.client.get('/api/insights/tonality',query_string={'snapshot':self.record['id']}).status_code,400)
+        gc.collect();self.assertIsNone(built[0]())
+
     def test_csv_exports_complete_views_and_neutralizes_spreadsheet_formula_tags(self):
         s=snapshot();s['tracks'][0]['title']='=HYPERLINK("malicious")';s['tracks'][0]['artist']=' +SUM(1,2)'
         record=self.store.save_snapshot(s,'CSV safety')
