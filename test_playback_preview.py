@@ -270,13 +270,14 @@ class PlaybackPreviewTests(TestCase):
 
         unpaired = self.client.post(ROUTE, json=self.source, headers=self.headers)
         self.assertEqual(unpaired.status_code, 200, unpaired.json)
-        self.assertTrue(all('color' not in cue for cue in unpaired.json['cues']))
+        # Unpaired, only the palette index gives a colour (#231); djmdCue.Color is never read.
+        self.assertEqual([cue.get('color') for cue in unpaired.json['cues']], ['#305aff', None])
 
         track['october_xml'] = True
         paired = self.client.post(ROUTE, json=self.source, headers=self.headers)
         self.assertEqual(paired.status_code, 200, paired.json)
         self.assertEqual(paired.json['cues'], [
-            {'seconds': 0.75, 'kind': 'hot', 'letter': 'A'},
+            {'seconds': 0.75, 'kind': 'hot', 'letter': 'A', 'color': '#305aff'},
             {'seconds': 0.75, 'kind': 'hot', 'letter': 'C', 'name': 'Native label', 'color': '#ff0000'},
         ])
         self.assertNotIn('color', catalog.cues['track'][0])

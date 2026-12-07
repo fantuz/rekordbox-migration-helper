@@ -24,6 +24,10 @@ NAMED={'artist':('ArtistID','djmdArtist'),'album':('AlbumID','djmdAlbum'),'genre
 XML_FIELDS={'title':'Name','artist':'Artist','album':'Album','genre':'Genre','year':'Year','rating':'Rating','comment':'Comments','colour':'Colour','label':'Label','composer':'Composer'}
 CONTENT_FIELDS={'title':'Title','year':'ReleaseYear','rating':'Rating','comment':'Commnt'}
 HOT_NUMBERS=dict(zip((1,2,3,5,*range(6,18)),range(16)))
+# Red, Green and Blue verified against rekordbox's own XML (#231), independently of the writer.
+CUE_INDEX_RGB={1:('48','90','255'),5:('80','180','255'),9:('0','224','255'),14:('31','163','146'),
+               22:('40','226','20'),36:('255','140','0'),42:('230','40','40'),49:('222','68','207'),
+               56:('180','50','255'),60:('170','114','255'),62:('100','115','255')}
 
 
 def digest(value):
@@ -113,7 +117,8 @@ def input_marks(path, wanted):
 
 
 def xml_cues(element,result,keeper,marks):
-    """Expected marks; colour and type come from the input mark at the same slot and time (#205)."""
+    """Expected marks; colour and type come from the input mark at the same slot and time (#205),
+    else a confirmed palette index gives the colour (#231)."""
     element.set('Rating',str(result['rating']*51))
     for old in list(element.findall('POSITION_MARK')):element.remove(old)
     for cue in result['cues']:
@@ -126,6 +131,8 @@ def xml_cues(element,result,keeper,marks):
                'Start':f"{cue['InMsec']/1000:.3f}",'Num':str(number)}
         if end>=0:attrs['End']=f'{end/1000:.3f}'
         if all(name in source for name in ('Red','Green','Blue')):attrs.update({name:source[name] for name in ('Red','Green','Blue')})
+        elif type(cue.get('ColorTableIndex')) is int and cue['ColorTableIndex'] in CUE_INDEX_RGB:
+            attrs.update(zip(('Red','Green','Blue'),CUE_INDEX_RGB[cue['ColorTableIndex']]))
         etree.SubElement(element,'POSITION_MARK',**attrs)
 
 
@@ -133,7 +140,7 @@ def xml_cues(element,result,keeper,marks):
 # Kept apart from the writer, so a field the writer drops is still expected here.
 TRACK_NAMES={'Composer':('ComposerID','djmdArtist'),'Remixer':('RemixerID','djmdArtist'),'Label':('LabelID','djmdLabel')}
 TRACK_NUMBERS={'TrackNumber':'TrackNo','DiscNumber':'DiscNo'}
-TRACK_KINDS={1:'MP3 File',5:'FLAC File',11:'WAV File',12:'AIFF File'}
+TRACK_KINDS={1:'MP3 File',3:'MP4 File',4:'M4A File',5:'FLAC File',11:'WAV File',12:'AIFF File'}
 
 
 def native_track_attributes(db):

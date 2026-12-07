@@ -31,8 +31,8 @@ def capture_private_database(db,scope_key,*,base_snapshot=None,analysis_folder_b
         active=' WHERE coalesce(rb_local_deleted,0)=0' if 'rb_local_deleted' in columns[table] and not include_deleted else ''
         return [dict(zip(wanted,r)) for r in db.execute('SELECT '+fields+' FROM "'+table+'"'+active)]
     cues=defaultdict(list)
-    for r in rows('djmdCue',('ID','UUID','ContentID','Kind','InMsec','OutMsec','Comment','Color','ActiveLoop')):
-        cues[str(r['ContentID'])].append({'id':r['ID'],'uuid':r['UUID'],'kind':r['Kind'],'in_ms':r['InMsec'],'out_ms':r['OutMsec'],'label':r['Comment'] or '', 'color':r['Color'],'auto':is_auto(r),'active_loop':r['ActiveLoop']})
+    for r in rows('djmdCue',('ID','UUID','ContentID','Kind','InMsec','OutMsec','Comment','Color','ColorTableIndex','ActiveLoop')):
+        cues[str(r['ContentID'])].append({'id':r['ID'],'uuid':r['UUID'],'kind':r['Kind'],'in_ms':r['InMsec'],'out_ms':r['OutMsec'],'label':r['Comment'] or '', 'color':r['Color'],'color_index':r['ColorTableIndex'],'auto':is_auto(r),'active_loop':r['ActiveLoop']})
     details={str(r['ID']):r for r in rows('djmdContent',('ID','UUID','ISRC','FileSize','AnalysisDataPath','ReleaseYear','BPM','Rating','Length'))}
     history_rows=rows('djmdHistory',('ID','UUID','Name','DateCreated','ParentID','Attribute'))
     history={str(r['ID']):r['DateCreated'] for r in history_rows}
@@ -111,7 +111,7 @@ def capture_workspace(catalog,scope_key):
                      xml_bpm=raw.get('xml_bpm'),grid_bpms=json.loads(raw.get('grid_bpms_json') or '[]'),
                      raw_tags={field:raw.get(field) for field in ('year','bpm','rating')},
                      cues=[{'id':c.get('ID'),'uuid':c.get('UUID'),'kind':c['Kind'],'in_ms':c['InMsec'],'out_ms':c.get('OutMsec'),
-                            'label':c.get('Comment') or '', 'color':c.get('Color'),'auto':is_auto(c)} for c in catalog.cues[track['id']]])
+                            'label':c.get('Comment') or '', 'color':c.get('Color'),'color_index':c.get('ColorTableIndex'),'auto':is_auto(c)} for c in catalog.cues[track['id']]])
     snapshot.update(schema=1,scope_key=scope_key,playlists=[],asset_references=[],
                     histories=[],capabilities={'cue_positions':True,'playlist_order':False,'playlist_membership':True,'analysis_references':False,
                                                'history_details':False,'history_order':False})

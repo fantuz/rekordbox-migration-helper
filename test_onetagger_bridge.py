@@ -11,7 +11,7 @@ import wave
 
 import app
 from audio_paths import validate
-from onetagger_bridge import read_tags,stamp
+from onetagger_bridge import playlist,read_tags,stamp
 from onetagger_results import FIELDS
 from workbench_store import Store
 
@@ -234,10 +234,38 @@ class OneTaggerBridgeTests(TestCase):
         self.assertEqual(manifest['tracks'][0]['track_id'],'one')
         self.assertEqual(manifest['tracks'][0]['recorded_references']['current_path'],self.track['current_path'])
         self.assertEqual(manifest['tracks'][0]['local_path'],str(self.audio.resolve()))
-        playlist=self.client.get(base+'/playlist').data.decode().splitlines()
-        self.assertEqual(unquote(playlist[1]),str(self.audio.resolve()))
-        self.assertIn('%2520',playlist[1])
+        downloaded=self.client.get(base+'/playlist')
+        self.assertEqual(downloaded.status_code,200)
+        self.assertEqual(downloaded.data.decode().splitlines(),['#EXTM3U',str(self.audio.resolve())])
+        legacy=self.client.get(base+'/playlist?format=legacy-percent')
+        self.assertEqual(legacy.status_code,200)
+        legacy_row=legacy.data.decode().splitlines()[1]
+        self.assertEqual(unquote(legacy_row),str(self.audio.resolve()))
+        self.assertIn('%2520',legacy_row)
+        self.assertIn('legacy-percent.m3u',legacy.headers['Content-Disposition'])
+        self.assertEqual(self.client.get(base+'/playlist?format=unknown').status_code,400)
         self.assertEqual(self.audio.read_bytes(),self.bytes);self.assertEqual(self.store.snapshot(self.sid),self.before)
+
+    def test_playlist_download_does_not_confuse_spaces_and_percent_filenames(self):
+        literal=self.root/'100  Café.wav'
+        literal.write_bytes(self.bytes)
+        tracks=[self.track,dict(self.track,id='space',current_path='D:/Music/'+literal.name)]
+        sid=self.store.save_snapshot({'scope_key':self.before['scope_key'],'tracks':tracks},'Playlist fixtures')['id']
+        result=self.client.post('/api/onetagger/export',json={'snapshot':sid,'track_ids':['space','one']},headers=self.headers)
+        self.assertEqual(result.status_code,200,result.json)
+        response=self.client.get('/api/onetagger/'+result.json['id']+'/playlist')
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.data.decode().splitlines(),['#EXTM3U',str(literal.resolve()),str(self.audio.resolve())])
+        self.assertEqual(literal.read_bytes(),self.bytes)
+        self.assertEqual(self.audio.read_bytes(),self.bytes)
+
+    def test_playlist_preserves_windows_drive_and_unc_spelling(self):
+        paths=[r'D:\Mixes\A %20 Café.wav',r'\\host\share\日本 Mix #1.wav']
+        manifest={'tracks':[{'local_path':p} for p in paths]}
+        self.assertEqual(playlist(manifest).splitlines(),['#EXTM3U',*paths])
+        self.assertEqual([unquote(p) for p in playlist(manifest,legacy_percent=True).splitlines()[1:]],paths)
+        with self.assertRaises(ValueError):
+            playlist({'tracks':[{'local_path':'/music/first\nsecond.wav'}]})
 
     def test_selection_requires_local_token_and_membership(self):
         body={'snapshot':self.sid,'track_ids':['one']}

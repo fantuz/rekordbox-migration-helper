@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 1.3.25 — 2026-12-07
+
+### OneTagger playlist handoff
+
+- **Keep the exact filename in the default M3U download.** Workbench now writes literal UTF-8 paths for current OneTagger on the same computer. Spaces, accents and literal percent sequences are preserved, so `First Mix.mp3` and `First%20Mix.mp3` stay distinct. Download a fresh playlist if you saved one with an older Workbench. [#233](https://github.com/fantuz/rekordbox-migration-helper/pull/233)
+- **Legacy exports are still available on request.** For OneTagger 1.7.2, which decodes every path, the explicit `?format=legacy-percent` export downloads as `onetagger-selection-legacy-percent.m3u`. Use the default for current OneTagger. If you are handing off a selection on another computer or your library moved, use the structured Selection JSON workflow instead of a local-path M3U.
+- **Reject invalid rows rather than writing an ambiguous playlist.** The regression cases cover neighboring files with space and percent spellings, Unicode, ordering, and Windows drive and UNC paths. Creating either M3U does not edit audio or library files. Selection JSON and report formats are unchanged.
+
+### Rekordbox library fidelity
+
+- **Show native cue colours on the waveform.** Workbench reads the explicit palette index from native captures. An RGB colour from a uniquely matched XML mark takes precedence. An unset index keeps the theme colour rather than assuming a Rekordbox preference. [#231](https://github.com/fantuz/rekordbox-migration-helper/issues/231)
+- **Keep cue colours when rebuilding XML.** If there is no matching XML colour, use only the 11 palette values observed in Rekordbox XML. Six additional picker swatches are supported for display but are not added to XML. Independent verification checks the exported values and the report counts omitted colours.
+- **Preserve MP4 and M4A format labels.** Tracks rebuilt from the native catalogue now export as `MP4 File` and `M4A File` for the two verified database codes. Unknown codes retain the existing donor fallback; the separate verifier rejects incorrect labels. [#232](https://github.com/fantuz/rekordbox-migration-helper/issues/232)
+
 ## 1.3.24 — 2026-12-07
 
 - If Workbench stops during a OneTagger file write (closed, crashed or lost power), the next start removes the hidden partial copy (`.workbench-onetagger-….tmp`) it left beside the original and shows the write as interrupted instead of permanently running. The write controls stay usable. Originals that may already have been replaced are listed with their kept backups. [#185](https://github.com/fantuz/rekordbox-migration-helper/issues/185)
