@@ -132,7 +132,9 @@ def check_bundle(root, architecture):
         reverse=True,
     )
     if newer:
-        listed = "\n".join(f"  {version_text(version)}  {path.relative_to(root).as_posix()}" for path, version in newer[:20])
+        listed = "\n".join(
+            f"  {version_text(version)}  {path.relative_to(root).as_posix()}" for path, version in newer[:20]
+        )
         raise RuntimeError(
             f"{len(newer)} {architecture} binaries need a newer macOS than the declared minimum "
             f"{version_text(floor)}:\n{listed}"
