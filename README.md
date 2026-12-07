@@ -283,6 +283,8 @@ Linux x86-64 users can extract the complete portable TAR.GZ, open the extracted 
 
 For the Linux source version, use Python 3.13 or newer and run `./start.sh`. The first launch installs requirements into a local virtual environment. The application opens your browser and binds only to loopback. Use **Stop and clean up** in its footer when finished.
 
+The desktop application listens on `http://127.0.0.1:8765`. When another program uses that port, it tries ports 8766 to 8774 in order, then any free port, and prints the port it chose. It remembers that port in the data folder (`desktop-port.json`) and uses it again at the next launch, so the language, display options and layout your browser keeps for that address stay as you left them. Start with `--port` to choose another port, or `--port 0` to let the system choose one each time.
+
 On Debian/Ubuntu, install the venv package matching that Python interpreter. For Debian 13 with Python 3.13:
 
 ```bash

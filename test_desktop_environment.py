@@ -1,17 +1,21 @@
 """Portable applications must not inject bundled libraries into a system browser."""
+import contextlib
 import errno
 import importlib.util
+import io
+import json
 import os
 from pathlib import Path
 import runpy
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import desktop_launcher
 
@@ -286,6 +290,158 @@ class StartupFailureTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     desktop_launcher.run()
                 self.assertEqual(alert.called, shown)
+
+
+def port_is_free(port):
+    probe = socket.socket()
+    try:
+        probe.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
+
+
+class PortSelectionTests(unittest.TestCase):
+    """#213: a busy 8765 gives the same next port at every launch, never a random one or a shared one."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.data = Path(temporary.name)
+        self.port_file = self.data / desktop_launcher.PORT_FILE
+
+    def hold(self, port, reuse=False):
+        holder = socket.socket()
+        self.addCleanup(holder.close)
+        if reuse:
+            holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        holder.bind(("127.0.0.1", port))
+        holder.listen()
+        return holder
+
+    def launch(self, port=None):
+        """Run serve_application on the real socket; return the port served and what was printed."""
+        from werkzeug import serving
+        real = serving.make_server
+        served = []
+
+        def make_server(*args, **kwargs):
+            server = real(*args, **kwargs)
+            served.append(server.socket.getsockname()[1])
+            return SimpleNamespace(serve_forever=lambda: None, shutdown=lambda: None, server_close=server.server_close)
+
+        printed = io.StringIO()
+        app = SimpleNamespace(config={})
+        with patch.object(serving, "make_server", make_server), contextlib.redirect_stdout(printed), \
+                contextlib.redirect_stderr(printed):
+            desktop_launcher.serve_application(app, port, True, None, port_file=self.port_file)
+        return served[0], printed.getvalue()
+
+    def require_free(self, *ports):
+        busy = [port for port in ports if not port_is_free(port)]
+        if busy:
+            self.skipTest(f"another program on this computer uses port {busy[0]}")
+
+    def test_a_busy_8765_gives_8766_at_this_and_the_next_launch(self):
+        for reuse in (False, True):
+            with self.subTest(holder_reuses_address=reuse):
+                self.port_file.unlink(missing_ok=True)
+                self.require_free(8765, 8766)
+                holder = self.hold(8765, reuse)
+                port, output = self.launch()
+                self.assertEqual(port, 8766)
+                self.assertIn("Port 8765 is in use or reserved, so Library Workbench is using port 8766.", output)
+                self.assertNotIn("Address already in use", output)
+                self.assertIn("Library Workbench is running at http://127.0.0.1:8766", output)
+                self.assertEqual(json.loads(self.port_file.read_text(encoding="utf-8")), {"port": 8766})
+                # Still busy: the next launch chooses the same port and has nothing to explain.
+                port, output = self.launch()
+                self.assertEqual(port, 8766)
+                self.assertNotIn("in use or reserved", output)
+                # Free again: the remembered port keeps the browser's preferences for that address.
+                holder.close()
+                port, _ = self.launch()
+                self.assertEqual(port, 8766)
+
+    def test_a_busy_explicit_port_falls_back_to_the_fixed_range(self):
+        self.require_free(8765, 8766)
+        self.hold(8765)
+        port, output = self.launch(8765)
+        self.assertEqual(port, 8766)
+        self.assertIn("Port 8765 is in use or reserved", output)
+        # An explicit port is not remembered for launches without --port.
+        self.assertFalse(self.port_file.exists())
+
+    def test_port_zero_asks_the_system_and_is_not_remembered(self):
+        port, output = self.launch(0)
+        self.assertNotIn(port, desktop_launcher.FALLBACK_PORTS)
+        self.assertNotIn("in use or reserved", output)
+        self.assertFalse(self.port_file.exists())
+
+    def test_the_order_of_ports_to_try(self):
+        candidates = desktop_launcher.port_candidates
+        fixed = list(range(8765, 8775))
+        self.assertEqual(candidates(None), [*fixed, 0])
+        self.assertEqual(candidates(None, 8769), [8769, *(p for p in fixed if p != 8769), 0])
+        self.assertEqual(candidates(9000), [9000, *fixed, 0])
+        self.assertEqual(candidates(9000, 8769), [9000, *fixed, 0])
+        self.assertEqual(candidates(0), [0])
+
+    def test_only_a_port_of_the_fixed_range_is_remembered(self):
+        self.assertIsNone(desktop_launcher.remembered_port(self.port_file))
+        for stored in ('{"port": 8770}', '{"port": 9000}', '{"port": true}', '{"port": "8766"}', "[]", "not json"):
+            self.port_file.write_text(stored, encoding="utf-8")
+            with self.subTest(stored=stored):
+                self.assertEqual(desktop_launcher.remembered_port(self.port_file), 8770 if "8770" in stored else None)
+
+    def test_ports_windows_reserves_are_skipped_and_other_errors_stop_the_launch(self):
+        reserved = OSError(errno.EACCES, "Synthetic reserved port")
+        reserved.winerror = 10013
+        sock = SimpleNamespace()
+        with patch.object(desktop_launcher, "listening_socket", side_effect=[reserved, sock]) as bind:
+            self.assertIs(desktop_launcher.bind_first_available("127.0.0.1", [8765, 8766, 0]), sock)
+        self.assertEqual([call.args[1] for call in bind.call_args_list], [8765, 8766])
+        with patch.object(desktop_launcher, "listening_socket", side_effect=OSError(errno.EADDRNOTAVAIL, "Synthetic")):
+            with self.assertRaises(OSError):
+                desktop_launcher.bind_first_available("127.0.0.1", [8765, 8766, 0])
+
+    def socket_options(self, system):
+        created = []
+
+        def fake_socket(*args):
+            created.append(MagicMock())
+            return created[-1]
+
+        with patch.object(desktop_launcher.os, "name", system), \
+                patch.object(desktop_launcher.socket, "socket", fake_socket), \
+                patch.object(desktop_launcher.socket, "SO_EXCLUSIVEADDRUSE", -5, create=True):
+            desktop_launcher.listening_socket("127.0.0.1", 8765)
+        created[0].bind.assert_called_once_with(("127.0.0.1", 8765))
+        return [call.args for call in created[0].setsockopt.call_args_list]
+
+    def test_windows_binds_the_port_exclusively(self):
+        self.assertEqual(self.socket_options("nt"), [(socket.SOL_SOCKET, -5, 1)])
+
+    def test_other_systems_can_rebind_after_a_restart_but_never_share_a_listening_port(self):
+        self.assertEqual(self.socket_options("posix"), [(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)])
+
+    def test_the_desktop_launch_remembers_its_port_in_the_data_folder(self):
+        from types import ModuleType
+        application = ModuleType("app")
+        application.app = object()
+        for argv, port in ((["Library Workbench", "--no-browser"], None), (["Library Workbench", "--no-browser", "--port", "0"], 0)):
+            with self.subTest(argv=argv), patch.object(sys, "argv", argv), \
+                    patch.dict(os.environ, {"LIBRARY_WORKBENCH_DATA_DIR": str(self.data)}), \
+                    patch.dict(sys.modules, {"app": application}), \
+                    patch.object(desktop_launcher, "RotatingFileHandler"), \
+                    patch.object(desktop_launcher.logging, "basicConfig"), \
+                    patch.object(desktop_launcher, "serve_application") as serve:
+                desktop_launcher.main()
+            serve.assert_called_once()
+            self.assertEqual(serve.call_args.args[1], port)
+            self.assertEqual(serve.call_args.kwargs["port_file"], self.data.resolve() / "desktop-port.json")
 
 
 @unittest.skipIf(sys.platform == "win32", "Windows has no termination signal for a desktop app")
