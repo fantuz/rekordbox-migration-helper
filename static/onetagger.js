@@ -6,7 +6,7 @@ window.OneTaggerBridge=(()=>{
   let loadingTracks=false,loadingReview=false;
   const selected=new Set();
   const post=(path,body)=>api('/api/onetagger'+path,{method:'POST',body:JSON.stringify(body)});
-  const outcome=value=>t(({written:'Written',failed:'Failed',skipped:'Skipped',unprocessed:'Unprocessed'})[value]||'Unknown');
+  const outcome=value=>t(({written:'Written',failed:'Failed',skipped:'Skipped',unprocessed:'Unprocessed',interrupted:'interrupted'})[value]||'Unknown');
   function element(tag,text){
     const node=document.createElement(tag);
     if(text!==undefined)node.textContent=String(text);
@@ -137,8 +137,9 @@ window.OneTaggerBridge=(()=>{
     const report=$('write-result');report.replaceChildren();
     if(!writeback)return;
     report.append(element('h4',t('File write result')));
-    const state=({running:'Working',complete:'Complete',cancelled:'cancelled',error:'Error'})[writeback.status];
+    const state=({running:'Working',complete:'Complete',cancelled:'cancelled',error:'Error',interrupted:'interrupted'})[writeback.status];
     if(state)report.append(element('p',t(state)));
+    if(writeback.status==='interrupted')report.append(element('p',t('Workbench stopped before this file write finished. Files marked interrupted may have been replaced; their backups are kept.')));
     report.append(element('p',[t('Originals replaced')+' '+num(writeback.written||0),t('Write failures')+' '+num(writeback.failed||0)].join(' · ')));
     if(writeback.backup_directory){
       const info=element('p',t('Backups are kept by Workbench.')+' '),location=element('code',writeback.backup_directory);

@@ -1,8 +1,10 @@
 """Publish one explicitly reviewed OneTagger copy with a retained original backup."""
 from contextlib import contextmanager
 from dataclasses import dataclass
+import json
 import os
 from pathlib import Path
+import re
 from secrets import token_hex
 import stat
 import sys
@@ -16,6 +18,10 @@ _DIR_FD = os.name == 'posix' and os.open in os.supports_dir_fd and hasattr(os, '
 _NO_FOLLOW = getattr(os, 'O_NOFOLLOW', 0)
 _BINARY = getattr(os, 'O_BINARY', 0)
 _CHANGED = 'An audio file changed after the OneTagger review. Refresh the review.'
+# Each staged copy beside an original is recorded in the backup folder before
+# it is created, so a later start can remove one that a stopped write-back left.
+STAGED_RECORD = '.staged.json'
+_STAGED_NAME = re.compile(r'\.workbench-onetagger-[0-9a-f]{32}\.tmp')
 
 
 def _identity(info):
@@ -177,6 +183,100 @@ def _transfer(source, target, expected, checkpoint, *, permissions=None):
     return identity
 
 
+def _exists(entry):
+    try:
+        entry.stat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _record_staged(journal, staged, original, original_info, size):
+    """Durably note a staged copy's path before creating it; return the note's identity."""
+    content = json.dumps({'staged': str(staged), 'original': str(original),
+                          'device': original_info.st_dev, 'size': size}).encode()
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _BINARY | _NO_FOLLOW
+    journal.recheck_folders()
+    with os.fdopen(journal.open(flags), 'wb') as output:
+        identity = _identity(os.fstat(output.fileno()))
+        try:
+            output.write(content)
+            output.flush()
+            os.fsync(output.fileno())
+        except BaseException:
+            output.close()
+            journal.discard(identity)
+            raise
+    if journal.fd is not None:
+        os.fsync(journal.fd)
+    return identity
+
+
+def _staged_note(note):
+    """Read a staged-copy note; None when it is not one this module wrote."""
+    try:
+        info = note.lstat()
+        if not stat.S_ISREG(info.st_mode) or not _ordinary(info) or info.st_size > 64 * 1024:
+            return None
+        value = json.loads(note.read_bytes())
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(value, dict) or set(value) != {'staged', 'original', 'device', 'size'}
+            or not all(isinstance(value[key], str) for key in ('staged', 'original'))
+            or any(type(value[key]) is not int for key in ('device', 'size'))):
+        return None
+    try:
+        staged, original = _absolute(value['staged']), _absolute(value['original'])
+    except ValueError:
+        return None
+    if not _STAGED_NAME.fullmatch(staged.name) or staged.parent != original.parent:
+        return None
+    return staged, value['device'], value['size']
+
+
+def discard_staged(operation):
+    """Remove staged copies that a stopped write-back left beside the originals.
+
+    Only paths noted in this operation's backup folder are considered. A file is
+    removed only while it is still an ordinary, unlinked file on the original's
+    device and no larger than the tagged copy. Returns the number removed.
+    """
+    removed = 0
+    try:
+        notes = sorted(p for p in Path(operation).iterdir() if p.name.endswith(STAGED_RECORD))
+    except OSError:
+        return removed
+    for note in notes:
+        details = _staged_note(note)
+        if details is None:
+            continue
+        staged, device, size = details
+        try:
+            with _entry(staged) as entry:
+                try:
+                    info = entry.stat()
+                except FileNotFoundError:
+                    info = None
+                if info is not None:
+                    if (not stat.S_ISREG(info.st_mode) or not _ordinary(info) or info.st_nlink != 1
+                            or info.st_dev != device or info.st_size > size):
+                        continue
+                    entry.discard(_identity(info))
+                    if _exists(entry):
+                        continue
+                    removed += 1
+        except (OSError, ValueError, Conflict):
+            # Keep the note while the folder is unavailable, for example an unmounted drive.
+            continue
+        try:
+            note.unlink()
+        except OSError:
+            pass
+    return removed
+
+
 def replace_audio(original, tagged_copy, source_stamp, copy_stamp, backup, checkpoint=None, *, publish=None):
     """Back up original bytes, then atomically install a fresh copy of the tagged bytes.
 
@@ -202,13 +302,15 @@ def replace_audio(original, tagged_copy, source_stamp, copy_stamp, backup, check
             raise ValueError('The original audio file is read-only')
         staged = _Entry(original.with_name('.workbench-onetagger-' + token_hex(16) + '.tmp'),
                         source.fd, source.parents)
-        saved_id = staged_id = None
+        journal = _Entry(backup.with_name(backup.name + STAGED_RECORD), saved.fd, saved.parents)
+        saved_id = staged_id = journal_id = None
         replaced = False
         try:
             check()
             saved_id = _transfer(source, saved, source_stamp, check)
             if saved.fd is not None:
                 os.fsync(saved.fd)
+            journal_id = _record_staged(journal, staged.path, original, original_info, copy_stamp[2])
             staged_id = _transfer(copy, staged, copy_stamp, check, permissions=original_info)
             staged_stamp = _stamp(staged.stat())
             if tuple(staged_stamp[:2]) != staged_id or staged_stamp[2] != copy_stamp[2]:
@@ -250,5 +352,7 @@ def replace_audio(original, tagged_copy, source_stamp, copy_stamp, backup, check
         finally:
             if staged_id is not None:
                 staged.discard(staged_id)
+            if journal_id is not None and not _exists(staged):
+                journal.discard(journal_id)
             if saved_id is not None and not replaced:
                 saved.discard(saved_id)
