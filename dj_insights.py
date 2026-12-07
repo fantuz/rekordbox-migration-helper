@@ -29,9 +29,9 @@ BASES={'saved':'Saved play count','history':'Captured history entries','sessions
 METRICS={'tracks':'Tracks','plays':'Recorded plays / selected evidence','duration':'Full track duration (seconds)'}
 RULES=(
     ('Drum & bass',('drum and bass','drum n bass','drum bass','dnb','d and b','jungle','neurofunk')),
-    ('House',('house',)),('Techno',('techno','tekno')),('Trance',('trance','psytrance')),
+    ('House',('house',)),('Techno',('techno','tekno','техно','テクノ')),('Trance',('trance','psytrance')),
     ('Breaks',('breaks','breakbeat','breakbeats','big beat','bigbeat')),
-    ('Dubstep & bass',('dubstep','riddim','future bass','bass music')),
+    ('Dubstep & bass',('dubstep','riddim','future bass','bass music','дабстеп')),
     ('Hard dance',('hardcore','gabber','hardstyle','speedcore','hard dance','hardtek')),
     ('Disco & funk',('disco','funk','funky')),('Hip-hop',('hip hop','hiphop','rap','trap')),
     ('R&B & soul',('r and b','rnb','soul')),('Pop',('pop',)),('Rock & metal',('rock','metal','punk')),
@@ -48,8 +48,14 @@ NOTE=('Recorded usage is evidence, not a measure of liking. Zero counts do not p
       'Counts describe library entries; duplicate recordings can appear more than once. Originals and audio stay unchanged.')
 
 
+# Accents on Latin, Greek and Cyrillic letters (the combining diacritical mark blocks).
+# Kana voicing marks and Hangul jamo stay, so non-Latin letters keep their identity.
+DIACRITICS=re.compile('[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]')
+
+
 def folded(value):
-    value=unicodedata.normalize('NFKC',str(value or '')).casefold().replace('&',' and ')
+    value=DIACRITICS.sub('',unicodedata.normalize('NFKD',str(value or '')))
+    value=unicodedata.normalize('NFC',value).casefold().replace('&',' and ')
     return ' '.join(re.sub(r'[^\w]+',' ',value).split())
 
 
@@ -60,7 +66,7 @@ def genre_family(value):
     if tag=='dub':hits.append('Reggae & dub')
     if len(hits)>1:return 'Mixed families'
     if hits:return hits[0]
-    if any(re.search(r'(?<!\w)'+alias+r'(?!\w)',tag) for alias in ('electronic','electronica','edm','electro','minimal','experimental')):return 'Electronic · unspecific'
+    if any(re.search(r'(?<!\w)'+alias+r'(?!\w)',tag) for alias in ('electronic','electronica','edm','electro','minimal','experimental','electronique','elektro','elektronik','elektronisch','eletronica','eletronico','electronico')):return 'Electronic · unspecific'
     return 'Other / unmapped'
 
 

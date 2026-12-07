@@ -138,6 +138,31 @@ class BubbleAggregationTests(unittest.TestCase):
             self.assertEqual(genre_family(tag),family)
         self.assertEqual(initial('Česka'),'C');self.assertEqual(initial('5 Artists'),'0–9');self.assertEqual(initial('The Band'),'T')
 
+    def test_accented_and_localized_tags_join_the_family_of_their_plain_spelling(self):
+        # Issue #198: diacritics used to send 'Électro' and 'Tëchno' to Other / unmapped.
+        for accented,plain in [('Électro','Electro'),('Tëchno','Techno'),('Hóuse','House'),('Electrónica','Electronica'),
+                               ('Drum & Bäss','Drum & Bass'),('Bossa Nóva','Bossa Nova'),('Reggaetón','Reggaeton'),('Ｔｅｃｈｎｏ','Techno')]:
+            self.assertEqual(genre_family(accented),genre_family(plain),accented)
+            self.assertNotEqual(genre_family(accented),'Other / unmapped',accented)
+        for tag,family in [('Électronique','Electronic · unspecific'),('Elektro','Electronic · unspecific'),('Eletrônica','Electronic · unspecific'),
+                           ('Техно','Techno'),('テクノ','Techno'),('Дабстеп','Dubstep & bass'),('Techno / Дабстеп','Mixed families'),
+                           ('Rock Progresivo','Rock & metal'),('Ambient','Ambient & downtempo')]:
+            self.assertEqual(genre_family(tag),family,tag)
+
+    def test_folding_keeps_non_latin_letters_distinct(self):
+        from dj_insights import folded
+        self.assertEqual(folded('Électro & Hóuse'),'electro and house')
+        # Japanese voicing marks and Hangul syllables are letters, not decorations.
+        self.assertEqual(folded('ドラム'),'ドラム');self.assertNotEqual(folded('ドラム'),folded('トラム'))
+        self.assertEqual(folded('하우스'),'하우스');self.assertEqual(genre_family('ハウス'),'Other / unmapped')
+
+    def test_search_ignores_diacritics_on_both_sides(self):
+        source={'tracks':[song('x',title='Café del Mar',artist='Sébastien'),song('y',title='Cafe Racer')],'capabilities':{}}
+        index=InsightIndex(source)
+        self.assertEqual(ranking(index,{'perspective':'all','q':'cafe'})['total'],2)
+        self.assertEqual(ranking(index,{'perspective':'all','q':'sebastien'})['total'],1)
+        self.assertEqual(ranking(index,{'perspective':'all','q':'Sébastien'})['total'],1)
+
     def test_bubble_weights_conserve_counts_plays_duration_and_unknowns(self):
         index=InsightIndex(snapshot())
         for metric in ('tracks','plays','duration'):
