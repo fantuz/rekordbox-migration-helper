@@ -35696,6 +35696,20 @@
       "pt-PT": "O Workbench guarda as cópias de segurança.",
       "pt-BR": "O Workbench mantém as cópias de segurança."
     },
+    "Workbench stopped before this file write finished. Files marked interrupted may have been replaced; their backups are kept.": {
+      "de": "Workbench wurde beendet, bevor dieser Dateischreibvorgang abgeschlossen war. Als unterbrochen markierte Dateien wurden möglicherweise ersetzt; ihre Sicherungskopien bleiben erhalten.",
+      "fr": "Workbench s'est arrêté avant la fin de cette écriture de fichiers. Les fichiers marqués interrompus ont peut-être été remplacés ; leurs sauvegardes sont conservées.",
+      "it": "Workbench si è fermato prima che questa scrittura dei file fosse completata. I file contrassegnati come interrotti potrebbero essere stati sostituiti; le loro copie di sicurezza vengono conservate.",
+      "es": "Workbench se detuvo antes de que terminara esta escritura de archivos. Es posible que los archivos marcados como interrumpidos se hayan reemplazado; sus copias de seguridad se conservan.",
+      "el": "Το Workbench σταμάτησε πριν ολοκληρωθεί αυτή η εγγραφή αρχείων. Τα αρχεία που επισημαίνονται ως διακοπέντα μπορεί να έχουν αντικατασταθεί· τα αντίγραφα ασφαλείας τους διατηρούνται.",
+      "pl": "Workbench zatrzymał się przed zakończeniem tego zapisu plików. Pliki oznaczone jako przerwane mogły zostać zastąpione; ich kopie zapasowe są zachowane.",
+      "cs": "Workbench se zastavil dříve, než byl tento zápis souborů dokončen. Soubory označené jako přerušené mohly být nahrazeny; jejich zálohy zůstávají uchovány.",
+      "ru": "Workbench остановился до завершения этой записи файлов. Файлы, отмеченные как прерванные, могли быть заменены; их резервные копии сохранены.",
+      "ja": "このファイル書き込みが完了する前にWorkbenchが停止しました。中断と表示されたファイルは置き換えられている可能性があります。バックアップは保持されています。",
+      "ar": "توقف Workbench قبل اكتمال كتابة هذه الملفات. ربما تم استبدال الملفات المعلّمة بأنها متوقفة؛ ويحتفظ بنسخها الاحتياطية.",
+      "pt-PT": "O Workbench parou antes de esta escrita de ficheiros terminar. Os ficheiros marcados como interrompidos podem ter sido substituídos; as respetivas cópias de segurança são guardadas.",
+      "pt-BR": "O Workbench parou antes de esta gravação de arquivos terminar. Os arquivos marcados como interrompidos podem ter sido substituídos; as cópias de segurança deles são mantidas."
+    },
     "Originals replaced": {
       "de": "Ersetzte Originale",
       "fr": "Originaux remplacés",

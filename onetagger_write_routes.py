@@ -1,13 +1,20 @@
 """Apply explicitly approved OneTagger copies to local audio with backups."""
 from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
 import shutil
+import sqlite3
+import stat
 from uuid import uuid4
 
 from flask import jsonify
-from werkzeug.exceptions import Conflict
+from werkzeug.exceptions import Conflict, HTTPException
 
+from data_folder import SIDECAR
 from onetagger_cli import MAX_TRACKS
-from onetagger_writeback import replace_audio
+from onetagger_writeback import discard_staged, replace_audio
 from platform_paths import linked_directory
 from task_control import OperationCancelled
 from workbench_store import encoded
@@ -21,7 +28,102 @@ def approved_scan(manifest, revision):
     return scan
 
 
+def backup_root(owner):
+    return Path(owner.DATA).resolve()/'exports'/'onetagger-backups'
+
+
+def _operations(root):
+    try:
+        if linked_directory(root) or not root.is_dir():
+            return []
+        return sorted(path for path in root.iterdir()
+                      if re.fullmatch('[0-9a-f]{32}', path.name) and stat.S_ISDIR(path.lstat().st_mode))
+    except OSError:
+        return []
+
+
+def _unconfirmed(report, operation, scan):
+    """Backed-up originals that may have been replaced without a recorded result."""
+    try:
+        planned = json.loads((operation/'original-paths.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(planned, list):
+        return []
+    reviewed = {row.get('track_id'): row for row in (scan or {}).get('rows', []) if isinstance(row, dict)}
+    written = {row.get('track_id') for row in report.get('rows', []) if row.get('status') == 'written'}
+    rows = []
+    for entry in planned:
+        if not isinstance(entry, dict) or entry.get('track_id') in written:
+            continue
+        name, original = entry.get('backup'), entry.get('original_path')
+        if not isinstance(name, str) or not isinstance(original, str) or Path(name).name != name:
+            continue
+        try:
+            if not stat.S_ISREG((operation/name).lstat().st_mode):
+                continue
+        except OSError:
+            continue
+        row = reviewed.get(entry.get('track_id'), {})
+        try:
+            info = os.lstat(original)
+            current = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+        except OSError:
+            current = None
+        if current is not None and current == row.get('file_stamp'):
+            continue  # Still the reviewed original: it was not replaced.
+        rows.append({'track_id': entry.get('track_id'), 'title': row.get('title'),
+                     'status': 'interrupted', 'backup': name})
+    return rows
+
+
+def recover_writebacks(owner, store, record):
+    """After a restart, clean up staged copies and mark unfinished write-backs as interrupted."""
+    root = backup_root(owner)
+    operations = _operations(root)
+    for operation in operations:
+        discard_staged(operation)
+    if not (Path(owner.DATA)/SIDECAR).is_file():
+        return
+    saved = store()
+    with owner.lock:
+        with saved.connection() as db:
+            names = [row[0] for row in db.execute(
+                "SELECT name FROM settings WHERE name LIKE 'onetagger:%' AND value LIKE '%running%'")]
+        for name in names:
+            try:
+                current = record(saved, name.split(':', 1)[1])
+            except (ValueError, HTTPException):
+                continue
+            report = current.get('writeback')
+            if not isinstance(report, dict) or report.get('status') != 'running':
+                continue
+            report['status'] = 'interrupted'
+            report['rows'] = [row for row in report.get('rows', []) if isinstance(row, dict)]
+            operation = root/str(report.get('operation'))
+            if operation in operations:
+                report['rows'] += _unconfirmed(report, operation, current.get('scan'))
+            current['writeback'] = report
+            saved.set_setting(name, current)
+
+
 def register_writeback(owner, store, record, context, path_for, body, copy_path, cli_gate):
+    def recover():
+        # A write-back holds the gate while it runs; one recorded as running without it was stopped.
+        if not cli_gate.acquire(blocking=False):
+            return False
+        try:
+            recover_writebacks(owner, store, record)
+        finally:
+            cli_gate.release()
+        return True
+
+    try:
+        recover()
+    except (OSError, sqlite3.Error):
+        pass  # Start-up continues; the next start tries again.
+    owner.recover_onetagger_writebacks = recover
+
     @owner.app.post('/api/onetagger/<identity>/write', endpoint='onetagger_write_copies')
     def write_copies(identity):
         values = body()
@@ -75,7 +177,7 @@ def register_writeback(owner, store, record, context, path_for, body, copy_path,
             def work(progress):
                 nonlocal revision, report
                 progress(0, 'Preparing backups for reviewed OneTagger files')
-                root = owner.DATA.resolve()/'exports'/'onetagger-backups'
+                root = backup_root(owner)
                 if linked_directory(root):
                     raise ValueError('Choose a Workbench data folder with an ordinary exports directory')
                 root.mkdir(mode=0o700, parents=True, exist_ok=True)

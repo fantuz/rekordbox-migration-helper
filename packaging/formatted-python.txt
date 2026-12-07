@@ -19,6 +19,7 @@ test_cloud_classifier.py
 test_ffmpeg_decoder.py
 test_health_check.py
 test_large_reports.py
+test_onetagger_recovery.py
 test_preview_formats.py
 test_playback_cues.py
 test_quality_upgrades.py

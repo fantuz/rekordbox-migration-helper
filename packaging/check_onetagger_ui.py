@@ -127,6 +127,20 @@ def check_cli_controls(page,base,snapshot,identity):
         expect(page.locator('#onetagger-stage')).to_be_disabled()
         assert enrich_requests==[{'provider':'itunes','overwrite':False,'acknowledged':True}],enrich_requests
 
+        # A running write-back holds the write controls. One that a stopped
+        # application left unfinished is shown as interrupted and lets the user act.
+        choice=page.locator('[data-onetagger-write-track="bridge-one"]')
+        for status,enabled in (('running',False),('interrupted',True)):
+            review['writeback']={'status':status,'written':0,'failed':0,'rows':[
+                {'track_id':'bridge-one','title':'Interrupted title','status':'interrupted','backup':'audio-1.wav'}]}
+            with page.expect_response('**'+selection+'/review'):
+                page.evaluate('()=>document.getElementById("onetagger-selections").dispatchEvent(new Event("change"))')
+            expect(choice).to_be_enabled() if enabled else expect(choice).to_be_disabled()
+        result=page.locator('#onetagger-write-result')
+        expect(result).to_contain_text('Workbench stopped before this file write finished.')
+        expect(result.locator('td').last).to_have_text('interrupted')
+        review.pop('writeback')
+
         confirm=page.locator('#onetagger-write-confirm');apply=page.locator('#onetagger-write-back')
         expect(confirm).to_be_disabled();expect(apply).to_be_disabled()
         page.locator('[data-onetagger-write-track="bridge-one"]').check()
