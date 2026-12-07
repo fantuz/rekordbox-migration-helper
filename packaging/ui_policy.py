@@ -9,7 +9,9 @@ check can fail on the first one instead of passing over a silently broken contro
 The policy has no ``'unsafe-eval'``. Playwright's ``wait_for_function`` compiles its predicate
 with ``eval`` inside the page, which the policy refuses, so ``PolicyWatch`` replaces it with
 ``wait_for_function`` below. That one sends the predicate as the source of an evaluated
-function, which a page's policy does not govern, and polls it inside the page.
+function, which a page's policy does not govern, and polls it inside the page. Like Playwright's,
+it calls a predicate that evaluates to a function with ``arg``, and without a ``timeout`` it waits
+for the default set with ``set_default_timeout`` on the page or its context, else 30 seconds.
 """
 
 import time
@@ -28,7 +30,7 @@ LISTENER = (
     % BINDING
 )
 
-# Playwright's own default for a page without set_default_timeout, which no check calls.
+# Playwright's own default for a page without set_default_timeout.
 DEFAULT_TIMEOUT = 30000
 EXPIRED = '__workbench_wait_expired__'
 # The names start with __workbench so that a predicate's own free names still mean the page's globals.
@@ -49,9 +51,18 @@ WAIT = """async (__workbench) => {
 NAVIGATED = ('Execution context was destroyed', 'navigation', 'Cannot find context with specified id')
 
 
+def default_timeout(target):
+    """The timeout set with set_default_timeout on the page or its context, else Playwright's default."""
+    frame = getattr(target, 'main_frame', target)
+    try:
+        return frame._impl_obj._timeout(None)
+    except AttributeError:
+        return DEFAULT_TIMEOUT
+
+
 def wait_for_function(target, expression, *, arg=None, timeout=None, polling=None):
     """Page.wait_for_function and Frame.wait_for_function without eval inside the page."""
-    timeout = DEFAULT_TIMEOUT if timeout is None else timeout
+    timeout = default_timeout(target) if timeout is None else timeout
     deadline = time.monotonic() + timeout / 1000 if timeout else None
     source = WAIT % (expression, EXPIRED)
     while True:
