@@ -86,6 +86,26 @@ class CloudAttachmentPathTests(unittest.TestCase):
             with self.subTest(value=value),patch.object(attachments,'mapped_path',side_effect=AssertionError('Unsafe candidate probed')):
                 self.assertIsNone(attachments.track_target({'current_path':value},windows,audio))
 
+    def test_audio_mapping_preflight_compares_whole_folder_names(self):
+        # casefold() changes the length of some names. The relative part is
+        # taken by component, never by the recorded folder's text length.
+        mapping={'local_root':'/approved/music','recorded_root':'/approved/music'}
+        for root,value in (('D:/\u0130','D:/i\u0307/x/a.mp3'),('//NAS/\u0130','//nas/i\u0307/x/a.mp3')):
+            audio=[{'local_root':'/approved/music','recorded_root':root,'device':1,'inode':2}]
+            with self.subTest(value=value),patch.object(attachments,'mapped_path',
+                    return_value=PurePosixPath('/approved/music/x/a.mp3')) as resolve:
+                self.assertTrue(attachments._safe_audio_reference(value,audio))
+                result=attachments.track_target({'current_path':value},mapping,audio)
+                resolve.assert_called_once()
+                self.assertEqual(result['relative_path'],'x/a.mp3')
+        # A folder that differs from the recorded one in Windows path rules is
+        # refused before any probe, never mapped below another name.
+        for root,value in (('D:/Straße','D:/STRASSE/x/a.mp3'),('//NAS/Straße','//NAS/STRASSE/x/a.mp3')):
+            audio=[{'local_root':'/approved/music','recorded_root':root,'device':1,'inode':2}]
+            with self.subTest(value=value),patch.object(attachments,'mapped_path',side_effect=AssertionError('Probed')):
+                self.assertFalse(attachments._safe_audio_reference(value,audio))
+                self.assertIsNone(attachments.track_target({'current_path':value},mapping,audio))
+
     def test_windows_share_reference_never_matches_a_posix_audio_mapping(self):
         # Even the POSIX root folder / does not contain a share.
         mapping={'local_root':'/approved/music','recorded_root':'/approved/music'}

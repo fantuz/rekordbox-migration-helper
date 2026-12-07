@@ -10,7 +10,7 @@ from pathlib import Path,PureWindowsPath
 import stat
 import unicodedata
 
-from audio_paths import allowed_roots,confined_folder,mapped_path,mapping_applies,recorded
+from audio_paths import allowed_roots,confined_folder,mapped_path,mapping_applies,recorded,relative_components
 from cloud_candidates import recorded_content_prefix
 from cloud_file_status import lexical_path
 from cloud_locations import provider_roots
@@ -162,13 +162,11 @@ def _safe_audio_reference(value,mappings):
     # A Windows share is compared as text only: both separators mean the same.
     captured=PureWindowsPath(normalized) if share else lexical_path(value)
     windows=share or isinstance(lexical_path(normalized),PureWindowsPath)
-    compared=normalized.casefold() if windows else normalized
     for row in sorted(mappings or [],key=lambda item:-len(item.get('recorded_root',''))):
         prefix=row['recorded_root'].rstrip('/')
-        match=prefix.casefold() if windows else prefix
-        if compared!=match and not compared.startswith(match+'/'):continue
+        parts=relative_components(normalized,prefix,windows)
+        if parts is None:continue
         root=lexical_path(row.get('local_root'))
-        parts=tuple(part for part in normalized[len(prefix):].strip('/').split('/') if part)
         if _relative_destination(root,parts) is None:return False
         base=PureWindowsPath(row['recorded_root']) if share else lexical_path(row['recorded_root'])
         if not captured or not base or type(captured) is not type(base) or not captured.is_relative_to(base):return False

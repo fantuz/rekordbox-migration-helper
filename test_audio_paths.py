@@ -9,7 +9,7 @@ import os
 import unittest
 
 import app
-from audio_paths import allowed_roots, inherit, mappings_for, mapped_path, recorded, signature, validate
+from audio_paths import allowed_roots, inherit, mapping_reference, mappings_for, mapped_path, recorded, signature, validate
 from enrichment_context import playable_collection
 from file_health import recovery_references
 from file_status_cache import inspect
@@ -134,6 +134,32 @@ class MountedAudioTests(unittest.TestCase):
             for local in ('//NAS/Music','\\\\NAS\\Music','file://NAS/Music','file://localhost//NAS/Music'):
                 with self.subTest(local=local),self.assertRaises(ValueError):
                     validate([{'recorded_root':'//NAS/Music','local_root':local}],[self.root,Path('//NAS/Music')])
+
+    def test_recorded_folder_matches_by_component_when_casefold_changes_length(self):
+        # 'Straße' and 'STRASSE' are the same Windows name after casefold(),
+        # but differ in length. The relative part must start after the whole
+        # recorded folder, never inside a name (local/E/x/a.wav).
+        local=self.root/'Strasse local';(local/'x').mkdir(parents=True);(local/'E'/'x').mkdir(parents=True)
+        wanted=local/'x'/'a.wav';wanted.write_bytes(b'RIFF wanted');(local/'E'/'x'/'a.wav').write_bytes(b'RIFF other')
+        (local/'a.wav').write_bytes(b'RIFF other')
+        cases=(('D:/Straße','D:/STRASSE/x/a.wav'),('D:/STRASSE','D:/Straße/x/a.wav'),
+               ('//NAS/Straße','//NAS/STRASSE/x/a.wav'),('//NAS/Music/Straße','\\\\nas\\music\\STRASSE\\x\\a.wav'),
+               ('D:/SSSS','D:/ßß/x/a.wav'))
+        with no_share_access():
+            for root,value in cases:
+                with self.subTest(root=root,value=value):
+                    maps=validate([{'recorded_root':root,'local_root':str(local)}],[self.root])
+                    self.assertEqual(mapping_reference(value,maps)[1],('x','a.wav'))
+                    self.assertTrue(mapped_path(value,maps).samefile(wanted))
+                    self.assertTrue(available_audio({'current_path':value},maps).samefile(wanted))
+                    reference=recovery_references({'current_path':value},maps)[0]
+                    self.assertEqual(reference['expected_path'],str(local.resolve()/'x'/'a.wav'))
+            # A name that only shares a casefolded text prefix is still another folder.
+            maps=validate([{'recorded_root':'D:/Straße','local_root':str(local)}],[self.root])
+            for value in ('D:/STRASSEN/x/a.wav','D:/STRAS/SE/x/a.wav','D:/Straß/x/a.wav'):
+                with self.subTest(value=value):
+                    self.assertIsNone(mapping_reference(value,maps))
+                    self.assertIsNone(mapped_path(value,maps))
 
     def test_api_suggests_maps_and_plays_a_windows_share_location(self):
         headers={'X-Workbench-Token':app.TOKEN}
