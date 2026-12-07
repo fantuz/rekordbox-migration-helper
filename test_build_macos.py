@@ -51,6 +51,7 @@ class MacBundleTests(unittest.TestCase):
                 values = json.loads(kwargs["input"])
                 self.assertEqual(values, {
                     **self.headers, "CFBundleShortVersionString": "1.2.3", "CFBundleVersion": "1.2.3",
+                    "LSMinimumSystemVersion": "11.0",
                 })
             if args[:3] == ["/usr/bin/codesign", "--force", "--sign"]:
                 self.assertEqual(args[3:], ["-", "--timestamp=none", str(self.app)])
@@ -74,6 +75,63 @@ class MacBundleTests(unittest.TestCase):
         self.assertEqual(identity["version"], self.manifest["version"])
         self.assertEqual(identity["macos_version"], self.manifest["macos_build"])
         self.assertFalse((self.app / build_macos.IDENTITY_NAME).exists())
+
+    def test_info_plist_declares_the_minimum_macos_of_each_architecture(self):
+        # Finder refuses to open the app on an older macOS instead of letting it quit silently (#210).
+        for architecture, minimum in (("arm64", "11.0"), ("x86_64", "10.13")):
+            written = []
+
+            def run(args, **kwargs):
+                if args[:3] == ["/usr/bin/plutil", "-convert", "json"]:
+                    return subprocess.CompletedProcess(args, 0, stdout=json.dumps(self.headers).encode())
+                if args[:3] == ["/usr/bin/plutil", "-convert", "xml1"]:
+                    written.append(json.loads(kwargs["input"]))
+                return subprocess.CompletedProcess(args, 0)
+
+            with self.subTest(architecture=architecture), patch.object(build_macos.subprocess, "run", side_effect=run):
+                build_macos.prepare_plist(self.app, "1.2.3", architecture)
+                self.assertEqual(written[0]["LSMinimumSystemVersion"], minimum)
+
+    def test_numpy_is_reinstalled_from_the_wheel_for_the_oldest_supported_macos(self):
+        # pip on a current runner picks wheels that need macOS 14; the build installs the 11.0/10.13 ones.
+        python = f"{sys.version_info.major}{sys.version_info.minor}"
+        for architecture, tag in (("arm64", "macosx_11_0_arm64"), ("x86_64", "macosx_10_13_x86_64")):
+            commands = []
+            wheel_tag = tag
+
+            def run(args, **kwargs):
+                self.assertTrue(kwargs["check"])
+                commands.append(args)
+                if args[3] == "download":
+                    folder = Path(args[args.index("--dest") + 1])
+                    (folder / f"numpy-2.5.5-cp{python}-cp{python}-{wheel_tag}.whl").write_bytes(b"wheel")
+                return subprocess.CompletedProcess(args, 0)
+
+            class Installed:
+                version = "2.5.5"
+
+                def read_text(self, name):
+                    return f"Wheel-Version: 1.0\nTag: cp{python}-cp{python}-{wheel_tag}\n"
+
+            with self.subTest(architecture=architecture), \
+                 patch.object(build_macos.subprocess, "run", side_effect=run), \
+                 patch.object(build_macos.importlib.metadata, "version", return_value="2.5.5"), \
+                 patch.object(build_macos.importlib.metadata, "distribution", return_value=Installed()):
+                build_macos.install_portable_numpy(architecture)
+                download, install = commands
+                self.assertEqual(download[download.index("--platform") + 1], tag)
+                self.assertIn("--only-binary=:all:", download)
+                self.assertIn("--no-deps", download)
+                self.assertEqual(download[-1], "numpy==2.5.5")
+                self.assertEqual(install[3], "install")
+                self.assertIn("--force-reinstall", install)
+                self.assertIn("--no-index", install)
+                self.assertTrue(install[-1].endswith(f"-{tag}.whl"))
+                # A wheel for a newer macOS is refused rather than bundled.
+                wheel_tag = tag.replace("_11_0_", "_14_0_").replace("_10_13_", "_14_0_")
+                commands.clear()
+                with self.assertRaisesRegex(RuntimeError, "Expected one NumPy 2.5.5 wheel"):
+                    build_macos.install_portable_numpy(architecture)
 
     def test_missing_or_non_adhoc_signature_fails(self):
         self.seal.unlink()

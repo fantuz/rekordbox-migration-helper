@@ -6,6 +6,7 @@ ffmpeg_decoder.py
 health_check.py
 packaging/capture_docs_screenshots.py
 packaging/check_audition_waveform_ui.py
+packaging/macho_minos.py
 packaging/run_unit_suite.py
 packaging/ui_requests.py
 preview_formats.py
@@ -19,6 +20,7 @@ test_cloud_classifier.py
 test_ffmpeg_decoder.py
 test_health_check.py
 test_large_reports.py
+test_macho_minos.py
 test_preview_formats.py
 test_playback_cues.py
 test_quality_upgrades.py
