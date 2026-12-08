@@ -1,7 +1,7 @@
 /* One local playback action shared by every live-library track renderer. */
 window.TrackPlayback=(()=>{
   const queue=new Set(),cache=new Map(),forceRefresh=new Set(),opening=new WeakSet();
-  const requestedChecks=new Map();
+  const requestedChecks=new Map(),cloudOpens=new Map();
   const CACHE_LIMIT=2000,FALLBACK_FRESHNESS_MS=10000;
   let timer=null,activeCheck=null,suspended=false,availabilityRevision=0;
   // Whether the server found FFmpeg, as its last availability answer said; null until one did.
@@ -86,6 +86,7 @@ window.TrackPlayback=(()=>{
     return '';
   }
   function status(b,available,fileState='unverified',cloud,evidence,format=''){
+    if(available)cloudOpens.delete(buttonKey(b));
     const remote=!available&&!cloud?.can_open&&fileState!=='inaccessible'&&Boolean(b.dataset.dropboxPlaySource);
     b.disabled=opening.has(b)||(!available&&!cloud?.can_open&&!remote);b.dataset.available=String(available);b.dataset.fileStatus=fileState;b.dataset.cloudOpen=String(Boolean(cloud?.can_open));b.dataset.dropboxDownloadReady=String(remote);b.setAttribute('aria-busy','false');
     const unavailable=fileState==='missing'||fileState==='inaccessible';
@@ -96,8 +97,9 @@ window.TrackPlayback=(()=>{
   }
   function playbackLabel(b){
     const {available,fileStatus,cloudOpen,dropboxDownloadReady}=b.dataset;
-    const label=t(dropboxDownloadReady==='true'?'Download and play this track':cloudOpen==='true'?'Open cloud-managed audio':
-      available==='true'?'Audition track':fileStatus==='missing'||fileStatus==='inaccessible'?
+    const label=t(available==='true'?(cloudOpen==='true'?'Play in default media player':'Audition track'):
+      dropboxDownloadReady==='true'?'Download and play this track':cloudOpen==='true'?'Open cloud-managed audio':
+      fileStatus==='missing'||fileStatus==='inaccessible'?
       'Audio file unavailable at the recorded library paths':'Unverified');
     const hint=mark(b);
     b.title=hint?label+'\n'+hint:label;
@@ -232,7 +234,25 @@ window.TrackPlayback=(()=>{
       result=await CloudOperations.run(result.cloud_provider,'Play in default media player',()=>
         api('/api/playback/open',{method:'POST',feedback:false,body:JSON.stringify({...source,track_id:identity,confirm_cloud_open:true,confirmation_token:result.confirmation_token})}),result.title);
     }
-    if(result.opened)notify(t('Opened in your default media player'));
+    if(result.opened){
+      if(result.cloud_open_confirmed===true){
+        // The OS may finish hydrating only after it has launched the player.
+        // Recheck this track now and once on return, not the entire library.
+        const id=key(source,identity);
+        cloudOpens.delete(id);
+        const entry={source:sourceKey(source),track_id:identity,expires:performance.now()+300000};
+        cloudOpens.set(id,entry);
+        if(cloudOpens.size>32)cloudOpens.delete(cloudOpens.keys().next().value);
+        recheck({force:true,source:entry.source,track_id:identity});
+        // Some players leave the browser visible while the provider works.
+        // Give that path one bounded follow-up, without polling all cloud rows.
+        setTimeout(()=>{
+          if(!document.hidden&&cloudOpens.get(id)===entry)
+            recheck({force:true,source:entry.source,track_id:identity});
+        },2500);
+      }
+      notify(t('Opened in your default media player'));
+    }
     return Boolean(result.opened);
   }
   document.addEventListener('click',event=>{
@@ -261,8 +281,16 @@ window.TrackPlayback=(()=>{
   },true);
   // Prevent a sibling's keyboard handler from selecting a keeper when playing.
   document.addEventListener('keydown',event=>{if(event.target.matches('[data-play-track]'))event.stopPropagation();},true);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)recheck();});
-  window.addEventListener('focus',recheck);
+  function onReturn(){
+    const now=performance.now();
+    for(const [id,entry] of cloudOpens){
+      cloudOpens.delete(id);
+      if(now<entry.expires)recheck({force:true,source:entry.source,track_id:entry.track_id});
+    }
+    recheck();
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)onReturn();});
+  window.addEventListener('focus',onReturn);
   window.addEventListener('pagehide',()=>{
     suspended=true;clearTimeout(timer);timer=null;queue.clear();activeCheck?.abort();
     for(const b of requestedChecks.keys())finishCheck(b);

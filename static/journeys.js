@@ -7,11 +7,25 @@ window.Journeys=(()=>{
   const snapshotOptions=(value='')=>'<option value="">'+esc(I18n.t('Choose a snapshot'))+'</option>'+(value && !info.sources.some(s=>s.id==='snapshot:'+value)?'<option selected value="'+esc(value)+'">'+esc(I18n.t('Saved snapshot'))+' · '+esc(value)+'</option>':'')+info.sources.filter(s=>s.id.startsWith('snapshot:')).map(s=>'<option value="'+esc(s.id.slice(9))+'" '+(s.id.slice(9)===value?'selected':'')+'>'+esc(s.label)+' · '+esc(snapshotMoment(s.created))+'</option>').join('');
   function activePlan(){return info?.plans.find(p=>p.id===selectedPlan);}
   function button(view,label){return '<button class="button secondary" type="button" data-journey-view="'+esc(view)+'">'+esc(label)+'</button>';}
+  function contextOptions(sources,selected){
+    const entries=sources.map(source=>{
+      const name=source.label;
+      const kind=I18n.t(source.id.startsWith('snapshot:')?'Saved snapshot':
+        source.id.startsWith('capture:')?'Captured metadata':'Loaded XML + ZIP workspace');
+      return {source,name,label:[name,kind,source.created?snapshotMoment(source.created):''].filter(Boolean).join(' · ')};
+    });
+    const counts=new Map();
+    for(const row of entries)counts.set(row.label,(counts.get(row.label)||0)+1);
+    return entries.map(({source,name,label})=>{
+      const full=counts.get(label)>1?label+' · '+source.id.split(':').at(-1):label;
+      return '<option value="'+esc(source.id)+'" data-context-name="'+esc(name)+'" '+(source.id===selected?'selected':'')+'>'+esc(full)+'</option>';
+    }).join('');
+  }
   function renderContext(){
     const host=$('#collection-context');if(!host || !info)return;
     host.hidden=!info.sources.length;
     const c=info.context;
-    host.innerHTML='<div class="journey-context-row"><label><span>'+esc(I18n.t('Collection context'))+'</span><select id="journey-context-source" aria-label="'+esc(I18n.t('Collection context'))+'"><option value="">'+esc(I18n.t('Choose a snapshot'))+'</option>'+info.sources.map(s=>'<option value="'+esc(s.id)+'" '+(s.id===info.selected?'selected':'')+'>'+esc(s.label)+(s.created?' · '+esc(snapshotMoment(s.created)):'')+'</option>').join('')+'</select></label>'+(c?'<div class="journey-context-detail"><strong>'+num(c.tracks)+' '+esc(I18n.t('tracks'))+'</strong><span>'+esc(I18n.t('Captured metadata'))+' · '+esc(c.scope)+' · '+esc(snapshotMoment(c.captured))+'</span>'+(c.saved_at?'<span>'+esc(I18n.t('Saved snapshot'))+' · '+esc(snapshotMoment(c.saved_at))+'</span>':'')+'<span>'+num(c.working_override_fields)+' '+esc(I18n.t('staged metadata fields'))+' · '+esc(I18n.t('Cleanup decisions are separate'))+'</span>'+(!c.snapshot?'<button type="button" class="button context-snapshot-action" data-journey-context-capture>'+esc(I18n.t('Save a snapshot for insight tools'))+'</button>':'')+'</div>':'<p>'+esc(I18n.t('Load a workspace or save a source snapshot.'))+'</p>')+'</div>';
+    host.innerHTML='<div class="journey-context-row"><label><span>'+esc(I18n.t('Collection context'))+'</span><select id="journey-context-source" aria-label="'+esc(I18n.t('Collection context'))+'"><option value="">'+esc(I18n.t('Choose a snapshot'))+'</option>'+contextOptions(info.sources,info.selected)+'</select></label>'+(c?'<div class="journey-context-detail"><strong>'+num(c.tracks)+' '+esc(I18n.t('tracks'))+'</strong><span>'+esc(I18n.t('Captured metadata'))+' · '+esc(c.scope)+' · '+esc(snapshotMoment(c.captured))+'</span>'+(c.saved_at?'<span>'+esc(I18n.t('Saved snapshot'))+' · '+esc(snapshotMoment(c.saved_at))+'</span>':'')+'<span>'+num(c.working_override_fields)+' '+esc(I18n.t('staged metadata fields'))+' · '+esc(I18n.t('Cleanup decisions are separate'))+'</span>'+(!c.snapshot?'<button type="button" class="button context-snapshot-action" data-journey-context-capture>'+esc(I18n.t('Save a snapshot for insight tools'))+'</button>':'')+'</div>':'<p>'+esc(I18n.t('Load a workspace or save a source snapshot.'))+'</p>')+'</div>';
     if(host.querySelector('[data-journey-context-capture]'))host.querySelector('[data-journey-context-capture]').onclick=wrap(async event=>{
       if(busy)return;const button=event.currentTarget;button.disabled=true;
       try{await window.LibraryPreparation.open(c.source);}

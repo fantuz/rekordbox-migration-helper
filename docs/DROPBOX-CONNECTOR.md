@@ -240,6 +240,14 @@ Dropbox client to make that one file available instead. Workbench verifies
 both the advertised byte count and Dropbox content hash before publishing the
 complete file, so interrupted transfers never appear in the sync folder.
 
+Once Workbench verifies that the track is readable on disk, the cloud download
+action becomes the normal Play button. The Dropbox badge in the location
+column is provenance, not an indication that another download is needed.
+Playback in a managed folder still uses the default media player under the
+existing per-track consent rules. Returning after opening an online-only
+placeholder rechecks that track for local availability.
+
+
 If the filesystem already contains an online-only placeholder, use the
 existing individual **Play** flow so the provider can hydrate that one file.
 The connector does not overwrite a placeholder with a separate API transfer.

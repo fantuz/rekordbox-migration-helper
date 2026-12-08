@@ -48,7 +48,7 @@ def check_delivery_ui(browser,base,store,root,output):
         panel.locator('[data-audio-save]').click()
         page.wait_for_function('document.querySelector("#file-health-audio-paths [data-audio-note]").textContent.includes("Audio folders saved")')
         page.locator('#file-health-scan').click()
-        page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("complete")',timeout=30000)
+        page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("Scan local files: Complete")',timeout=30000)
         assert '70' in page.locator('#file-health-counts').inner_text()
         page.screenshot(path=str(output/'mounted-windows-audio.png'))
         page.locator('.nav[data-view="insights"]').click()

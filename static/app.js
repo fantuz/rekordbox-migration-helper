@@ -86,7 +86,11 @@ function renderEvidence(facets={}) {
 }
 function $$(s) {return [...document.querySelectorAll(s)];}
 async function api(url, options = {}) {
-  const {feedback=true,download=false,...requestOptions}=options;
+  const {feedback=true,download=false,timeoutMs,...requestOptions}=options;
+  // Use AbortController rather than AbortSignal.timeout, absent on older Safari.
+  const controller=timeoutMs?new AbortController():null;
+  const deadline=controller?setTimeout(()=>controller.abort(),timeoutMs):null;
+  if(controller)requestOptions.signal=controller.signal;
   const finish=feedback?Activity.begin():()=>{};
   const method=options.method || 'GET',mutation=method!=='GET';if(mutation)mutatingRequests++;
   try{
@@ -94,7 +98,7 @@ async function api(url, options = {}) {
     const res = await fetch(url, { ...requestOptions, headers: {"Content-Type":"application/json","X-Workbench-Token":token,
       ...(workspace?{"X-Workbench-Workspace":workspace.id,"X-Workbench-Revision":workspace.revision||''}:{}),...(options.headers || {})}})
       .catch(error=>{
-        if(error.name==='AbortError')throw error;
+        if(error.name==='AbortError' && !controller?.signal.aborted)throw error;
         throw Activity.failure(url,method,'network');
       });
     if(res.ok && mutation && session?.id===workspace?.id && session?.revision===workspace?.revision &&
@@ -102,6 +106,7 @@ async function api(url, options = {}) {
       session.revision=res.headers.get('X-Workbench-Revision');
     if(res.ok && download)return await res.blob();
     const body = await res.json().catch(error=>{
+      if(controller?.signal.aborted)throw Activity.failure(url,method,'network');
       if(error.name==='AbortError')throw error;
       throw Activity.failure(url,method,'format',res.status);
     });
@@ -110,7 +115,7 @@ async function api(url, options = {}) {
       throw Activity.failure(url,method,'response',res.status,unexpectedError(body) || (typeof body?.error==='string'?I18n.error(body.error,body.error_key,body.error_params):''));
     }
     return body;
-  }finally{if(mutation)mutatingRequests--;finish();}
+  }finally{if(deadline!==null)clearTimeout(deadline);if(mutation)mutatingRequests--;finish();}
 }
 function notify(text, error=false, origin) {
   Activity.notify(text,error,origin);
@@ -634,7 +639,7 @@ $("#review-keys").onchange=event=>{
 // is on screen: with a comparison, or with no candidate in scope. Until then the empty review takes its narrow
 // layout from its own width.
 ReviewWorkspace.watch($("#view-review .review-layout"));
-function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false,keepPosition=false}={}) {
+function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,refreshJourneys=true,refreshWorkspace=true,chosen=false,keyboard=false,keepPosition=false}={}) {
   const reads=[];
   const read=promise=>{if(promise)reads.push(promise);};
   if(chosen && $('#view-'+view)?.hidden)Activity.leavePage();
@@ -697,10 +702,10 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   Activity.loadView(document.getElementById('view-'+view),reads).catch(notifyError);
   // keepPosition: the view is already on screen, and the person may have moved the window in it.
   if(!keepPosition && !ResultNavigation.restore(view)){
-    // A narrow layout stacks the navigation above the content. After a chosen
-    // view change, show and focus its heading instead of returning to the menu.
+    // Keyboard navigation moves directly to the chosen view at any width.
+    // On narrow layouts the navigation stacks above the heading for pointer users too.
     const heading=$('#page-title');
-    if(chosen && getComputedStyle($('.sidebar')).position==='static'){
+    if(chosen && (keyboard || getComputedStyle($('.sidebar')).position==='static')){
       heading.focus({preventScroll:true});heading.scrollIntoView({block:'start',behavior:'instant'});
     }else window.scrollTo(0,0);
   }
@@ -788,7 +793,8 @@ $("#local-import-form").onsubmit=wrap(async e=>{
   await poll(started.job);selected=null;currentGroup=null;offset=0;await refresh();showView("review");notify(I18n.t("Existing files analyzed · no input copy created"));await window.LibraryPreparation?.loaded("workspace");
 });
 // "chosen" marks a page the reader picked, as opposed to a restored or redirected one.
-$$("[data-view]").forEach(b=>b.onclick=()=>showView(b.dataset.view,{chosen:true}));
+$$("[data-view]").forEach(b=>b.onclick=event=>showView(b.dataset.view,{chosen:true,keyboard:event.detail===0}));
+$("#skip-to-content").onclick=event=>{event.preventDefault();$("#page-title").focus();};
 $$("[data-filter]").forEach(b=>b.onclick=wrap(async event=>{filter=b.dataset.filter;offset=0;$$(".tab").forEach(t=>t.classList.toggle("active",t===b));await loadPairs(ResultNavigation.after(event));}));
 $("#search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(wrap(async()=>{offset=0;await loadPairs();}),250);};
 $("#search").onkeydown=event=>{

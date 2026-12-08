@@ -96,7 +96,7 @@ def main():
 
             def scan_local():
                 run_ui_job(page.locator('#file-health-scan'),'/api/file-health/scan')
-                expect(page.locator('#file-health-state')).to_contain_text('complete',timeout=20000)
+                expect(page.locator('#file-health-state')).to_contain_text('Scan local files: Complete',timeout=20000)
 
             def check_release_order():
                 select_collection(page,'#journey-context-source','snapshot:'+statistics_sid)

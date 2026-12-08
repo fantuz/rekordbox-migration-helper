@@ -69,7 +69,8 @@ $$('[data-lab-tab]').forEach(b=>b.onclick=()=>{
   $$('.lab-panel').forEach(p=>p.hidden=p.id!=='lab-panel-'+b.dataset.labTab);
   $$('[data-lab-tab]').forEach(t=>t.classList.toggle('selected',t===b));
 });
-$('#lab-capture-form').onsubmit=wrap(async e=>{e.preventDefault();const r=await labRun('snapshots',{source:$('#lab-source').value,label:$('#lab-label').value});if(window.Journeys){await Journeys.load();await Journeys.selectContext('snapshot:'+r.id);}$('#lab-snapshot').value=r.id;await labSnapshotChanged();notify(I18n.t("Immutable snapshot saved locally"));});
+$('#lab-capture-form').onsubmit=wrap(async e=>{e.preventDefault();const r=await labRun('snapshots',{source:$('#lab-source').value,label:$('#lab-label').value});if(window.Journeys){await Journeys.load();await Journeys.selectContext('snapshot:'+r.id);}$('#lab-snapshot').value=r.id;await labSnapshotChanged();if(r.files_not_read)notify(I18n.t('Snapshot saved. The tag capture limit left {skipped} of {total} files unread.',{skipped:r.files_not_read,total:r.files_total}));
+  else notify(I18n.t("Immutable snapshot saved locally"));});
 $('#lab-snapshot').onchange=wrap(()=>labSnapshotChanged());
 for(const kind of ['consistency','coverage','assets'])$('#lab-'+kind).onclick=wrap(()=>labRun('check',{snapshot:labSnapshot(),kind,working:$('#lab-working').checked,min_cues:$('#lab-min-cues').value,min_manual:$('#lab-min-manual').value,require_analysis:$('#lab-analysis-required').checked,paths:pathLines($('#lab-assets-path').value),verify:$('#lab-assets-verify').checked}));
 for(const kind of ['backup','readiness','tempo'])$('#lab-'+kind).onclick=wrap(()=>labRun('check',{

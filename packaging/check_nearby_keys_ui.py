@@ -106,6 +106,12 @@ def check_nearby_keys_ui(browser, base, store, output, original_sid):
         expect_rows(['11', '2', '10', '12'])
         expect(tonality_header).to_have_attribute('aria-sort', 'ascending')
         expect(tonality_header.locator('button')).to_be_focused()
+        local_access = page.locator('#tonal-tracks').get_by_role('columnheader').filter(has_text='Local access')
+        expect(local_access).to_have_count(1)
+        expect(page.locator('#tonal-tracks th').filter(has_text='File health')).to_have_count(0)
+        local_access.locator('button').click()
+        expect(local_access).to_have_attribute('aria-sort', 'ascending')
+        assert parse_qs(urlsplit(page.locator('#tonal-csv').get_attribute('href')).query)['sort'] == ['file_status']
         page.locator('#tonal-tracks select').first.select_option('id')
         expect_rows(['2', '10', '11', '12'])
         expect(page.locator('#tonal-tracks .track-id')).to_have_count(0)

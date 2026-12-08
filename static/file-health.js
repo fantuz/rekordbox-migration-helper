@@ -168,8 +168,8 @@ window.FileHealth=(()=>{
     for(const b of node('counts').querySelectorAll('[data-file-status]'))b.onclick=event=>{node('status').value=b.dataset.fileStatus;offset=0;void loadResults(ResultNavigation.after(event));};
   }
   function renderRows(data){
-    const columns=[['artist','Artist'],['title','Track'],['cloud_location','Cloud location'],['playability','Local access'],['','Cloud presence'],['status','File status'],['checked','Last checked']];
-    const heads=columns.map(([id,name])=>id?'<th scope="col" data-file-health-sort="'+id+'" aria-sort="'+(sort===id?(direction==='asc'?'ascending':'descending'):'none')+'"><button type="button" class="result-sort-button" data-file-health-sort="'+id+'" title="'+esc(label('Sort all scanned results'))+'" aria-label="'+esc(label('Sort all scanned results'))+' · '+esc(label(name))+'">'+esc(label(name))+'</button></th>':'<th scope="col" data-result-sort="page" data-sort-type="number">'+esc(label(name))+'</th>').join('');
+    const columns=[['artist','Artist'],['title','Track'],['cloud_location','Cloud location'],['playability','Local access'],['','Cloud presence'],['status','File status'],['checked','Last checked'],[null,'Personal stars']];
+    const heads=columns.map(([id,name])=>id?'<th scope="col" data-file-health-sort="'+id+'" aria-sort="'+(sort===id?(direction==='asc'?'ascending':'descending'):'none')+'"><button type="button" class="result-sort-button" data-file-health-sort="'+id+'" title="'+esc(label('Sort all scanned results'))+'" aria-label="'+esc(label('Sort all scanned results'))+' · '+esc(label(name))+'">'+esc(label(name))+'</button></th>':(id===null?'<th scope="col">':'<th scope="col" data-result-sort="page" data-sort-type="number">')+esc(label(name))+'</th>').join('');
     const rows=data.rows.map(t=>{
       // Keep the verified remote hint when a formerly resident file is evicted.
       // Fresh playback attributes choose local/placeholder/download behavior.
@@ -185,9 +185,10 @@ window.FileHealth=(()=>{
       const name='<button type="button" class="text-button track-cell-title" dir="auto" data-file-health-open="'+esc(t.track_id)+'">'+esc(t.title||label('Untitled'))+'</button>';
       const metadata=(t.filename?'<bdi class="file-health-filename">'+esc(t.filename)+'</bdi>':'')+(t.logical_size!==null&&t.logical_size!==undefined?'<span>'+esc(bytes(t.logical_size))+'</span>':'');
       return '<tr data-file-track="'+esc(t.track_id)+'"><td>'+esc(t.artist||'—')+'</td><td><div class="track-cell-line">'+playback+
-        name+'</div><div class="track-cell-meta">'+catalogTrackIdentifier(t.catalog_ids)+metadata+'</div></td><td>'+location+'</td><td data-local-access="'+esc(t.status)+'">'+esc(playable)+'</td><td data-cloud-presence="" data-sort-value="'+esc(cloudPresenceRank(t))+'">'+cloudPresence(t)+'</td><td>'+state+'</td><td>'+esc(when)+'</td></tr>';
+        name+'</div><div class="track-cell-meta">'+catalogTrackIdentifier(t.catalog_ids)+metadata+'</div></td><td>'+location+'</td><td data-local-access="'+esc(t.status)+'">'+esc(playable)+'</td><td data-cloud-presence="" data-sort-value="'+esc(cloudPresenceRank(t))+'">'+cloudPresence(t)+'</td><td>'+state+'</td><td>'+esc(when)+'</td><td>'+InlineRating.render(t.track_id,null,data.source)+'</td></tr>';
     }).join('');
     node('results').innerHTML='<div class="native-table"><table data-sort-scope="server"><thead><tr>'+heads+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+    InlineRating.bind(node('results'),data.source);
     for(const button of node('results').querySelectorAll('[data-file-health-sort] button'))
       button.onclick=()=>{const next=button.dataset.fileHealthSort;direction=next===sort&&direction==='asc'?'desc':'asc';sort=next;offset=0;void loadResults();};
     for(const button of node('results').querySelectorAll('[data-file-health-open]'))

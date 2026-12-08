@@ -16,6 +16,7 @@ from dj_insights import InsightIndex,ranking,bubbles,tonalities
 from workbench_store import Store
 import cloud_analysis
 import shared_library
+import track_browse_facets
 
 
 def spreadsheet_cell(value):
@@ -91,7 +92,13 @@ def register(owner):
 
     def rank_args(values,index):
         args=filters(values,index)
-        args['_file_statuses']=scan_statuses(store(),{'id':args.get('snapshot','')})
+        saved=store()
+        if args.get('track_facets')=='1' or track_browse_facets.filters(args):
+            source='snapshot:'+args.get('snapshot','')
+            args['_browse_evidence']=track_browse_facets.evidence(saved,source,index.scope_key)
+            args['_file_statuses']={key:state[0] for key,state in args['_browse_evidence'][0].items()}
+        else:
+            args['_file_statuses']=scan_statuses(saved,{'id':args.get('snapshot','')})
         return args
 
     @app.get('/api/insights/options')
@@ -106,7 +113,8 @@ def register(owner):
         statuses=args.pop('_file_statuses');compact=request.args.get('presentation')=='bubbles'
         # File health scans change after a snapshot is saved. The kept page has none; the last scan is
         # added to its rows below. Only an order by file status depends on them, so that order is not kept.
-        if args.get('sort')=='file_status':result=ranking(index,{**args,'_file_statuses':statuses},compact=compact)
+        if args.get('sort')=='file_status' or '_browse_evidence' in args:
+            result=ranking(index,{**args,'_file_statuses':statuses},compact=compact)
         else:result=remembered(index,'tracks',args,lambda:ranking(index,args,compact=compact))
         catalog=catalog_ids_for_tracks(store(),index.scope_key,[row['id'] for row in result['rows']])
         return jsonify({**result,'rows':[{**row,'file_status':statuses.get(row['id']),'catalog_ids':catalog.get(row['id'],{})} for row in result['rows']]})

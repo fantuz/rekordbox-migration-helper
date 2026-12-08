@@ -221,13 +221,21 @@ def check_enrichment_ui(page,base,original_id,output,store,root):
     assert page.locator('#lab-pilot-preview').is_enabled()
     page.unroute(preview_pattern);page.unroute(task_pattern);page.unroute(cancel_pattern)
 
-    page.locator('#lab-pilot-enabled').check();page.locator('#lab-pilot-consent').check();page.locator('#lab-pilot-start').click()
-    page.wait_for_function('document.querySelector("#pilot-background-text").textContent.includes("complete")')
-    # A finished, persisted batch must relabel its status and counters when
-    # the user changes language, without starting another provider request.
     from pathlib import Path
     from localization import catalogues
     translations=catalogues(Path(__file__).resolve().parents[1]/'static')
+    english_complete=translations['en']['complete']
+    start_url=base+'/api/lab/musicbrainz/'+batch['id']+'/start'
+    page.locator('#lab-pilot-enabled').check();page.locator('#lab-pilot-consent').check()
+    with page.expect_response(lambda response:response.url==start_url and response.request.method=='POST') as started:
+        page.locator('#lab-pilot-start').click()
+    assert started.value.ok and started.value.json()['batch_id']==batch['id']
+    assert started.value.request.post_data_json=={'query_consent':True}
+    batches=page.request.get(base+'/api/lab/musicbrainz/batches')
+    assert batches.ok and any(row['id']==batch['id'] and row['status']=='complete' for row in batches.json()['batches'])
+    page.wait_for_function('(label)=>document.querySelector("#pilot-background-text").textContent.split(" · ")[1]===label',arg=english_complete)
+    # A finished, persisted batch must relabel its status and counters when
+    # the user changes language, without starting another provider request.
     for language in ('de','fr','it'):
         page.select_option('#language',language)
         page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"')
@@ -243,7 +251,7 @@ def check_enrichment_ui(page,base,original_id,output,store,root):
     assert page.locator('#pilot-background').is_visible()
     page.locator('#pilot-background-open').click();page.wait_for_selector('#view-musicbrainz',state='visible')
     page.wait_for_function('(sid)=>document.querySelector("#musicbrainz-snapshot").value===sid',arg=sid)
-    assert page.locator('#lab-pilot-progress').inner_text().startswith('complete')
+    assert page.locator('#lab-pilot-progress').inner_text().startswith(english_complete+' · ')
     page.screenshot(path=str(output/'musicbrainz-enrichment-page.png'))
     page.locator('.nav[data-view="files"]').click();page.locator('[data-open-lab="pilot"]').click()
     page.wait_for_selector('#view-musicbrainz',state='visible')

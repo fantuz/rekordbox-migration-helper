@@ -124,7 +124,7 @@ def check_preparation_inventory_ui(browser, base, store, root, output):
         page.locator('#preparation-form button[type="submit"]').click()
         page.wait_for_selector('#view-file-health:not([hidden])')
         expect(page.locator('#file-health-source')).to_have_value('snapshot:' + saved)
-        page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("complete")')
+        page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("Scan local files: Complete")')
         assert scans == [{'source':'snapshot:' + saved, 'force':True}]
         with store.connection() as db:
             assert db.execute('SELECT count(*) FROM snapshots WHERE scope_key=?', (capture,)).fetchone()[0] == original_count

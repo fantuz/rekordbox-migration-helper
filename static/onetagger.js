@@ -254,7 +254,7 @@ window.OneTaggerBridge=(()=>{
     loadingTracks=true;controls();$('source-state').hidden=true;
     let missing='';
     try{
-      const data=await api('/api/onetagger?'+params,{feedback:false,signal:AbortSignal.timeout(20000)});
+      const data=await api('/api/onetagger?'+params,{feedback:false,timeoutMs:20000});
       if(revision!==sequence)return;
       const next=data.snapshot || '';
       if(changed || next!==snapshot){
@@ -291,7 +291,7 @@ window.OneTaggerBridge=(()=>{
     if(!id)return;
     loadingReview=true;controls();
     try{
-      const data=await api('/api/onetagger/'+encodeURIComponent(id)+'/review',{feedback:false,signal:AbortSignal.timeout(20000)});
+      const data=await api('/api/onetagger/'+encodeURIComponent(id)+'/review',{feedback:false,timeoutMs:20000});
       if(generation!==reviewSequence || id!==selection)return;
       scan=data.scan;writeback=data.writeback||null;reviewStale=!!scan && data.edit_revision!==scan.edit_revision;
       reportSummary();if(scan)reviewRows();renderWriteback();selectionLinks();
@@ -311,7 +311,7 @@ window.OneTaggerBridge=(()=>{
     try{await work();}
     catch(error){
       if(!id || id!==selection || Activity.responseStatus(error)!==404)throw error;
-      const current=await api('/api/onetagger/'+encodeURIComponent(id)+'/review',{feedback:false,signal:AbortSignal.timeout(20000)})
+      const current=await api('/api/onetagger/'+encodeURIComponent(id)+'/review',{feedback:false,timeoutMs:20000})
         .catch(checkError=>{if(Activity.responseStatus(checkError)!==404)throw error;return null;});
       if(current)throw error;
       forgetSelection(id);

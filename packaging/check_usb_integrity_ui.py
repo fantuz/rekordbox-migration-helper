@@ -62,9 +62,20 @@ def run(browser_name, browser_path=None):
                     page.add_init_script("localStorage.setItem('library-workbench.language.v1', 'en')")
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
-                    page.goto(base + '/#lab', wait_until='networkidle')
-                    expect(page.locator('#view-lab')).to_be_visible()
+                    page.goto(base + '/#exports', wait_until='networkidle')
+                    preparation = page.locator('#view-exports > #usb-set-preparation')
+                    expect(preparation).to_be_visible()
+                    expect(preparation.get_by_role('heading', name='USB export integrity')).to_be_visible()
+                    assert page.locator('#usb-integrity-form').count() == 1
                     page.locator("#usb-integrity summary").click()
+                    expect(page.locator('#usb-integrity-setup')).to_contain_text('Choose the root')
+                    for view in ('lab', 'start'):
+                        page.goto(base + f'/#{view}', wait_until='networkidle')
+                        shortcut = page.locator(f'#view-{view} [data-open-usb-integrity]')
+                        expect(shortcut).to_be_visible()
+                        shortcut.press('Enter')
+                        expect(preparation).to_be_visible()
+                        expect(page.locator('#usb-integrity-root')).to_be_focused()
                     expect(page.locator('#usb-integrity-setup')).to_contain_text('Choose the root')
                     page.fill('#usb-integrity-root', str(export))
                     page.check('#usb-integrity-analysis')

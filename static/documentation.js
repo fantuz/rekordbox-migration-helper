@@ -2,7 +2,10 @@ let currentDocument='interface';
 async function loadDocumentation(name=currentDocument){
   const index=await api('/api/docs');
   if(!index.chapters.some(row=>row.id===name))name='overview';currentDocument=name;
-  $('#docs-index').innerHTML=index.chapters.map(row=>'<button class="button secondary small" data-help-doc="'+esc(row.id)+'" '+(row.id===name?'aria-current="page"':'')+'>'+I18n.html(row.title)+'</button>').join('');
+  const button=row=>'<button class="button secondary small" data-help-doc="'+esc(row.id)+'" '+(row.id===name?'aria-current="page"':'')+'>'+esc(row.title)+'</button>';
+  const maintenance=index.chapters.filter(row=>row.section==='maintainer');
+  $('#docs-index').innerHTML=index.chapters.filter(row=>row.section!=='maintainer').map(button).join('')+
+    (maintenance.length?'<details'+(maintenance.some(row=>row.id===name)?' open':'')+'><summary>'+I18n.html('Contributing')+'</summary><div>'+maintenance.map(button).join('')+'</div></details>':'');
   const result=await api('/api/docs/'+encodeURIComponent(name));
   $('#docs-source').textContent=result.file+' · English';$('#docs-content').innerHTML=result.html;
   $('#docs-download').href='/api/docs/'+encodeURIComponent(name)+'/source';

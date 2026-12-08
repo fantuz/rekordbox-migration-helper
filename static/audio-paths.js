@@ -54,7 +54,7 @@ window.AudioPaths=(()=>{
           note.textContent='';
           try{
             const result=await api('/api/audio-paths'+(save?'':'/preview'),{method:'POST',
-              ...(!save && {signal:AbortSignal.timeout(30000)}),
+              ...(!save && {timeoutMs:30000}),
               body:JSON.stringify({source,mappings:values(host),revision:state.revision})});
             if(save)TrackPlayback.recheck({invalidate:true});
             if(panels.get(host)!==state)return;

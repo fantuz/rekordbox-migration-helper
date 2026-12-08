@@ -1,5 +1,6 @@
 """Read only the bundled project Markdown; no user-supplied document paths."""
 import html
+from itertools import islice
 from pathlib import Path
 import posixpath
 import re
@@ -8,6 +9,42 @@ from urllib.parse import quote,unquote,urlsplit
 ROOT=Path(__file__).resolve().parent
 FILES={'overview':'README.md','changelog':'CHANGELOG.md','security':'SECURITY.md','contributing':'CONTRIBUTING.md','license':'LICENSE','third-party-notices':'THIRD-PARTY-NOTICES.txt',
        **{p.stem.lower():'docs/'+p.name for p in (ROOT/'docs').glob('*.md') if not p.name.startswith('.')}}
+
+QUICK_START = (
+    'overview', 'interface', 'inputs-and-restore', 'native-collection-views',
+    'track-playback', 'cloud-file-health', 'usb-export-integrity', 'health-check',
+)
+MAINTAINER = frozenset({
+    'contributing', 'delivery-report-2026-11-16', 'pr-52-recovery', 'releasing',
+    'repository-safeguards', 'repository-security', 'screenshots', 'security-findings',
+    'validation-matrix',
+})
+
+
+def document_index(root=ROOT):
+    """Keep stable chapter IDs but use the titles chosen by the document authors."""
+    pinned = {key: number for number, key in enumerate(QUICK_START)}
+    chapters = []
+    for key, name in FILES.items():
+        fallback = {'license': 'MIT License', 'third-party-notices': 'Third-party notices'}.get(
+            key, key.replace('-', ' ').capitalize()
+        )
+        title = fallback
+        try:
+            with (Path(root)/name).open(encoding='utf-8') as source:
+                if name.endswith('.md'):
+                    for line in islice(source, 32):
+                        match = re.fullmatch(r'#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*\n?', line)
+                        if match:
+                            title = match[1]
+                            break
+        except FileNotFoundError:
+            continue
+        chapters.append({'id': key, 'file': name, 'title': title,
+                         'section': 'maintainer' if key in MAINTAINER else 'guide'})
+    return sorted(chapters, key=lambda row: (row['section'] == 'maintainer',
+                                            pinned.get(row['id'], len(pinned)),
+                                            row['title'].casefold(), row['id']))
 
 
 def render_document(name,root=ROOT):
@@ -44,8 +81,8 @@ def render_document(name,root=ROOT):
 def register(app):
     from flask import jsonify,send_file
     @app.get('/api/docs')
-    def document_index():
-        return jsonify(language='en',chapters=[{'id':key,'file':value,'title':key.replace('-',' ').title()} for key,value in FILES.items()])
+    def documentation_chapters():
+        return jsonify(language='en', chapters=document_index())
     @app.get('/api/docs/<name>')
     def document_page(name):return jsonify(render_document(name))
     @app.get('/api/docs/<name>/source')

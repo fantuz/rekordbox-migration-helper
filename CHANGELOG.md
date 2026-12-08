@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+## 1.3.27 — 2026-12-08
+
+### Find the USB export check directly in Exports
+
+- **Check your USB before sharing it.** Open **Exports → USB export integrity** and select the folder containing `PIONEER`. The check is now visible at the top of Exports, without importing a library or opening Library Lab first.
+- **Get there from your usual workflow.** The shortcuts in **Library Lab → Checks** and **Workflow map → Verification** open the same checker and move keyboard focus to the export path.
+- **Same read-only checks and JSON report.** Workbench still uses your separately configured, checksum-verified prolink helper to check classic Device Library exports. It does not change the USB or contact players. OneLibrary is detected only by filename. See the [setup guide](https://github.com/fantuz/rekordbox-migration-helper/blob/v1.3.27/docs/USB-EXPORT-INTEGRITY.md). [#239](https://github.com/fantuz/rekordbox-migration-helper/pull/239)
+
+### Keep reports recoverable and show what was checked
+
+- XML analysis publishes the summary atomically. If an older report was cut off, **Saved investigations** now lists the incomplete capture so it can be archived. This does not remove unfinished XML + ZIP imports. [#192](https://github.com/fantuz/rekordbox-migration-helper/issues/192)
+- Unreferenced-file tag capture tells you how many inventory files were left unread at its limit. File health uses readable English scan states instead of raw status codes. [#189](https://github.com/fantuz/rekordbox-migration-helper/issues/189) · [#197](https://github.com/fantuz/rekordbox-migration-helper/issues/197)
+
+### Make the workbench easier to navigate
+
+- Confirmations stay above the header, the DJ insights table gets the full workspace width on laptops, and keyboard users can skip to the current view or move straight to a newly selected view. [#195](https://github.com/fantuz/rekordbox-migration-helper/issues/195)
+- Failed imports bring their error into view. Library intelligence only offers playlist, history and collection comparisons once the required inputs have been selected. [#193](https://github.com/fantuz/rekordbox-migration-helper/issues/193)
+- OneTagger and audio-folder previews keep their request time limits on browsers that have AbortController but lack AbortSignal.timeout. [#215](https://github.com/fantuz/rekordbox-migration-helper/issues/215)
+
+### Browse and audition tracks without changing views
+
+- Combine local access, browser audition candidates, cloud location and personal stars in DJ Insights, the Bubbles and Tonality track lists, Library Intelligence results and Play History sessions. Each filter can keep or exclude its matches. Counts use results across pages and show how many rows match the other active dimensions before applying that filter. An audition candidate matches local-file and browser-format evidence, not a decoding test.
+- Play with the same availability checks across these views. Where rating is available, personal stars stage edits in the selected library copy, without changing rekordbox or audio files. File Health also offers direct rating for eligible rows.
+- A Dropbox download or hydrated placeholder shows the normal **Play** icon once Workbench verifies it can read the local file. The provider badge still identifies its origin. Synced-root playback retains the existing external-player confirmation.
+
+### Clarify the selected library and find the right guide
+
+- Collection context distinguishes a saved snapshot from a source capture even when their names match. The chip starts with the source name, preserves its text direction and shows the full label in its tooltip. [#194](https://github.com/fantuz/rekordbox-migration-helper/issues/194)
+- The in-app documentation has stable chapter ordering and uses each guide's actual title. Maintainer notes sit under **Contributing**, and the README and health-check guide now distinguish the packaged commands from source checkout usage. The security policy reflects the current release line. [#201](https://github.com/fantuz/rekordbox-migration-helper/issues/201)
+
 ## 1.3.26 — 2026-12-08
 
 ### Check a USB export before you share it

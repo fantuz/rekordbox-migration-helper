@@ -100,6 +100,7 @@ def main():
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--browser',choices=('chromium','firefox','webkit'),default='chromium')
     parser.add_argument('--headed',action='store_true')
+    parser.add_argument('--browser-path', help='Use an existing browser executable for a local smoke run')
     args=parser.parse_args()
     output=args.output.resolve();output.mkdir(parents=True,exist_ok=True)
     report={'status':'running','browser':args.browser,'synthetic':True,'real_http':True,'mocked_api_responses':False,
@@ -137,7 +138,7 @@ def main():
         base='http://127.0.0.1:'+str(server.server_port)
         try:
             with sync_playwright() as playwright:
-                browser=getattr(playwright,args.browser).launch(headless=not args.headed);policy=PolicyWatch(browser)
+                browser=getattr(playwright,args.browser).launch(headless=not args.headed,executable_path=args.browser_path);policy=PolicyWatch(browser)
                 context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1050})
                 context.add_init_script("if(location.protocol==='http:')localStorage.setItem('library-workbench.language.v1','en')")
                 context.tracing.start(screenshots=True,snapshots=True,sources=True)
@@ -223,7 +224,7 @@ def main():
                     select_collection(page,'#file-health-source','snapshot:'+sid)
                     page.fill('#file-health-search','Invented 060');page.locator('#file-health-find').click()
                     page.locator('#file-health-scan').click()
-                    expect(page.locator('#file-health-state')).to_contain_text('complete',timeout=20000)
+                    expect(page.locator('#file-health-state')).to_contain_text('Scan local files: Complete',timeout=20000)
                     expect(page.locator('#file-health-results tbody tr')).to_have_count(1)
                     expect(page.locator('#file-health-results [data-local-access="unverified"]')).to_have_text('Unknown')
                     expect(page.locator('#file-health-results [data-cloud-presence]')).to_contain_text('Reachable')
@@ -413,6 +414,43 @@ def main():
                     expect(page.locator('#file-health-results [data-local-access="playable"]')).to_have_text('Yes')
                     expect(page.locator('#file-health-results [data-play-track="59"]')).to_have_attribute('data-available','true')
                     assert page.locator('#view-file-health').is_visible()
+                    assert not playback_opens, 'API download-and-play must open only its verified publication'
+                    # An OS-managed Dropbox placeholder is a different path
+                    # from an API download. Simulate delayed hydration, with the
+                    # typed pre-hydration status still cached when focus returns.
+                    hydrated=album/'Synthetic 059.mp3'
+                    placeholder=b'online-only synthetic attribute fixture'
+                    known_roots=[{'root':str(dropbox),'kind':'dropbox','provider_verified':True}]
+                    with patch('cloud_file_status.provider_context',return_value=known_roots), \
+                            patch('media.cloud_placeholder',side_effect=lambda info:info.st_size==len(placeholder)), \
+                            patch('track_playback.open_audio') as external_open:
+                        hydrated.write_bytes(placeholder)
+                        page.evaluate('source=>TrackPlayback.recheck({force:true,source,track_id:"59"})','snapshot:'+sid)
+                        expect(remote_play).to_have_attribute('data-play-state','cloud')
+                        expect(remote_play).to_have_attribute('title','Open cloud-managed audio')
+                        remote_play.click()
+                        expect(page.locator('#cloud-playback-dialog')).to_be_visible()
+                        calls_before_open=len(availability)
+                        with page.expect_response(lambda r: urlsplit(r.url).path=='/api/playback/availability' and
+                                r.request.post_data_json.get('track_ids')==['59'] and
+                                r.request.post_data_json.get('refresh') is True) as check_after_open:
+                            page.locator('#cloud-playback-confirm').click()
+                        assert check_after_open.value.json()['tracks']['59'] is False
+                        external_open.assert_called_once_with(hydrated)
+                        assert len(availability)>calls_before_open
+                        expect(remote_play).to_have_attribute('data-play-state','cloud')
+                        hydrated.write_bytes(provider.body)
+                        page.evaluate("window.dispatchEvent(new Event('focus'))")
+                        expect(remote_play).to_have_attribute('data-play-state','playable')
+                        expect(remote_play).to_have_attribute('data-available','true')
+                        expect(remote_play).to_have_attribute('title','Play in default media player')
+                        expect(remote_play.locator('[data-play-icon="playable"]')).to_be_visible()
+                        expect(remote_play.locator('[data-play-icon="cloud"]')).to_be_hidden()
+                        page.locator('#file-health-scan').click()
+                        expect(page.locator('#file-health-scan')).to_be_enabled(timeout=20000)
+                        expect(remote_play).to_have_attribute('data-play-state','playable')
+                        expect(remote_play).to_have_attribute('title','Play in default media player')
+                    assert provider.downloads==['id:invented-60','id:invented-59']
                     desktop=page.viewport_size
                     page.set_viewport_size({'width':390,'height':844})
                     last_checked.scroll_into_view_if_needed()
@@ -472,7 +510,9 @@ def main():
                     assert not errors,errors
                     policy.check()
                     assert not external,external
-                    assert not playback_opens,playback_opens
+                    # Only the explicit OS-managed placeholder flow used this
+                    # endpoint: one consent intent, then its confirmation.
+                    assert len(playback_opens)==2,playback_opens
                     assert sum(url.endswith('/api/dropbox/download') for url in requests)==2,requests
                     report.update(status='passed',metadata_only_check=True,full_scope_pagination=True,
                         explicit_single_download=True,cancel_and_escape_preserve_files=True,snapshot_unchanged=True,

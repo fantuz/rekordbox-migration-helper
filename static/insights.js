@@ -1,4 +1,6 @@
 /* Immutable snapshot insights. Charts, sampling and exports stay on this computer. */
+const insightBrowse=prefix=>document.getElementById(prefix+'-track-browse');
+const insightBrowseArgs=prefix=>TrackBrowseFacets.args(insightBrowse(prefix));
 const insightState={dj:{options:null,offset:0,revision:0,result:null},bubble:{options:null,offset:0,groupOffset:0,path:[],dimension:'family',revision:0,result:null},tonal:{options:null,offset:0,revision:0,result:null}};
 const insightModes={get missing_mix(){return I18n.t("Missing BPM or key");},get played_unprepared(){return I18n.t("Played but unprepared");},get favourites_prepare(){return I18n.t("Favourites needing cues");},get long_tracks(){return I18n.t("Long tracks / mixes");},get most(){return I18n.t("Most played");},get least(){return I18n.t("Least played · positive counts");},get zero(){return I18n.t("No recorded plays");},get ready(){return I18n.t("Prepared, no recorded plays");},get gems(){return I18n.t("Highly rated, underplayed");},get rediscover(){return I18n.t("Rediscover past rotation");},get recent(){return I18n.t("Recently added");},get last_used(){return I18n.t("Recently used");},get preparation(){return I18n.t("Preparation opportunities");},get random(){return I18n.t("Random discovery");},get all(){return I18n.t("All matching tracks");}};
 const insightDims={get family(){return I18n.t("Genre family");},get genre(){return I18n.t("Saved genre tag");},get year(){return I18n.t("Release year");},get added(){return I18n.t("Addition year");},get initial(){return I18n.t("Artist initial");},get artist(){return I18n.t("Artist");},get bpm(){return I18n.t("BPM band");},get rating(){return I18n.t("Personal stars");},get usage(){return I18n.t("Recorded usage");},get preparation(){return I18n.t("Cue preparation");},get format(){return I18n.t("Format");},get tone(){return I18n.t("Saved tonality");},get colour(){return I18n.t("Saved track colour");},get tracks(){return I18n.t("Tracks");}};
@@ -54,6 +56,12 @@ function insightFilterMarkup(prefix){
   return form+common+actions+details+'<summary>'+I18n.html('More criteria · BPM, length, stars and session dates')+'</summary><div class="insight-extra-grid">'+tempo+extra+footnote;
 }
 for(const prefix of ['dj','bubble','tonal']){
+  TrackBrowseFacets.attach(insightBrowse(prefix),async()=>{
+    const state=insightState[prefix];state.offset=0;
+    if(prefix==='bubble')await loadBubbleData({part:'tracks',page:0});
+    else if(prefix==='tonal')await reloadAppliedTonalData();
+    else await loadDJData();
+  });
   $('#'+prefix+'-filters').innerHTML=insightFilterMarkup(prefix);
   if(prefix==='bubble')compactBubbleFilters();
   $('#'+prefix+'-filter-form').onsubmit=wrap(async event=>{event.preventDefault();await applyInsightFilters(prefix,true,ResultNavigation.after(event));});
@@ -305,9 +313,9 @@ function insightTempoLine(stats){
   const decimal=v=>insightUnknown(v)?I18n.t("Unknown"):Number(v).toLocaleString(I18n.language,{maximumFractionDigits:1});
   return [[I18n.t("Mean BPM"),decimal(stats.bpm_mean)],[I18n.t("Median BPM"),decimal(stats.bpm_median)],[I18n.t("BPM range"),insightUnknown(stats.bpm_min)?I18n.t("Unknown"):decimal(stats.bpm_min)+'–'+decimal(stats.bpm_max)],[I18n.t("Average length"),insightDuration(stats.duration_mean)],[I18n.t("Median length"),insightDuration(stats.duration_median)]].filter(([,value])=>!DisplayPreferences.get().hide_unknown||value!==I18n.t("Unknown")).map(([label,value])=>'<div><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('')+'<small>'+num(stats.bpm_known)+" "+I18n.t("known BPM ·")+" "+num(stats.bpm_unknown)+(" "+esc(I18n.t("unknown. Each entry has equal weight; full track length is not time played."))+"</small>");
 }
-function insightTrackTable(rows,basis,separateKey){
+function insightTrackTable(rows,basis,separateKey,snapshot){
   if(!rows.length)return '<p class="subtle">'+esc(I18n.t('No entries match this perspective and these filters. Unknown usage, dates and preparation are not silently treated as known zero.'))+'</p>';
-  const labels=['Track / artist','Saved genre',basis,'Personal stars','Preparation','BPM / length',...(separateKey?['Tonality']:[]),'Recorded dates'];
+  const labels=['Track / artist','Saved genre',basis,'Personal stars','Preparation','BPM / length',...(separateKey?['Tonality']:[]),'Recorded dates','Local access'];
   const headers=labels.map(label=>'<th>'+esc(I18n.t(label))+'</th>').join('');
   const preparation={manual:'Manual cues',mixed:'Manual + auto',auto:'Only auto',none:'No cues',unknown:'Unknown'};
   const rendered=rows.map(track=>{
@@ -315,7 +323,7 @@ function insightTrackTable(rows,basis,separateKey){
     const key=DisplayPreferences.keyBadge(track.tonality);
     const analysis=track.analysed===true?'Analyzed':track.analysed===false?'Not marked analyzed':'Analysis unknown';
     return `<tr>
-      <td><button class="insight-track-title text-button" data-insight-open="${esc(track.id)}">${esc(track.title || I18n.t('Untitled track'))}</button>${MetadataFlags.badges(track)}
+      <td><div class="track-cell-line">${TrackPlayback.button(snapshot,track.id)}<button class="insight-track-title text-button" data-insight-open="${esc(track.id)}">${esc(track.title || I18n.t('Untitled track'))}</button></div>${MetadataFlags.badges(track)}
         <span class="insight-track-artist"><bdi>${esc(track.artist || I18n.t('Artist unavailable'))}</bdi>${catalogTrackIdentifier(track.catalog_ids)}</span>
         ${showReason?`<small class="insight-reason">${esc(I18n.t(track.reason))}</small>`:''}</td>
       <td>${esc(track.genre || I18n.t('(blank tag)'))}<span class="insight-track-note">${esc(track.family)}</span></td>
@@ -329,7 +337,7 @@ function insightTrackTable(rows,basis,separateKey){
       ${separateKey?`<td>${key}</td>`:''}
       <td>${esc(I18n.t('Last evidence:'))} ${esc(track.evidence_last_date || I18n.t('Unknown'))}
         ${track.evidence_date_after_snapshot?`<span class="insight-track-note">${esc(I18n.t('Date is after snapshot · review'))}</span>`:''}
-        <span class="insight-track-note">${esc(I18n.t('Added:'))} ${esc(track.date_added || I18n.t('Unknown'))}</span></td>
+        <span class="insight-track-note">${esc(I18n.t('Added:'))} ${esc(track.date_added || I18n.t('Unknown'))}</span></td><td>${TrackBrowseFacets.badge(track.file_status)}</td>
     </tr>`;
   }).join('');
   return '<table><thead><tr>'+headers+'</tr></thead><tbody>'+rendered+'</tbody></table>';
@@ -338,13 +346,14 @@ function renderInsightTracks(prefix,result,snapshot,reload){
   const key=prefix+'-tracks',selector='#'+key,separateKey=prefix==='tonal';
   const tempoFields=separateKey?[['bpm','duration'],'tonality']:[['bpm','duration','tonality']];
   const fields=[['title','artist','id'],['genre','family'],'plays','rating',['preparation','manual_cues','analysed'],...tempoFields,['evidence_last_date','date_added'],'file_status'];
-  $(selector).innerHTML=insightTrackTable(result.rows,result.context.basis_label,separateKey);
+  TrackBrowseFacets.paint(insightBrowse(prefix),result.context.browse_facets);
+  $(selector).innerHTML=insightTrackTable(result.rows,result.context.basis_label,separateKey,snapshot);
   bindTrackDetails(selector,snapshot);
   CollectionSort.bind(selector,key,fields,result.rows,async()=>{insightState[prefix].offset=0;await reload();});
 }
 async function loadDJData(reveal){
-  const state=insightState.dj,revision=++state.revision;if(!state.options){state.result=null;$('#dj-tracks').innerHTML=("<p>"+esc(I18n.t("Save or choose a collection snapshot to begin."))+"</p>");for(const id of ['dj-quality-quick','dj-summary','dj-balance','dj-tempo-stats','dj-result-note','dj-count'])$('#'+id).innerHTML='';$('#dj-result-title').textContent=I18n.t("Choose a collection snapshot");$('#dj-evidence').textContent='';$('#dj-csv').hidden=true;$('#dj-save-report').disabled=true;$('#dj-prev').disabled=true;$('#dj-next').disabled=true;return;}
-  const args={...insightArgs('dj'),offset:state.offset};$('#dj-tracks').classList.add('insight-loading');
+  const state=insightState.dj,revision=++state.revision;if(!state.options){state.result=null;TrackBrowseFacets.paint(insightBrowse('dj'),null);$('#dj-tracks').innerHTML=("<p>"+esc(I18n.t("Save or choose a collection snapshot to begin."))+"</p>");for(const id of ['dj-quality-quick','dj-summary','dj-balance','dj-tempo-stats','dj-result-note','dj-count'])$('#'+id).innerHTML='';$('#dj-result-title').textContent=I18n.t("Choose a collection snapshot");$('#dj-evidence').textContent='';$('#dj-csv').hidden=true;$('#dj-save-report').disabled=true;$('#dj-prev').disabled=true;$('#dj-next').disabled=true;return;}
+  const args={...insightArgs('dj'),...insightBrowseArgs('dj'),offset:state.offset};$('#dj-tracks').classList.add('insight-loading');
   try{
     const r=await api('/api/insights/tracks?'+new URLSearchParams(args));if(revision!==state.revision)return;state.result=r;
     $('#dj-quality-quick').innerHTML=MetadataFlags.controls(r.quality_counts,r.quality,true);
@@ -358,7 +367,7 @@ async function loadDJData(reveal){
     renderInsightTracks('dj',r,args.snapshot,loadDJData);
     $('#dj-result-note').textContent=num(r.scope_stats.entries)+" "+I18n.t("entries in the filtered collection ·")+" "+num(r.eligible)+" "+I18n.t("eligible for this perspective")+(r.seed?' · '+num(r.total)+" "+I18n.t("sampled using seed “")+r.seed+'”':'')+(r.scope_stats.top_ten_play_share!==null?" "+I18n.t("· Top ten entries account for")+" "+num(r.scope_stats.top_ten_play_share)+I18n.t("% of recorded usage in that filtered collection."):'.')+(r.perspective==='rediscover' && !r.rediscovery_date_available?" "+I18n.t("A reliable snapshot reference date is unavailable."):'');
     $('#dj-count').textContent=num(r.total)+(" "+I18n.t("entries")+" \u00b7 ")+(r.total?num(state.offset+1)+'–'+num(Math.min(state.offset+50,r.total)):'0');$('#dj-prev').disabled=!state.offset;$('#dj-next').disabled=state.offset+50>=r.total;
-    $('#dj-csv').hidden=false;$('#dj-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(insightArgs('dj'));$('#dj-save-report').disabled=false;
+    $('#dj-csv').hidden=false;$('#dj-csv').href='/api/insights/tracks.csv?'+new URLSearchParams({...insightArgs('dj'),...insightBrowseArgs('dj')});$('#dj-save-report').disabled=false;
     $$('[data-dj-preset]').forEach(b=>b.classList.toggle('selected',b.dataset.djPreset===r.perspective));renderGenreBalance();
     ResultNavigation.commit($('#dj-tracks'),args.snapshot);
     reveal?.($('#dj-tracks'),{label:'DJ insights'});
@@ -382,7 +391,7 @@ $('#dj-prev').onclick=wrap(async()=>{insightState.dj.offset=Math.max(0,insightSt
 $('#dj-next').onclick=wrap(async()=>{insightState.dj.offset+=50;await loadDJData();});
 $('#dj-balance-order').onchange=renderGenreBalance;
 $('#dj-save-report').onclick=wrap(async()=>{
-  const args=insightArgs('dj'),r=await api('/api/insights/report',{method:'POST',body:JSON.stringify({snapshot:args.snapshot,filters:args})});
+  const args={...insightArgs('dj'),...insightBrowseArgs('dj')},r=await api('/api/insights/report',{method:'POST',body:JSON.stringify({snapshot:args.snapshot,filters:args})});
   $('#dj-saved-report').innerHTML=I18n.t("Saved locally with")+" "+num(r.rows)+(" "+esc(I18n.t("ranked rows."))+" "+"<a class=\"text-button\" href=\"")+esc(r.download)+("\">"+esc(I18n.t("Download JSON ↓"))+"</a>");notify(I18n.t("Insight report retained with your Library lab reports"));
 });
 
@@ -426,6 +435,7 @@ function bubbleLoading(map=false,table=false){
 function clearBubbleResults(status,evidence){
   const state=insightState.bubble;state.result=null;state.trackPage=null;
   bubbleNodes=[];bubbleButtons=[];bubbleSelection=-1;
+  TrackBrowseFacets.paint(insightBrowse('bubble'),null);
   bubblePlaceholder(status==='error'?I18n.t('The action could not be completed'):null,status);
   for(const id of ['bubble-groups','bubble-summary','bubble-tracks','bubble-breadcrumbs','bubble-group-count','bubble-track-count','bubble-selected','bubble-map-note','bubble-color-note','bubble-key-sources','bubble-provider'])$('#'+id).replaceChildren();
   $('#bubble-evidence').textContent=evidence;
@@ -456,7 +466,7 @@ async function loadBubbleData({apply=false,part='all',page}={}){
   const table=part!=='groups' || sourceChanged || !state.trackPage;
   if(map)bubbleDimensionOptions();
   const filterValues=apply || sourceChanged || !state.appliedFilters?bubbleFilterValues():state.appliedFilters;
-  const args=insightArgs('bubble',filterValues),groupOffset=part==='groups'?page??state.groupOffset:state.groupOffset;
+  const args=insightArgs('bubble',filterValues),trackArgs={...args,...insightBrowseArgs('bubble')},groupOffset=part==='groups'?page??state.groupOffset:state.groupOffset;
   const offset=part==='tracks'?page??state.offset:state.offset;
   const current=()=>revision===state.revision && snapshot===$('#bubble-snapshot').value && !$('#view-bubbles').hidden;
   bubbleLoading(map,table);
@@ -469,7 +479,7 @@ async function loadBubbleData({apply=false,part='all',page}={}){
     const mapArgs={...args,dimension:state.dimension,metric:$('#bubble-metric').value,group_offset:groupOffset};
     const [r,tracks]=await Promise.all([
       map?api('/api/insights/bubbles?'+new URLSearchParams(mapArgs),{feedback:false}):null,
-      table?api('/api/insights/tracks?'+new URLSearchParams({...args,offset,presentation:'bubbles'}),{feedback:false}):null
+      table?api('/api/insights/tracks?'+new URLSearchParams({...trackArgs,offset,presentation:'bubbles'}),{feedback:false}):null
     ]);
     if(!current())return false;
     state.appliedSnapshot=snapshot;state.appliedFilters=filterValues;
@@ -487,7 +497,7 @@ async function loadBubbleData({apply=false,part='all',page}={}){
       $('#bubble-key-sources').innerHTML=r.dimension==='tone'?keySourceSummary(r.key_source_counts):'';
       ResultNavigation.commit($('#library-bubbles').closest('figure'),snapshot);
     }
-    if(tracks)renderBubbleTrackPage(tracks,args);
+    if(tracks)renderBubbleTrackPage(tracks,trackArgs);
     return true;
   }catch(error){
     if(!current())return false;
@@ -870,11 +880,12 @@ async function reloadAppliedTonalData(){
 }
 
 async function loadTonalData(reveal,applied){
-  const state=insightState.tonal,revision=++state.revision;if(!state.options){state.result=null;state.appliedArgs=null;$('#tonal-evidence').textContent=I18n.t("Choose or save a collection snapshot to inspect its keys and tempo.");for(const id of ['tonal-summary','tonal-tempo-stats','tonal-histogram','tonal-keys','tonal-tracks','tonal-count','tonal-key-sources'])$('#'+id).innerHTML='';renderNearbyKeys();$('#tonal-csv').hidden=true;$('#tonal-prev').disabled=true;$('#tonal-next').disabled=true;return;}
+  const state=insightState.tonal,revision=++state.revision;if(!state.options){state.result=null;state.appliedArgs=null;TrackBrowseFacets.paint(insightBrowse('tonal'),null);$('#tonal-evidence').textContent=I18n.t("Choose or save a collection snapshot to inspect its keys and tempo.");for(const id of ['tonal-summary','tonal-tempo-stats','tonal-histogram','tonal-keys','tonal-tracks','tonal-count','tonal-key-sources'])$('#'+id).innerHTML='';renderNearbyKeys();$('#tonal-csv').hidden=true;$('#tonal-prev').disabled=true;$('#tonal-next').disabled=true;return;}
   const args=applied
     ? {...applied,...DisplayPreferences.args(),...CollectionSort.args('tonal-tracks')}
     : insightArgs('tonal');
-  const [r,tracks]=await Promise.all([api('/api/insights/tonality?'+new URLSearchParams(args)),api('/api/insights/tracks?'+new URLSearchParams({...args,offset:state.offset}))]);
+  const trackArgs={...args,...insightBrowseArgs('tonal')};
+  const [r,tracks]=await Promise.all([api('/api/insights/tonality?'+new URLSearchParams(args)),api('/api/insights/tracks?'+new URLSearchParams({...trackArgs,offset:state.offset}))]);
   if(revision!==state.revision || args.snapshot!==$('#tonal-snapshot').value)return;
   state.result=r;
   state.appliedArgs=args;
@@ -887,7 +898,7 @@ async function loadTonalData(reveal,applied){
   CloudAnalysis.paint($('#tonal-provider'),r.context.provider_counts);$('#tonal-note').textContent=I18n.t('Key display only; original tags stay unchanged.')+(r.excluded_unknown?' '+I18n.t('{count} unknown hidden',{count:num(r.excluded_unknown)}):'');$('#tonal-key-sources').innerHTML=keySourceSummary(r.key_source_counts);
   renderInsightTracks('tonal',tracks,args.snapshot,reloadAppliedTonalData);
   $('#tonal-count').textContent=num(tracks.total)+(" "+I18n.t("entries")+" \u00b7 ")+(tracks.total?num(state.offset+1)+'–'+num(Math.min(state.offset+50,tracks.total)):'0');$('#tonal-prev').disabled=!state.offset;$('#tonal-next').disabled=state.offset+50>=tracks.total;
-  $('#tonal-csv').hidden=false;$('#tonal-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(args);
+  $('#tonal-csv').hidden=false;$('#tonal-csv').href='/api/insights/tracks.csv?'+new URLSearchParams(trackArgs);
   $$('[data-tonality-index]').forEach(b=>b.onclick=wrap(async event=>{
     const key=r.tonalities[Number(b.dataset.tonalityIndex)].tonality;
     $('#tonal-tone').value=JSON.stringify(DisplayPreferences.group(key));

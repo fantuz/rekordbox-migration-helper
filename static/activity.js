@@ -221,6 +221,13 @@ window.Activity=(()=>{
     }
     toast.hidden=false;
     render();
+    if(error && toast.closest('dialog[open]')){
+      // A form can be taller than the window. Bring its persistent notice
+      // into view and restore the triggering control on dismissal.
+      toast.tabIndex=-1;
+      toast.scrollIntoView({block:'nearest',behavior:'instant'});
+      toast.focus({preventScroll:true});
+    }
     clearTimeout(toastTimer);
     if(!error)toastTimer=setTimeout(hideToast,4500);
   }

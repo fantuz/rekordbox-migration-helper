@@ -188,6 +188,8 @@ def main():
                 report['header_information_ui']=check_header_information_ui(page,args.output)
                 from check_cloud_analysis_ui import check_cloud_analysis_ui
                 report['cloud_analysis_ui']=check_cloud_analysis_ui(browser,base,store,args.output)
+                from check_track_browse_facets_ui import check_track_browse_facets_ui
+                report['track_browse_facets']=check_track_browse_facets_ui(browser,base,store)
                 from check_inline_ratings_ui import check_inline_ratings_ui
                 report['inline_ratings_ui']=check_inline_ratings_ui(browser,base,store,args.output)
                 from check_metadata_sidecars_ui import check_metadata_sidecars_ui

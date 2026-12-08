@@ -129,7 +129,9 @@ def register(owner):
             if not inventory or 'orphans' not in inventory:raise ValueError('Scan Media inventory again to capture unreferenced file tags')
             def work(progress):
                 from orphan_metadata import capture_orphans
-                return store().save_snapshot(capture_orphans(inventory,progress),label)
+                captured=capture_orphans(inventory,progress)
+                return {**store().save_snapshot(captured,label),
+                        'files_total':captured['files_total'],'files_not_read':captured['files_not_read']}
             return jsonify(job=owner.launch(work,'Reading tags from selected local inventory files'))
         else:
             if not isinstance(source,str) or not owner.re_uuid(source):raise ValueError('Choose a saved source capture')
@@ -265,8 +267,10 @@ def register(owner):
     def lab_history_session(identity):
         from collection_sources import history_source,shared
         s=history_source(owner, request.args, shared);full=request.path.endswith('/download')
-        result=page_result(history_session(s,identity,request.args.get('q',''),all_rows=True),
-                           request.args,('position','missing_from_active_collection',*TRACK_FIELDS),statuses=scan_statuses(store(),s),full=full)
+        from track_browse_facets import browse_result
+        result,statuses=browse_result(owner,store(),s,request.args.get('source') or request.args.get('snapshot',''),
+                                      history_session(s,identity,request.args.get('q',''),all_rows=True),request.args)
+        result=page_result(result,request.args,('position','missing_from_active_collection',*TRACK_FIELDS),statuses=statuses,full=full)
         if full:return download(result,'saved-play-history.json')
         return jsonify(result)
 

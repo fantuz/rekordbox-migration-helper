@@ -61,7 +61,7 @@ A scheduler starts jobs in its own working directory, so give every path in full
 | --- | --- |
 | `--report FILE` | Required. Where the JSON report is written. Missing parent folders are created. The file appears only when it is complete. |
 | `--baseline FILE` | An earlier report of this source. A count above the count in that report, or a library without any track left, gives exit status 1. See **Compare with a baseline** below. |
-| `--data-dir DIR` | The folder in which the private working copy is made. The default is the application's data folder: `LIBRARY_WORKBENCH_DATA_DIR` when it is set, otherwise `%LOCALAPPDATA%\LibraryWorkbench` on Windows, `~/Library/Application Support/LibraryWorkbench` on macOS and `.data` in the checkout on Linux. |
+| `--data-dir DIR` | The folder in which the private working copy is made. The default is the application's data folder: `LIBRARY_WORKBENCH_DATA_DIR` when it is set, otherwise `%LOCALAPPDATA%\LibraryWorkbench` on Windows, `~/Library/Application Support/LibraryWorkbench` on macOS and on Linux `$XDG_DATA_HOME/LibraryWorkbench` (default `~/.local/share/LibraryWorkbench`) for the portable app, or `.data` in a source checkout. |
 | `--include-paths` | Adds the source path and the titles, artists and recorded paths behind the counts to the report. |
 
 ### What stays in the data folder
@@ -106,7 +106,7 @@ By default the report holds statuses and counts only. It contains no title, arti
 {
   "report": "Library Workbench health check",
   "schema": 1,
-  "tool_version": "1.3.19",
+  "tool_version": "<installed version>",
   "created": "2026-12-04T05:15:53+00:00",
   "depth": "quick",
   "source": {"kind": "library folder", "tracks": 6},

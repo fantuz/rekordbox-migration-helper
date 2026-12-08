@@ -22,7 +22,7 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
         # Explicit scan exercises the background worker and does not run
         # on initial navigation. Synthetic fixture has no real audio paths.
         page.locator('#file-health-scan').click()
-        page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("complete")',timeout=30000)
+        page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("Scan local files: Complete")',timeout=30000)
         page.wait_for_selector('#file-health-results tbody tr')
         rows=page.locator('#file-health-results tbody tr').count()
         assert rows>1,rows
@@ -57,7 +57,7 @@ def check_results_sort_file_health_ui(browser,base,sid,output):
         assert position>0,position
         watch.reload(wait_until='domcontentloaded')
         page.wait_for_function('''position =>
-          document.querySelector("#file-health-state").textContent.includes("complete")
+          document.querySelector("#file-health-state").textContent.includes("Scan local files: Complete")
           && Math.abs(window.scrollY-position)<2
         ''',arg=position)
         page.set_viewport_size({'width':1440,'height':980})
