@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.3.27 — 2026-12-08
+
+### Find the USB export check directly in Exports
+
+- **Check your USB before sharing it.** Open **Exports → USB export integrity** and select the folder containing `PIONEER`. The check is now visible at the top of Exports, without importing a library or opening Library Lab first.
+- **Get there from your usual workflow.** The shortcuts in **Library Lab → Checks** and **Workflow map → Verification** open the same checker and move keyboard focus to the export path.
+- **Same read-only checks and JSON report.** Workbench still uses your separately configured, checksum-verified prolink helper to check classic Device Library exports. It does not change the USB or contact players. OneLibrary is detected only by filename. See the [setup guide](https://github.com/fantuz/rekordbox-migration-helper/blob/v1.3.27/docs/USB-EXPORT-INTEGRITY.md). [#239](https://github.com/fantuz/rekordbox-migration-helper/pull/239)
+
 ## 1.3.26 — 2026-12-08
 
 ### Check a USB export before you share it
