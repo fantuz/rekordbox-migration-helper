@@ -179,6 +179,17 @@ class LocalizationTests(unittest.TestCase):
         for key,lang in [('queued','de'),('Not playable','fr'),('Group by','it')]:
             self.assertNotEqual(messages[key][lang],key)
 
+    def test_usb_integrity_report_labels_are_localized(self):
+        # Format, severity and count labels use runtime lookup, so the literal JS inventory cannot see them.
+        messages=json.loads((ASSETS/'locales.json').read_text(encoding='utf-8'))['messages']
+        keys=('Classic Device Library','OneLibrary only','Classic Device Library and OneLibrary',
+              'No supported catalog detected','Error','Warning','Information','Tracks','Playlists',
+              'Errors','Warnings','Omitted findings','Track ID','Playlist ID','Position',
+              'Reading integrity report','Verifying trusted prolink executable')
+        for key in keys:
+            self.assertIn(key,messages)
+            self.assertTrue(all(messages[key][lang].strip() for lang in LANGUAGES if lang!='en'),key)
+
     def test_dynamic_localization_paths_and_metadata_are_kept_separate(self):
         source=(ASSETS/'lab.js').read_text(encoding='utf-8')
         self.assertIn('I18n.t(r.status)',source)
