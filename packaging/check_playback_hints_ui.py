@@ -41,11 +41,16 @@ def check_playback_hints_ui(browser, base, store, root, output, original_sid):
         page = context.new_page()
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('request', lambda request: requests.append(request.url))
-        # Count how often the page asks the browser what it can play: once per file type, not per row.
+        # Track the WMA hint separately from the audition filter's other capability probes.
         page.add_init_script('''(() => {
             const ask=HTMLMediaElement.prototype.canPlayType;
             window.canPlayTypeCalls=0;
-            HTMLMediaElement.prototype.canPlayType=function(type){window.canPlayTypeCalls++;return ask.call(this,type);};
+            window.wmaHintProbes=0;
+            HTMLMediaElement.prototype.canPlayType=function(type){
+                window.canPlayTypeCalls++;
+                if(type==='audio/x-ms-wma')window.wmaHintProbes++;
+                return ask.call(this,type);
+            };
         })()''')
         answers, reported = [], {'ffmpeg': ffmpeg}
 
@@ -144,7 +149,7 @@ def check_playback_hints_ui(browser, base, store, root, output, original_sid):
         contexts.append(context)
         check_marks(page)
         asked = calls(page)
-        assert 0 < asked <= 2, asked
+        assert page.evaluate('() => window.wmaHintProbes') == 1, asked
         assert any(answer.get('formats', {}).get('wma') == '.wma' for answer in answers), answers
         assert all('ffmpeg' not in answer or isinstance(answer['ffmpeg'], bool) for answer in answers), answers
         check_layout(page, 'english_dark')
