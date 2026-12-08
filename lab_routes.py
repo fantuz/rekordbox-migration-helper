@@ -267,8 +267,10 @@ def register(owner):
     def lab_history_session(identity):
         from collection_sources import history_source,shared
         s=history_source(owner, request.args, shared);full=request.path.endswith('/download')
-        result=page_result(history_session(s,identity,request.args.get('q',''),all_rows=True),
-                           request.args,('position','missing_from_active_collection',*TRACK_FIELDS),statuses=scan_statuses(store(),s),full=full)
+        from track_browse_facets import browse_result
+        result,statuses=browse_result(owner,store(),s,request.args.get('source') or request.args.get('snapshot',''),
+                                      history_session(s,identity,request.args.get('q',''),all_rows=True),request.args)
+        result=page_result(result,request.args,('position','missing_from_active_collection',*TRACK_FIELDS),statuses=statuses,full=full)
         if full:return download(result,'saved-play-history.json')
         return jsonify(result)
 

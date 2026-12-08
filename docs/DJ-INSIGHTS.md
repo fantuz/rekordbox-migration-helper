@@ -1,5 +1,29 @@
 # DJ insights, bubble maps, tonality and track comments
 
+## Browse and rate tracks
+
+The track lists in **DJ insights**, **Library bubbles**, **Tonality and tempo**
+**Library intelligence** and **Play history** offer independent **Keep matching tracks** or
+**Filter out matching tracks** choices for local access, browser audition, cloud location and
+personal stars. Counts are for the selected browse scope; a choice shows the
+number of rows that match it with the other dimensions applied. In DJ insights,
+these filter counts describe the collection before its perspective or random
+sample is applied. Playlist repeats count as separate entries. In Bubbles and Tonality the filters apply
+to the track table and its CSV, not the chart. Existing analysis filters still
+describe the selected captured evidence.
+
+Use **File health** to refresh saved local-access evidence. Accessible means the
+file was readable in that scan, not that the current browser can decode it.
+**Browser audition candidate** means the scan found a readable local file
+outside a recognized sync folder and the browser advertises support for its
+observed audio type. It does not test the file's codec or count FFmpeg-only or
+external-player options. Use the Play button to try the actual file.
+Cloud location comes from recorded or mapped paths and does not say whether a
+remote copy exists. One track can match both locations. The Play button checks
+current playback eligibility separately. Stars in these filters include staged
+personal ratings; rating directly in a row changes only the Workbench sidecar.
+Refresh the listing (Apply filters) after staging changes to refresh its counts.
+
 All these views run locally over retained Library lab/history snapshots. Choose a saved snapshot or capture the loaded XML + ZIP workspace. To use a source folder or standalone XML, run Source analyzer and save its capture in Library lab. No source database is queried in place, no audio is analyzed, and no metadata is sent to an online chart service.
 
 ## Rotation and discovery

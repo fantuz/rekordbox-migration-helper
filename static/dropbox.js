@@ -217,8 +217,13 @@ window.DropboxConnector=(()=>{
     const intent=pending;if(!intent)return;pending=null;node('download-dialog').close();
     await action(async()=>{
       const transfer=await post('/download',{...intent,confirm:true},node('download-title').textContent);
+      // Refresh independent playback surfaces even if the Dropbox results table is hidden,
+      // unrelated, or its subsequent request fails. A fresh attribute check decides residency.
+      TrackPlayback.recheck({force:true,source:intent.source,track_id:intent.track_id});
       window.dispatchEvent(new CustomEvent('workbench-cloud-evidence',{detail:{source:intent.source,provider:'dropbox',track_id:intent.track_id}}));
-      await loadFiles();TrackPlayback.recheck({force:true,source:intent.source,track_id:intent.track_id});
+      if(!document.getElementById('view-dropbox').hidden&&node('source').value===intent.source){
+        try{await loadFiles();}catch(error){notify(error.message,true);}
+      }
       if(intent.play_after_download){
         if(transfer.opened===true)notify(t('Opened in your default media player'));
         else notify(t('Track downloaded; playback could not start')+(transfer.playback_error?' · '+transfer.playback_error:''),true);

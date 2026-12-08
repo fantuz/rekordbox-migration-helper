@@ -344,6 +344,10 @@ def ranking(index,args,all_rows=False,limit=50,*,compact=False):
     if quality not in INTEGRITY_GAP_FLAGS:
         checked_flag(quality)
     rows,context=index.scope(args);mode=args.get('perspective','most')
+    if '_browse_evidence' in args:
+        from track_browse_facets import apply
+        local,ratings=args['_browse_evidence']
+        rows,context['browse_facets']=apply(rows,args,local,ratings,'id')
     if mode not in PERSPECTIVES:raise ValueError('Choose a supported insight perspective')
     def setting(name,default,minimum,maximum):
         value=number(default if args.get(name) in (None,'') else args[name],minimum,maximum)

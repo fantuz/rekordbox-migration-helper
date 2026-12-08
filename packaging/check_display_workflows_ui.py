@@ -246,7 +246,7 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
                         expect(control).to_be_disabled()
         # A provider-only filter is useful without connecting an account or opening media.
         page.locator('#file-health-scan').click()
-        page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("complete")')
+        page.wait_for_function('document.querySelector("#file-health-state").textContent.includes("Scan local files: Complete")')
         page.locator('[data-file-provider="dropbox"]').click()
         expect(page.locator('#file-health-results tbody tr')).to_have_count(2)
         expect(page.locator('#file-health-results')).to_contain_text('Not available locally')

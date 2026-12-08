@@ -32,7 +32,7 @@ A local browser application for understanding a rekordbox library, reviewing dup
 
 **DJ insights** adds explainable rotation/discovery views, seeded genre-balanced random picks, a clickable bubble explorer and **Colour cloud**. **Tonality & tempo** inspects saved keys, BPM distributions and duration statistics. The per-track file view opens Comments directly and provides a quick colour palette; both stage local working edits without unlocking other metadata. Everything runs locally over retained snapshots. See the [DJ insights guide](docs/DJ-INSIGHTS.md) for evidence sources, unknown values, grouping rules, colour meanings, privacy and copy-export limits.
 
-The interface offers German, French, Italian, Spanish, Greek, Polish, Czech and Russian alongside English. Controls and offline explorers are localized; source metadata, paths, machine-readable fields and raw diagnostics retain their values. Routine panels use concise technical wording, with detailed procedures in the built-in **Documentation** view. See [translations](docs/LOCALIZATION.md), [Unicode/input checks](docs/UNICODE-INPUTS.md) and [contributing](CONTRIBUTING.md).
+The interface is available in English and twelve other languages. Controls and offline explorers are localized; source metadata, paths, machine-readable fields and raw diagnostics retain their values. Routine panels use concise technical wording, with detailed procedures in the built-in **Documentation** view. See [translations](docs/LOCALIZATION.md), [Unicode/input checks](docs/UNICODE-INPUTS.md) and [contributing](CONTRIBUTING.md).
 
 See the [migration workflow](docs/MIGRATION.md), [format sources for v5/v6/v7 XML and native libraries](docs/FORMAT-SOURCES.md), and [path discovery, analysis/STEMS audit and play-history guide](docs/DISCOVERY-ASSETS-HISTORY.md). The light interface uses blue, teal, amber and purple navigation accents, compact counters and rounded, spaced sections. Statistics and offline explorers separate addition year from release year. Native histories remain private local snapshot data, browsable after temporary database cleanup.
 
@@ -142,7 +142,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Keep immutable metadata snapshots in a separate local SQLite store. Saved editions record a timezone-aware creation time, displayed with local date, time of day and zone in snapshot selectors; older date-only evidence stays date-only.
 - Compare snapshots using recorded identity evidence and inspect changes in tags and collection distributions.
 - Open **Library integrity check** in Library journeys to review backup, file reference, duplicate, metadata and export readiness evidence for the selected collection.
-- Check a library from cron or Windows Task Scheduler with `python health_check.py`: the Quick integrity checklist runs without a browser or a web server, writes a JSON report of statuses and counts, and returns an exit status the scheduler can act on. The command runs from a source checkout. See the [scheduled health check](docs/HEALTH-CHECK.md).
+- Check a library from cron or Windows Task Scheduler with `python health_check.py`: the Quick integrity checklist runs without a browser or a web server, writes a JSON report of statuses and counts, and returns an exit status the scheduler can act on. Use the source script or the packaged app’s `health-check` command; the guide has platform-specific examples. See the [scheduled health check](docs/HEALTH-CHECK.md).
 - Bookmark supported Duplicate review and File references filters. Workbench keeps searches and local library details out of the link.
 - Run a bounded SHA-256 comparison of locally accessible audio in a saved duplicate group. Review cue and playlist evidence alongside the saved result.
 - Browse playlists, captured order, repeated entries and missing track metadata.
@@ -276,7 +276,7 @@ Prominent tool cards open **Snapshot comparison**, **Metadata editor** and **Mus
 
 <!-- project-downloads:end -->
 
-The buttons open the latest stable release’s **Downloads** section. New releases include an automatically generated platform table; existing downloads are also available under Assets. Choose your platform; older and prerelease builds remain under [Releases](https://github.com/fantuz/rekordbox-migration-helper/releases). See [what changed in 1.0.2](CHANGELOG.md).
+The buttons open the latest stable release’s **Downloads** section. New releases include an automatically generated platform table; existing downloads are also available under Assets. Choose your platform; older and prerelease builds remain under [Releases](https://github.com/fantuz/rekordbox-migration-helper/releases). See [the changelog](CHANGELOG.md).
 
 On macOS, the [Homebrew tap](docs/RELEASING.md#macos-bundle-and-homebrew) installs the architecture-specific app from a checksum-pinned release. The tap version and the latest direct download can differ between tap updates.
 

@@ -7,13 +7,15 @@ window.CollectionNavigation=(()=>{
   let moved=null,anchor=null,view='',scheduled=false;
   const selectors={onetagger:'onetagger-snapshot',insights:'dj-snapshot',bubbles:'bubble-snapshot',tonality:'tonal-snapshot',history:'history-snapshot',lab:'lab-snapshot','file-health':'file-health-source'};
   const observer=new MutationObserver(()=>{if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;refresh();});}});
-  function setText(id,value){const node=document.getElementById(id);if(node.textContent!==value)node.textContent=value;node.title=value;}
+  function setText(id,value,title=value){const node=document.getElementById(id);node.dir='auto';if(node.textContent!==value)node.textContent=value;node.title=title;}
   function refresh(){
     const source=document.getElementById('journey-context-source');
-    setText('collection-context-current',source?.value?source.selectedOptions[0]?.textContent || '':I18n.t('Choose a collection'));
+    const option=source?.value?source.selectedOptions[0]:null;
+    const caption=option?.textContent || I18n.t('Choose a collection');
+    setText('collection-context-current',option?.dataset.contextName || caption,caption);
     document.getElementById('collection-context-fallback').hidden=Boolean(context&&!context.hidden&&context.children.length);
     const select=selectors[view]&&document.getElementById(selectors[view]),shared=window.Journeys?.context?.();
-    setText('collection-snapshot-current',select?.value?select.selectedOptions[0]?.textContent || '':shared?.snapshot?I18n.t('Saved snapshot'):I18n.t('Choose a snapshot'));
+    setText('collection-snapshot-current',select?.value?select.selectedOptions[0]?.textContent || '':shared?.snapshot?I18n.t('Saved snapshot'):I18n.t(select?'Choose a snapshot':'Collection context'));
     const note=document.getElementById('collection-snapshot-scope');
     note.textContent=shared?.snapshot?I18n.t('Saved snapshot')+' · '+snapshotMoment(shared.saved_at || shared.captured):I18n.t('This view uses Collection context. Prepare a snapshot for insight tools.');
   }

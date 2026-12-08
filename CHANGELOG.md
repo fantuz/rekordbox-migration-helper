@@ -21,6 +21,17 @@
 - Failed imports bring their error into view. Library intelligence only offers playlist, history and collection comparisons once the required inputs have been selected. [#193](https://github.com/fantuz/rekordbox-migration-helper/issues/193)
 - OneTagger and audio-folder previews keep their request time limits on browsers that have AbortController but lack AbortSignal.timeout. [#215](https://github.com/fantuz/rekordbox-migration-helper/issues/215)
 
+### Browse and audition tracks without changing views
+
+- Combine local access, browser audition candidates, cloud location and personal stars in DJ Insights, the Bubbles and Tonality track lists, Library Intelligence results and Play History sessions. Each filter can keep or exclude its matches. Counts use results across pages and show how many rows match the other active dimensions before applying that filter. An audition candidate matches local-file and browser-format evidence, not a decoding test.
+- Play with the same availability checks across these views. Where rating is available, personal stars stage edits in the selected library copy, without changing rekordbox or audio files. File Health also offers direct rating for eligible rows.
+- A Dropbox download or hydrated placeholder shows the normal **Play** icon once Workbench verifies it can read the local file. The provider badge still identifies its origin. Synced-root playback retains the existing external-player confirmation.
+
+### Clarify the selected library and find the right guide
+
+- Collection context distinguishes a saved snapshot from a source capture even when their names match. The chip starts with the source name, preserves its text direction and shows the full label in its tooltip. [#194](https://github.com/fantuz/rekordbox-migration-helper/issues/194)
+- The in-app documentation has stable chapter ordering and uses each guide's actual title. Maintainer notes sit under **Contributing**, and the README and health-check guide now distinguish the packaged commands from source checkout usage. The security policy reflects the current release line. [#201](https://github.com/fantuz/rekordbox-migration-helper/issues/201)
+
 ## 1.3.26 — 2026-12-08
 
 ### Check a USB export before you share it

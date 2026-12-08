@@ -83,7 +83,7 @@ def session_progression(snapshot, identity, offset=0, all_rows=False):
         entry=entries[index];track=tracks.get(entry['track_id'],{});previous=tracks.get(entries[index-1]['track_id'],{}) if index else {}
         current_bpm,prior_bpm=bpm(track),bpm(previous)
         rows.append({'sequence':index+1,'position':entry.get('position'),'track_id':entry['track_id'],
-                     **{f:track.get(f,entry.get(f) if f in ('title','artist') else None) for f in ('title','artist','bpm','tonality','color_name','color_hex')},
+                     **{f:track.get(f,entry.get(f) if f in ('title','artist') else None) for f in ('title','artist','bpm','tonality','color_name','color_hex','rating')},
                      'missing_metadata':not bool(track),'bpm_delta':round(current_bpm-prior_bpm,2) if current_bpm is not None and prior_bpm is not None else None})
     return {'session':{f:history.get(f) for f in ('id','name','date')},'rows':rows,'total':len(entries),'offset':offset,
             'basis':'Saved session order with tags from this capture. BPM differences describe stored tags, not measured transitions. No individual play times, energy or gig duration is inferred.'}

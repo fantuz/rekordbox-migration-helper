@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -29,6 +30,13 @@ def check(browser_name, browser_path=None):
             'histories': [], 'capabilities': {'playlist_order': True},
         }
         identity = store.save_snapshot(library, 'Regression fixture')['id']
+        capture_id = 'd' * 32
+        capture = data / 'analyzers' / capture_id
+        capture.mkdir(parents=True)
+        (capture / 'report.json').write_text(json.dumps({
+            'id': capture_id, 'format': 'Regression fixture', 'created': '2026-01-01T00:00:00+00:00',
+        }), encoding='utf-8')
+        (capture / 'metadata.json').write_text(json.dumps(library), encoding='utf-8')
         env = {**os.environ, 'LIBRARY_WORKBENCH_DATA_DIR': str(data)}
         with (root / 'application.log').open('w+') as log:
             with subprocess.Popen([sys.executable, str(ROOT / 'desktop_launcher.py'), '--port', '0', '--no-browser'],
@@ -75,6 +83,14 @@ def exercise(browser, base, identity):
     expect(page.locator('#page-title')).to_be_focused()
     assert page.locator('.insights-columns').evaluate(
         'el => getComputedStyle(el).gridTemplateColumns.split(" ").length') == 1
+    page.evaluate('Journeys.load()')
+    source = page.locator('#journey-context-source')
+    expect(source.locator('option[value^="snapshot:"]')).to_contain_text('Saved snapshot')
+    expect(source.locator('option[value^="capture:"]')).to_contain_text('Captured metadata')
+    context_chip = page.locator('#collection-context-current')
+    expect(context_chip).to_have_text('Regression fixture')
+    expect(context_chip).to_have_attribute('dir', 'auto')
+    expect(context_chip).to_have_attribute('title', re.compile('Regression fixture · Saved snapshot'))
     page.evaluate("Activity.notify('Synthetic notification')")
     expect(page.locator('#toast')).to_be_visible()
     # Status notices are deliberately click-through. Enable hit testing only
@@ -121,6 +137,17 @@ def exercise(browser, base, identity):
         expect(dialog.get_by_role('button', name='Copy files and analyze')).to_be_focused()
         dialog.locator('.close-dialog').click()
         expect(dialog).to_be_hidden()
+    page.locator('.nav[data-view="docs"]').click()
+    chapter = page.locator('#docs-index [data-help-doc="overview"]')
+    expect(chapter).to_be_visible()
+    expect(chapter).to_have_text('rekordbox Migration Helper · Library Workbench')
+    notes = page.locator('#docs-index details')
+    expect(notes).not_to_have_attribute('open', '')
+    notes.locator('summary').click()
+    release_guide = notes.locator('[data-help-doc="releasing"]')
+    expect(release_guide).to_be_visible()
+    release_guide.click()
+    expect(page.locator('#docs-source')).to_contain_text('docs/RELEASING.md')
     context.close()
 
 

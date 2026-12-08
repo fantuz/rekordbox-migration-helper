@@ -28,20 +28,41 @@ async function loadHistoryList(){
   $('#history-prev').disabled=!historyOffset;$('#history-next').disabled=historyOffset+30>=r.total;
   $$('[data-history-id]').forEach(b=>b.onclick=wrap(async()=>{historySelected=b.dataset.historyId;historyEntryOffset=0;$('#history-track-search').value='';await loadHistorySession();$('#history-session').scrollIntoView({behavior:'smooth',block:'start'});}));
 }
+const historyBrowse=()=>$('#history-track-browse');
+const historyBrowseArgs=()=>TrackBrowseFacets.args(historyBrowse());
+TrackBrowseFacets.attach(historyBrowse(),async()=>{historyEntryOffset=0;await loadHistorySession();});
 async function loadHistorySession(){
   if(!historySelected)return;
   const revision=++historySessionRevision,identity=historySelected,snapshot=$('#history-snapshot').value;
-  const params=new URLSearchParams({snapshot:$('#history-snapshot').value,offset:historyEntryOffset,q:$('#history-track-search').value,...CollectionSort.args('history-tracks')});
+  const params=new URLSearchParams({snapshot:$('#history-snapshot').value,offset:historyEntryOffset,q:$('#history-track-search').value,...historyBrowseArgs(),...CollectionSort.args('history-tracks')});
   const r=await api('/api/lab/history/'+encodeURIComponent(historySelected)+'?'+params);
   if(revision!==historySessionRevision || identity!==historySelected || snapshot!==$('#history-snapshot').value)return;
   $('#history-session').hidden=false;
   $('#history-session-title').textContent=r.session.name;
   $('#history-session-note').textContent=(r.session.date || I18n.t("Date unavailable"))+' · '+num(r.recorded_entries)+" "+I18n.t("recorded entries ·")+" "+num(r.missing_track_metadata)+" "+I18n.t("outside the active collection.")+" "+r.note+(r.order_available?'':" "+I18n.t("Saved track order is unavailable."));
-  $('#history-tracks').innerHTML=("<table><thead><tr><th>"+esc(I18n.t("Saved order"))+"</th><th>"+esc(I18n.t("Title / artist"))+"</th><th>"+esc(I18n.t("Genre"))+"</th><th>BPM</th><th>"+esc(I18n.t("Duration"))+"</th><th>"+esc(I18n.t("Collection"))+"</th></tr></thead><tbody>")+r.rows.map(t=>'<tr><td>'+esc(t.position ?? I18n.t("Unknown"))+'</td><td>'+TrackPlayback.button($('#history-snapshot').value,t.track_id)+'<strong>'+esc(t.title)+'</strong>'+'<br>'+esc(t.artist || I18n.t("Artist unavailable"))+'</td><td>'+esc(t.genre || I18n.t("Unknown"))+'</td><td>'+esc(t.bpm ?? I18n.t("Unknown"))+'</td><td>'+esc(t.duration==null?I18n.t("Unknown"):Math.floor(t.duration/60)+':'+String(Math.round(t.duration)%60).padStart(2,'0'))+'</td><td>'+esc(t.missing_from_active_collection?I18n.t("Absent from active collection"):I18n.t("In captured collection"))+'</td></tr>').join('')+'</tbody></table>';
-  CollectionSort.bind('#history-tracks','history-tracks',['position',['title','artist'],'genre','bpm','duration','missing_from_active_collection','file_status'],r.rows,async()=>{historyEntryOffset=0;await loadHistorySession();});
+  TrackBrowseFacets.paint(historyBrowse(),r.browse_facets);
+  const labels=['Saved order','Title / artist','Genre','BPM','Duration','Collection','Personal stars','Local access'];
+  const text=value=>esc(I18n.t(value));
+  const row=t=>{
+    const present=!t.missing_from_active_collection;
+    return '<tr><td>'+esc(t.position ?? I18n.t('Unknown'))+'</td><td>'+
+      (present?TrackPlayback.button(snapshot,t.track_id):'')+'<strong>'+esc(t.title)+'</strong><br>'+
+      esc(t.artist || I18n.t('Artist unavailable'))+'</td><td>'+esc(t.genre || I18n.t('Unknown'))+
+      '</td><td>'+esc(t.bpm ?? I18n.t('Unknown'))+'</td><td>'+esc(t.duration==null?I18n.t('Unknown'):
+        Math.floor(t.duration/60)+':'+String(Math.round(t.duration)%60).padStart(2,'0'))+'</td><td>'+
+      text(present?'In captured collection':'Absent from active collection')+'</td><td>'+
+      (present?InlineRating.render(t.track_id,t.rating,snapshot):'—')+'</td><td>'+
+      TrackBrowseFacets.badge(t.file_status)+'</td></tr>';
+  };
+  $('#history-tracks').innerHTML='<table><thead><tr>'+labels.map(label=>'<th>'+text(label)+'</th>').join('')+
+    '</tr></thead><tbody>'+r.rows.map(row).join('')+'</tbody></table>';
+  InlineRating.bind('#history-tracks',snapshot);
+  TrackPlayback.bind('#history-tracks',snapshot);
+  CollectionSort.bind('#history-tracks','history-tracks',['position',['title','artist'],'genre','bpm','duration',
+    'missing_from_active_collection','rating','file_status'],r.rows,async()=>{historyEntryOffset=0;await loadHistorySession();});
   $('#history-track-count').textContent=num(r.total)+(" "+I18n.t("entries")+" \u00b7 ")+(r.total?num(historyEntryOffset+1)+'–'+num(Math.min(historyEntryOffset+50,r.total)):'0');
   $('#history-tracks-prev').disabled=!historyEntryOffset;$('#history-tracks-next').disabled=historyEntryOffset+50>=r.total;
-  $('#history-download').href='/api/lab/history/'+encodeURIComponent(historySelected)+'/download?'+new URLSearchParams({snapshot:$('#history-snapshot').value,q:$('#history-track-search').value,...CollectionSort.args('history-tracks')});
+  $('#history-download').href='/api/lab/history/'+encodeURIComponent(historySelected)+'/download?'+new URLSearchParams({snapshot:$('#history-snapshot').value,q:$('#history-track-search').value,...historyBrowseArgs(),...CollectionSort.args('history-tracks')});
 }
 function renderAddedYears(data){
   const max=Math.max(1,...data.years.map(y=>y.tracks));

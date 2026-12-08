@@ -1,5 +1,6 @@
 """Local read-only intelligence; deliberate report exports live in the sidecar."""
-from result_order import page_result,scan_statuses
+from result_order import page_result
+import track_browse_facets
 from flask import jsonify, request
 from workbench_store import Store
 from collection_sources import resolve,shared
@@ -53,9 +54,12 @@ def register(owner):
         fields={'playlists':('name','common_tracks','tracks','jaccard','same_saved_order'),
                 'contents':('sequence','title','artist','genre','bpm','rating','file_status'),
                 'lenses':('title','artist','genre','bpm','rating','playlists','saved_sessions','saved_entries','file_status'),
-                'session':('sequence','title','artist','bpm','bpm_delta','tonality','color_name','file_status')}
-        return page_result(operations[kind](),values,fields[kind],
-                           statuses=None if kind=='playlists' else scan_statuses(store(),s))
+                'session':('sequence','title','artist','bpm','bpm_delta','tonality','color_name','rating','file_status')}
+        result=operations[kind]()
+        if kind=='playlists':
+            return page_result(result,values,fields[kind])
+        result,statuses=track_browse_facets.browse_result(owner,store(),s,str(values.get('snapshot','')),result,values)
+        return page_result(result,values,fields[kind],statuses=statuses)
 
     @owner.app.get('/api/intelligence/playlists')
     def intelligence_overlap():return jsonify(sorted_view('playlists',request.args))
