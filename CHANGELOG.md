@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.3.26 — 2026-12-08
+
+### Check a USB export before you share it
+
+- **Find missing files and broken references.** Open **Library Lab → Checks → USB export integrity**, or follow the link from **Exports**. Choose the folder containing `PIONEER`. The checker reports missing audio, unreadable classic Device Library catalogs, broken playlist references and missing analysis files. You can also check ANLZ file structure. It does not modify the export, decode audio or contact a deck.
+- **See what was actually checked.** On a USB with both formats, the report checks the classic Device Library and flags OneLibrary by filename only. It does not open the OneLibrary database, compare the two catalogs or certify playback on any CDJ.
+- **Keep a report for troubleshooting.** Download the versioned JSON report when you need to compare results or share a diagnosis. Review it before sending: it can contain export-relative filenames.
+
+### Set up the optional helper
+
+Workbench does not bundle or install prolink. Use a trusted standalone build that supports `doctor --json` schema version 1; older builds without `doctor` won't work. Configure the executable's absolute path and SHA-256 once. See the [setup guide for Windows, macOS and Linux](https://github.com/fantuz/rekordbox-migration-helper/blob/v1.3.26/docs/USB-EXPORT-INTEGRITY.md). The rest of Workbench works without the helper. [#237](https://github.com/fantuz/rekordbox-migration-helper/pull/237)
+
 ## 1.3.25 — 2026-12-07
 
 ### OneTagger playlist handoff
