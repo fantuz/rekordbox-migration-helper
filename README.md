@@ -335,6 +335,12 @@ The **Files & workflow** page explains each step and shows the input and output 
 
 Cloud Library Sync supports **Dropbox and Google Drive**. The cloud music folder, the selected-file download destination and the master database folder can differ. Suggested Windows/Mac locations and saved database settings help locate a source, and manual path entry is always available on all platforms. [Cloud connections](docs/CLOUD-CONNECTIONS.md) retains autodetection and checks the authorized account, selected collection and full relative paths before an explicit attachment. Both optional provider connectors support metadata checks and individually confirmed downloads; attachment alone starts no content transfer. Existing online-only placeholders retain the individual Play confirmation flow. Live provider and desktop reconciliation validation remains separate from synthetic automated checks.
 
+## Check a USB export
+
+**Library Lab → Checks → USB export integrity** runs the same optional, standalone
+prolink checker as Recordbox. It checks a classic Device Library read-only and
+identifies OneLibrary by filename only. See [setup and report details](docs/USB-EXPORT-INTEGRITY.md).
+
 ## Compatibility status
 
 | Library | Current handling | Evidence and limits |

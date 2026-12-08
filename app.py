@@ -1628,6 +1628,8 @@ def stop_desktop():
 
 from lab_routes import register as register_lab
 register_lab(sys.modules[__name__])
+from prolink_integrity import register as register_prolink_integrity
+register_prolink_integrity(sys.modules[__name__])
 from inline_ratings import register as register_inline_ratings
 register_inline_ratings(sys.modules[__name__])
 from insights_routes import register as register_insights
