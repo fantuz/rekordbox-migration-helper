@@ -1,5 +1,7 @@
 """Real-browser recovery and stacked enrichment flows with synthetic responses."""
+from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
+from localization import catalogues
 from ui_requests import RequestWatch
 
 
@@ -16,6 +18,11 @@ def check_recovery_queue_ui(browser,base,sid,output):
         sessionStorage.setItem('recovery-fixture-seeded', 'true');
     }""" % removed_batch)
     page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));watch=RequestWatch(page)
+    english=catalogues(Path(__file__).resolve().parents[1]/'static')['en']
+    def expect_queue_counts(running,queued):
+        # Wait for the latest poll, and assert both counters as adjacent fields.
+        labels=f" · {running} {english['running']} · {queued} {english['queued']} · "
+        expect(page.locator('#pilot-background-text')).to_contain_text(labels,timeout=20000)
     staged=False;stage_requests=[]
     session={'id':'recovery-fixture','name':'Recovery fixture','metadata':{'name':'Recovery fixture','version':'7','input_check':'synthetic'},
              'counts':{'tracks':3,'pairs':0,'xml_tracks':3,'ready':0,'auto':0},'events':[],
@@ -172,8 +179,7 @@ def check_recovery_queue_ui(browser,base,sid,output):
             page.locator('#lab-pilot-start').click()
             page.wait_for_function('(n)=>document.querySelectorAll("[data-pilot-batch]").length===n',arg=index+1)
         assert [b['status'] for b in batches]==['running','queued','queued']
-        assert '1 running' in page.locator('#pilot-background-text').inner_text()
-        assert '2 queued' in page.locator('#pilot-background-text').inner_text()
+        expect_queue_counts(1,2)
         # The running batch opens first even when a newer queued batch exists.
         page.locator('#pilot-background-open').click()
         page.wait_for_function('!document.querySelector("#pilot-background-open").disabled')
@@ -193,7 +199,7 @@ def check_recovery_queue_ui(browser,base,sid,output):
         page.evaluate('()=>BackgroundPilot.refresh()')
         # A manual refresh can share a background poll that read the old queue.
         # Wait for the changed queue before checking that its notice reappears.
-        expect(page.locator('#pilot-background-text')).to_contain_text('1 queued',timeout=20000)
+        expect_queue_counts(1,1)
         expect(page.locator('#pilot-background')).to_be_visible()
         completed=page.locator('[data-pilot-batch="synthetic-batch-1"]')
         expect(completed).to_have_count(1)
@@ -207,7 +213,7 @@ def check_recovery_queue_ui(browser,base,sid,output):
         page.locator('.nav[data-view="musicbrainz"]').click()
         page.wait_for_function('document.querySelectorAll("[data-pilot-batch]").length===3')
         assert page.locator('#lab-pilot-batches').input_value()=='synthetic-batch-3'
-        assert '1 queued' in page.locator('#pilot-background-text').inner_text()
+        expect_queue_counts(1,1)
         page.locator('#lab-pilot-queue').scroll_into_view_if_needed()
         page.screenshot(path=str(output/'enrichment-stacked-batches.png'))
         connected=False;page.evaluate('()=>loadMusicBrainz()')
