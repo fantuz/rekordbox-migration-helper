@@ -10,6 +10,17 @@
 - **Get there from your usual workflow.** The shortcuts in **Library Lab → Checks** and **Workflow map → Verification** open the same checker and move keyboard focus to the export path.
 - **Same read-only checks and JSON report.** Workbench still uses your separately configured, checksum-verified prolink helper to check classic Device Library exports. It does not change the USB or contact players. OneLibrary is detected only by filename. See the [setup guide](https://github.com/fantuz/rekordbox-migration-helper/blob/v1.3.27/docs/USB-EXPORT-INTEGRITY.md). [#239](https://github.com/fantuz/rekordbox-migration-helper/pull/239)
 
+### Keep reports recoverable and show what was checked
+
+- XML analysis publishes the summary atomically. If an older report was cut off, **Saved investigations** now lists the incomplete capture so it can be archived. This does not remove unfinished XML + ZIP imports. [#192](https://github.com/fantuz/rekordbox-migration-helper/issues/192)
+- Unreferenced-file tag capture tells you how many inventory files were left unread at its limit. File health uses readable English scan states instead of raw status codes. [#189](https://github.com/fantuz/rekordbox-migration-helper/issues/189) · [#197](https://github.com/fantuz/rekordbox-migration-helper/issues/197)
+
+### Make the workbench easier to navigate
+
+- Confirmations stay above the header, the DJ insights table gets the full workspace width on laptops, and keyboard users can skip to the current view or move straight to a newly selected view. [#195](https://github.com/fantuz/rekordbox-migration-helper/issues/195)
+- Failed imports bring their error into view. Library intelligence only offers playlist, history and collection comparisons once the required inputs have been selected. [#193](https://github.com/fantuz/rekordbox-migration-helper/issues/193)
+- OneTagger and audio-folder previews keep their request time limits on browsers that have AbortController but lack AbortSignal.timeout. [#215](https://github.com/fantuz/rekordbox-migration-helper/issues/215)
+
 ## 1.3.26 — 2026-12-08
 
 ### Check a USB export before you share it

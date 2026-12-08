@@ -191,6 +191,7 @@ def register(owner):
                            'stamp': stamp,
                            'refs': [p.get('source', '')] + ['snapshot:' + p[f] for f in ('before_snapshot', 'after_snapshot') if p.get(f)] +
                                    ['reports:' + p[f]['id'] for f in ('report', 'comparison') if p.get(f)], 'blocked': ''})
+        complete_captures = set()
         for kind, paths in [('captures', (owner.DATA / 'analyzers').glob('*/report.json')),
                             ('workspaces', owner.DATA.glob('*/state.json')),
                             ('discovery', (owner.DATA / 'discovery').glob('*.json')),
@@ -202,6 +203,10 @@ def register(owner):
                 try:
                     raw = path.read_bytes()
                     row = json.loads(raw)
+                    if not isinstance(row, dict) or (kind == 'captures' and row.get('id') != identity):
+                        continue
+                    if kind == 'captures':
+                        complete_captures.add(identity)
                     result.append({'key': kind + ':' + identity, 'kind': kind, 'id': identity,
                                    'label': row.get('name') or row.get('format') or kind,
                                    'created': row.get('created'), 'bytes': len(raw),
@@ -211,8 +216,16 @@ def register(owner):
                 except (OSError, ValueError):
                     continue
         for folder in (owner.DATA/'analyzers').glob('*'):
-            if not ID.fullmatch(folder.name) or not folder.is_dir() or folder.is_symlink() or folder.is_junction() or not folder.resolve().is_relative_to(owner.DATA.resolve()) or (folder/'report.json').exists():continue
-            stamps=[(p.name,p.stat().st_size,p.stat().st_mtime_ns) for p in folder.iterdir() if p.is_file() and not p.is_symlink()]
+            if not ID.fullmatch(folder.name) or not folder.is_dir() or folder.is_symlink() or folder.is_junction() or not folder.resolve().is_relative_to(owner.DATA.resolve()) or folder.name in complete_captures:continue
+            stamps=[]
+            try:
+                for path in folder.iterdir():
+                    if path.is_file() and not path.is_symlink():
+                        stat=path.stat()
+                        stamps.append((path.name,stat.st_size,stat.st_mtime_ns))
+            except OSError:
+                # An inaccessible or concurrently removed folder must not fail the list.
+                continue
             result.append({'key':'captures:'+folder.name,'kind':'captures','id':folder.name,'label':'Incomplete source analysis',
                            'created':None,'bytes':sum(r[1] for r in stamps),
                            'stamp':sha256(encoded(sorted(stamps)).encode()).hexdigest() if fingerprint else '', 'refs':[],'blocked':''})

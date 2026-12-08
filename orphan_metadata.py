@@ -11,9 +11,14 @@ from workbench_store import now
 def capture_orphans(inventory,progress,limit=5000):
     from tinytag import TinyTag
     files=inventory.get('orphans',[])
-    if len(files)>limit:files=files[:limit]
+    total=len(files)
+    files=files[:limit]
+    not_read=total-len(files)
     tracks=[];warnings=[]
+    if not_read:
+        warnings.append(f'Tag capture reached the {limit}-file limit; {not_read} inventory files were not read.')
     for n,record in enumerate(files):
+        if n%50==0:progress(100*n/max(1,len(files)),'Reading local tags from unreferenced inventory files')
         path=Path(record['path'])
         try:
             before=file_record(path)
@@ -33,7 +38,6 @@ def capture_orphans(inventory,progress,limit=5000):
             tracks.append(item)
         except Exception as error:
             warnings.append(path.name+': '+str(error)[:160])
-        if n%50==0:progress(100*(n+1)/max(1,len(files)),'Reading local tags from unreferenced inventory files')
     return {'schema':1,'source_kind':'Unreferenced local media tags','scope_key':'orphans:'+sha256(str(inventory.get('roots',[])).encode()).hexdigest(),
-            'captured':now(),'tracks':tracks,'playlists':[],'asset_references':[],'warnings':warnings[:100],
+            'captured':now(),'files_total':total,'files_not_read':not_read,'tracks':tracks,'playlists':[],'asset_references':[],'warnings':warnings[:100],
             'capabilities':{'cue_positions':False,'playlist_order':False,'analysis_references':False}}

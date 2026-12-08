@@ -10,6 +10,7 @@ from engine import parse_xml,path_key,is_auto
 from media import file_record
 from metadata_export import track
 from migration_readiness import finite
+from report_files import save_json
 import stored_json
 from track_playback import xml_playback_cue_times
 from track_tags import xml_colour,xml_colour_support
@@ -73,7 +74,8 @@ def analyze_xml(source,output,progress,display_name=None):
             progress(70,'Reading XML track and cue records')
         parser.Parse(b'',True)
     if file_record(source)!=before or second_digest.hexdigest()!=digest:raise ValueError('The XML changed while being read; capture it again')
-    # Writing the outputs takes a while on a large XML; a Cancel before report.json is written leaves no listed summary.
+    # Publish the summary only after the metadata is saved. An interrupted write
+    # keeps any previous complete report intact.
     progress(75,'Reading XML track and cue records')
     captured=datetime.now(timezone.utc).isoformat();output.mkdir(parents=True,exist_ok=True)
     metadata={'schema':1,'source_kind':'rekordbox XML metadata export','scope':'xml','version':version or None,'captured':captured,'scope_key':'capture:'+output.name,
@@ -101,5 +103,5 @@ def analyze_xml(source,output,progress,display_name=None):
     if unsupported_keys:
         report['messages'].append({'level':'warning','text':'Unsupported playlist key types: '+', '.join(sorted(unsupported_keys))})
     progress(95,'Reading XML track and cue records')
-    (output/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+    save_json(output/'report.json',report)
     return report

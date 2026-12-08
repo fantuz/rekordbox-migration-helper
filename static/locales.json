@@ -1,6 +1,48 @@
 {
   "schema": 1,
   "messages": {
+    "Skip to content": {
+      "de": "Zum Inhalt springen",
+      "fr": "Aller au contenu",
+      "it": "Vai al contenuto",
+      "es": "Saltar al contenido",
+      "el": "Μετάβαση στο περιεχόμενο",
+      "pl": "Przejdź do treści",
+      "cs": "Přejít na obsah",
+      "ru": "Перейти к содержимому",
+      "ja": "コンテンツへ移動",
+      "ar": "انتقل إلى المحتوى",
+      "pt-PT": "Saltar para o conteúdo",
+      "pt-BR": "Ir para o conteúdo"
+    },
+    "Choose a history session": {
+      "de": "Verlaufssitzung auswählen",
+      "fr": "Choisir une session d’historique",
+      "it": "Scegli una sessione della cronologia",
+      "es": "Elige una sesión del historial",
+      "el": "Επιλέξτε μια συνεδρία ιστορικού",
+      "pl": "Wybierz sesję historii",
+      "cs": "Vyberte relaci historie",
+      "ru": "Выберите сеанс истории",
+      "ja": "履歴セッションを選択",
+      "ar": "اختر جلسة من السجل",
+      "pt-PT": "Escolher uma sessão do histórico",
+      "pt-BR": "Escolha uma sessão do histórico"
+    },
+    "Snapshot saved. The tag capture limit left {skipped} of {total} files unread.": {
+      "de": "Momentaufnahme gespeichert. Wegen des Tag-Limits wurden {skipped} von {total} Dateien nicht gelesen.",
+      "fr": "Instantané enregistré. En raison de la limite de lecture des tags, {skipped} fichiers sur {total} n’ont pas été lus.",
+      "it": "Istantanea salvata. A causa del limite di acquisizione dei tag, {skipped} file su {total} non sono stati letti.",
+      "es": "Instantánea guardada. Por el límite de lectura de etiquetas, quedaron sin leer {skipped} de {total} archivos.",
+      "el": "Το στιγμιότυπο αποθηκεύτηκε. Λόγω του ορίου ανάγνωσης ετικετών, δεν διαβάστηκαν {skipped} από τα {total} αρχεία.",
+      "pl": "Zapisano migawkę. Ze względu na limit odczytu tagów pominięto {skipped} z {total} plików.",
+      "cs": "Snímek uložen. Kvůli limitu čtení tagů nebylo načteno {skipped} z {total} souborů.",
+      "ru": "Снимок сохранён. Из-за ограничения чтения тегов не прочитано {skipped} из {total} файлов.",
+      "ja": "スナップショットを保存しました。タグ読み取り上限のため、{total} 件中 {skipped} 件のファイルは未読み取りです。",
+      "ar": "تم حفظ اللقطة. بسبب حد قراءة الوسوم، لم تتم قراءة {skipped} من أصل {total} ملفًا.",
+      "pt-PT": "Instantâneo guardado. O limite de leitura de etiquetas deixou {skipped} de {total} ficheiros por ler.",
+      "pt-BR": "Instantâneo salvo. O limite de leitura de tags deixou {skipped} de {total} arquivos sem leitura."
+    },
     "Library integrity check": {
       "de": "Bibliotheksintegrität prüfen",
       "fr": "Vérification de l’intégrité de la bibliothèque",
@@ -24426,6 +24468,7 @@
       "pt-BR": "Concluído"
     },
     "partial": {
+      "en": "Partly checked",
       "de": "Teilweise",
       "fr": "Partiel",
       "it": "Parziale",
@@ -24440,6 +24483,7 @@
       "pt-BR": "Parcial"
     },
     "complete": {
+      "en": "Complete",
       "de": "Abgeschlossen",
       "fr": "Terminé",
       "it": "Completato",
@@ -24454,6 +24498,7 @@
       "pt-BR": "Concluído"
     },
     "not_started": {
+      "en": "Not started",
       "de": "Nicht gestartet",
       "fr": "Non commencé",
       "it": "Non avviato",
@@ -24468,6 +24513,7 @@
       "pt-BR": "Não iniciado"
     },
     "running": {
+      "en": "Running",
       "de": "Läuft",
       "fr": "En cours",
       "it": "In corso",

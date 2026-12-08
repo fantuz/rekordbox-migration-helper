@@ -73,6 +73,24 @@ class InvestigationArchiveScaleTests(TestCase):
             insert_snapshot(db, record)
         return record['id']
 
+    def test_truncated_legacy_analysis_can_be_listed_and_archived(self):
+        identity = uuid4().hex
+        folder = self.root / 'analyzers' / identity
+        folder.mkdir(parents=True)
+        report = folder / 'report.json'
+        report.write_bytes(b'{"id":')
+        (folder / 'metadata.json.gz').write_bytes(b'private synthetic metadata')
+        items = {item['key']: item for item in self.listed()['items']}
+        key = 'captures:' + identity
+        self.assertEqual(items[key]['label'], 'Incomplete source analysis')
+        self.assertGreater(items[key]['bytes'], report.stat().st_size)
+        preview = self.post('preview', {'keys': [key]})
+        self.assertEqual(preview.status_code, 200, preview.json)
+        self.assertEqual(preview.json['blockers'], [])
+        result = self.post('archive', {'keys': [key], 'token': preview.json['token']})
+        self.assertEqual(result.status_code, 200, result.json)
+        self.assertFalse(folder.exists())
+
     def test_archive_larger_than_sqlite_row_limit_round_trips_and_can_be_purged(self):
         # The source rows fit comfortably. Encoding all into one SQLite value exceeds
         # this test connection's limit and used to fail during POST /archive.

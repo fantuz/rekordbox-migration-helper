@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from analyzer import analyze_folder
 from collection_views import statistics
 from migration_readiness import tempo_key_review
@@ -11,6 +12,25 @@ from workbench_store import Store
 
 
 class XmlStatisticsTests(unittest.TestCase):
+    def test_interrupted_report_publish_preserves_the_previous_json(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);source=root/'collection.xml';output=root/'report'
+            source.write_text('<DJ_PLAYLISTS><COLLECTION><TRACK TrackID="1" Name="One"/></COLLECTION></DJ_PLAYLISTS>')
+            analyzed=analyze_folder(str(source),output,lambda *_:None)
+            previous=(output/'report.json').read_bytes()
+            self.assertEqual(json.loads(previous),analyzed)
+            # Fail at the report publish boundary, not the earlier metadata save.
+            from os import replace
+            def publish(src,dst):
+                if Path(dst).name=='report.json':
+                    raise OSError('simulated interruption before atomic replace')
+                return replace(src,dst)
+            with patch('report_files.os.replace',side_effect=publish):
+                with self.assertRaisesRegex(OSError,'simulated interruption'):
+                    analyze_folder(str(source),output,lambda *_:None)
+            self.assertEqual((output/'report.json').read_bytes(),previous)
+            self.assertEqual(sorted(p.name for p in output.iterdir()),['metadata.json.gz','report.json'])
+
     def test_xml_only_capture_and_saved_snapshot_preserve_tempo_disagreement(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);source=root/'collection.xml';output=root/'report'

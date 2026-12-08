@@ -2,7 +2,17 @@
 window.Intelligence=(()=>{
   let choices=null,last=null,lastRendered=null,offset=0,sourceRevision=0,requestRevision=0;
   const t=key=>I18n.t(key),e=value=>esc(value),node=id=>document.getElementById(id);
-  function select(id,rows,label){const el=node(id),old=el.value || window.BrowseState?.value(id);el.innerHTML='<option value="">'+e(t('Choose a snapshot'))+'</option>'+rows.map(r=>'<option value="'+e(r.id)+'">'+e(label(r))+'</option>').join('');if(rows.some(r=>r.id===old))el.value=old;}
+  function select(id,rows,label,placeholder='Choose a snapshot'){const el=node(id),old=el.value || window.BrowseState?.value(id);el.innerHTML='<option value="">'+e(t(placeholder))+'</option>'+rows.map(r=>'<option value="'+e(r.id)+'">'+e(label(r))+'</option>').join('');if(rows.some(r=>r.id===old))el.value=old;}
+  function available(kind){
+    const selected=id=>Boolean(node('intelligence-'+id).value);
+    if(kind==='evolution')return selected('before') && selected('after');
+    if(kind==='playlists' || kind==='contents')return selected('source') && selected('playlist') && !node('intelligence-playlist').disabled;
+    if(kind==='session')return selected('source') && selected('history') && !node('intelligence-history').disabled;
+    return true;
+  }
+  function updateActions(){
+    for(const kind of ['evolution','playlists','contents','session'])node('intelligence-'+kind).disabled=!available(kind);
+  }
   async function load(){
     const [info,context]=await Promise.all([api('/api/lab'),api('/api/journeys')]);
     choices=[...info.snapshots,...context.sources.filter(r=>r.id.startsWith('capture:'))];
@@ -12,6 +22,7 @@ window.Intelligence=(()=>{
     if(shared && !node('intelligence-source').value)node('intelligence-source').value=choices.some(r=>r.id===selected)?selected:'';
     node('intelligence-duplicates').disabled=!info.workspace || Boolean(shared && shared.source!=='workspace');
     if(!shared && !node('intelligence-source').value && choices.length)node('intelligence-source').value=choices[0].id;
+    updateActions();
     if(last?.snapshot===node('intelligence-source').value){await run(last.kind,false);return;}
     await sourceChanged();
   }
@@ -24,16 +35,16 @@ window.Intelligence=(()=>{
     node('intelligence-pagination').hidden=true;
     for(const id of ['intelligence-playlists','intelligence-session','intelligence-contents','intelligence-lenses'])node(id).disabled=true;
     node('intelligence-playlist').replaceChildren();node('intelligence-history').replaceChildren();node('intelligence-history').disabled=true;node('intelligence-playlist').disabled=true;
+    updateActions();
     const snapshot=node('intelligence-source').value;if(!snapshot)return;
     const info=await api('/api/intelligence/options?'+new URLSearchParams({snapshot}));
     if(revision!==sourceRevision || snapshot!==node('intelligence-source').value)return;
-    select('intelligence-playlist',info.playlists,r=>r.name+' · '+num(r.entries));node('intelligence-playlist').disabled=false;
-    select('intelligence-history',info.histories,r=>r.name+' · '+date(r.date));
+    select('intelligence-playlist',info.playlists,r=>r.name+' · '+num(r.entries),'Choose a playlist');node('intelligence-playlist').disabled=false;
+    select('intelligence-history',info.histories,r=>r.name+' · '+date(r.date),'Choose a history session');
     const historyAvailable=info.history_details && info.history_order && info.histories.length>0;
     node('intelligence-history').disabled=!historyAvailable;
-    node('intelligence-session').disabled=!historyAvailable;
-    node('intelligence-playlists').disabled=info.playlists.length===0;
-    node('intelligence-contents').disabled=info.playlists.length===0;node('intelligence-lenses').disabled=false;
+    updateActions();
+    node('intelligence-lenses').disabled=false;
     for(const option of node('intelligence-lens').options)option.disabled=(['recurring','history_absent'].includes(option.value)&&!info.history_details)||(option.value==='unfiled'&&!info.playlist_membership);
     if(node('intelligence-lens').selectedOptions[0]?.disabled)node('intelligence-lens').value='all';
   }
@@ -63,6 +74,7 @@ window.Intelligence=(()=>{
     node('intelligence-save').disabled=kind==='duplicates';
   }
   async function run(kind,reset=true){
+    if(!available(kind))return;
     if(reset)offset=0;const revision=++requestRevision;
     const args={snapshot:node('intelligence-source').value,offset,...CollectionSort.args('intelligence-'+kind)};let data;
     if(kind==='playlists'){args.playlist=node('intelligence-playlist').value;args.minimum=node('intelligence-threshold').value;}
@@ -83,9 +95,11 @@ window.Intelligence=(()=>{
   function init(){
     window.addEventListener('workbench-display-preferences',()=>{if(last?.kind==='session' && lastRendered && !node('view-intelligence').hidden)render(lastRendered,'session');});
     node('intelligence-source').onchange=wrap(sourceChanged);
-    for(const id of ['intelligence-before','intelligence-after'])node(id).onchange=()=>{requestRevision++;last=null;node('intelligence-results').replaceChildren();node('intelligence-save').disabled=true;node('intelligence-download').hidden=true;node('intelligence-pagination').hidden=true;};
+    for(const id of ['intelligence-before','intelligence-after'])node(id).onchange=()=>{requestRevision++;last=null;node('intelligence-results').replaceChildren();node('intelligence-save').disabled=true;node('intelligence-download').hidden=true;node('intelligence-pagination').hidden=true;updateActions();};
+    for(const id of ['intelligence-playlist','intelligence-history'])node(id).onchange=()=>{requestRevision++;updateActions();};
     for(const kind of ['playlists','session','evolution','duplicates','contents','lenses'])node('intelligence-'+kind).onclick=wrap(()=>run(kind));
     for(const [id,delta] of [['intelligence-prev',-50],['intelligence-next',50]])node(id).onclick=wrap(async()=>{offset=Math.max(0,offset+delta);await run(last.kind,false);});
+    updateActions();
     node('intelligence-save').onclick=wrap(async()=>{if(!last)return;const record=await api('/api/intelligence/report',{method:'POST',body:JSON.stringify(last)});node('intelligence-download').href=record.download;node('intelligence-download').hidden=false;notify(t('Evidence report saved'));});
   }
   return {init,load};

@@ -129,7 +129,9 @@ def register(owner):
             if not inventory or 'orphans' not in inventory:raise ValueError('Scan Media inventory again to capture unreferenced file tags')
             def work(progress):
                 from orphan_metadata import capture_orphans
-                return store().save_snapshot(capture_orphans(inventory,progress),label)
+                captured=capture_orphans(inventory,progress)
+                return {**store().save_snapshot(captured,label),
+                        'files_total':captured['files_total'],'files_not_read':captured['files_not_read']}
             return jsonify(job=owner.launch(work,'Reading tags from selected local inventory files'))
         else:
             if not isinstance(source,str) or not owner.re_uuid(source):raise ValueError('Choose a saved source capture')

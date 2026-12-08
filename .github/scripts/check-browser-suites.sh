@@ -54,5 +54,6 @@ run_suite dropbox xvfb-run -a -n 199 python packaging/check_dropbox_connector_ui
 run_suite cloud xvfb-run -a -n 199 python packaging/check_cloud_connections_ui.py \
   --headed --browser "$browser" --output "$output/cloud-connections" || failed=1
 run_suite usb_integrity python packaging/check_usb_integrity_ui.py --browser "$browser" || failed=1
+run_suite issue_fixes python packaging/check_issue_fixes_ui.py --browser "$browser" || failed=1
 wait "$interface_pid" || failed=1
 exit "$failed"
