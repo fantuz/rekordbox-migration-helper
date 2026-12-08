@@ -337,7 +337,7 @@ Cloud Library Sync supports **Dropbox and Google Drive**. The cloud music folder
 
 ## Check a USB export
 
-**Library Lab → Checks → USB export integrity** runs the same optional, standalone
+**Exports → USB export integrity** runs the same optional, standalone
 prolink checker as Recordbox. It checks a classic Device Library read-only and
 identifies OneLibrary by filename only. See [setup and report details](docs/USB-EXPORT-INTEGRITY.md).
 

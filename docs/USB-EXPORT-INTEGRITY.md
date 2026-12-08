@@ -1,7 +1,8 @@
 # Check a USB export with prolink
 
-Library Workbench's **Library Lab → Checks → USB export integrity** runs the
-same standalone `doctor` command used by Recordbox. Select the root of a
+Open **Exports → USB export integrity** in Library Workbench. You can also
+jump straight there from **Workflow map → Verification** or
+**Library Lab → Checks**. The check runs the same standalone `doctor` command used by Recordbox. Select the root of a
 stable local USB export (the folder containing `PIONEER`), not your desktop
 `master.db` or a backup ZIP. No Workbench session or imported library is
 required. Leave files unchanged while checking. The tool does not rewrite

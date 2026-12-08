@@ -6,6 +6,14 @@
   const download = $('#usb-integrity-download');
   const result = $('#usb-integrity-result');
   let configured = false, running = false, report = null;
+
+  $$('[data-open-usb-integrity]').forEach(button => button.addEventListener('click', () => {
+    showView('exports', {chosen: true, keepPosition: true});
+    details.open = true;
+    const root = $('#usb-integrity-root');
+    root.focus({preventScroll: true});
+    $('#usb-set-preparation').scrollIntoView({block: 'start', behavior: 'instant'});
+  }));
   const formats = {
     classic: 'Classic Device Library',
     one_library: 'OneLibrary only',
