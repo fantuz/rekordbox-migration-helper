@@ -252,6 +252,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.13'
@@ -264,6 +265,24 @@ jobs:
       - run: python packaging/build_macos.py
         env:
           LIBRARY_WORKBENCH_EXPECTED_ARCH: ${{ matrix.arch }}
+      - name: Install the published Homebrew cask when its pin changes
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 8
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if ! git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$PR_BASE_SHA"
+          fi
+          cask=Casks/library-workbench.rb
+          changed="$(git diff --name-only "$PR_BASE_SHA" HEAD -- "$cask")"
+          if [[ -z "$changed" ]]; then
+            echo "The checked-in Homebrew cask is unchanged."
+            exit 0
+          fi
+          python packaging/check_homebrew_cask.py --cask "$cask"
       - name: Install the just-built ZIP through Homebrew
         run: python packaging/check_homebrew_cask.py
       # Install test-only tools after bundling to keep them out of the app's build manifest.
