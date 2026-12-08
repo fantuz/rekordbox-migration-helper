@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from playwright.sync_api import expect, sync_playwright
+from ui_policy import PolicyWatch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -44,7 +45,9 @@ def check(browser_name, browser_path=None):
                     with sync_playwright() as playwright:
                         browser = getattr(playwright, browser_name).launch(
                             **({'executable_path': browser_path} if browser_path else {}))
+                        policy = PolicyWatch(browser)
                         exercise(browser, base, identity)
+                        policy.check()
                         browser.close()
                 finally:
                     process.terminate()
