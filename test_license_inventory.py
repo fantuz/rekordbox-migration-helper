@@ -135,11 +135,18 @@ class LicenseInventoryTests(unittest.TestCase):
         resources = app / "Contents/Resources"
         resources.mkdir(parents=True)
         sequence = []
+        intel_runtime = {
+            "architecture": "x86_64",
+            "implementation": "CPython",
+            "python": "3.13.17",
+            "openssl": "OpenSSL 3.5.9 29 Sep 2026",
+        }
 
         def run(args, **_):
             if "--report" in args:
                 sequence.append("runtime check")
-                Path(args[args.index("--report") + 1]).write_text("{}", encoding="utf-8")
+                report = {"macos_frozen_runtime": intel_runtime}
+                Path(args[args.index("--report") + 1]).write_text(json.dumps(report), encoding="utf-8")
 
         def copy_into(destination):
             sequence.append("copy notices")
@@ -155,7 +162,8 @@ class LicenseInventoryTests(unittest.TestCase):
             inventory = manifest["python_license_inventory"]
             index = (resources / inventory["index"]).read_bytes()
             self.assertEqual(sha256(index).hexdigest(), inventory["sha256"])
-            self.assertEqual(manifest["openssl_build"], build_macos.ssl.OPENSSL_VERSION)
+            self.assertEqual(manifest["openssl_build"], intel_runtime["openssl"])
+            self.assertEqual(manifest["runtime_validation"]["macos_frozen_runtime"], intel_runtime)
             self.assertEqual(manifest["macos_minimum"], "10.13")
             self.assertEqual(json.loads((resources / "BUILD-MANIFEST.json").read_bytes()), manifest)
             return {"fixture": "sealed"}
@@ -164,6 +172,9 @@ class LicenseInventoryTests(unittest.TestCase):
              patch.object(build_macos.sys, "platform", "darwin"), \
              patch.object(build_macos.platform, "machine", return_value="x86_64"), \
              patch.object(build_macos.platform, "mac_ver", return_value=("15.8", (), "")), \
+             patch.object(build_macos.platform, "python_implementation", return_value=intel_runtime["implementation"]), \
+             patch.object(build_macos.platform, "python_version", return_value=intel_runtime["python"]), \
+             patch.object(build_macos.ssl, "OPENSSL_VERSION", intel_runtime["openssl"]), \
              patch.dict(build_macos.os.environ, {"LIBRARY_WORKBENCH_EXPECTED_ARCH": "x86_64"}), \
              patch.object(build_macos, "install_portable_numpy"), \
              patch.object(build_macos, "check_bundle", return_value=((10, 13), 1)), \
