@@ -40,9 +40,8 @@ class UnicodePathPreview(unittest.TestCase):
             variants.append(("older macOS/POSIX descriptor fallback", replace(self.ffmpeg(), descriptors=False)))
         for route, tools in variants:
             calls = []
-            real_spawn = ffmpeg_decoder.spawn
 
-            def spawn(command, keep):
+            def spawn(command, keep, *, calls=calls, real_spawn=ffmpeg_decoder.spawn):
                 calls.append((command[command.index("-i") + 1], tuple(keep)))
                 return real_spawn(command, keep)
 

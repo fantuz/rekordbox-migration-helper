@@ -377,8 +377,8 @@ def inventory(connection, mapping, progress, *, targets=None):
         last_item = scope
         while files.pages_read < MAX_PAGES:
             try:
-                result = retry_metadata_read(lambda: connection.rpc(route, payload, path_root=root),
-                                             DropboxError, lambda: report_page(last_item))
+                result = retry_metadata_read(lambda route=route, payload=payload: connection.rpc(route, payload, path_root=root),
+                                             DropboxError, lambda item=last_item: report_page(item))
             except DropboxError as error:
                 if (route == 'files/list_folder' and scope != mapping['remote_root']
                         and error.status == 409 and error.tag in ('not_found', 'not_folder')):
@@ -424,7 +424,7 @@ def inventory(connection, mapping, progress, *, targets=None):
                     # namespace before excluding it from the child inventory.
                     selected = retry_metadata_read(
                         lambda: connection.rpc('files/get_metadata', {'path': scope}, path_root=root),
-                        DropboxError, lambda: report_page(last_item))
+                        DropboxError, lambda item=last_item: report_page(item))
                     if (not isinstance(selected, dict) or selected.get('.tag') != 'folder'
                             or selected.get('id') != identity):
                         raise ValueError('Dropbox returned a different identity for the selected folder.')

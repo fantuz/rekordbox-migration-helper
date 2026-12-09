@@ -108,6 +108,13 @@ def exercise(browser, base, identity):
         return onTop;
     }""")
     page.evaluate('(identity)=>Journeys.selectContext("snapshot:"+identity,true)', identity)
+    page.locator('.nav[data-view="activity"]').click()
+    expect(page.locator('#activity-empty')).to_contain_text('Saved evidence reports are in Library lab.')
+    expect(page.locator('#activity-empty')).to_be_visible()
+    expect(page.locator('#report-download')).to_be_hidden()
+    expect(page.locator('#activity-list')).to_be_hidden()
+    expect(page.locator('#collection-metrics')).to_be_hidden()
+    expect(page.locator('.dataset-bar')).to_be_hidden()
     page.locator('.nav[data-view="file-health"]').click()
     expect(page.locator('#file-health-state')).to_contain_text('Scan local files: Not started')
     page.locator('.nav[data-view="onetagger"]').click()

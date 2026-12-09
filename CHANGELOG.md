@@ -11,7 +11,7 @@
 
 ### Recover cleanly from interrupted work
 
-- **Retry a long audition without reopening the track.** A timed-out scan no longer counts as unsupported audio. Workbench reuses completed timing measurements for unchanged files and can reject an over-length stream without scanning the rest.
+- **Retry a long audition without reopening the track.** A timed-out scan no longer counts as unsupported audio. Workbench reuses completed timing measurements for unchanged files and can stop some over-length scans early.
 - **Find incomplete imports without risking original files.** Failed new imports clean up only their own unpublished catalogs. Interrupted catalogs found on a later launch can be reviewed and archived; published workspaces and original inputs stay intact.
 
 ### Make library actions easier to find and use
@@ -30,6 +30,8 @@
 - Export verification closes its source stream when it has read the collection marks, including when parsing fails.
 
 ### Make packaged builds easier to verify
+
+- The shipped documentation index is checked against the actual bundled guides. An opt-in memory benchmark distinguishes sparse snapshots from those with cues, tempo markers and raw tags.
 
 - Linux and macOS packages include original Python dependency notices and a checksum inventory. The macOS manifest records the OpenSSL version reported by its build interpreter.
 - CI adds real FFmpeg coverage for Windows and Apple Silicon, including paths with non-ASCII characters. Playwright's Linux WebKit tests do not substitute for native Safari coverage.

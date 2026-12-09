@@ -266,7 +266,7 @@ def inventory(connection, mapping, progress, *, targets=None):
                        'pageSize': PAGE_SIZE, 'spaces': 'drive', 'corpora': 'user',
                        'fields': 'nextPageToken,incompleteSearch,files(' + FILE_FIELDS + ')'}
             if token:payload['pageToken'] = token
-            response = retry_metadata_read(lambda: connection.rpc('files/list', payload), GoogleDriveError,
+            response = retry_metadata_read(lambda payload=payload: connection.rpc('files/list', payload), GoogleDriveError,
                                            report_page, rate_limit_tags=('rateLimitExceeded', 'userRateLimitExceeded'))
             result.pages_read += 1
             if not isinstance(response, dict) or not isinstance(response.get('files'), list):
