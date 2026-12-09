@@ -1,5 +1,125 @@
 /* A single-track file view. Comments, stars and colours stage in the private sidecar. */
 let trackDetailState=null,trackDetailRevision=0;
+const trackDialog=$('#track-detail-dialog'),trackExitDialog=$('#track-detail-dismiss');
+let trackExitChoice=null,trackOutsidePress=null,trackBackdropClick=false;
+
+function pendingTrackEdits(state){
+  const comment=$('#track-comment-text');
+  const fields=[...trackDialog.querySelectorAll('[data-track-edit-field]')].filter(input=>{
+    const field=input.dataset.trackEditField;
+    return input.validity.badInput || input.value!==String(state.record.overrides[field]?.value ?? state.record.original[field] ?? '');
+  });
+  const ids=trackCatalogAssignment(state) || state.record.file_catalog_ids;
+  const track=$('#track-catalog-id').value.trim(),release=$('#track-catalog-release').value.trim();
+  return {
+    comment:comment.value!==(state.record.overrides.comment?.value ?? state.record.original.comment ?? '')?comment.value:null,
+    fields,
+    catalog:track!==String(ids?.track_id ?? '') || release!==String(ids?.release_id ?? '')?{track,release}:null
+  };
+}
+function trackEditBusy(s){return s.saving || s.catalogBusy || s.unlocking;}
+async function confirmTrackExit(state){
+  if(!trackDialog.open || trackDetailState!==state)return false;
+  if(trackEditBusy(state) || trackExitChoice)return false;
+  const {comment,fields,catalog}=pendingTrackEdits(state);
+  if(comment===null && !fields.length && !catalog)return true;
+  const status=$('#track-detail-dismiss-status');
+  status.textContent='';
+  return new Promise(resolve=>{
+    trackExitChoice={state,resolve,focus:document.activeElement};
+    trackExitDialog.showModal();
+    const keep=$('#track-detail-keep');
+    keep.focus({preventScroll:true});
+    if(document.activeElement===trackExitDialog)requestAnimationFrame(()=>{
+      if(trackExitChoice?.state===state && document.activeElement===trackExitDialog)keep.focus({preventScroll:true});
+    });
+  });
+}
+function finishTrackExitChoice(leave){
+  const choice=trackExitChoice;
+  if(!choice)return;
+  trackExitChoice=null;
+  trackExitDialog.close();
+  if(!leave && choice.focus?.isConnected)choice.focus.focus({preventScroll:true});
+  choice.resolve(leave);
+}
+function closeTrackDetails(state){
+  if(trackDetailState!==state || !trackDialog.open)return;
+  ++trackDetailRevision;
+  trackDetailState=null;
+  trackOutsidePress=null;
+  trackDialog.close();
+}
+async function requestTrackClose(){
+  const state=trackDetailState;
+  if(state && await confirmTrackExit(state))closeTrackDetails(state);
+}
+$('#track-detail-close').onclick=wrap(requestTrackClose);
+trackDialog.addEventListener('cancel',event=>{event.preventDefault();void requestTrackClose();});
+// Keep the Escape that opened a confirmation from reaching the new topmost
+// dialog's native close watcher in engines that handle Escape after dispatch.
+function trackEscape(event,action){
+  if(event.key!=='Escape' || event.defaultPrevented || event.isComposing)return;
+  event.preventDefault();
+  if(!event.repeat)action();
+}
+trackDialog.addEventListener('keydown',event=>trackEscape(event,()=>{void requestTrackClose();}));
+
+function isTrackBackdrop(event){
+  if(event.target!==trackDialog)return false;
+  const r=trackDialog.getBoundingClientRect();
+  return event.clientX<r.left || event.clientX>=r.right || event.clientY<r.top || event.clientY>=r.bottom;
+}
+trackDialog.addEventListener('pointerdown',event=>{
+  trackBackdropClick=false;
+  trackOutsidePress=event.isPrimary && event.button===0 && isTrackBackdrop(event)?event.pointerId:null;
+});
+trackDialog.addEventListener('pointerup',event=>{
+  trackBackdropClick=event.pointerId===trackOutsidePress && isTrackBackdrop(event);
+  trackOutsidePress=null;
+});
+trackDialog.addEventListener('pointercancel',()=>{trackOutsidePress=null;trackBackdropClick=false;});
+trackDialog.addEventListener('click',event=>{
+  const dismiss=trackBackdropClick && isTrackBackdrop(event);
+  trackBackdropClick=false;
+  if(dismiss){event.preventDefault();void requestTrackClose();}
+});
+const trackExitButtons=[...trackExitDialog.querySelectorAll('button')];
+const chooseTrackExit=leave=>{if(!trackExitDialog.hasAttribute('aria-busy'))finishTrackExitChoice(leave);};
+$('#track-detail-keep').onclick=()=>chooseTrackExit(false);
+$('#track-detail-discard').onclick=()=>chooseTrackExit(true);
+trackExitDialog.addEventListener('cancel',event=>{event.preventDefault();chooseTrackExit(false);});
+trackExitDialog.addEventListener('keydown',event=>trackEscape(event,()=>chooseTrackExit(false)));
+$('#track-detail-save-close').onclick=async()=>{
+  const choice=trackExitChoice,state=choice?.state,status=$('#track-detail-dismiss-status');
+  if(!state || state!==trackDetailState || trackExitDialog.hasAttribute('aria-busy') || trackEditBusy(state))return;
+  const {comment,fields,catalog}=pendingTrackEdits(state);
+  if(fields.some(input=>!input.validity.valid) || fields.length && !state.record.unlocked ||
+     catalog && (!catalogTrackPattern.test(catalog.track) || catalog.release && !catalogTrackPattern.test(catalog.release))){
+    status.textContent=I18n.t('Review invalid or locked fields before saving.');
+    return;
+  }
+  trackExitDialog.setAttribute('aria-busy','true');
+  for(const button of trackExitButtons)button.disabled=true;
+  status.textContent=I18n.t('Saving working edits…');
+  try{
+    if(comment!==null && !await trackStoreEdit(state,'comment',comment))throw new Error();
+    for(const input of fields){
+      const field=input.dataset.trackEditField;
+      if(!await trackStoreEdit(state,field,input.value))throw new Error();
+      input.value=state.record.overrides[field]?.value ?? state.record.original[field] ?? '';
+    }
+    if(catalog)await stageTrackCatalog(state,{snapshot:state.snapshot,track_id:state.trackId,expected_revision:trackCatalogAssignment(state)?.revision ?? 0});
+    if(trackExitChoice===choice && trackDetailState===state)finishTrackExitChoice(true);
+  }catch(error){
+    if(trackExitChoice===choice)status.textContent=error.message || I18n.t('Could not save the working edits.');
+  }finally{
+    trackExitDialog.removeAttribute('aria-busy');
+    for(const button of trackExitButtons)button.disabled=false;
+    if(trackExitChoice===choice)$('#track-detail-keep').focus();
+  }
+};
+
 const trackHasOverride=(record,field)=>Object.hasOwn(record.overrides,field);
 function trackRatingValue(record){
   const value=trackHasOverride(record,'rating')?record.overrides.rating.value:record.original.rating;
@@ -173,23 +293,24 @@ $('#track-catalog-lookup').onclick=wrap(()=>withTrackCatalog(async (state,body)=
   $('#track-catalog-candidate').textContent=candidate.artist+' · '+candidate.title;
   $('#track-catalog-status').textContent=I18n.t('Review the catalog match before staging');
 }));
+async function stageTrackCatalog(state,body){
+  const track=$('#track-catalog-id').value.trim(),release=$('#track-catalog-release').value.trim();
+  const result=await catalogApi('catalog-ids/stage',{...body,provider:'beatport',catalog_track_id:track,catalog_release_id:release || null});
+  window.dispatchEvent(new CustomEvent('workbench-catalog-ids-saved',{
+    detail:{scope:state.record.scope,trackId:state.trackId,catalogIds:result.catalog_ids}
+  }));
+  if(trackDetailState!==state)return;
+  state.record.catalog_ids=result.catalog_ids;
+  const assigned=trackCatalogAssignment(state);
+  $('#track-catalog-id').value=assigned.track_id;
+  $('#track-catalog-release').value=assigned.release_id ?? '';
+  state.catalogPreview=null;
+  $('#track-catalog-status').textContent=I18n.t('Catalog IDs saved in Workbench');
+}
 $('#track-catalog-form').onsubmit=wrap(async event=>{
   event.preventDefault();
   if($('#track-catalog-stage').disabled)return;
-  await withTrackCatalog(async (state,body)=>{
-    const track=$('#track-catalog-id').value.trim(),release=$('#track-catalog-release').value.trim();
-    const result=await catalogApi('catalog-ids/stage',{...body,provider:'beatport',catalog_track_id:track,catalog_release_id:release || null});
-    window.dispatchEvent(new CustomEvent('workbench-catalog-ids-saved',{
-      detail:{scope:state.record.scope,trackId:state.trackId,catalogIds:result.catalog_ids}
-    }));
-    if(trackDetailState!==state)return;
-    state.record.catalog_ids=result.catalog_ids;
-    const assigned=trackCatalogAssignment(state);
-    $('#track-catalog-id').value=assigned.track_id;
-    $('#track-catalog-release').value=assigned.release_id ?? '';
-    state.catalogPreview=null;
-    $('#track-catalog-status').textContent=I18n.t('Catalog IDs saved in Workbench');
-  });
+  await withTrackCatalog(stageTrackCatalog);
 });
 $('#track-catalog-preview').onclick=wrap(()=>withTrackCatalog(async (state,body)=>{
   $('#track-catalog-confirm').checked=false;
@@ -216,14 +337,22 @@ $('#track-catalog-write').onclick=wrap(()=>{
 });
 
 async function openTrackDetails(snapshot,trackId){
+  const previous=trackDetailState;
+  if(trackDialog.open && previous){
+    if(previous.snapshot!==snapshot || String(previous.trackId)!==String(trackId)){
+      if(!await confirmTrackExit(previous))return;
+      closeTrackDetails(previous);
+    }else if(trackExitChoice || trackEditBusy(previous))return;
+  }
   const revision=++trackDetailRevision;
   const record=await api('/api/lab/track?'+new URLSearchParams({snapshot,track_id:trackId}));
   if(revision!==trackDetailRevision)return;
   const t=record.original,key=DisplayPreferences.group(t.tonality);
   const nearbyKey=Object.hasOwn(window.WORKBENCH_KEY_NOTATION.keys,key)?key:null;
   const s=trackDetailState={snapshot,trackId,record,nearbyKey,saving:false};
+  const title=esc(t.title || I18n.t("Untitled track"));
   $('#track-detail-title').innerHTML=TrackPlayback.button(snapshot,trackId)+
-    '<bdi class="track-cell-title">'+esc(t.title || I18n.t("Untitled track"))+'</bdi>';
+    '<bdi id="track-detail-title-text" class="track-cell-title" title="'+title+'">'+title+'</bdi>';
   $('#track-detail-scope').textContent=record.snapshot_label+' · '+record.scope+' · '+(record.scope.startsWith('session:')?I18n.t("Working edits attach to prepared XML/ZIP copies from this workspace."):I18n.t("Source-snapshot edits remain local to this scope; they do not attach to a different XML/ZIP workspace."));
   const unknown=I18n.t('Unknown');
   const metadata=[
@@ -255,7 +384,11 @@ async function openTrackDetails(snapshot,trackId){
     $('[data-track-edit-field="'+button.dataset.trackFieldReset+'"]').value=t[button.dataset.trackFieldReset] ?? '';button.hidden=true;notify(I18n.t("Restored the captured field value"));
   }));
   renderTrackCatalog(s,true);
-  if(!$('#track-detail-dialog').open)$('#track-detail-dialog').showModal();
+  if(!trackDialog.open){
+    trackDialog.showModal();
+    $('#track-detail-scroll').scrollTop=0;
+    $('#track-detail-close').focus({preventScroll:true});
+  }
 }
 function bindTrackDetails(selector,snapshot){
   TrackPlayback.bind(selector,snapshot);
@@ -285,9 +418,11 @@ $('#track-find-nearby').onclick=wrap(async event=>{
   if(!s?.nearbyKey || s.saving || !dialog.open || action.disabled)return;
   action.disabled=true;
   try{
+    if(!await confirmTrackExit(s))return;
+    closeTrackDetails(s);
+    const revision=trackDetailRevision;
     if(Journeys.context()?.snapshot!==s.snapshot)await Journeys.selectContext('snapshot:'+s.snapshot);
-    if(trackDetailState!==s || !dialog.open || Journeys.context()?.snapshot!==s.snapshot)return;
-    dialog.close();
+    if(revision!==trackDetailRevision || Journeys.context()?.snapshot!==s.snapshot)return;
     showView('tonality',{nearbyTrack:{snapshot:s.snapshot,key:s.nearbyKey,bpm:s.record.original.bpm}});
   }finally{if(trackDetailState===s)action.disabled=false;}
 });
@@ -318,9 +453,18 @@ $('#track-colour-reset').onclick=wrap(async()=>{
   const s=trackDetailState;if(s)await trackStoreEdit(s,'colour',undefined,true);
 });
 $('#track-detail-unlock').onchange=wrap(async()=>{
-  const s=trackDetailState;if(!s)return;const r=await labPost('unlock',{snapshot:s.snapshot,unlocked:$('#track-detail-unlock').checked});s.record.unlocked=r.unlocked;
-  for(const input of $$('[data-track-edit-field],[data-track-field-reset]'))input.disabled=!r.unlocked;
-  $('#track-detail-save').disabled=!r.unlocked;$('#track-detail-edit-state').textContent=r.unlocked?I18n.t("Staging unlocked for this snapshot scope. Review edited metadata before generating copies."):I18n.t('Other metadata is locked. Comments and colours remain editable.');
+  const s=trackDetailState,control=$('#track-detail-unlock');if(!s || s.unlocking)return;
+  s.unlocking=true;control.disabled=true;
+  try{
+    const r=await labPost('unlock',{snapshot:s.snapshot,unlocked:control.checked});
+    if(trackDetailState!==s)return;
+    s.record.unlocked=r.unlocked;
+    for(const input of $$('[data-track-edit-field],[data-track-field-reset]'))input.disabled=!r.unlocked;
+    $('#track-detail-save').disabled=!r.unlocked;$('#track-detail-edit-state').textContent=r.unlocked?I18n.t("Staging unlocked for this snapshot scope. Review edited metadata before generating copies."):I18n.t('Other metadata is locked. Comments and colours remain editable.');
+  }finally{
+    s.unlocking=false;
+    if(trackDetailState===s){control.checked=s.record.unlocked;control.disabled=false;}
+  }
 });
 $('#track-detail-edit-form').onsubmit=wrap(async event=>{
   event.preventDefault();const s=trackDetailState;if(!s || !s.record.unlocked)return;let count=0;

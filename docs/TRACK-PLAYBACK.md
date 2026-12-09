@@ -4,6 +4,8 @@ A small play button accompanies local track titles in DJ insight tables and thei
 
 Select Play beside an accessible local track to audition it in Workbench. The player stays at the bottom as you navigate. It shows the title, artist, elapsed time, seek and volume controls. The transport icon switches between Play and Pause. Cue points are drawn on the waveform when the selected library contains their positions; see [Cue points on the waveform](#cue-points-on-the-waveform). Older captures that saved only cue counts can be captured again to show positions. Starting another track replaces the current one. The bar stays visible while paused and closes when the track finishes or you close it.
 
+Select the title in the audition bar or in **File references** to open that exact track’s metadata editor. This does not pause the preview. In the editor, press **Esc**, click outside, or use the **×** in the header, which stays visible when you scroll. If you have unsubmitted edits, you can save them in Workbench, discard them, or keep editing. Closing the editor does not write audio tags.
+
 ![Audition player bar below a DJ insights row, with Synthetic Title 2 paused at 0:21 of 0:40, a waveform with a shaded loop, two memory-cue triangles, a green hot cue A and a red hot cue B, the seek bar, Volume and Open in default media player](screenshots/audition-player-bar.png)
 
 In this example, Synthetic Title 2 is paused at 0:21 of 0:40. The waveform is quiet in the first half and loud in the second. It shows a shaded loop, two memory-cue triangles (one marks the start of the loop) and hot cues A and B.
