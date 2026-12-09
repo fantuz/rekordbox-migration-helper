@@ -24,13 +24,20 @@ def run(browser_name, browser_path=None):
         export.mkdir()
         sentinel = export / 'sentinel'
         sentinel.write_bytes(b'leave original intact')
-        report = example(kind='both', checked=True)
+        report = example(kind='both', checked=True, severity='error')
+        report['findings'][0]['code'] = 'audio_missing'
         report['findings'][0]['message'] = '<img src="/never-loaded" onerror="throw 1">'
+        clean = example(kind='classic', checked=False)
+        clean['counts']['warnings'] = 0
+        clean['findings'] = []
         executable = root / 'prolink-offline'
         executable.write_text(
             f'#!{sys.executable}\nimport sys\n'
-            f'assert sys.argv[1:] == {["doctor", "--json", "--check-analysis", "--", str(export)]!r}\n'
-            f'print({json.dumps(report, ensure_ascii=False)!r})\n', encoding='utf-8',
+            f'if sys.argv[1:] == {["doctor", "--json", "--check-analysis", "--", str(export)]!r}:\n'
+            f'    print({json.dumps(report, ensure_ascii=False)!r})\n'
+            '    sys.exit(1)\n'
+            f'assert sys.argv[1:] == {["doctor", "--json", "--", str(export)]!r}\n'
+            f'print({json.dumps(clean, ensure_ascii=False)!r})\n', encoding='utf-8',
         )
         executable.chmod(0o700)
         env = {
@@ -81,6 +88,9 @@ def run(browser_name, browser_path=None):
                     page.check('#usb-integrity-analysis')
                     page.click('#usb-integrity-submit')
                     expect(page.locator('#usb-integrity-result')).to_contain_text('OneLibrary detected by filename only')
+                    expect(page.locator('#usb-integrity-local-outcome')).to_contain_text('The local check found errors')
+                    expect(page.locator('#usb-integrity-result')).to_contain_text('including case and Unicode spelling')
+                    expect(page.locator('#usb-integrity-result')).to_contain_text('known-good stereo PCM WAV')
                     page.locator('#usb-integrity-result details summary').click()
                     expect(page.locator('#usb-integrity-result')).to_contain_text('<img src="/never-loaded"')
                     assert page.locator('img[src="/never-loaded"]').count() == 0
@@ -88,6 +98,12 @@ def run(browser_name, browser_path=None):
                         page.click('#usb-integrity-download')
                     downloaded.value.save_as(root / 'integrity.json')
                     assert json.loads((root / 'integrity.json').read_text(encoding='utf-8')) == report
+                    page.uncheck('#usb-integrity-analysis')
+                    page.click('#usb-integrity-submit')
+                    expect(page.locator('#usb-integrity-local-outcome')).to_contain_text('No errors were reported')
+                    expect(page.locator('#usb-integrity-result')).to_contain_text('target deck still needs a playback test')
+                    expect(page.locator('#usb-integrity-result')).not_to_contain_text('including case and Unicode spelling')
+                    expect(page.locator('#usb-integrity-result')).not_to_contain_text('OneLibrary detected by filename only')
                     assert not errors, errors
                     policy.check()
                     browser.close()

@@ -170,3 +170,149 @@ class WaitingJobTests(unittest.TestCase):
         done=self.state(job)
         self.assertEqual((done['status'],done['result']),('complete','network result'));self.assertNotIn('queued',done)
 
+
+class IndependentReportTests(unittest.TestCase):
+    def setUp(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from temporary_files import TemporaryWorkspace
+        from shutdown_cleanup import ShutdownController
+        from threading import Event
+
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.runtime = TemporaryWorkspace(self.root)
+        self.addCleanup(self.runtime.best_effort_cleanup)
+        self.stopped = Event()
+        self.shutdown = ShutdownController(self.runtime, lambda:None, lambda:None, self.stopped.set)
+        self.writer = ThreadPoolExecutor(max_workers=1)
+        self.reports = ThreadPoolExecutor(max_workers=1)
+        for name, value in (('DATA',self.root),('TEMPORARY',self.runtime),('executor',self.writer),
+                            ('report_executor',self.reports),('shutdown',self.shutdown),
+                            ('tasks',{}),('pool_jobs',{}),('task_controls',{}),('sessions',{}),('active',None)):
+            p=patch.object(application,name,value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self.reports.shutdown)
+        self.addCleanup(self.writer.shutdown)
+        self.gate = Event()
+        self.addCleanup(self.gate.set)
+        self.client = workspace_client(application)
+        self.headers = {'X-Workbench-Token':application.TOKEN}
+
+    def discovery(self):
+        return self.client.post('/api/discovery/scan',json={'roots':[str(self.root/'fixture')]},headers=self.headers)
+
+    def state(self,job):
+        return self.client.get('/api/tasks/'+job).json
+
+    def test_discovery_and_frozen_export_do_not_wait_for_serial_writer(self):
+        from threading import Event
+        from workbench_store import Store
+        begun = Event()
+        def writer(progress):
+            begun.set()
+            if not self.gate.wait(5):
+                raise AssertionError('Test did not release the writer')
+            return 'writer'
+        blocking = application.launch(writer,'Importing original files')
+        self.assertTrue(begun.wait(2))
+        other = application.launch(lambda progress:'next writer','Resuming saved workspace')
+        (self.root/'fixture').mkdir()
+        original = self.root/'fixture'/'master.db'
+        original.write_bytes(b'known original')
+        requested = self.discovery()
+        self.assertEqual(requested.status_code,200,requested.json)
+        discovery = requested.json['job']
+        # A completion event via the Future of a temporary no-op does not use a
+        # Workbench job slot and proves the preceding report left its lease.
+        self.reports.submit(lambda:None).result(timeout=3)
+        report = self.state(discovery)
+        self.assertEqual(report['status'],'complete',report)
+        self.assertNotIn('queued',report)
+        self.assertFalse(report['result']['source_writes'])
+        self.assertTrue((self.root/'discovery'/(report['result']['id']+'.json')).is_file())
+        self.assertEqual(original.read_bytes(),b'known original')
+        self.assertTrue(self.state(other)['queued'])
+        self.assertEqual(self.state(blocking)['status'],'running')
+
+        saved = Store(self.root/'workbench-sidecar.sqlite3').save_snapshot(
+            {'schema':1,'scope_key':'fixture','tracks':[{'id':'a','title':'One frozen track'}]},'Fixture')
+        requested = self.client.post('/api/quick-export',json={'source':'lab:'+saved['id']},headers=self.headers)
+        self.assertEqual(requested.status_code,200,requested.json)
+        self.reports.submit(lambda:None).result(timeout=4)
+        report = self.state(requested.json['job'])
+        self.assertEqual(report['status'],'complete',report)
+        self.assertEqual(report['result']['tracks'],1)
+        self.assertTrue(self.state(other)['queued'])
+        self.assertEqual(self.state(blocking)['status'],'running')
+
+    def test_cancelled_report_admission_is_retained_until_worker_observes_cancellation(self):
+        from unittest.mock import Mock
+        controlled = QueuedPool()
+        (self.root/'fixture').mkdir()
+        with (patch.object(application,'report_executor',controlled),
+              patch.object(application,'discover_scan',Mock()) as scan):
+            first = self.discovery()
+            self.assertEqual(first.status_code,200,first.json)
+            job = first.json['job']
+            self.assertNotIn('_future',application.tasks[job])
+            for _ in range(3):
+                self.assertEqual(self.discovery().status_code,409)
+            cancel = self.client.post('/api/tasks/'+job+'/cancel',headers=self.headers)
+            self.assertTrue(cancel.json['cancel_requested'])
+            self.assertEqual(self.discovery().status_code,409)
+            self.assertEqual(len(application.tasks),1)
+            controlled.work()
+            self.assertEqual(self.state(job)['status'],'cancelled')
+            scan.assert_not_called()
+            self.assertEqual(self.discovery().status_code,200)
+            # Settle the newly admitted fixture job without leaving a holder.
+            self.shutdown.requested.set()
+            controlled.work()
+
+    def test_stop_after_report_publication_preserves_success(self):
+        from task_control import IndependentReport
+        published = self.root/'saved-report.json'
+        def report(progress):
+            published.write_text('{}')
+            self.shutdown.requested.set()
+            progress(100,'Report published')
+            return {'published':True}
+        job = application.launch_report(report,'Working on report',IndependentReport.DISCOVERY)
+        self.reports.submit(lambda:None).result(timeout=3)
+        task = self.state(job)
+        self.assertEqual(task['status'],'complete',task)
+        self.assertEqual(task['result'],{'published':True})
+        self.assertTrue(published.is_file())
+
+    def test_stop_waits_for_report_lease_and_report_ends_at_checkpoint(self):
+        from threading import Event
+        from task_control import IndependentReport
+        ready, cancellation = Event(), Event()
+        def scan(progress):
+            (self.runtime.folder('report')/'lease.txt').write_text('held')
+            ready.set()
+            if not self.gate.wait(5):
+                raise AssertionError('Test did not release the report')
+            try:
+                progress(50,'Checking independent report')
+            except OperationCancelled:
+                cancellation.set()
+                raise
+        job = application.launch_report(scan,'Working on report',IndependentReport.DISCOVERY)
+        self.assertTrue(ready.wait(2))
+        self.shutdown.request(True)
+        try:
+            self.assertTrue(self.runtime.path.is_dir())
+            self.assertFalse(self.stopped.is_set())
+        finally:
+            self.gate.set()
+        self.shutdown.thread.join(4)
+        self.assertTrue(cancellation.is_set())
+        self.assertTrue(self.stopped.is_set())
+        self.assertFalse(self.runtime.path.exists())
+        self.assertEqual(self.state(job)['status'],'cancelled')
+        self.assertEqual(application.pool_jobs,{})

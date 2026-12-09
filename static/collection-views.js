@@ -423,7 +423,8 @@ window.NativeCollection=(()=>{
               ${countChips(result.record_counts,values)}
             </div>
           </form>
-          <p class="native-result-count">${num(result.groups)} ${text('candidate groups')} · ${num(result.tracks)} ${text('tracks')}${references}</p>
+          <p class="native-result-count">${num(result.groups)} ${text('candidate groups')} · ${esc(trackCount(result.tracks))}${references}</p>
+          ${result.rows.length?'':'<p class="subtle" role="status">'+text('No groups in this scope. Choose different evidence or clear filters.')+'</p>'}
           <div class="native-table">
             <table data-sort-scope="server"><thead><tr>
               ${heading('title','Track',values)+heading('count','Records',values,'native-count')+

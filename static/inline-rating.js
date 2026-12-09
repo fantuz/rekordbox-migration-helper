@@ -23,9 +23,11 @@ window.InlineRating=(()=>{
     const record=field.record,value=record?.value??(record?.value===null?null:field.captured);
     const saving=busy.has(field.source),disabled=saving || !record;
     node.setAttribute('aria-busy',String(saving || field.loading));
+    const focusChoice=field.focusChoice??value??1;
     node.classList.toggle('inline-rating-staged',record?.staged===true);
     for(const button of node.querySelectorAll('[data-inline-stars]')){
       const stars=Number(button.dataset.inlineStars);button.disabled=disabled;
+      button.tabIndex=stars===focusChoice?0:-1;
       button.setAttribute('aria-pressed',String(value===stars));
       button.setAttribute('aria-label',stars?I18n.t('Personal stars')+': '+I18n.number(stars)+' / 5':I18n.t('Unrated'));
       if(stars)button.textContent=stars<=(value??0)?'★':'☆';
@@ -70,6 +72,24 @@ window.InlineRating=(()=>{
     const raw=node.dataset.ratingCaptured,captured=raw===''?null:Number(raw);
     fields.set(node,{source:source(collection||node.dataset.ratingSource),id:node.dataset.inlineRating,captured,record:null,loading:false,error:''});
     node.dataset.ratingSource=fields.get(node).source;
+    node.addEventListener('focusin',event=>{
+      const button=event.target.closest('[data-inline-stars]:enabled');if(!button)return;
+      fields.get(node).focusChoice=Number(button.dataset.inlineStars);
+      for(const choice of node.querySelectorAll('[data-inline-stars]'))choice.tabIndex=choice===button?0:-1;
+    });
+    node.addEventListener('keydown',event=>{
+      const button=event.target.closest('[data-inline-stars]:enabled');if(!button)return;
+      const choices=[...node.querySelectorAll('[data-inline-stars]:enabled')];
+      const delta={'ArrowLeft':-1,'ArrowRight':1,'ArrowUp':-1,'ArrowDown':1}[event.key];
+      let next;
+      if(delta){
+        const direction=(event.key==='ArrowLeft'||event.key==='ArrowRight')&&getComputedStyle(node).direction==='rtl'?-delta:delta;
+        next=choices[(choices.indexOf(button)+direction+choices.length)%choices.length];
+      }else if(event.key==='Home')next=choices[0];
+      else if(event.key==='End')next=choices.at(-1);
+      if(!next)return;
+      event.preventDefault();event.stopPropagation();next.focus();
+    });
     node.addEventListener('click',event=>{
       event.stopPropagation();const button=event.target.closest('[data-inline-stars],[data-inline-rating-reset],[data-inline-rating-retry]');
       if(button?.hasAttribute('data-inline-rating-retry')&&!button.disabled){queue(node);return;}

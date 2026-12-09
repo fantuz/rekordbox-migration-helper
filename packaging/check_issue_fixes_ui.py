@@ -25,7 +25,7 @@ def check(browser_name, browser_path=None):
         store = Store(data / 'workbench-sidecar.sqlite3')
         library = {
             'schema': 1, 'scope_key': 'test:issue-ui', 'source_kind': 'Synthetic issue fixture',
-            'tracks': [track({'id': 'one', 'title': 'Issue fixture', 'artist': 'Synthetic artist'})],
+            'tracks': [track({'id': 'one', 'title': 'Issue fixture', 'artist': 'Synthetic artist','rating':2})],
             'playlists': [{'id': 'p1', 'name': 'Test playlist', 'tracks': ['one']}],
             'histories': [], 'capabilities': {'playlist_order': True},
         }
@@ -71,6 +71,11 @@ def exercise(browser, base, identity):
     context.add_init_script("""
         localStorage.setItem('library-workbench.language.v1','en');
         Object.defineProperty(AbortSignal,'timeout',{value:undefined,configurable:true});
+        Object.defineProperty(navigator,'clipboard',{value:null,configurable:true});
+        document.execCommand=command=>{
+            if(command==='copy')window.attemptedPathCopy=getSelection().toString();
+            return false;
+        };
     """)
     page = context.new_page()
     page.goto(base + '/#start', wait_until='networkidle')
@@ -109,6 +114,8 @@ def exercise(browser, base, identity):
     expect(page.locator(f'#onetagger-snapshot option[value="{identity}"]')).to_be_attached()
     expect(page.locator('#view-onetagger')).to_contain_text('Issue fixture')
     page.locator('.nav[data-view="intelligence"]').click()
+    expect(page.locator('#intelligence-source option[value^="capture:"]')).to_contain_text('Captured metadata')
+    expect(page.locator(f'#intelligence-source option[value="{identity}"]')).to_contain_text('Saved snapshot')
     page.select_option('#intelligence-source', identity)
     expect(page.locator('#intelligence-playlist option[value="p1"]')).to_be_attached()
     expect(page.locator('#intelligence-playlist option[value=""]')).to_have_text('Choose a playlist')
@@ -117,6 +124,32 @@ def exercise(browser, base, identity):
     page.select_option('#intelligence-playlist', 'p1')
     page.locator('#intelligence-contents').click()
     expect(page.locator('#intelligence-results h3')).to_have_text('Test playlist')
+    stars=page.locator('#intelligence-results [data-inline-rating="one"]')
+    selected_star=stars.locator('[data-inline-stars="2"]')
+    expect(selected_star).to_be_enabled()
+    expect(selected_star).to_have_attribute('tabindex','0')
+    selected_star.press('ArrowRight')
+    expect(stars.locator('[data-inline-stars="3"]')).to_be_focused()
+    expect(selected_star).to_have_attribute('aria-pressed','true')
+    expect(stars.locator('[data-inline-stars][tabindex="0"]')).to_have_count(1)
+    page.locator('.nav[data-view="files"]').click()
+    root_path = page.locator('#workspace-root')
+    root_path.locator('xpath=ancestor::details').evaluate_all('(nodes)=>nodes.forEach(node=>node.open=true)')
+    copy_path = page.locator('[data-copy-location="workspace-root"]')
+    copy_path.click()
+    expect(page.locator('#toast')).to_have_text('Could not copy the folder path. Select and copy it manually.')
+    assert page.evaluate('window.attemptedPathCopy') == root_path.text_content()
+    assert page.evaluate('getSelection().toString()') == root_path.text_content()
+    page.evaluate("document.execCommand=command=>command==='copy' && Boolean(getSelection().toString())")
+    copy_path.click()
+    expect(page.locator('#toast')).to_have_text('Folder path copied')
+    page.locator('.nav[data-view="statistics"]').click()
+    expect(page.get_by_role('region',name='Release year distribution')).to_have_attribute('tabindex','0')
+    assert page.evaluate('trackCount(1)') == '1 track'
+    assert page.evaluate('trackCount(2)') == '2 tracks'
+    page.evaluate("I18n.setLanguage('de')")
+    assert 'Erfasste Sitzungen' in page.evaluate('labSummary({captured_sessions:2})')
+    page.evaluate("I18n.setLanguage('en')")
     for width, height in [(1440, 900), (390, 844)]:
         page.set_viewport_size({'width': width, 'height': height})
         page.locator('.nav[data-view="start"]').click()
@@ -148,6 +181,19 @@ def exercise(browser, base, identity):
     expect(release_guide).to_be_visible()
     release_guide.click()
     expect(page.locator('#docs-source')).to_contain_text('docs/RELEASING.md')
+    page.evaluate("I18n.setLanguage('de')")
+    task_url='**/api/tasks/localized-queue-fixture'
+    queued = {'status':'running','queued':True,'ahead':1,'progress':0,
+              'waiting_for':'Uncatalogued task fixture','message':'Waiting for: Uncatalogued task fixture'}
+    response={'state':queued}
+    page.route(task_url,lambda route:route.fulfill(json=response['state']))
+    page.evaluate("() => {window.localizedQueue= false;void poll('localized-queue-fixture').then(()=>window.localizedQueue=true);}")
+    expect(page.locator('#progress-label')).to_have_text('Warten, bis ein anderer Vorgang abgeschlossen ist.')
+    queued['waiting_for']='Working'
+    expect(page.locator('#progress-label')).to_have_text('Warten auf: In Bearbeitung')
+    response['state']={'status':'complete','progress':100,'result':{}}
+    page.wait_for_function('window.localizedQueue')
+    expect(page.locator('#progress')).to_be_hidden()
     context.close()
 
 

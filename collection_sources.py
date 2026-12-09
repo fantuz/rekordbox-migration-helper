@@ -1,9 +1,9 @@
 """Resolve captured collections without opening a user's original database."""
 import json
 import re
+import stat
 
 from research_capture import capture_workspace
-from result_cache import file_stamp
 import shared_library
 import stored_json
 from workbench_store import Store
@@ -18,7 +18,7 @@ def capture_label(report):
 def capture_files(owner, source):
     """The metadata and report files of an ordinary saved capture, or None."""
     folder = owner.DATA / 'analyzers' / source[8:]
-    if folder.is_symlink():
+    if folder.is_symlink() or folder.is_junction():
         raise ValueError('Choose an ordinary saved capture')
     path = stored_json.find(folder, 'comparison.json', 'metadata.json')
     report_path = folder / 'report.json'
@@ -80,6 +80,13 @@ def resolve(owner, source):
     raise ValueError('Choose a loaded workspace or saved collection snapshot')
 
 
+def capture_stamp(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return path.name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def stamp(owner, source):
     """Identify the saved evidence behind a source cheaply; None when it cannot be identified.
 
@@ -93,7 +100,7 @@ def stamp(owner, source):
             return ('snapshot', row['digest']) if row and row['digest'] else None
         if isinstance(source, str) and re.fullmatch(r'capture:[a-f0-9]{32}', source):
             files = capture_files(owner, source)
-            marks = tuple(file_stamp(path) for path in files) if files else ()
+            marks = tuple(capture_stamp(path) for path in files) if files else ()
             return ('capture',) + marks if marks and all(marks) else None
     except (OSError, ValueError):
         # Let the normal source reader report unavailable or changing evidence.
@@ -113,7 +120,7 @@ def frozen(owner, source):
     raise ValueError('Choose a loaded workspace or saved collection snapshot')
 
 
-def shared(owner, source):
+def shared(owner, source, *, derive=None):
     """The library behind a source for a reader that changes nothing.
 
     ``resolve`` decodes the whole library for every caller, which costs time
@@ -123,14 +130,25 @@ def shared(owner, source):
     a private copy to change. Working edits are not part of it: they change
     without the evidence changing, and a reader applies them to its own rows.
     The loaded workspace has no cheap mark and is captured privately each time.
+    A named derived index is held only with its marked saved library, and a
+    request for an index rejects a source changed during hydration.
     """
     if source == 'workspace':
-        return resolve(owner, source)
+        library = resolve(owner, source)
+        return derive[1](library) if derive is not None else library
     mark = stamp(owner, source)
     if mark is None:
-        return frozen(owner, source)
-    return shared_library.LIBRARIES.fetch((str(owner.DATA), source), mark, lambda: frozen(owner, source),
-                                          lambda: stamp(owner, source))
+        # Missing/archived libraries fail before a payload load. Older
+        # snapshots without digests are valid, but not kept in the cache.
+        if derive is not None:
+            heading(owner, source)
+        library = frozen(owner, source)
+        return derive[1](library) if derive is not None else library
+    result = shared_library.LIBRARIES.fetch((str(owner.DATA), source), mark, lambda: frozen(owner, source),
+                                            lambda: stamp(owner, source), derive=derive)
+    if derive is not None and stamp(owner, source) != mark:
+        raise ValueError('The saved collection changed. Reload it before playing tracks.')
+    return result
 
 
 def history_source(owner, values, read=None):

@@ -28,7 +28,13 @@ const labStemsLabels={
 const labStemsAll={asset_family:'All asset families',provider:'All asset providers',cache_state:'All cache states',eligibility:'All eligibility states',source_provider:'All source providers',recordbox_variant:'All Recordbox models'};
 const labReportName=r=>r.kind+' · '+new Date(r.created).toLocaleString(I18n.language);
 const labReportFilters=()=>Object.fromEntries(labReportFilterFields.map(field=>[field,$('#lab-report-'+field).value]));
-const labSummary=data=>'<div class="lab-summary">'+Object.entries(data || {}).filter(([,v])=>v===null || typeof v!=='object').map(([k,v])=>'<div><span>'+esc(I18n.t(k.replaceAll('_',' ')))+'</span><b>'+esc(v===null?I18n.t("Unknown"):v===true?I18n.t("Yes"):v===false?I18n.t("No"):v)+'</b></div>').join('')+'</div>';
+const labSummaryLabels=Object.freeze({
+  saved_sessions:'Saved sessions',saved_entries:'Saved entries',track_order_captured:'Track order captured',
+  entries:'Entries',distinct_tracks:'Distinct tracks',repeated_entries:'Repeated entries',missing_metadata:'Missing track metadata',
+  collection_tracks:'Collection tracks',playlists:'Playlists',captured_sessions:'Captured sessions',
+  outside_playlists:'Tracks outside playlists',history_metadata_missing:'History entries without track metadata'
+});
+const labSummary=data=>'<div class="lab-summary">'+Object.entries(data || {}).filter(([,v])=>v===null || typeof v!=='object').map(([k,v])=>'<div><span>'+esc(I18n.t(Object.hasOwn(labSummaryLabels,k)?labSummaryLabels[k]:k.replaceAll('_',' ')))+'</span><b>'+esc(v===null?I18n.t("Unknown"):v===true?I18n.t("Yes"):v===false?I18n.t("No"):v)+'</b></div>').join('')+'</div>';
 function labSelect(selector,items,label,empty=I18n.t("Choose a snapshot")) {
   const el=$(selector),old=el.value || window.BrowseState?.value(el.id);el.innerHTML='<option value="">'+esc(empty)+'</option>'+items.map(r=>'<option value="'+esc(r.id)+'">'+esc(label(r))+'</option>').join('');
   if(items.some(r=>r.id===old))el.value=old;
@@ -397,7 +403,7 @@ async function labLoadTracks() {
       (Object.keys(item.overrides).length?" "+I18n.t("· staged"):'')+'</button></td></tr>';
   }).join('')+'</tbody></table>';
   CollectionSort.bind('#lab-tracks','lab-tracks',['title','artist',['year','rating','genre','album'],null,'file_status'],r.rows,async()=>{labTrackOffset=0;await labLoadTracks();});
-  $('#lab-tracks-count').textContent=num(r.total)+' tracks · '+num(labTrackOffset+1)+'–'+num(Math.min(labTrackOffset+30,r.total));$('#lab-tracks-prev').disabled=!labTrackOffset;$('#lab-tracks-next').disabled=labTrackOffset+30>=r.total;
+  $('#lab-tracks-count').textContent=trackCount(r.total)+' · '+num(labTrackOffset+1)+'–'+num(Math.min(labTrackOffset+30,r.total));$('#lab-tracks-prev').disabled=!labTrackOffset;$('#lab-tracks-next').disabled=labTrackOffset+30>=r.total;
   $$('[data-lab-edit]').forEach(b=>b.onclick=wrap(()=>openTrackDetails(labSnapshot(),labTrackRows[Number(b.dataset.labEdit)].original.id)));
   if(labEdited){const updated=r.rows.find(t=>t.original.id===labEdited.original.id);if(updated)labEdit(updated);else $('#lab-edit-save').disabled=!labUnlocked;}
 }

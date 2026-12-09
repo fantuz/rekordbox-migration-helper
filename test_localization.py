@@ -101,13 +101,22 @@ class LocalizationTests(unittest.TestCase):
         self.assertGreater(len(raw),100)
         for key,values in raw.items():
             self.assertNotIn('@@',key)
-            original=Counter(PLACEHOLDERS.findall(values.get('en',key)))
-            for language in set(LANGUAGES)-{'en'}:
-                self.assertIn(language,values,(key,language))
-                text=values[language]
-                self.assertIsInstance(text,str,(key,language));self.assertTrue(text.strip(),(key,language))
-                self.assertEqual(Counter(PLACEHOLDERS.findall(text)),original,(key,language))
-                self.assertNotRegex(text,r'<(?:script|img|iframe|style)\b')
+            english=values.get('en',key)
+            original=Counter(PLACEHOLDERS.findall(english['other'] if isinstance(english,dict) else english))
+            for language in LANGUAGES:
+                if language!='en':self.assertIn(language,values,(key,language))
+                localized=values.get(language,key)
+                if isinstance(localized,dict):
+                    self.assertIn('other',localized,(key,language))
+                    self.assertIn('count',original,(key,language))
+                    self.assertFalse(set(localized)-{'zero','one','two','few','many','other'},(key,language))
+                    messages=localized.values()
+                else:
+                    messages=(localized,)
+                for text in messages:
+                    self.assertIsInstance(text,str,(key,language));self.assertTrue(text.strip(),(key,language))
+                    self.assertEqual(Counter(PLACEHOLDERS.findall(text)),original,(key,language))
+                    self.assertNotRegex(text,r'<(?:script|img|iframe|style)\b')
 
     def test_source_markers_have_catalogues_without_translating_machine_keys(self):
         available=catalogues(ASSETS)['en']
@@ -196,7 +205,10 @@ class LocalizationTests(unittest.TestCase):
         self.assertIn('I18n.t(t.status)',source)
         self.assertIn("I18n.t('requests')",source)
         self.assertIn("I18n.t('cached')",source)
-        self.assertIn('I18n.t(k.replaceAll',source)
+        self.assertIn('I18n.t(Object.hasOwn(labSummaryLabels,k)',source)
+        summary_map=source.split('const labSummaryLabels=Object.freeze({',1)[1].split('});',1)[0]
+        for label in re.findall(r":'([^']+)'",summary_map):
+            self.assertIn(label,catalogues(ASSETS)['en'])
         offline=(ASSETS/'explorer.js').read_text(encoding='utf-8')
         self.assertIn('initializeOfflineBubbles();snapshotNotes();render();',offline)
         self.assertIn("I18n.t('Other')",offline)

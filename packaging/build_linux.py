@@ -8,9 +8,9 @@ import platform
 import subprocess
 import ssl
 import sys
-import sysconfig
 import tarfile
 from release_tools import build_version, archive_name
+from license_inventory import write_license_inventory
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -44,10 +44,10 @@ def main():
              '--collect-all', 'tinytag', '--collect-all', 'keyring']
     for name in ('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.md', 'CHANGELOG.md', 'SECURITY.md', 'CONTRIBUTING.md'):
         command.extend(['--add-data', str(ROOT/name)+':.'])
-    command.extend(['--add-data',str(Path(sysconfig.get_path('stdlib'))/'LICENSE.txt')+':licenses'])
     command.append(str(ROOT/'desktop_launcher.py'))
     subprocess.run(command, cwd=ROOT, check=True)
     folder=build/'dist/Library Workbench'
+    license_inventory=write_license_inventory(folder/'licenses')
     validation=build/'LINUX-BUILD-VALIDATION.json'
     subprocess.run([sys.executable, str(ROOT/'packaging/smoke_desktop.py'),
                     '--linux-application', str(folder), '--report', str(validation)], cwd=ROOT, check=True)
@@ -56,6 +56,7 @@ def main():
     manifest={'application':'Library Workbench', 'version':version, 'platform':'linux-x86_64',
               'python':platform.python_version(), 'libc_build':platform.libc_ver(), 'minimum_glibc':'2.28',
               'openssl_build':ssl.OPENSSL_VERSION,
+              'python_license_inventory':license_inventory,
               'build_image':os.environ.get('LIBRARY_WORKBENCH_BUILD_IMAGE'),
               'python_source':json.loads((ROOT/'.build/linux-python-source.json').read_text(encoding='utf-8')),
               'linux_runtime_test':'pending', 'commit':os.environ.get('GITHUB_SHA'),

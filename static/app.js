@@ -8,6 +8,7 @@ const catalogTrackIdentifier = ids => Object.entries(ids || {}).filter(([,record
   .map(([provider,record])=>'<bdi class="track-id catalog-track-id" dir="ltr">'+
     esc((provider==='beatport'?'Beatport':provider)+' · '+record.track_id)+'</bdi>').join('');
 const num = n => I18n.number(Number(n || 0));
+const trackCount = count => I18n.t('{count} tracks',{count:Number(count || 0)});
 const date = d => d ? I18n.date(d) : I18n.t("Unknown");
 // Saved snapshots retain an ISO-8601 timestamp. Display the browser's local
 // time with its time-zone abbreviation; older date-only values stay date-only.
@@ -177,12 +178,26 @@ $("#progress-cancel").onclick=wrap(async()=>{
     throw error;
   }
 });
+function pollMessage(state){
+  if(!state?.message)return I18n.t('Working');
+  if(state.queued && typeof state.waiting_for==='string'){
+    const title=state.waiting_for;
+    // The API still serves its original text to other clients. Do not expose
+    // an unknown English job title inside a translated notice.
+    if(I18n.has(title))return I18n.t('Waiting for: {job}',{job:I18n.t(title)});
+    if(I18n.language!=='en')return I18n.t('Waiting for another operation to finish.');
+    return I18n.t('Waiting for: {job}',{job:title});
+  }
+  if(state.message_key && I18n.has(state.message_key))
+    return I18n.t(state.message_key,state.message_params ?? {});
+  return I18n.has(state.message)?I18n.t(state.message):state.message;
+}
 function renderPoll(entry) {
   if(progressOwner!==entry.owner)return;
   entry.presented=true;
   const state=entry.state,detail=state?.cloud_progress || entry.cloud;
   if(!detail || !state || state.status==='running'){
-    progress(state?.progress,entry.reconnecting?I18n.t('Reconnecting…'):state?.message || I18n.t("Working"),entry.cancel,detail,state?.cancel_requested);
+    progress(state?.progress,entry.reconnecting?I18n.t('Reconnecting…'):pollMessage(state),entry.cancel,detail,state?.cancel_requested);
   }
 }
 async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=null,onProgress=null}={}) {
@@ -243,8 +258,22 @@ async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=nul
     }else if(cancelButton)cancelButton.onclick=null;
   }
 }
+function renderActivityReport(){
+  const view=$('#view-activity'),source=window.Journeys?.context()?.source;
+  const usesWorkspace=Boolean(session && (!source || source==='workspace'));
+  const report=$('#report-download');
+  report.hidden=!usesWorkspace;
+  report.href=usesWorkspace?'/api/report?'+new URLSearchParams({workspace:session.id}):'#';
+  $('#activity-empty').hidden=usesWorkspace;
+  $('#activity-list').hidden=!usesWorkspace;
+  if(!view.hidden){
+    $('#collection-metrics').hidden=!usesWorkspace;
+    $('.dataset-bar').hidden=!usesWorkspace;
+  }
+}
+window.addEventListener('workbench-context',renderActivityReport);
 function renderSession() {
-  $('#report-download').href='/api/report?'+new URLSearchParams({workspace:session?.id||''});
+  renderActivityReport();
   forgetXmlOnlyMerges();
   if (!session) return;
   const c=session.counts;
@@ -356,10 +385,28 @@ function exportCard(record) {
   const label=record.format==="pair"?I18n.t("XML + ZIP + report"):record.format.toUpperCase()+" "+I18n.t("+ report");
   return '<article class="export-record"><div class="export-record-heading"><strong>'+esc(label)+'</strong><span>'+esc(new Date(record.created).toLocaleString(I18n.language))+'</span></div><p>'+esc(record.session_name)+' · '+num(record.merges)+(" "+esc(I18n.t("merges · one saved decision snapshot"))+"</p><div class=\"download-links\">")+record.files.map(f=>'<a class="button secondary small" href="'+esc(f.download)+("\">"+esc(I18n.t("Download"))+" "+"")+esc(f.kind.toUpperCase())+' ↓</a>').join("")+("</div><div class=\"folder-row\"><span>"+esc(I18n.t("Saved output folder"))+"</span><code>")+esc(record.directory)+'</code><button class="text-button" data-export-path="'+esc(record.directory)+("\">"+esc(I18n.t("Copy path"))+"</button></div></article>");
 }
+async function copyVisiblePath(path,visible,success){
+  try{
+    await navigator.clipboard.writeText(path);
+  }catch{
+    // Local desktop webviews and browser privacy settings can reject clipboard
+    // writes. Copy only the visible path; if that fails, leave it selected.
+    const selection=window.getSelection();
+    if(visible && selection){
+      const range=document.createRange();range.selectNodeContents(visible);
+      selection.removeAllRanges();selection.addRange(range);
+      try{
+        if(document.execCommand('copy')){selection.removeAllRanges();notify(I18n.t(success));return;}
+      }catch{}
+    }
+    notify(I18n.t('Could not copy the folder path. Select and copy it manually.'));
+    return;
+  }
+  notify(I18n.t(success));
+}
 function bindExportCopies() {
-  $$("[data-export-path]").forEach(button=>button.onclick=wrap(async()=>{
-    await navigator.clipboard.writeText(button.dataset.exportPath);notify(I18n.t("Output folder path copied"));
-  }));
+  $$("[data-export-path]").forEach(button=>button.onclick=wrap(()=>copyVisiblePath(
+    button.dataset.exportPath,button.closest('.folder-row')?.querySelector('code'),"Output folder path copied")));
 }
 async function loadWorkspace() {
   workspace=await api("/api/workspace");
@@ -751,8 +798,9 @@ $("#backup-ack").onchange=wrap(async event=>{
   const result=await api("/api/backup/acknowledge",{method:"POST",body:JSON.stringify({confirmed:event.target.checked})});
   session=result.session;renderSession();
 });
-$$("[data-copy-location]").forEach(button=>button.onclick=wrap(async()=>{
-  await navigator.clipboard.writeText($("#"+button.dataset.copyLocation).textContent);notify(I18n.t("Folder path copied"));
+$$("[data-copy-location]").forEach(button=>button.onclick=wrap(()=>{
+  const visible=document.getElementById(button.dataset.copyLocation);
+  if(visible)return copyVisiblePath(visible.textContent,visible,"Folder path copied");
 }));
 $$("[data-import-mode]").forEach(button=>button.onclick=()=>{
   const local=button.dataset.importMode==="local";

@@ -27,6 +27,7 @@ window.I18n=(() => {
   const parameter=value=>typeof value==='number'?number(value):String(value ?? '');
   function t(key,params={}){return message(key,params).replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g,(token,name)=>Object.hasOwn(params,name)?parameter(params[name]):token);}
   // A server message with parameters names its catalogue key and the values to put in it.
+  const has=key=>typeof key==='string' && Object.hasOwn(data.messages.en || {},key);
   const error=(value,key,params)=>typeof key==='string'&&Object.hasOwn(data.messages.en || {},key)?t(key,params && typeof params==='object'?params:{}):
     Object.hasOwn(data.messages.en || {},String(value))?t(String(value)):t('Technical detail: {detail}',{detail:String(value)});
   const fieldNames={file_status:'File status',name:'Name',date:'Recorded date',tracks:'Tracks',sequence:'Position',position:'Saved order',common_tracks:'Shared tracks',jaccard:'Overlap',same_saved_order:'Same order',saved_sessions:'Saved sessions',saved_entries:'Entries',bpm_delta:'BPM change',plays:'Play count',preparation:'Preparation',evidence_last_date:'Last evidence:',section:'Finding',detail:'Evidence',track_count:'Tracks',pair_count:'Pair comparisons',candidate_count:'results',physical_files:'Files',status:'Status',category:'Status',family:'Genre family',title:'Title',artist:'Artist',album:'Album',genre:'Genre',year:'Year',rating:'Personal stars',comment:'Comments',bpm:'BPM',duration:'Duration',format:'Format',label:'Record label',composer:'Composer',play_count:'Play count',date_added:'Date added',last_played:'Last played',analysed:'Analyzed',manual_cues:'Manual cues',auto_cues:'Auto cues',bitrate:'Bitrate',sample_rate:'Sample rate',bit_depth:'Bit depth',playlists:'Playlists',tonality:'Tonality',current_path:'Current path',original_path:'Original path',color:'Track colour',colour:'Track colour',added_year:'Addition year',playlist:'Playlist',color_name:'Track colour',color_hex:'RGB',color_status:'Colour status'};
@@ -80,5 +81,5 @@ window.I18n=(() => {
     new MutationObserver(records=>{for(const record of records){if(record.type==='attributes')apply(record.target);else for(const node of record.addedNodes)if(node.nodeType===1)apply(node);}}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-i18n','data-i18n-params']});
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
-  return {t,html,text,apply,setLanguage,number,date,error,field,escape,missing,get language(){return language;},get languages(){return data.languages;}};
+  return {t,html,text,apply,setLanguage,number,date,error,has,field,escape,missing,get language(){return language;},get languages(){return data.languages;}};
 })();

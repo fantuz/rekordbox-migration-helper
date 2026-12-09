@@ -203,12 +203,17 @@ class DiscoveryAndMultiScopeTests(unittest.TestCase):
 
     def test_discovery_api_saves_report_without_starting_analyzer(self):
         (self.root/'master.db').write_bytes(b'discovery only');outputs=[]
-        def launch(work,_):outputs.append(work(lambda *_:None));return 'job'
+        def launch(work, _, *, pool=None):
+            self.assertIs(pool, application.report_executor)
+            outputs.append(work(lambda *_: None))
+            return 'job'
         with patch.object(application,'DATA',self.root),patch.object(application,'launch',launch):
             client=workspace_client(application);r=client.post('/api/discovery/scan',json={'roots':[str(self.root)]},headers={'X-Workbench-Token':application.TOKEN})
             self.assertEqual(r.status_code,200);report=outputs[0]
             self.assertFalse(report['database_queries']);self.assertEqual(len(report['libraries']),1)
-            self.assertEqual(client.get(report['download']).status_code,200)
+            with client.get(report['download'], buffered=True) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.data)
             self.assertFalse((self.root/'analyzers').exists())
 
 

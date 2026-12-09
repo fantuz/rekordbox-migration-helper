@@ -3,11 +3,12 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 
+from audio_hash_io import MAX_AUDIO_READ
 from cleanup_paths import PathInspector
 from export_references import decoded_path
 from metadata_sidecars import leaf_name
 
-HASH_BUDGET = 8 * 1024 ** 3
+HASH_BUDGET = MAX_AUDIO_READ
 PATH_FIELDS = ('current_path', 'xml_location', 'original_path')
 LOCATION_REASONS = {
     'cloud': 'cloud_reference', 'external': 'external_volume', 'foreign': 'foreign_os',

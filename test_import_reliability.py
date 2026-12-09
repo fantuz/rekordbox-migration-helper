@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import sqlite3
+from threading import Event
 import time
 import unittest
 import zipfile
@@ -216,6 +217,7 @@ class ImportReliabilityTests(unittest.TestCase):
             with patch.object(application,'persist',side_effect=OSError('disk full')):
                 first=client.post('/api/import/'+sid+'/analyze',json={},headers=headers)
             self.assertEqual(tasks[first.json['job']]['status'],'error')
+            self.assertFalse((self.root/sid).exists(), 'failed import must not keep a published catalog without workspace state')
             self.assertEqual(application.active,'old');self.assertIs(application.sessions['old'],old)
             self.assertTrue(all(f['complete'] for f in client.get('/api/import/'+sid).json['files'].values()))
             second=client.post('/api/import/'+sid+'/analyze',json={},headers=headers)
@@ -224,6 +226,72 @@ class ImportReliabilityTests(unittest.TestCase):
             self.assertEqual(len(application.sessions[sid]['catalog'].tracks),3)
             state=json.loads((self.root/sid/'state.json').read_text())
             self.assertEqual(state['id'],sid)
+            self.assertFalse((self.root/sid/'import-pending.json').exists())
+
+
+    def test_new_linked_import_does_not_create_a_folder_until_run_and_cleans_on_cancel(self):
+        from import_artifacts import MARKER
+        from task_control import OperationCancelled
+        runtime = TemporaryWorkspace(self.root)
+        self.addCleanup(runtime.best_effort_cleanup)
+        queued = []
+        originals = self.backup.read_bytes(), self.xml.read_bytes()
+        with (patch.object(application, 'DATA', self.root), patch.object(application, 'TEMPORARY', runtime),
+              patch.object(application, 'launch', side_effect=lambda work, _, **_options: queued.append(work) or 'fixture')):
+            client = application.app.test_client()
+            reply = client.post('/api/import/local', json={'zip':str(self.backup),'xml':str(self.xml)},
+                                headers={'X-Workbench-Token':application.TOKEN})
+            self.assertEqual(reply.status_code, 200, reply.json)
+            folder = self.root / reply.json['session']
+            self.assertFalse(folder.exists())
+
+            def cancel(*args, **kwargs):
+                self.assertTrue((folder / MARKER).is_file())
+                attempt = folder / '.catalog-interrupted'
+                attempt.mkdir()
+                (attempt / 'catalog.sqlite3').write_bytes(b'half')
+                raise OperationCancelled('fixture')
+            with patch.object(application, 'analyze', side_effect=cancel):
+                with self.assertRaises(OperationCancelled):
+                    queued[0](lambda *_:None)
+        self.assertFalse(folder.exists())
+        self.assertEqual((self.backup.read_bytes(), self.xml.read_bytes()), originals)
+
+
+    def test_late_stop_does_not_hide_a_published_linked_import(self):
+        runtime = TemporaryWorkspace(self.root)
+        self.addCleanup(runtime.best_effort_cleanup)
+        queued = []
+        shutdown = SimpleNamespace(requested=Event())
+        actual_load = application.load_session
+        tasks, controls, sessions = {}, {}, {}
+
+        def late_stop(*args, **kwargs):
+            result = actual_load(*args, **kwargs)
+            job, = tasks.keys()
+            tasks[job]['cancel_requested'] = True
+            controls[job].cancel()
+            shutdown.requested.set()
+            return result
+
+        with (patch.object(application, 'DATA', self.root), patch.object(application, 'TEMPORARY', runtime),
+              patch.object(application, 'launch', wraps=application.launch), patch.object(application, 'active', None),
+              patch.object(application, 'sessions', sessions), patch.object(application, 'tasks', tasks),
+              patch.object(application, 'task_controls', controls), patch.object(application, 'pool_jobs', {}),
+              patch.object(application, 'shutdown', shutdown), patch.object(application, 'enrich_usage'),
+              patch.object(application, 'executor', SimpleNamespace(submit=queued.append)),
+              patch.object(application, 'load_session', side_effect=late_stop)):
+            reply = application.app.test_client().post('/api/import/local',
+                json={'zip':str(self.backup),'xml':str(self.xml)}, headers={'X-Workbench-Token':application.TOKEN})
+            self.assertEqual(reply.status_code, 200, reply.json)
+            job = reply.json['job']
+            self.assertEqual(tasks[job]['status'], 'running')
+            queued[0]()
+            self.assertEqual(tasks[job]['status'], 'complete', tasks[job])
+            self.assertEqual(tasks[job]['result'], {'session':reply.json['session']})
+            folder = self.root / reply.json['session']
+            self.assertTrue((folder/'state.json').is_file())
+            self.assertFalse((folder/'import-pending.json').exists())
 
 
 class MovedDataFolderTests(unittest.TestCase):

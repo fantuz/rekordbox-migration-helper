@@ -71,6 +71,27 @@ class DropboxFileEvidenceTests(unittest.TestCase):
                          ('files/list_folder/continue',{'cursor':'next-page'}))
         self.connection.download.assert_not_called()
 
+    def test_transient_listing_errors_retry_only_the_same_cursor(self):
+        pause=DropboxError(status=429,tag='rate_limit',retry_after=1.25)
+        with patch('cloud_progress.time.sleep') as wait:
+            values,complete=self.inventory([
+                {'entries':[entry()],'has_more':True,'cursor':'next-page'},
+                pause, {'entries':[entry('/Music/Other.mp3','id:other')],'has_more':False},
+            ])
+        self.assertTrue(complete)
+        self.assertEqual((len(values), values.pages_read),(2,2))
+        self.assertEqual(sum(call.args[0] for call in wait.call_args_list),1.25)
+        self.assertEqual(self.connection.rpc.call_args_list[1],self.connection.rpc.call_args_list[2])
+        self.connection.download.assert_not_called()
+
+    def test_retry_wait_rechecks_cancellation_before_another_rpc(self):
+        self.connection.rpc.side_effect=DropboxError(status=503,retry_after=2)
+        progress=Mock(side_effect=[None,None,InterruptedError('Cancelled')])
+        with patch('cloud_progress.time.sleep') as wait,self.assertRaises(InterruptedError):
+            files.inventory(self.connection,self.mapping,progress)
+        self.connection.rpc.assert_called_once()
+        wait.assert_called_once_with(0.5)
+
     def test_inventory_bounds_never_turn_unseen_entries_into_missing_evidence(self):
         with patch.object(files,'MAX_PAGES',1):
             values,complete=self.inventory([{'entries':[entry()],'has_more':True,'cursor':'next'}])

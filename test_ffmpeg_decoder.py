@@ -490,7 +490,11 @@ class ProbeTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0, stdout=failure, stderr=b'')
 
                 with patch('ffmpeg_decoder.subprocess.run', side_effect=failing), mock_listing(failing):
-                    self.assertIsNone(ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__)))
+                    if isinstance(failure, subprocess.TimeoutExpired):
+                        with self.assertRaises(ffmpeg_decoder.PacketProbeIncomplete):
+                            ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__))
+                    else:
+                        self.assertIsNone(ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__)))
 
         # Empty lines, and side data of other kinds, do not matter.
         def lines(command, **options):
@@ -513,6 +517,13 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(layout.frames, near_limit)
         self.assertEqual(layout.index.before(0), (0.0, 42))
         self.assertIsNone(listed_probe('.aac', [((ffmpeg_decoder.MAX_SECONDS + 1) * 44100, None)], estimated))
+
+    def test_positionless_count_stops_reading_as_soon_as_duration_exceeds_limit(self):
+        def excessive():
+            yield f'duration={ffmpeg_decoder.MAX_SECONDS + 2}'
+            self.fail('continued reading the packet listing after the limit')
+        with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.listing_lines', return_value=excessive()):
+            self.assertIsNone(ffmpeg_decoder.counted_seconds(tools(), '.aac', stream, Path(__file__), 1, 1, 1))
 
     def test_packet_scan_does_not_accept_an_over_limit_or_aborted_process(self):
         def packet_lines(code, **kwargs):

@@ -12,10 +12,33 @@ import zipfile
 from lxml import etree
 
 from engine import Catalog,export_xml
-from export_verification import StoredValues
+from export_verification import StoredValues,input_marks
 from file_workflow import prepare_export,list_exports
 from native_export import mutable_copy,export_native,rewrite_archive
 from test_asset_formats import anlz_file,pqtz_section
+
+
+class ExportInputLifetimeTests(TestCase):
+    def test_input_marks_close_early_and_keep_cues_and_attributes(self):
+        with TemporaryDirectory() as tmp:
+            source=Path(tmp)/'source.xml'
+            source.write_bytes(b'<DJ_PLAYLISTS><COLLECTION>'
+                               b'<TRACK TrackID="one" Name="First"><POSITION_MARK Num="4" Start="1.5" Red="17"/></TRACK>'
+                               b'</COLLECTION><PLAYLISTS><NODE/></PLAYLISTS></DJ_PLAYLISTS>')
+            with mock.patch('export_verification.etree.iterparse', wraps=etree.iterparse) as parse:
+                marks,attributes=input_marks(source, {'one'})
+            self.assertEqual(marks, {'one':{(4,1500,-1):{'Red':'17'}}})
+            self.assertEqual(attributes, {'one':{'TrackID':'one','Name':'First'}})
+            self.assertTrue(parse.call_args.args[0].closed)
+
+    def test_input_marks_close_when_parser_fails_before_collection_end(self):
+        with TemporaryDirectory() as tmp:
+            source=Path(tmp)/'broken.xml'
+            source.write_bytes(b'<DJ_PLAYLISTS><COLLECTION><TRACK>')
+            with mock.patch('export_verification.etree.iterparse', wraps=etree.iterparse) as parse:
+                with self.assertRaises(etree.XMLSyntaxError):
+                    input_marks(source, {'one'})
+            self.assertTrue(parse.call_args.args[0].closed)
 
 
 class ExportFixture(TestCase):

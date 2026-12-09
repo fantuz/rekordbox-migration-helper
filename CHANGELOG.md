@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## 1.3.28 — 2026-12-09
+
+### Know what the USB checker actually verified
+
+- **Separate a clean local check from deck playback.** A zero-error report doesn't certify a player's decoder or its ability to browse, load, play or seek over LINK. The result includes a short on-deck checklist without starting a network connection.
+- **Diagnose missing tracks without changing catalog paths.** The checker explains why filename case and Unicode spelling can differ across systems. It still checks classic Device Library read-only, detects OneLibrary by filename only, and downloads the original helper report unchanged.
+
+### Recover cleanly from interrupted work
+
+- **Retry a long audition without reopening the track.** A timed-out scan no longer counts as unsupported audio. Workbench reuses completed timing measurements for unchanged files and can reject an over-length stream without scanning the rest.
+- **Find incomplete imports without risking original files.** Failed new imports clean up only their own unpublished catalogs. Interrupted catalogs found on a later launch can be reviewed and archived; published workspaces and original inputs stay intact.
+
+### Make library actions easier to find and use
+
+- If copying a path is blocked, Workbench selects the visible path for manual copying. Empty duplicate results show what to check next. Activity no longer presents an unrelated ZIP report for the chosen capture.
+- Source selectors distinguish saved snapshots from captures and use consistent dates. Track counts use real locale plurals, and keyboard users can navigate rating stars and reach the release histogram.
+
+### Keep large libraries responsive
+
+- Discovery and Quick Export can finish alongside a long import or resume. One separate slot bounds report work; jobs that write to a library remain serialized.
+
+- Playback availability reuses the shared library index instead of decoding a second copy of very large snapshots for each request.
+- Dropbox and Drive inventory reads can recover from transient errors. An incomplete Drive check stays marked as incomplete and records why; metadata that wasn't returned is not treated as missing audio.
+
+- Duplicate review can verify larger selected tracks without an unbounded read. Cleanup and inventory use the same hard read cap; the inventory check does not recall cloud placeholders.
+- Export verification closes its source stream when it has read the collection marks, including when parsing fails.
+
+### Make packaged builds easier to verify
+
+- Linux and macOS packages include original Python dependency notices and a checksum inventory. The macOS manifest records the OpenSSL version reported by its build interpreter.
+- CI adds real FFmpeg coverage for Windows and Apple Silicon, including paths with non-ASCII characters. Playwright's Linux WebKit tests do not substitute for native Safari coverage.
+
 ## 1.3.27 — 2026-12-08
 
 ### Find the USB export check directly in Exports

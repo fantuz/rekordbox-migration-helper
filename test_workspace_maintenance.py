@@ -135,6 +135,46 @@ class WorkspaceMaintenanceTests(unittest.TestCase):
         self.assertTrue((self.root/'discovery'/(discovery+'.json')).is_file())
         self.assertTrue((self.root/'storage'/storage/'summary.json').is_file())
 
+    def test_interrupted_import_can_be_archived_restored_and_deliberately_removed(self):
+        identity = uuid4().hex
+        folder = self.root / identity
+        attempt = folder / '.catalog-interrupted'
+        attempt.mkdir(parents=True)
+        catalog = attempt / 'catalog.sqlite3'
+        catalog.write_bytes(b'partial catalog')
+        other = self.root / uuid4().hex
+        other.mkdir()
+        (other / 'catalog.sqlite3').write_bytes(b'catalog')
+        (other / 'unrelated-audio.wav').write_bytes(b'audio')
+        capture = self.root / 'analyzers' / uuid4().hex
+        capture.mkdir(parents=True)
+        (capture / 'report.json').write_text('{', encoding='utf-8')
+
+        items = {row['key']: row for row in self.client.get('/api/investigations').json['items']}
+        key = 'incomplete-imports:' + identity
+        self.assertEqual(items[key]['label'], 'Incomplete import')
+        self.assertEqual(items[key]['bytes'], len(b'partial catalog'))
+        self.assertNotIn('incomplete-imports:' + other.name, items)
+        self.assertEqual(items['captures:' + capture.name]['label'], 'Incomplete source analysis')
+        keys = [key]
+        stale = self.post('preview', {'keys': keys}).json
+        catalog.write_bytes(b'changed size')
+        self.assertEqual(self.post('archive', {'keys': keys, 'token': stale['token']}).status_code, 400)
+        current = self.post('preview', {'keys': keys}).json
+        archived = self.post('archive', {'keys': keys, 'token': current['token']}).json
+        self.assertFalse(folder.exists())
+        self.assertEqual(self.post(archived['id'] + '/restore').status_code, 200)
+        self.assertEqual(catalog.read_bytes(), b'changed size')
+
+        current = self.post('preview', {'keys': keys}).json
+        archive_id = self.post('archive', {'keys': keys, 'token': current['token']}).json['id']
+        ids = [archive_id]
+        purge = self.post('purge-preview', {'ids': ids}).json
+        self.assertEqual(self.post('purge', {'ids': ids, 'token': purge['token'], 'confirmed': True}).status_code, 200)
+        self.assertFalse((self.root / 'archived-investigations' / archive_id).exists())
+        self.assertEqual(self.original.read_bytes(), b'original source must remain')
+        self.assertEqual((other / 'unrelated-audio.wav').read_bytes(), b'audio')
+
     def test_permanent_deletion_requires_matching_preview_and_preserves_external_files(self):
         preview=self.post('preview',{'fresh':True}).json;archive=self.post('archive',{'fresh':True,'token':preview['token']}).json
         ids=[archive['id']];preview=self.post('purge-preview',{'ids':ids}).json

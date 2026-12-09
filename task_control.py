@@ -1,5 +1,13 @@
 """Cooperative cancellation at operation-owned safe progress checkpoints."""
+from enum import Enum
 from threading import Event
+
+
+class IndependentReport(Enum):
+    """Jobs audited to read outside active state and publish only a new report."""
+
+    DISCOVERY = 'discovery'
+    FROZEN_OFFLINE_EXPORT = 'frozen-offline-export'
 
 
 class OperationCancelled(InterruptedError):

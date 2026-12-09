@@ -54,10 +54,19 @@
     append(result, 'p', data.classic_inspected
       ? I18n.t('Classic Device Library was inspected. This is not a playback or deck-compatibility guarantee.')
       : I18n.t('Classic Device Library was not inspected.'));
+    if (data.classic_inspected) {
+      const outcome = append(result, 'p', data.counts.errors > 0
+        ? I18n.t('The local check found errors. Fix them before testing the export on a deck.')
+        : I18n.t('No errors were reported by the local check. The target deck still needs a playback test.'));
+      outcome.id = 'usb-integrity-local-outcome';
+    }
     if (data.one_library_detected)
       append(result, 'p', I18n.t('OneLibrary detected by filename only; its contents were not inspected.'));
     if (data.analysis_validation_budget_exhausted)
       append(result, 'p', I18n.t('The ANLZ read budget was reached. Some file framing was not checked.'));
+    if (data.findings.some(finding => finding.code === 'audio_missing'))
+      append(result, 'p', I18n.t('For missing audio, compare the exact catalog path with the export, including case and Unicode spelling. Do not rename files based on a close match.'));
+    append(result, 'p', I18n.t('On the target deck, browse, load, play and seek a known-good stereo PCM WAV (16-bit, 44.1 kHz), then test tracks from your set.'));
     const counts = append(result, 'dl', '');
     for (const [label, value] of [
       ['Tracks', data.tracks], ['Playlists', data.playlists], ['Errors', data.counts.errors],

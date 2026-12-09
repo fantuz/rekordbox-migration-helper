@@ -1,5 +1,5 @@
 """Open a captured audio path through the local desktop's default association."""
-from collections import Counter, OrderedDict
+from collections import Counter
 import ffmpeg_decoder
 import ipaddress
 from itertools import islice
@@ -9,7 +9,6 @@ import re
 import subprocess
 import sys
 import stat
-import stored_json
 import secrets
 import time
 import unicodedata
@@ -25,8 +24,6 @@ from workbench_store import Store
 AUDIO_EXTENSIONS={'.mp3','.flac','.wav','.wave','.aif','.aiff','.aifc','.m4a','.aac','.ogg','.opus','.alac','.wma'}
 PATH_FIELDS=('current_path','xml_location','original_path')
 PLAYBACK_FIELDS=(*PATH_FIELDS,'title','artist')
-MAX_CACHED_SOURCES=2
-MAX_CACHED_TRACKS=100_000
 MAX_PLAYBACK_CUES=64
 XML_HOT_NUMBERS=frozenset(HOT_NUMBERS.values())
 CUE_KINDS=frozenset(('hot','memory','cue'))
@@ -371,80 +368,27 @@ def require_loopback():
     if not peer or not peer.is_loopback or not local_host:raise ValueError('Playback is available only on the local computer')
 
 
-class SavedPlaybackSources:
-    """Reuse compact playback records while the saved collection is unchanged."""
+def index_saved_playback(library):
+    """Index only references to immutable rows; share the library and its cache lifetime."""
+    from shared_library import FrozenDict
+    return library['scope_key'], FrozenDict((str(track['id']), track) for track in library['tracks'])
 
-    def __init__(self):
-        self.cache = OrderedDict()
-        self.lock = RLock()
 
-    def revision(self, saved, profile, source):
-        if source.startswith('snapshot:'):
-            # Reading the digest alone never parses the large snapshot JSON.
-            with saved.connection() as db:
-                row = db.execute('SELECT digest FROM snapshots WHERE id=?', (source[9:],)).fetchone()
-            return None if row is None else row['digest']
-        folder = profile/'analyzers'/source[8:]
-        if folder.is_symlink() or folder.is_junction():
-            return None
-        metadata = stored_json.find(folder, 'comparison.json', 'metadata.json') or folder/'metadata.json'
-        stamps = []
-        try:
-            for path in (metadata, folder/'report.json'):
-                info = path.lstat()
-                if not stat.S_ISREG(info.st_mode):
-                    return None
-                stamps.append((path.name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
-        except OSError:
-            return None
-        return tuple(stamps)
+def saved_playback_tracks(owner, value, requested):
+    from collection_sources import history_source, shared
 
-    def tracks(self, owner, saved, value, requested):
-        from collection_sources import history_source
+    def lookup(owner, source):
+        return shared(owner, source, derive=('playback-track-index', index_saved_playback))
 
-        source = value.get('source')
-        if not source:
-            identity = str(value.get('snapshot', ''))
-            source = identity if identity.startswith('capture:') else 'snapshot:' + identity
-        if not isinstance(source, str) or not (source.startswith('snapshot:') or re.fullmatch(r'capture:[a-f0-9]{32}', source)):
-            snapshot = history_source(owner, value)
-            return {str(t['id']): t for t in snapshot['tracks'] if str(t['id']) in requested}, snapshot['scope_key']
-
-        profile = saved.path.parent.resolve()
-        key = (profile, source)
-        with self.lock:
-            revision = self.revision(saved, profile, source)
-            cached = self.cache.pop(key, None)
-            if revision is None:
-                if source.startswith('snapshot:'):
-                    raise ValueError('Choose a saved Library lab snapshot')
-                raise ValueError('Choose a loaded workspace or saved collection snapshot')
-            if cached and cached[0] == revision:
-                self.cache[key] = cached
-                _, scope, tracks = cached
-                return {i: tracks[i] for i in requested if i in tracks}, scope
-
-            snapshot = saved.snapshot(source[9:]) if source.startswith('snapshot:') else history_source(owner, value)
-            if self.revision(saved, profile, source) != revision:
-                raise ValueError('The saved collection changed. Reload it before playing tracks.')
-            tracks = snapshot['tracks']
-            scope = snapshot['scope_key']
-            if len(tracks) > MAX_CACHED_TRACKS:
-                return {str(t['id']): t for t in tracks if str(t['id']) in requested}, scope
-
-            index = {str(t['id']): compact_playback_track(t) for t in tracks}
-            while self.cache and (len(self.cache) >= MAX_CACHED_SOURCES
-                                  or len(index) + sum(len(old[2]) for old in self.cache.values()) > MAX_CACHED_TRACKS):
-                self.cache.popitem(last=False)
-            self.cache[key] = (revision, scope, index)
-            return {i: index[i] for i in requested if i in index}, scope
+    scope, index = history_source(owner, value, read=lookup)
+    # Only selected rows need a compact result and normalized cues.
+    return {identity: compact_playback_track(index[identity]) for identity in requested if identity in index}, scope
 
 
 def register(owner):
     app=owner.app
     intents={}
     intent_lock=RLock()
-    saved_sources=SavedPlaybackSources()
     def consent_key(value,identity,scope,mappings,path):
         from audio_paths import signature
         info=path.lstat()
@@ -473,7 +417,7 @@ def register(owner):
                     selected[i]={**row,'playback_cues':(workspace_cue_fields(cues.get(i),marks),'native')}
                 rows=selected
             return rows, 'session:'+session['id']
-        return saved_sources.tracks(owner,saved,value,set(ids))
+        return saved_playback_tracks(owner,value,set(ids))
 
     def workspace_current(identity):
         session=owner.sessions.get(owner.active)

@@ -23,6 +23,23 @@ Native package CI currently exercises Ubuntu 22.04 (Linux portable), Windows x64
 
 The Mac apps need macOS 11 Big Sur or later on Apple silicon (arm64) and macOS 10.13 High Sierra or later on Intel (x86_64). The Homebrew cask asks for macOS 11 Big Sur or later on both. The build installs the NumPy wheels made for those versions instead of the newer ones pip would choose on the build runner, which need macOS 14. It writes the minimum to the app's `Info.plist` (`LSMinimumSystemVersion`), so Finder refuses to open the app on an older macOS rather than letting it quit. The build also reads the minimum macOS version recorded in every bundled binary and fails if any of them needs a newer macOS than the declared minimum. `BUILD-MANIFEST.json` records the declared minimum and the highest binary minimum. CI runs the apps only on the newer macOS versions above, so the minimum comes from the binaries, not from a test on those versions.
 
+## Browser guidance
+
+Use a currently maintained desktop browser: Chrome or Edge, Firefox (including
+a supported ESR), or Safari on a supported macOS release. Older browsers may
+open the workspace but are not qualified; the layout and audio controls may
+depend on features those browsers lack. The packaged macOS application's
+launch requirement above is not a guarantee about the browser available on
+that macOS version.
+
+The browser matrix exercises Chromium, Firefox and Playwright WebKit on Linux.
+[Playwright WebKit is not branded Safari](https://playwright.dev/docs/browsers#webkit),
+and browser codec support depends on the operating system. This matrix does
+not certify Safari, AVFoundation, autoplay rules or every media codec. Some
+end-to-end integrity checks are Chromium-only; the test workflow shows which
+suites each engine runs. See [Track playback](TRACK-PLAYBACK.md) for decoder
+fallbacks and when to use an external player.
+
 ## Device-format roadmap
 
 Classic USB Device Library uses `export.pdb`. OneLibrary is the new name for Device Library Plus; AlphaTheta documents full compatibility between them. It is a device-export family separate from the desktop `datafile.edb` → `master.db` transition. Current detection does not imply record decoding or conversion. A future device reader/comparator needs genuine fixtures for both classic and OneLibrary exports, including USBs containing both formats.

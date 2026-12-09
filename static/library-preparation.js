@@ -12,7 +12,7 @@ window.LibraryPreparation=(()=>{
     node('source').textContent=data?.label || I18n.t('Load a workspace or save a source snapshot.');
     node('metadata').textContent=I18n.t('Snapshot')+' · '+I18n.t(data?.snapshot?'Ready':'Not checked');
     const scan=data?.file_health;
-    node('files').textContent=I18n.t('File health')+' · '+I18n.t(scan?.state==='complete'?'Complete':scan?.done?'Partial':'Not checked');
+    node('files').textContent=I18n.t('File health')+' · '+I18n.t(scan?.state==='complete'?'Complete':scan?.done?'partial':'Not checked');
     node('open').disabled=!data;
   }
   async function load(){

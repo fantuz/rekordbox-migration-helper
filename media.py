@@ -1,6 +1,5 @@
 """Inventory only user-selected media roots; content hashes are explicit."""
 from collections import defaultdict
-from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
 import os
@@ -126,26 +125,43 @@ def verify_pair(catalog,inventory,pair_id,progress):
         if match.get("status")!="found" or len(match.get("candidates",[]))!=1:
             raise ValueError("Both siblings need one local candidate before content verification")
         records.append(match["candidates"][0])
-    hashes={}
-    total=sum(r["size"] for r in {r["path"]:r for r in records}.values())
-    done=0
-    for record in records:
-        path=Path(record["path"])
-        before=file_record(path)
-        if before["cloud_only"]:
-            raise ValueError("Cloud-only content is held for explicit download outside this scan")
-        if (before["size"],before["mtime_ns"])!=(record["size"],record["mtime_ns"]):
-            raise ValueError("A file changed since the inventory. Scan the root again.")
-        if record["path"] not in hashes:
-            digest=sha256()
-            with path.open("rb") as stream:
-                while chunk:=stream.read(2*1024**2):
-                    digest.update(chunk)
-                    done+=len(chunk)
-                    progress(int(95*done/max(total,1)),"Reading local media for SHA-256 verification")
-            after=file_record(path)
-            if (before["size"],before["mtime_ns"])!=(after["size"],after["mtime_ns"]):
-                raise ValueError("A media file changed during hashing")
-            hashes[record["path"]]=digest.hexdigest()
+    from audio_hash_io import MAX_AUDIO_READ, local_file_state, read_local_digest
+
+    files = {}
+    total = done = 0
+    hashes = {}
+    try:
+        for record in records:
+            path = Path(record["path"])
+            before = path.lstat()
+            if cloud_placeholder(before):
+                raise ValueError("Cloud-only content is held for explicit download outside this scan")
+            state = local_file_state(path, before)
+            if (before.st_size, before.st_mtime_ns) != (record["size"], record["mtime_ns"]):
+                raise ValueError("A file changed since the inventory. Scan the root again.")
+            existing = files.get(record["path"])
+            if existing is not None and existing[1] != state:
+                raise ValueError("A file changed since the inventory. Scan the root again.")
+            if existing is None:
+                files[record["path"]] = (path, state)
+                total += state[1]
+                if total > MAX_AUDIO_READ:
+                    raise ValueError("The selected files exceed the audio read budget for one comparison (8 GiB).")
+
+        def checkpoint(size):
+            nonlocal done
+            done += size
+            progress((95 * done) // total, "Reading local media for SHA-256 verification")
+
+        for name, (path, state) in files.items():
+            checkpoint(0)
+            hashes[name] = read_local_digest(path, state, checkpoint).hex()
+        for path, state in files.values():
+            if local_file_state(path) != state:
+                raise OSError("Audio changed")
+    except InterruptedError:
+        raise
+    except OSError:
+        raise ValueError("A media file became unavailable or changed during hashing. Scan the root again.") from None
     return {"pair_id":pair_id,"same_file_bytes":len(set(hashes.values()))==1,
             "paths":[r["path"] for r in records],"sha256":hashes}

@@ -13,15 +13,21 @@ from urllib.parse import parse_qs, urlsplit
 
 from cloud_candidates import recommend_recorded_root as captured_prefix
 from cloud_locations import provider_roots
+from google_drive_http import GoogleDriveError
 
 FOLDER_MIME = 'application/vnd.google-apps.folder'
 SHORTCUT_MIME = 'application/vnd.google-apps.shortcut'
 FILE_FIELDS = ('id,name,mimeType,parents,size,modifiedTime,version,md5Checksum,'
                'sha256Checksum,trashed,driveId,capabilities(canDownload),shortcutDetails')
 MAX_ENTRIES = 250000
-MAX_PAGES = 300
 MAX_FOLDERS = 25000
 PARENT_BATCH = 50
+PAGE_SIZE = 1000
+# Wide trees need a request per parent batch even when very few entries are
+# returned, and large folders can add continuation pages. Stay bounded for
+# narrow/deep trees and provider responses with short pages.
+MAX_PAGES = ((MAX_FOLDERS + PARENT_BATCH - 1) // PARENT_BATCH
+             + (MAX_ENTRIES + PAGE_SIZE - 1) // PAGE_SIZE)
 
 
 def file_id(value):
@@ -154,12 +160,17 @@ class Inventory(dict):
         self.folded_blocked = None
         self.pages_read = 0
         self.entries_listed = 0
+        self.incomplete_reasons = []
         # Names that no recorded path can address ('AC/DC', control
         # characters). They are counted and leave absences in their folder
         # unverified instead of failing the whole listing.
         self.unsupported_paths = 0
         self.unsupported_parents = set()
         self.listed_folders = set()
+
+    def note_incomplete(self, reason):
+        if reason not in self.incomplete_reasons:
+            self.incomplete_reasons.append(reason)
 
 
 def lookup(entries, relative_path):
@@ -221,45 +232,53 @@ def _entry(value, parents):
 
 def inventory(connection, mapping, progress, *, targets=None):
     """Page through selected parent IDs and descend only into relevant branches."""
-    from cloud_progress import CloudProgress
+    from cloud_progress import CloudProgress, retry_metadata_read
 
     result = Inventory()
+
+    def partial(reason):
+        result.note_incomplete(reason)
+        return result, False
+
     branches = _target_branches(targets) if targets is not None else None
     if branches is not None and not branches:
-        return result, False
+        return partial('no_mapped_paths')
     pending = deque([(mapping['remote_root'], '')])
-    visited = set();unsupported = set();complete = True
+    visited = set();unsupported = set()
     last_item = mapping.get('remote_name', '')
     def report_page():
         progress(5 + min(55, result.pages_read // 2), CloudProgress('Google Drive','Reading folder metadata',
                  item=last_item,unit='entries',completed=result.entries_listed,pages=result.pages_read))
     report_page()
     while pending:
-        if result.pages_read >= MAX_PAGES:return result, False
-        batch = [pending.popleft() for _ in range(min(PARENT_BATCH, len(pending)))]
+        if result.pages_read >= MAX_PAGES:return partial('page_limit')
+        remaining = MAX_FOLDERS - len(visited)
+        if remaining <= 0:return partial('folder_limit')
+        batch = [pending.popleft() for _ in range(min(PARENT_BATCH, len(pending), remaining))]
         parents = dict(batch)
         if any(identity in visited for identity in parents):
             raise ValueError('Google Drive returned a cyclic or ambiguous folder hierarchy.')
         visited.update(parents)
-        if len(visited) > MAX_FOLDERS:return result, False
         children = defaultdict(dict);tokens = set();token = None
         while True:
-            if result.pages_read >= MAX_PAGES:return result, False
+            if result.pages_read >= MAX_PAGES:return partial('page_limit')
             payload = {'q': '(' + ' or '.join("'" + p + "' in parents" for p in parents) + ') and trashed = false',
-                       'pageSize': 1000, 'spaces': 'drive', 'corpora': 'user',
+                       'pageSize': PAGE_SIZE, 'spaces': 'drive', 'corpora': 'user',
                        'fields': 'nextPageToken,incompleteSearch,files(' + FILE_FIELDS + ')'}
             if token:payload['pageToken'] = token
-            response = connection.rpc('files/list', payload);result.pages_read += 1
+            response = retry_metadata_read(lambda: connection.rpc('files/list', payload), GoogleDriveError,
+                                           report_page, rate_limit_tags=('rateLimitExceeded', 'userRateLimitExceeded'))
+            result.pages_read += 1
             if not isinstance(response, dict) or not isinstance(response.get('files'), list):
                 raise ValueError('Google Drive returned an invalid metadata listing.')
             incomplete = response.get('incompleteSearch', False)
             if type(incomplete) is not bool:raise ValueError('Google Drive returned invalid listing completeness.')
             if incomplete:
-                complete = False
+                result.note_incomplete('provider_incomplete')
                 for prefix in parents.values():result.blocked[prefix] = 'unverified'
             for value in response['files']:
                 if result.entries_listed >= MAX_ENTRIES:
-                    report_page();return result, False
+                    report_page();return partial('entry_limit')
                 identity, name, mime, matched = _entry(value, parents)
                 result.entries_listed += 1
                 if not supported_name(name):
@@ -303,6 +322,7 @@ def inventory(connection, mapping, progress, *, targets=None):
                         continue
                     if len(path)>4096 or len(path.split('/'))>=64:
                         result[path]=None;result.blocked[path]='unverified'
+                        result.note_incomplete('path_limit')
                     else:pending.append((entry['id'], path))
                 elif mime.startswith('application/vnd.google-apps.'):
                     result[path] = None;result.blocked[path] = 'unverified'
@@ -312,7 +332,7 @@ def inventory(connection, mapping, progress, *, targets=None):
                     if size is not None and (not isinstance(size, (str, int)) or isinstance(size, bool)
                             or not str(size).isdigit()):raise ValueError('Google Drive returned an invalid file size.')
                     result[path] = entry
-    return result, complete
+    return result, not result.incomplete_reasons
 
 
 def resolve_file(connection, mapping, relative_path):

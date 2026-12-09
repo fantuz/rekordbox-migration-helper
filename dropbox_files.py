@@ -357,7 +357,7 @@ def _target_scopes(remote_root, wanted):
 
 def inventory(connection, mapping, progress, *, targets=None):
     """List only proven target branches when given computed full track paths."""
-    from cloud_progress import CloudProgress
+    from cloud_progress import CloudProgress, retry_metadata_read
 
     root = {'.tag': 'namespace_id', 'namespace_id': mapping['namespace']}
     wanted = None if targets is None else {path_key(remote_path(path)) for path in targets}
@@ -377,7 +377,8 @@ def inventory(connection, mapping, progress, *, targets=None):
         last_item = scope
         while files.pages_read < MAX_PAGES:
             try:
-                result = connection.rpc(route, payload, path_root=root)
+                result = retry_metadata_read(lambda: connection.rpc(route, payload, path_root=root),
+                                             DropboxError, lambda: report_page(last_item))
             except DropboxError as error:
                 if (route == 'files/list_folder' and scope != mapping['remote_root']
                         and error.status == 409 and error.tag in ('not_found', 'not_folder')):
@@ -421,7 +422,9 @@ def inventory(connection, mapping, progress, *, targets=None):
                     # Dropbox can echo the selected folder at the beginning of
                     # a recursive listing. Verify its identity in the same
                     # namespace before excluding it from the child inventory.
-                    selected = connection.rpc('files/get_metadata', {'path': scope}, path_root=root)
+                    selected = retry_metadata_read(
+                        lambda: connection.rpc('files/get_metadata', {'path': scope}, path_root=root),
+                        DropboxError, lambda: report_page(last_item))
                     if (not isinstance(selected, dict) or selected.get('.tag') != 'folder'
                             or selected.get('id') != identity):
                         raise ValueError('Dropbox returned a different identity for the selected folder.')

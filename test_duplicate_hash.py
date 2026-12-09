@@ -1,5 +1,7 @@
 """Synthetic local file and route evidence for optional duplicate verification."""
 from pathlib import Path
+from io import BytesIO
+from hashlib import sha256
 from tempfile import TemporaryDirectory
 from threading import RLock
 from types import SimpleNamespace
@@ -11,6 +13,7 @@ from flask import Flask, jsonify
 
 import collection_views
 import duplicate_hash
+from audio_hash_io import MAX_AUDIO_READ, MIB, hash_exact
 import investigations
 from task_control import OperationCancelled
 from workbench_store import Store
@@ -38,6 +41,19 @@ class DuplicateHashTests(unittest.TestCase):
     def verify(self, tracks=None, budget=256 * 1024 ** 2, progress=lambda *_: None):
         return duplicate_hash.verify_audio_bytes(tracks or self.tracks, [], [], budget, progress)
 
+    def test_shared_reader_counts_short_reads_and_never_reads_past_file_budget(self):
+        counted = []
+        stream = BytesIO(b'longer')
+        digest = hash_exact(stream, 4, counted.append, chunk_size=3)
+        self.assertEqual(digest, sha256(b'long').digest())
+        self.assertEqual(counted, [3, 1])
+        self.assertEqual(stream.read(), b'er')
+
+        counted.clear()
+        digest = hash_exact(BytesIO(b'cut'), 6, counted.append, chunk_size=2)
+        self.assertIsNone(digest)
+        self.assertEqual(counted, [2, 1])
+
     def test_equal_different_and_same_resolved_file(self):
         checkpoints = []
         equal = self.verify(progress=lambda percent, _: checkpoints.append(percent))
@@ -57,7 +73,7 @@ class DuplicateHashTests(unittest.TestCase):
         self.assertEqual(shared['bytes_read'], self.first.stat().st_size)
 
     def test_budget_and_cloud_validation_hold_before_open(self):
-        with patch('duplicate_hash.open_without_recalling') as opener:
+        with patch('playback_preview.open_without_recalling') as opener:
             with self.assertRaisesRegex(ValueError, 'exceed the audio read budget'):
                 self.verify(budget=self.first.stat().st_size)
             with patch('media.cloud_placeholder', return_value=True):
@@ -78,6 +94,33 @@ class DuplicateHashTests(unittest.TestCase):
                 os.utime(self.first, ns=(original.st_atime_ns, original.st_mtime_ns + 2_000_000_000))
         with self.assertRaisesRegex(ValueError, 'changed during comparison'):
             self.verify(progress=change)
+
+    def test_large_group_uses_new_default_without_relaxing_the_ceiling(self):
+        # Model sparse 700 MiB mixes without writing or reading 1.4 GiB.
+        size = 700 * MIB
+        def state(path):
+            return ((path.name,), size)
+
+        def read(path, saved, charge):
+            charge(size // 2)
+            charge(size // 2)
+            return b'equal'
+
+        with (patch('duplicate_hash.local_file_state', side_effect=state),
+              patch('duplicate_hash.read_local_digest', side_effect=read) as reader):
+            with self.assertRaisesRegex(ValueError, 'higher limit'):
+                self.verify(budget=duplicate_hash.hash_budget(1024))
+            reader.assert_not_called()
+            proof = self.verify(budget=duplicate_hash.hash_budget(duplicate_hash.DEFAULT_HASH_BUDGET_MIB))
+            self.assertEqual(proof['bytes_read'], 2 * size)
+            self.assertEqual(proof['budget_mib'], 4096)
+            self.assertEqual(proof['status'], 'identical')
+            self.assertEqual(reader.call_count, 2)
+        with (patch('duplicate_hash.local_file_state', return_value=((0,), MAX_AUDIO_READ)),
+              patch('duplicate_hash.read_local_digest') as reader):
+            with self.assertRaisesRegex(ValueError, '8 GiB'):
+                self.verify(budget=2 * MAX_AUDIO_READ)
+            reader.assert_not_called()
 
     def test_proof_key_binds_all_members_and_path_resolution_inputs(self):
         key = duplicate_hash.proof_key('group', self.tracks, [])
@@ -112,13 +155,13 @@ class DuplicateHashTests(unittest.TestCase):
             mock.start()
             self.addCleanup(mock.stop)
 
-        with patch('duplicate_hash.open_without_recalling') as opener:
+        with patch('playback_preview.open_without_recalling') as opener:
             first_page = client.get(DUPLICATES, query_string=query)
             row = first_page.json['rows'][0]
             self.assertIsNone(row['content_hash'])
             self.assertNotIn('_hash_key', row)
             detail = DUPLICATES + '/' + row['id']
-            self.assertEqual(client.get(detail, query_string=query).json['content_hash_options']['default_budget_mib'], 256)
+            self.assertEqual(client.get(detail, query_string=query).json['content_hash_options']['default_budget_mib'], 4096)
             denied = client.post(detail + '/verify-bytes', json={'budget_mib': 64}, query_string=query,
                                  environ_overrides={'REMOTE_ADDR': '192.0.2.1'})
             self.assertEqual(denied.status_code, 403)

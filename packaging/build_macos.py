@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import ssl
 import sys
 import tempfile
 from release_tools import build_version,archive_name
+from license_inventory import write_license_inventory
 from macho_minos import MINIMUM_MACOS, NUMPY_PLATFORMS, check_bundle, version_text
 from check_macos_launch import (
     APP_NAME, BUNDLE_IDENTIFIER, BUNDLE_NAME, EXECUTABLE, IDENTITY_NAME, check_launch, digest, verify_bundle,
@@ -151,14 +153,16 @@ def main():
     subprocess.run([sys.executable,str(ROOT/"packaging/smoke_desktop.py"),"--macos-app",str(app),"--report",str(validation)],cwd=ROOT,check=True)
     # Reject runtime changes to the initial seal before writing final release metadata.
     verify_bundle(app)
+    resources=app/"Contents/Resources"
+    license_inventory=write_license_inventory(resources/"licenses")
     manifest={"application":"Library Workbench","version":VERSION,"platform":"macos-"+architecture,
               "python":platform.python_version(),"macos_build":platform.mac_ver()[0],"macos_runtime_test":"passed",
+              "openssl_build":ssl.OPENSSL_VERSION,"python_license_inventory":license_inventory,
               "macos_minimum":minimum,"macos_binary_minimum":version_text(highest),
               "signing":"ad-hoc; not Apple Developer ID signed or notarized","rekordbox_restore":"not exercised",
               "commit":os.environ.get("GITHUB_SHA"),"runtime_validation":json.loads(validation.read_text(encoding="utf-8")),
               "dependencies":[{"name":d.metadata["Name"],"version":d.version} for d in importlib.metadata.distributions()],
               "application_sources":{str(path.relative_to(ROOT)):sha256(path.read_bytes()).hexdigest() for path in [*ROOT.glob("*.py"),*list((ROOT/"static").glob("*")),*list((ROOT/'docs').glob('*')),*[ROOT/name for name in ('README.md','CHANGELOG.md','SECURITY.md','CONTRIBUTING.md')]] if path.is_file() and not path.name.startswith("test_")}}
-    resources=app/"Contents/Resources"
     (resources/"BUILD-MANIFEST.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     (resources/"START HERE.txt").write_text(
         "LIBRARY WORKBENCH "+VERSION+" — macOS "+architecture+"\n\n"

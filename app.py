@@ -29,7 +29,7 @@ from platform_paths import default_data_directory, discover_cloud_roots, databas
 from discovery import suggestions as discover_locations,scan_roots as discover_scan
 from storage_audit import scan_storage, verify_group
 from metadata_export import capture_catalog, export_metadata, list_metadata_exports
-from task_control import TaskControl, OperationCancelled
+from task_control import TaskControl, OperationCancelled, IndependentReport
 from cloud_progress import CloudProgress
 import localization
 import storage_errors
@@ -74,6 +74,8 @@ localization.register(app,ROOT/'static')
 documentation.register(app)
 TOKEN = secrets.token_urlsafe(32)
 executor = ThreadPoolExecutor(max_workers=1)
+# An extra slot for explicitly audited reports, with no backlog behind it.
+report_executor = ThreadPoolExecutor(max_workers=1,thread_name_prefix="workbench-report")
 # Unfinished jobs of each pool, in the order they were submitted.
 pool_jobs = {}
 lock = RLock()
@@ -134,7 +136,11 @@ def atomic_workspace(view):
 
 
 def task_progress(job, amount, text):
-    if shutdown.requested.is_set():raise InterruptedError('Stopping: temporary analysis copies are being cleaned')
+    if shutdown.requested.is_set():
+        if tasks.get(job,{}).get("_pool") != id(report_executor):
+            raise InterruptedError('Stopping: temporary analysis copies are being cleaned')
+        if amount < 100:
+            raise OperationCancelled('Operation cancelled; completed reports and decisions are kept')
     task_controls[job].checkpoint(amount)
     with lock:
         tasks[job].update(progress=amount,message=str(text))
@@ -206,11 +212,15 @@ def job_failure(title, error):
     return unexpected_job_failure(title,error)
 
 
-def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False):
+def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False, committed_on_return=False):
     job = uuid4().hex
     chosen = pool or executor
+    independent_report = chosen is report_executor
     with lock:
         if shutdown.requested.is_set():raise ValueError('The application is stopping')
+        if independent_report and pool_jobs.get(id(chosen)):
+            from werkzeug.exceptions import Conflict
+            raise Conflict('An independent report is already running. Try again when it finishes.')
         prune_tasks()
         tasks[job] = {"id":job,"status":"running","progress":0,"message":message,
                       "_title":str(message),"_pool":id(chosen),"_waiting":True,"_on_finished":on_finished}
@@ -222,12 +232,18 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
         try:
             with lock:tasks[job].pop('_waiting',None)
             task_controls[job].checkpoint()
-            with TEMPORARY.operation():result=work(lambda n,s:task_progress(job,n,s))
+            if independent_report and shutdown.requested.is_set():
+                raise OperationCancelled('Operation cancelled; completed reports and decisions are kept')
+            with TEMPORARY.operation():
+                if independent_report and shutdown.requested.is_set():
+                    raise OperationCancelled('Operation cancelled; completed reports and decisions are kept')
+                result=work(lambda n,s:task_progress(job,n,s))
             with lock:
                 # A Cancel the person requested while the work was finishing wins, unless the work had
                 # already reported its result as published (100%). Work launched with its own
-                # cancel_event handles Stop itself and reports what it kept, so its result stands.
-                if cancel_event is None and tasks[job].get('cancel_requested'):
+                # cancel_event handles Stop itself. A new paired import publishes state before
+                # returning, so a cancel arriving after the durable commit cannot hide the workspace.
+                if cancel_event is None and not committed_on_return and tasks[job].get('cancel_requested'):
                     task_controls[job].checkpoint(tasks[job].get('progress') or 0)
                 tasks[job].update(status="complete",progress=100,result=result,message="Complete")
         except OperationCancelled as error:
@@ -246,7 +262,9 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
         future=chosen.submit(run)
         with lock:
             # Lets a job that is still waiting be withdrawn from its pool.
-            if job in tasks and tasks[job].get('_waiting'):tasks[job]['_future']=future
+            # A cancelled Future can remain in ThreadPoolExecutor's queue until it is drained.
+            # The report lane retains its slot until the worker observes cooperative cancellation.
+            if not independent_report and job in tasks and tasks[job].get('_waiting'):tasks[job]['_future']=future
     except Exception:
         with lock:
             tasks.pop(job,None);task_controls.pop(job,None)
@@ -256,6 +274,12 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
                 if not line:pool_jobs.pop(id(chosen),None)
         raise
     return job
+
+
+def launch_report(work, message, operation):
+    if not isinstance(operation,IndependentReport):
+        raise ValueError('Choose a supported independent report')
+    return launch(work,message,pool=report_executor)
 
 
 def load_session(metadata, sid, progress):
@@ -467,10 +491,13 @@ def discovery_search():
         result=discover_scan(roots,progress,kind,depth)
         report_id=uuid4().hex;result['id']=report_id;result['created']=datetime.now(timezone.utc).isoformat()
         result['download']='/api/discovery/'+report_id+'/report'
+        progress(99,'Saving the discovery report')
         output=DATA/'discovery';output.mkdir(exist_ok=True)
         save_json(output/(report_id+'.json'),result)
+        progress(100,'Discovery report saved')
         return result
-    return jsonify(job=launch(work,'Searching selected folders for library databases and analysis trees'))
+    return jsonify(job=launch_report(work,'Searching selected folders for library databases and analysis trees',
+                                     IndependentReport.DISCOVERY))
 
 
 @app.get('/api/discovery/<identity>/report')
@@ -643,8 +670,11 @@ def quick_export():
     export_id=uuid4().hex
     title=body.get("title") or "My library"
     include_paths=body.get("include_paths") is True
-    return jsonify(job=launch(lambda progress:export_metadata(snapshot,DATA/"quick-exports",export_id,ROOT/"static",progress,
-                                                             title=title,include_paths=include_paths,temporary_root=TEMPORARY.folder('exports'),**sharing_options(body)),"Building your offline metadata explorer"))
+    return jsonify(job=launch_report(
+        lambda progress:export_metadata(snapshot,DATA/"quick-exports",export_id,ROOT/"static",progress,
+                                        title=title,include_paths=include_paths,temporary_root=TEMPORARY.folder('exports'),
+                                        **sharing_options(body)),
+        "Building your offline metadata explorer",IndependentReport.FROZEN_OFFLINE_EXPORT))
 
 
 @app.get("/api/quick-export/<export_id>/<kind>")
@@ -1206,18 +1236,19 @@ def import_local():
     if target:resume_state(target)
     sid=uuid4().hex
     folder=DATA/sid
-    if not target:folder.mkdir(mode=0o700)
     inputs={"zip_path":str(paths["zip"]),"xml_path":str(paths["xml"])}
     inputs["input_fingerprints"]=fingerprint_inputs(inputs)
     def work(progress):
         check_inputs(inputs)
         if target:return reattach_inputs(target,paths,progress,'linked')
+        from import_artifacts import new_workspace
         inputs['input_fingerprints']=fingerprint_inputs(inputs,content=True,progress=progress)
-        metadata=analyze(paths["zip"],paths["xml"],folder,progress,scratch=TEMPORARY.folder(sid))
-        metadata.update(inputs,import_mode="linked")
-        check_inputs(metadata)
-        return load_session(metadata,sid,progress)
-    return jsonify(job=launch(work,"Analyzing existing files without copying"),session=sid)
+        with new_workspace(folder,app.logger):
+            metadata=analyze(paths["zip"],paths["xml"],folder,progress,scratch=TEMPORARY.folder(sid))
+            metadata.update(inputs,import_mode="linked")
+            check_inputs(metadata)
+            return load_session(metadata,sid,progress)
+    return jsonify(job=launch(work,"Analyzing existing files without copying",committed_on_return=not target),session=sid)
 
 
 @app.put("/api/upload/<sid>/<kind>")
@@ -1259,18 +1290,19 @@ def run_import(sid):
     def work(progress):
         if info.get('resume_session'):return reattach_inputs(info['resume_session'],{'zip':backup,'xml':xml},progress,'uploaded')
         stamps=fingerprint_inputs({"zip_path":str(backup),"xml_path":str(xml)},content=True,progress=progress)
-        saved=DATA/sid;saved.mkdir(parents=True,exist_ok=True)
-        metadata=analyze(backup,xml,saved,progress,scratch=TEMPORARY.folder(sid))
-        metadata.update(input_fingerprints=stamps,import_mode="uploaded")
-        check_inputs(metadata)
-        return load_session(metadata,sid,progress)
+        from import_artifacts import new_workspace
+        with new_workspace(DATA/sid,app.logger) as saved:
+            metadata=analyze(backup,xml,saved,progress,scratch=TEMPORARY.folder(sid))
+            metadata.update(input_fingerprints=stamps,import_mode="uploaded")
+            check_inputs(metadata)
+            return load_session(metadata,sid,progress)
     with lock:
         for task in tasks.values():
             if task.get('import_session')==sid and task['status'] in ('running','complete'):
                 if task['status']=='complete' and active!=(task.get('result') or {}).get('session'):
                     raise ValueError('This import already completed. Resume it from Saved workspaces to make it active again.')
                 return jsonify(job=task['id'])
-        job=launch(work,"Analyzing the imported pair")
+        job=launch(work,"Analyzing the imported pair",committed_on_return=not info.get("resume_session"))
         tasks[job]['import_session']=sid
     return jsonify(job=job)
 

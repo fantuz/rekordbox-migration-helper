@@ -48,7 +48,14 @@ optional ANLZ flag, never the executable or its arguments.
 ## Read the results
 
 - Missing audio, an unreadable classic catalog, and other blockers appear as
-  errors. Broken playlist references and missing analysis can be warnings.
+  errors. Broken playlist references and missing analysis can be warnings. The
+  result separates a local check with errors from one that reported none; a
+  readable, non-empty track may still be unplayable on a deck.
+- For a missing track, compare the exact catalog path with the actual export,
+  including case and composed/decomposed Unicode spellings. Local filesystems
+  do not all resolve those names the same way. Workbench neither guesses which
+  near-match to use nor renames files. If multiple files could match, check the
+  intended track in the source library and re-export rather than guessing.
 - Optional **Validate ANLZ file framing** checks analysis containers using the
   helper's read budget. Neither mode tests audio decoding or player firmware.
 - **OneLibrary detected** means `exportLibrary.db` was found by filename. It
@@ -57,6 +64,17 @@ optional ANLZ flag, never the executable or its arguments.
 - Download the versioned JSON when useful. It can include export-relative
   track filenames; review before sharing. Workbench doesn't persist the report
   as a library or modify existing exports.
+
+## Check on the target deck before a set
+
+Use the export format supported by the deck. Start with a known-good stereo
+PCM WAV (16-bit, 44.1 kHz). On the deck, verify it appears in the playlist,
+then load, play, and seek it. Repeat with representative tracks from the set
+and record the player model, firmware, and first failing step. A file extension
+alone does not identify the codec (for example, `.m4a` can contain AAC or ALAC).
+Consult the player's [format and error guide](https://downloads.support.alphatheta.com/manuals/dj-players/CDJ-3000X/html/en/000_CDJ-3000X_IM_01_EN_DRI1956-A_en/Additional_information/Additional_information.htm);
+the linked CDJ-3000X guide is a model-specific example. Workbench does not
+confirm deck browsing, loading, playback, or seeking.
 
 prolink remains a separate GPL-3.0-only program. Workbench does not distribute
 or link it; the integration consumes its public, local CLI report.
