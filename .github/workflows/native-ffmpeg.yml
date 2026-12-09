@@ -14,6 +14,7 @@ on:
       - track_playback.py
       - test_discovery_history.py
       - test_ffmpeg_decoder.py
+      - test_fixtures/ffmpeg-vorbis.ogg.b64
       - test_playback_preview.py
       - test_support.py
       - workbench_store.py

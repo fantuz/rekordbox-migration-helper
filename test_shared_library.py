@@ -282,9 +282,11 @@ class RecentTests(unittest.TestCase):
 
     def test_a_derived_view_reuses_its_value_and_leaves_with_its_entry(self):
         builds = []
+
         def view(value):
             builds.append(value['load'])
             return {'row': value}
+
         derive = ('fixture-index', view)
         first = self.cache.fetch('a', 1, self.load('a'), derive=derive)
         self.assertIs(first['row'], self.cache.fetch('a', 1, self.load('a')))

@@ -522,6 +522,7 @@ class ProbeTests(unittest.TestCase):
         def excessive():
             yield f'duration={ffmpeg_decoder.MAX_SECONDS + 2}'
             self.fail('continued reading the packet listing after the limit')
+
         with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.listing_lines', return_value=excessive()):
             self.assertIsNone(ffmpeg_decoder.counted_seconds(tools(), '.aac', stream, Path(__file__), 1, 1, 1))
 
