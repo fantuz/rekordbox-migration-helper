@@ -58,7 +58,17 @@ def main():
             for name in ("PYTHONPATH","PYTHONHOME","DYLD_LIBRARY_PATH","LD_LIBRARY_PATH"):env.pop(name,None)
             env["PATH"]=os.pathsep.join([str(Path(os.environ.get("SystemRoot","C:/Windows"))/"System32"),os.environ.get("SystemRoot","C:/Windows")]) if args.application else str(work/'no-external-programs') if args.linux_application else "/usr/bin:/bin:/usr/sbin:/sbin"
         smoke=[str(mac_binary if args.macos_app else linux_binary),"--smoke-test"] if args.macos_app or args.linux_application else [str(runtime),str(app_dir/"desktop_launcher.py"),"--smoke-test"]
-        subprocess.run(smoke,cwd=app_dir,env=env,check=True)
+        macos_runtime=None
+        if args.macos_app:
+            measured=subprocess.run(smoke,cwd=app_dir,env=env,capture_output=True,text=True,encoding='utf-8',timeout=60)
+            if measured.returncode:
+                raise RuntimeError(f"Frozen macOS smoke test failed ({measured.returncode}): {measured.stderr}")
+            evidence=json.loads(measured.stdout)
+            if evidence.get('status')!='passed' or not isinstance(evidence.get('macos_frozen_runtime'),dict):
+                raise RuntimeError('Frozen macOS smoke test did not report its actual Python and OpenSSL runtime')
+            macos_runtime=evidence['macos_frozen_runtime']
+        else:
+            subprocess.run(smoke,cwd=app_dir,env=env,check=True)
         # The Windows GUI shortcut intentionally does not forward arguments or
         # wait for its child. The portable console command uses bundled python.exe.
         headless = smoke[:-1] + ["health-check"]
@@ -249,6 +259,7 @@ def main():
         assert list((data/'quick-exports').glob('*/library.html'))
         assert json.loads((data/'cleanup-last.json').read_text())['phase']=='complete'
         checks.update(temporary_file_cleanup='passed',reports_decisions_and_exports_preserved='passed')
+        if macos_runtime is not None:checks['macos_frozen_runtime']=macos_runtime
         args.report.parent.mkdir(parents=True,exist_ok=True)
         args.report.write_text(json.dumps(checks,indent=2),encoding="utf-8")
         print(json.dumps(checks,indent=2))

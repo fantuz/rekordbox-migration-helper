@@ -34,6 +34,7 @@
 - The shipped documentation index is checked against the actual bundled guides. An opt-in memory benchmark distinguishes sparse snapshots from those with cues, tempo markers and raw tags.
 
 - Linux and macOS packages include original Python dependency notices and a checksum inventory. The macOS manifest records the OpenSSL version reported by its build interpreter.
+- The Intel Mac build selects CPython 3.13.17 and checks that the frozen app uses the expected OpenSSL 3.5 series. It still checks the stated macOS floor; the runtime pin does not change the minimum OS on its own.
 - CI adds real FFmpeg coverage for Windows and Apple Silicon, including paths with non-ASCII characters. Playwright's Linux WebKit tests do not substitute for native Safari coverage.
 
 ## 1.3.27 — 2026-12-08

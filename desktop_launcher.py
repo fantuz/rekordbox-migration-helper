@@ -163,10 +163,16 @@ def smoke_test():
     from engine import open_master
     from native_export import mutable_copy
     tls_roots='not exercised'
+    macos_runtime=None
     if getattr(sys,'frozen',False) and sys.platform=='linux':
         import ssl
         assert ssl.create_default_context().cert_store_stats()['x509_ca']>0,'No trusted OS certificates available'
         tls_roots='loaded from host CA store; no network request'
+    elif getattr(sys,'frozen',False) and sys.platform=='darwin':
+        import platform
+        import ssl
+        macos_runtime={"architecture":platform.machine(), "implementation":platform.python_implementation(),
+                       "python":platform.python_version(), "openssl":ssl.OPENSSL_VERSION}
     with tempfile.TemporaryDirectory() as tmp:
         audio=Path(tmp)/'synthetic.wav'
         with wave.open(str(audio),'wb') as out:out.setparams((1,2,8000,0,'NONE','not compressed'));out.writeframes(b'\0\0'*80)
@@ -180,7 +186,9 @@ def smoke_test():
         check=open_master(path.resolve())
         assert check.execute("SELECT value FROM smoke").fetchone()==("ready",)
         check.close()
-    print(json.dumps({"status":"passed","python":sys.version.split()[0],"sqlcipher":"encrypted read/write passed","lxml":lxml.etree.LXML_VERSION,'tls_roots':tls_roots}))
+    report={"status":"passed","python":sys.version.split()[0],"sqlcipher":"encrypted read/write passed","lxml":lxml.etree.LXML_VERSION,'tls_roots':tls_roots}
+    if macos_runtime is not None:report['macos_frozen_runtime']=macos_runtime
+    print(json.dumps(report))
 
 
 def workspace_directory(value):

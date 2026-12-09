@@ -23,6 +23,8 @@ Native package CI currently exercises Ubuntu 22.04 (Linux portable), Windows x64
 
 The Mac apps need macOS 11 Big Sur or later on Apple silicon (arm64) and macOS 10.13 High Sierra or later on Intel (x86_64). The Homebrew cask asks for macOS 11 Big Sur or later on both. The build installs the NumPy wheels made for those versions instead of the newer ones pip would choose on the build runner, which need macOS 14. It writes the minimum to the app's `Info.plist` (`LSMinimumSystemVersion`), so Finder refuses to open the app on an older macOS rather than letting it quit. The build also reads the minimum macOS version recorded in every bundled binary and fails if any of them needs a newer macOS than the declared minimum. `BUILD-MANIFEST.json` records the declared minimum and the highest binary minimum. CI runs the apps only on the newer macOS versions above, so the minimum comes from the binaries, not from a test on those versions.
 
+The Intel build pins [CPython 3.13.17](https://www.python.org/downloads/release/python-31317/), the last 3.13 release with a macOS installer, and requires OpenSSL 3.5.9 or a newer patch in the 3.5 LTS line. It checks the Python, architecture and SSL library reported by the frozen app itself and records those measurements in the manifest. This keeps Intel on a maintained OpenSSL series while retaining the existing binary floor; it does not guarantee the newest patch (OpenSSL 3.5.10 is already available) or include Python's later source-only 3.13 security updates. Apple Silicon, Windows and Linux runtime selection is unchanged.
+
 ## Browser guidance
 
 Use a currently maintained desktop browser: Chrome or Edge, Firefox (including

@@ -15,6 +15,38 @@ import build_macos
 import check_macos_launch
 
 
+class IntelRuntimePolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.runtime = {"architecture": "x86_64", "implementation": "CPython",
+                        "python": "3.13.17", "openssl": "OpenSSL 3.5.9 29 Sep 2026"}
+
+    def test_intel_bridge_rejects_wrong_interpreter_architecture_and_lts(self):
+        build_macos.require_intel_runtime(self.runtime, "Build interpreter")
+        for overrides, expected in (
+            ({"architecture": "arm64"}, "x86_64 CPython 3.13.17"),
+            ({"implementation": "PyPy"}, "x86_64 CPython 3.13.17"),
+            ({"python": "3.13.15"}, "x86_64 CPython 3.13.17"),
+            ({"python": "3.13.18"}, "x86_64 CPython 3.13.17"),
+            ({"openssl": "OpenSSL 3.0.21 1 Aug 2026"}, "OpenSSL 3.5.9"),
+            ({"openssl": "OpenSSL 3.5.8 25 Aug 2026"}, "OpenSSL 3.5.9"),
+            ({"openssl": "OpenSSL 3.5.9-dev 1 Sep 2026"}, "OpenSSL 3.5.9"),
+            ({"openssl": None}, "OpenSSL 3.5.9"),
+        ):
+            with self.subTest(overrides=overrides), self.assertRaisesRegex(RuntimeError, expected):
+                build_macos.require_intel_runtime({**self.runtime, **overrides}, "Build interpreter")
+
+    def test_frozen_evidence_must_exist_and_match_the_build(self):
+        build_macos.require_matching_intel_frozen_runtime(self.runtime, dict(self.runtime))
+        with self.assertRaisesRegex(RuntimeError, "did not report"):
+            build_macos.require_matching_intel_frozen_runtime(self.runtime, None)
+        later = {**self.runtime, "openssl": "OpenSSL 3.5.10 1 Dec 2026"}
+        build_macos.require_intel_runtime(later, "Build interpreter")
+        with self.assertRaisesRegex(RuntimeError, "differs from the checked build interpreter"):
+            build_macos.require_matching_intel_frozen_runtime(self.runtime, later)
+        with self.assertRaisesRegex(RuntimeError, "OpenSSL 3.5.9"):
+            build_macos.require_matching_intel_frozen_runtime(self.runtime, {**self.runtime, "openssl": "OpenSSL 3.0.21"})
+
+
 class MacBundleTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
