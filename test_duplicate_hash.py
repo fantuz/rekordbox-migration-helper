@@ -165,8 +165,10 @@ class DuplicateHashTests(unittest.TestCase):
             denied = client.post(detail + '/verify-bytes', json={'budget_mib': 64}, query_string=query,
                                  environ_overrides={'REMOTE_ADDR': '192.0.2.1'})
             self.assertEqual(denied.status_code, 403)
-            self.assertEqual(client.post(detail + '/verify-bytes', json={'budget_mib': 63},
-                                         query_string=query).status_code, 400)
+            for unsupported_budget in (63, MAX_AUDIO_READ // MIB + 1):
+                with self.subTest(budget_mib=unsupported_budget):
+                    self.assertEqual(client.post(detail + '/verify-bytes', json={'budget_mib': unsupported_budget},
+                                                 query_string=query).status_code, 400)
             self.assertFalse(jobs)
             opener.assert_not_called()
 
