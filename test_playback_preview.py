@@ -1,5 +1,7 @@
 """The preview serves only the authorized local file and releases it on close."""
 
+from base64 import b64decode
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -11,6 +13,7 @@ import threading
 import time
 import json
 import shutil
+import sys
 
 from flask import Flask, jsonify, request
 from werkzeug.wsgi import FileWrapper
@@ -20,13 +23,16 @@ from io import BytesIO
 
 import ffmpeg_decoder
 
-from collection_sources import resolve
-from playback_preview import PREVIEW_TTL, ROUTE, PlaybackPreviews, PreviewGrant, file_fingerprint
+from collection_sources import frozen
+from playback_preview import COOKIE_NAME, PREVIEW_TTL, ROUTE, PlaybackPreviews, PreviewGrant, file_fingerprint
 from preview_formats import PcmLayout
 from test_ffmpeg_decoder import FakeProcess
 from track_playback import register
 from workbench_store import Store, insert_snapshot, snapshot_record
 from test_preview_formats import aiff, mp4, view
+
+
+REAL_PROBE, REAL_SPAWN = ffmpeg_decoder.probe, ffmpeg_decoder.spawn
 
 
 class PlaybackPreviewTests(TestCase):
@@ -212,6 +218,34 @@ class PlaybackPreviewTests(TestCase):
             self.assertEqual(self.client.post(ROUTE, json=source, headers=self.headers).status_code, 400)
             self.assertEqual(load.call_count, 2)
 
+    def test_large_saved_availability_uses_the_shared_library_and_builds_the_index_once(self):
+        from collection_sources import shared
+        from track_playback import index_saved_playback
+        store = Store(self.root / 'workbench-sidecar.sqlite3')
+        count = 100_001
+        payload = {'scope_key': 'large-fixture',
+                   'tracks': [{'id': str(index)} for index in range(count - 1)]}
+        row = {'id': str(count - 1), 'current_path': str(self.path), 'title': 'Last track'}
+        payload['tracks'].append(row)
+        identity = store.save_snapshot(payload, 'Beyond the former playback cap')['id']
+        hydrate = Store.snapshot
+        with (patch.object(Store, 'snapshot', autospec=True, side_effect=hydrate) as load,
+              patch('track_playback.index_saved_playback', wraps=index_saved_playback) as build):
+            source = 'snapshot:' + identity
+            library = shared(self.owner, source)
+            for _ in range(2):
+                response = self.client.post('/api/playback/availability',
+                    json={'source':source,'track_ids':[row['id']]}, headers=self.headers)
+                self.assertEqual(response.json['tracks'], {row['id']: True})
+            self.assertEqual(load.call_count, 1)
+            self.assertEqual(build.call_count, 1)
+            scope, index = shared(self.owner, source, derive=('playback-track-index', index_saved_playback))
+            self.assertEqual(scope, 'large-fixture')
+            self.assertIs(index[row['id']], library['tracks'][-1])
+            self.assertEqual(len(index), count)
+            with self.assertRaises(TypeError):
+                index['other'] = row
+
     def test_capture_cache_follows_selected_data_file_and_requires_the_report(self):
         capture = self.root / 'analyzers' / ('c' * 32)
         capture.mkdir(parents=True)
@@ -220,7 +254,7 @@ class PlaybackPreviewTests(TestCase):
         payload = {'tracks': [{'id': 'track', 'current_path': str(self.path), 'title': 'Captured'}]}
         (capture / 'metadata.json').write_text(json.dumps(payload), encoding='utf-8')
         source = {'snapshot': 'capture:' + capture.name, 'track_id': 'track'}
-        with patch('collection_sources.resolve', wraps=resolve) as load:
+        with patch('collection_sources.frozen', wraps=frozen) as load:
             for _ in range(2):
                 preview = self.client.post(ROUTE, json=source, headers=self.headers)
                 self.assertEqual(preview.json['title'], 'Captured')
@@ -374,6 +408,100 @@ class DecodedStreamTests(TestCase):
         self.assertEqual(response.json.get('decoder'), 'ffmpeg')
         return f'{ROUTE}/{response.json["id"]}'
 
+    def counted_client(self, url):
+        # Flask's client is not thread-safe. Bind the same proof to an independent client.
+        proof = self.client.get_cookie(COOKIE_NAME, path=url)
+        client = self.owner.app.test_client()
+        client.set_cookie(COOKIE_NAME, proof.value, path=url)
+        return client
+
+    def test_counted_timeout_is_retryable_and_success_is_reused_until_file_changes(self):
+        path = self.use('Mix.mp3', b'fixture')
+        with patch('ffmpeg_decoder.probe', side_effect=[
+            ffmpeg_decoder.PacketProbeIncomplete('too slow'), self.layout, self.layout,
+        ]) as probe:
+            grant = self.grant()
+            self.assertEqual(self.client.head(grant + '/decoded').status_code, 503)
+            self.assertEqual(self.client.head(grant + '/decoded').status_code, 200)
+            self.assertEqual(self.client.post(grant + '/close', json={}, headers=self.headers).status_code, 204)
+            grant = self.grant()
+            self.assertEqual(self.client.head(grant + '/decoded').status_code, 200)
+            self.assertEqual(probe.call_count, 2)
+            path.write_bytes(b'changed file')
+            grant = self.grant()
+            self.assertEqual(self.client.head(grant + '/decoded').status_code, 200)
+            self.assertEqual(probe.call_count, 3)
+
+    def test_concurrent_counted_requests_share_one_probe(self):
+        self.use('Mix.mp3', b'fixture')
+        first, second = self.grant(), self.grant()
+        clients = [self.counted_client(url) for url in (first, second)]
+        active, ready, joined = (threading.Event() for _ in range(3))
+        responses = []
+        class Flight(threading.Event):
+            def wait(self, *args, **kwargs):
+                joined.set()
+                return super().wait(*args, **kwargs)
+
+        def scan(*args, **kwargs):
+            active.set()
+            self.assertTrue(ready.wait(2))
+            return self.layout
+
+        with patch('ffmpeg_decoder.probe', side_effect=scan) as probe, patch('playback_preview.Event', Flight):
+            threads = [threading.Thread(target=lambda c=c, u=u: responses.append(c.head(u + '/decoded').status_code))
+                       for c, u in zip(clients, (first, second))]
+            threads[0].start()
+            try:
+                self.assertTrue(active.wait(2))
+                threads[1].start()
+                self.assertTrue(joined.wait(2))
+            finally:
+                ready.set()
+                for thread in threads:
+                    if thread.ident is not None:
+                        thread.join(3)
+            self.assertEqual(responses, [200, 200])
+            self.assertEqual(probe.call_count, 1)
+
+    def test_close_counted_probe_stops_child_and_frees_slot(self):
+        self.use('Mix.mp3', b'fixture')
+        grant = self.grant()
+        self.use('Other.mp3', b'other fixture')
+        other = self.grant()
+        client = self.counted_client(grant)
+        started = threading.Event()
+        children = []
+        result = {}
+        audio = b'{"streams":[{"codec_type":"audio","sample_rate":"8000","channels":2,"time_base":"1/8000"}]}'
+
+        def spawn(command, keep):
+            child = REAL_SPAWN(command, keep)
+            children.append(child)
+            started.set()
+            return child
+
+        with (patch('ffmpeg_decoder.probe', side_effect=REAL_PROBE),
+              patch('ffmpeg_decoder.ffprobe', return_value=audio),
+              patch('ffmpeg_decoder.probe_command', return_value=([sys.executable, '-c', 'import time; time.sleep(30)'], ())),
+              patch('ffmpeg_decoder.spawn', side_effect=spawn)):
+            thread = threading.Thread(target=lambda: result.update(response=client.head(grant + '/decoded')), daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(started.wait(3))
+                self.assertEqual(self.client.head(other + '/decoded').status_code, 503)
+                self.assertEqual(self.client.post(grant + '/close', json={}, headers=self.headers).status_code, 204)
+                thread.join(2)
+                self.assertFalse(thread.is_alive())
+                self.assertIsNotNone(children[0].poll())
+                self.assertEqual(result['response'].status_code, 404)
+            finally:
+                for child in children:
+                    if child.poll() is None:
+                        child.kill()
+                thread.join(3)
+        self.assertEqual(self.client.head(other + '/decoded').status_code, 200)
+
     def test_a_new_stream_of_the_same_grant_takes_over_the_decode_slot(self):
         # A browser plays one stream per grant. While seeking, a superseded request can hold its slot until the
         # server notices the client left; the newest request of the grant must not wait for that.
@@ -426,8 +554,9 @@ class DecodedStreamTests(TestCase):
 
         url = self.grant()
         result = {}
+        reader = self.counted_client(url)
         with patch('ffmpeg_decoder.probe', return_value=long), patch('ffmpeg_decoder.spawn', side_effect=window):
-            waiting = threading.Thread(target=lambda: result.update(response=self.client.get(url + '/decoded/waveform')))
+            waiting = threading.Thread(target=lambda: result.update(response=reader.get(url + '/decoded/waveform')))
             waiting.start()
             deadline = time.monotonic() + 5
             while len(FakeProcess.instances) < 2 and time.monotonic() < deadline:
@@ -748,7 +877,7 @@ class FFmpegPreviewTests(TestCase):
             ('Headerless.mp3', ['-c:a', 'libmp3lame', '-q:a', '6', '-write_xing', '0'], 0),
             ('Stream.aac', ['-c:a', 'aac', '-b:a', '128k'], 0),
             ('Lossless.flac', ['-c:a', 'flac'], 0),
-            ('Vorbis.ogg', ['-c:a', 'libvorbis'], 0),
+            ('Vorbis.ogg', None, 0),
             ('Opus.opus', ['-c:a', 'libopus'], 0.01),
             ('Opus.ogg', ['-c:a', 'libopus'], 0.01),
             ('Lossless.m4a', ['-c:a', 'alac'], 0),
@@ -760,11 +889,23 @@ class FFmpegPreviewTests(TestCase):
         for name, options, tolerance in cases:
             with self.subTest(name):
                 path = self.root / name
-                encoded = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
-                                          '-f', 'lavfi', '-i', tone, '-ac', '2', *options, str(path)], timeout=60)
-                if encoded.returncode:
-                    # Shown as a skipped subtest, so a missing encoder is not mistaken for a pass.
-                    self.skipTest(f'This FFmpeg cannot encode {name}')
+                if options is None:
+                    # The native bottle need not encode Vorbis to qualify its
+                    # decoder. This checked-in fixture is a synthetic stereo
+                    # tone from the shared lavfi source, encoded by FFmpeg
+                    # 7.1.6 with -ac 2 -c:a libvorbis -fflags +bitexact
+                    # -flags:a +bitexact; contains no third-party recordings.
+                    fixture = Path(__file__).with_name('test_fixtures') / 'ffmpeg-vorbis.ogg.b64'
+                    vorbis = b64decode(b''.join(fixture.read_bytes().split()), validate=True)
+                    self.assertEqual(sha256(vorbis).hexdigest(),
+                                     '3023afbb6009e9d43afcc5634059570c8e5e761f0e3781358c30af5b037b9e36')
+                    path.write_bytes(vorbis)
+                else:
+                    encoded = subprocess.run([REAL_FFMPEG.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+                                              '-f', 'lavfi', '-i', tone, '-ac', '2', *options, str(path)], timeout=60)
+                    if encoded.returncode:
+                        # Shown as a skipped subtest, so a missing encoder is not mistaken for a pass.
+                        self.skipTest(f'This FFmpeg cannot encode {name}')
                 self.use(name, path.read_bytes())
                 grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
                 self.assertEqual(grant['decoder'], 'ffmpeg')

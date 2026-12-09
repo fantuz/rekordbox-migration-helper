@@ -68,7 +68,7 @@ window.CloudConnections=(()=>{
     node('key-name').textContent=t(google?'Google desktop OAuth client ID':'Dropbox app key (public client ID)');
     if(changed||!node('client-id').value)node('client-id').value=google?state.client_id||'':state.app_key||'';
     if(changed)node('client-secret').value='';node('secret-details').hidden=!google;node('namespace-label').hidden=google;
-    node('remote-name').textContent=t(google?'Google Drive folder ID or URL':'Dropbox folder in your account');
+    node('remote-name').textContent=google?t('Google Drive folder ID or URL'):t('Dropbox folder in your account');
     node('redirect').value=state.redirect_uri||'';
     node('redirect-help').textContent=t(google?'Use a Google desktop OAuth client. Its loopback callback is handled by this application.':"Add this exact URL to your Dropbox app's OAuth 2 redirect URIs before connecting.");
     node('redirect-mismatch').hidden=google;

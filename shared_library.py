@@ -129,6 +129,23 @@ def loads(text):
 _caches = WeakSet()
 
 
+class _Entry:
+    def __init__(self, mark, value):
+        self.mark, self.value = mark, value
+        self.derived = {}
+        self.derive_lock = Lock()
+
+    def get(self, derive):
+        if derive is None:
+            return self.value
+        name, build = derive
+        # Index construction never holds the cache's global load lock.
+        with self.derive_lock:
+            if name not in self.derived:
+                self.derived[name] = build(self.value)
+            return self.derived[name]
+
+
 class Recent:
     """A few recently used values, each kept while the mark of its evidence is unchanged."""
 
@@ -142,7 +159,7 @@ class Recent:
     def _kept(self, key, mark):
         with self._lock:
             entry = self._entries.get(key)
-            if entry is None or entry[0] != mark:
+            if entry is None or entry.mark != mark:
                 return None
             self._entries.move_to_end(key)
             return entry
@@ -154,7 +171,7 @@ class Recent:
                 while len(self._entries) >= self.limit:
                     self._entries.popitem(last=False)
 
-    def fetch(self, key, mark, load, current=None):
+    def fetch(self, key, mark, load, current=None, *, derive=None):
         """Return the value kept for ``key`` under ``mark``, loading it first when it is absent.
 
         One load runs at a time, so overlapping requests for a missing value
@@ -163,25 +180,25 @@ class Recent:
         whose evidence changes during the load, gets its value and leaves the
         kept ones as they are. Otherwise the value it replaces, or the least
         recently used one when there is no room, is freed before the load.
+        An optional derive=(name, build) view is kept only with this entry.
         """
         entry = self._kept(key, mark)
         if entry is not None:
-            return entry[1]
+            return entry.get(derive)
         with self._loading:
             entry = self._kept(key, mark)
-            if entry is not None:
-                return entry[1]
-            keep = current is None or current() == mark
-            if keep:
-                self._make_room(key)
-            value = load()
-            if keep and (current is None or current() == mark):
-                with self._lock:
-                    self._entries[key] = (mark, value)
-                    self._entries.move_to_end(key)
-                    while len(self._entries) > self.limit:
-                        self._entries.popitem(last=False)
-            return value
+            if entry is None:
+                keep = current is None or current() == mark
+                if keep:
+                    self._make_room(key)
+                entry = _Entry(mark, load())
+                if keep and (current is None or current() == mark):
+                    with self._lock:
+                        self._entries[key] = entry
+                        self._entries.move_to_end(key)
+                        while len(self._entries) > self.limit:
+                            self._entries.popitem(last=False)
+        return entry.get(derive)
 
     def clear(self):
         with self._lock:

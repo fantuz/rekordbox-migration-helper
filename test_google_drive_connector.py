@@ -138,6 +138,9 @@ class GoogleDriveConnectorTests(unittest.TestCase):
         self.assertEqual(self.rows(status='ambiguous').json['rows'][0]['track_id'],'0')
         self.assertEqual(self.rows(status='ambiguous').json['rows'][0]['downloadable'],False)
         self.incomplete=True;self.assertEqual(self.check().status_code,200)
+        self.assertEqual(self.result['coverage']['incomplete_reasons'],['provider_incomplete'])
+        self.assertEqual(self.rows().json['scan_note'],self.result['scan_note'])
+        self.assertTrue(self.result['scan_note'])
         self.assertEqual(self.rows(status='not_found').json['total'],0)
         self.assertEqual(self.rows(status='unverified').json['total'],62)
 
@@ -162,9 +165,26 @@ class GoogleDriveConnectorTests(unittest.TestCase):
         self.assertEqual(self.result['unsupported_paths'],0);self.assertIsNone(self.result['scan_note'])
         self.assertEqual(self.rows().json['counts']['not_found'],1)
 
+    def test_bounded_drive_check_persists_coverage_without_false_negative_evidence(self):
+        self.attach()
+        with patch.object(files,'MAX_PAGES',1):result=self.check()
+        self.assertEqual(result.status_code,200,result.json)
+        self.assertFalse(self.result['complete'])
+        rows=self.rows().json
+        self.assertFalse(rows['complete'])
+        self.assertEqual(rows['coverage']['incomplete_reasons'],['page_limit'])
+        self.assertEqual(rows['coverage'],self.result['coverage'])
+        self.assertTrue(rows['scan_note']);self.assertEqual(rows['counts']['not_found'],0)
+        self.assertEqual(rows['counts']['unverified'],62)
+
     def test_failed_recheck_preserves_last_evidence_timestamp(self):
         self.attach();self.check();before=self.rows().json
-        self.fail_listing=True;self.assertEqual(self.check().status_code,400)
+        self.fail_listing=True
+        self.connection.rpc.reset_mock()
+        with patch('cloud_progress.time.sleep'):
+            self.assertEqual(self.check().status_code,400)
+        calls=[call for call in self.connection.rpc.call_args_list if call.args[0]=='files/list']
+        self.assertEqual(len(calls),3)
         after=self.rows().json
         self.assertEqual(after['checked_at'],before['checked_at']);self.assertEqual(after['counts'],before['counts'])
 

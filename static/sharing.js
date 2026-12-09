@@ -26,7 +26,7 @@ window.SharingUI=(() => {
   function settle(info){q('quick-generate').disabled=q('share-preset').value==='selected' && info.track_count===0;}
   function showDisclosure(info){
     const output=q('share-disclosure');output.replaceChildren();
-    const summary=document.createElement('strong');summary.textContent=num(info.track_count)+' '+t('tracks')+' · '+t(info.aggregates_only?'Aggregate summary':'Selected metadata');output.append(summary);
+    const summary=document.createElement('strong');summary.textContent=trackCount(info.track_count)+' · '+t(info.aggregates_only?'Aggregate summary':'Selected metadata');output.append(summary);
     for(const line of [t('Included fields')+': '+info.fields.map(fieldLabel).join(', '),t('Metadata state')+': '+t(info.data_state==='working'?'Working metadata':'Captured metadata'),t('Excluded fields')+': '+info.omitted.map(fieldLabel).join(', '),t('Merge and relocation decisions are not applied.')]){const p=document.createElement('p');p.textContent=line;output.append(p);}
   }
   async function refresh(){

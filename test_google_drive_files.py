@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock,patch
 
 import google_drive_files as files
+from google_drive_http import GoogleDriveError
 
 
 def folder(identity,name,parent=None):
@@ -160,6 +161,40 @@ class GoogleDriveFileTests(unittest.TestCase):
     def test_explicit_request_limit_never_claims_complete_inventory(self):
         with patch.object(files,'MAX_PAGES',1):entries,complete=self.inventory()
         self.assertFalse(complete);self.assertNotIn('Album/Track.mp3',entries)
+        self.assertEqual(entries.incomplete_reasons,['page_limit'])
+
+    def test_folder_and_entry_caps_report_specific_incomplete_reasons(self):
+        with patch.object(files,'MAX_FOLDERS',1):entries,complete=self.inventory()
+        self.assertFalse(complete);self.assertEqual(entries.incomplete_reasons,['folder_limit'])
+        self.entries.extend([audio('extra','Other.mp3'),audio('extra-2','More.mp3')])
+        with patch.object(files,'MAX_ENTRIES',2):entries,complete=self.inventory()
+        self.assertFalse(complete);self.assertEqual(entries.incomplete_reasons,['entry_limit'])
+        # A partially read parent cannot prove that an observed name is unique.
+        self.assertNotIn('Album/Track.mp3',entries)
+
+    def test_rate_limited_and_transient_drive_metadata_retry_the_same_read(self):
+        first={'files':[folder('album-folder','Album','music-root')]}
+        last={'files':[audio()]}
+        self.connection.rpc.side_effect=[
+            GoogleDriveError(status=403,tag='userRateLimitExceeded'),first,
+            GoogleDriveError(status=503),last,
+        ]
+        with patch('cloud_progress.time.sleep') as wait,patch('cloud_progress.random.uniform',return_value=0):
+            entries,complete=self.inventory()
+        self.assertTrue(complete);self.assertEqual(entries.pages_read,2)
+        self.assertEqual(files.lookup(entries,'Album/Track.mp3')[1],'present')
+        self.assertEqual(self.connection.rpc.call_args_list[0],self.connection.rpc.call_args_list[1])
+        self.assertEqual(self.connection.rpc.call_args_list[2],self.connection.rpc.call_args_list[3])
+        self.assertEqual(sum(call.args[0] for call in wait.call_args_list),2)
+
+    def test_permissions_and_long_provider_backoff_do_not_retry(self):
+        for failure in (GoogleDriveError(status=403,tag='insufficientPermissions'),
+                        GoogleDriveError(status=429,retry_after=31)):
+            with self.subTest(status=failure.status):
+                self.connection.rpc.reset_mock();self.connection.rpc.side_effect=failure
+                with patch('cloud_progress.time.sleep') as wait,self.assertRaises(GoogleDriveError):
+                    self.inventory()
+                self.connection.rpc.assert_called_once();wait.assert_not_called()
 
     def test_unicode_normalization_collisions_are_ambiguous(self):
         self.entries.extend([audio('unicode-one','cafe\u0301.mp3'),audio('unicode-two','café.mp3')])

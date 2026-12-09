@@ -2,20 +2,18 @@
 from hashlib import sha256
 from pathlib import Path
 import json
-import os
 import re
 
 from audio_paths import signature as mapping_signature
-from playback_preview import file_fingerprint, local_regular_file, open_without_recalling
+from audio_hash_io import MAX_AUDIO_READ, MIB, local_file_state, read_local_digest
 from track_playback import AUDIO_EXTENSIONS, PATH_FIELDS, inspect_audio_details
 from workbench_store import encoded, now
 
 
 SOURCE = re.compile(r'(?:capture|snapshot):[a-f0-9]{32}')
-MIB = 1024 ** 2
-HASH_BUDGET_MIB = (64, 256, 1024)
-DEFAULT_HASH_BUDGET_MIB = 256
-CHUNK_SIZE = 2 * MIB
+# Retain older explicit choices for API callers; use the common cleanup ceiling.
+HASH_BUDGET_MIB = (64, 256, 1024, 4096, MAX_AUDIO_READ // MIB)
+DEFAULT_HASH_BUDGET_MIB = 4096
 
 
 def hash_budget(value):
@@ -48,13 +46,6 @@ def save_hash_result(saved, source, key, result):
                    (source, key, encoded(result)))
 
 
-def _file_state(path):
-    info = path.lstat()
-    if not local_regular_file(info):
-        raise OSError('Audio is unavailable')
-    return file_fingerprint(info), info.st_size
-
-
 def _prepared_files(tracks, mappings, roots, budget, progress):
     files = {}
     total = 0
@@ -65,7 +56,7 @@ def _prepared_files(tracks, mappings, roots, budget, progress):
         if not isinstance(path, Path) or path.suffix.casefold() not in AUDIO_EXTENSIONS:
             raise ValueError('Every record needs an accessible local audio file to compare bytes.')
         try:
-            state = _file_state(path)
+            state = local_file_state(path)
         except OSError:
             raise ValueError('Every record needs an accessible local audio file to compare bytes.') from None
         if path in files:
@@ -75,36 +66,17 @@ def _prepared_files(tracks, mappings, roots, budget, progress):
         files[path] = state
         total += state[1]
         if total > budget:
-            raise ValueError('The selected files exceed the audio read budget.')
+            if budget < MAX_AUDIO_READ:
+                raise ValueError('The selected files exceed the audio read budget. Choose a higher limit and retry.')
+            raise ValueError('The selected files exceed the audio read budget for one comparison (8 GiB).')
     return files, total
-
-
-def _read_digest(path, state, checkpoint):
-    def verify_descriptor(stream):
-        info = os.fstat(stream.fileno())
-        if not local_regular_file(info) or file_fingerprint(info) != state[0]:
-            raise OSError('Audio changed')
-    digest = sha256()
-    if _file_state(path) != state:
-        raise OSError('Audio changed')
-    with os.fdopen(open_without_recalling(path), 'rb', buffering=0) as stream:
-        verify_descriptor(stream)
-        remaining = state[1]
-        while remaining:
-            chunk = stream.read(min(CHUNK_SIZE, remaining))
-            if not chunk:
-                raise OSError('Audio changed')
-            digest.update(chunk)
-            remaining -= len(chunk)
-            checkpoint(len(chunk))
-        verify_descriptor(stream)
-    return digest.digest()
 
 
 def verify_audio_bytes(tracks, mappings, roots, budget, progress):
     """Compare complete local files under a total read budget, without recall."""
     if len(tracks) < 2:
         raise ValueError('Choose a duplicate group with at least two records.')
+    budget = min(budget, MAX_AUDIO_READ)
     files, total = _prepared_files(tracks, mappings, roots, budget, progress)
     checked, bytes_read = set(), 0
 
@@ -116,12 +88,12 @@ def verify_audio_bytes(tracks, mappings, roots, budget, progress):
     try:
         for path, state in files.items():
             checkpoint(0)
-            checked.add(_read_digest(path, state, checkpoint))
+            checked.add(read_local_digest(path, state, checkpoint))
         progress(97, 'Confirming the compared audio files stayed unchanged')
         for index, (path, state) in enumerate(files.items()):
             if index % 25 == 0:
                 progress(97, 'Confirming the compared audio files stayed unchanged')
-            if _file_state(path) != state:
+            if local_file_state(path) != state:
                 raise OSError('Audio changed')
     except InterruptedError:
         raise

@@ -6,10 +6,13 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
+import ssl
 import sys
 import tempfile
 from release_tools import build_version,archive_name
+from license_inventory import write_license_inventory
 from macho_minos import MINIMUM_MACOS, NUMPY_PLATFORMS, check_bundle, version_text
 from check_macos_launch import (
     APP_NAME, BUNDLE_IDENTIFIER, BUNDLE_NAME, EXECUTABLE, IDENTITY_NAME, check_launch, digest, verify_bundle,
@@ -18,6 +21,27 @@ from check_macos_launch import (
 
 ROOT=Path(__file__).resolve().parents[1]
 VERSION=build_version()
+INTEL_PYTHON = "3.13.17"  # Keep the Intel setup-python matrix row in sync.
+INTEL_OPENSSL_35_MIN_PATCH = 9
+
+
+def require_intel_runtime(runtime, source):
+    """Intel legacy-floor bridge: exact CPython, maintained OpenSSL 3.5 line."""
+    if not isinstance(runtime, dict):
+        raise RuntimeError(f"{source} did not report the Intel Python and OpenSSL runtime")
+    if (runtime.get("architecture"), runtime.get("implementation"), runtime.get("python")) != (
+            "x86_64", "CPython", INTEL_PYTHON):
+        raise RuntimeError(f"{source} must use Intel x86_64 CPython {INTEL_PYTHON}: {runtime!r}")
+    openssl = runtime.get("openssl")
+    match = re.fullmatch(r"OpenSSL 3\.5\.([0-9]{1,3})(?: .*)?", openssl) if isinstance(openssl, str) else None
+    if not match or int(match[1]) < INTEL_OPENSSL_35_MIN_PATCH:
+        raise RuntimeError(f"{source} must use OpenSSL 3.5.{INTEL_OPENSSL_35_MIN_PATCH} or later in the 3.5 LTS line: {openssl!r}")
+
+
+def require_matching_intel_frozen_runtime(build, frozen):
+    require_intel_runtime(frozen, "Frozen macOS app")
+    if frozen != build:
+        raise RuntimeError(f"Frozen macOS app runtime differs from the checked build interpreter: {frozen!r} != {build!r}")
 
 
 def install_portable_numpy(architecture):
@@ -123,6 +147,10 @@ def main():
     if architecture not in ("arm64","x86_64"):raise RuntimeError("Unsupported macOS architecture")
     expected=os.environ.get("LIBRARY_WORKBENCH_EXPECTED_ARCH")
     if expected and architecture!=expected:raise RuntimeError("The native runner architecture does not match its package artifact")
+    build_runtime={"architecture":architecture,"implementation":platform.python_implementation(),
+                   "python":platform.python_version(),"openssl":ssl.OPENSSL_VERSION}
+    if architecture == "x86_64":
+        require_intel_runtime(build_runtime, "Build interpreter")
     build=ROOT/".build/macos"/architecture
     dist=build/"dist"
     build.mkdir(parents=True, exist_ok=True)
@@ -149,16 +177,21 @@ def main():
     print(f"{binaries} {architecture} binaries need at most macOS {version_text(highest)}; declared minimum {minimum}")
     validation=build/"MACOS-VALIDATION.json"
     subprocess.run([sys.executable,str(ROOT/"packaging/smoke_desktop.py"),"--macos-app",str(app),"--report",str(validation)],cwd=ROOT,check=True)
+    runtime_validation=json.loads(validation.read_text(encoding="utf-8"))
+    if architecture == "x86_64":
+        require_matching_intel_frozen_runtime(build_runtime, runtime_validation.get("macos_frozen_runtime"))
     # Reject runtime changes to the initial seal before writing final release metadata.
     verify_bundle(app)
+    resources=app/"Contents/Resources"
+    license_inventory=write_license_inventory(resources/"licenses")
     manifest={"application":"Library Workbench","version":VERSION,"platform":"macos-"+architecture,
               "python":platform.python_version(),"macos_build":platform.mac_ver()[0],"macos_runtime_test":"passed",
+              "openssl_build":ssl.OPENSSL_VERSION,"python_license_inventory":license_inventory,
               "macos_minimum":minimum,"macos_binary_minimum":version_text(highest),
               "signing":"ad-hoc; not Apple Developer ID signed or notarized","rekordbox_restore":"not exercised",
-              "commit":os.environ.get("GITHUB_SHA"),"runtime_validation":json.loads(validation.read_text(encoding="utf-8")),
+              "commit":os.environ.get("GITHUB_SHA"),"runtime_validation":runtime_validation,
               "dependencies":[{"name":d.metadata["Name"],"version":d.version} for d in importlib.metadata.distributions()],
               "application_sources":{str(path.relative_to(ROOT)):sha256(path.read_bytes()).hexdigest() for path in [*ROOT.glob("*.py"),*list((ROOT/"static").glob("*")),*list((ROOT/'docs').glob('*')),*[ROOT/name for name in ('README.md','CHANGELOG.md','SECURITY.md','CONTRIBUTING.md')]] if path.is_file() and not path.name.startswith("test_")}}
-    resources=app/"Contents/Resources"
     (resources/"BUILD-MANIFEST.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     (resources/"START HERE.txt").write_text(
         "LIBRARY WORKBENCH "+VERSION+" — macOS "+architecture+"\n\n"

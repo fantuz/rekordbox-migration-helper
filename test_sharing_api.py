@@ -30,7 +30,7 @@ class SharingApiTests(unittest.TestCase):
         self.store=Store(self.data/'workbench-sidecar.sqlite3');self.catalog=example_catalog()
         self.session={'id':'session1','catalog':self.catalog,'decisions':{'pair':{'action':'merge'}},'relocations':{'a':'new-path'}}
         self.jobs={}
-        def launch(work,message):
+        def launch(work,message,*,pool=None):
             identity='job-'+str(len(self.jobs))
             try:
                 with self.temporary.operation():result=work(lambda *_:None)

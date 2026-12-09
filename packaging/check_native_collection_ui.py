@@ -139,8 +139,13 @@ def check_duplicate_advice_ui(browser, base, store):
         matching.locator('[data-native-group]').click()
         compare = review.locator('.native-audio-hash')
         expect(compare).to_contain_text('Equal audio files can have different cues, ratings and playlists.')
-        expect(compare.locator('[data-native-byte-budget]')).to_have_value('256')
-        compare.locator('[data-native-byte-budget]').select_option('64')
+        budget = compare.locator('[data-native-byte-budget]')
+        # Keep older presets and a small explicit override, while bounding the new default.
+        expect(budget).to_have_value('4096')
+        assert budget.locator('option').evaluate_all('options => options.map(option => option.value)') == [
+            '64', '256', '1024', '4096', '8192',
+        ]
+        budget.select_option('64')
         compare.get_by_role('button',name='Compare audio bytes').click()
         expect(compare.locator('progress')).to_have_attribute('value', '51')
         expect(compare.locator('progress')).to_be_visible()

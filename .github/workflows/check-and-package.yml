@@ -241,9 +241,13 @@ jobs:
           - os: macos-15
             retry_os: macos-26
             arch: arm64
+            python: '3.13'
           - os: macos-15-intel
             retry_os: macos-15-intel
             arch: x86_64
+            # Last binary 3.13 release; uses the maintained OpenSSL 3.5 line.
+            # build_macos.py independently checks the frozen runtime and OS floor.
+            python: '3.13.17'
     steps:
       - name: Report the native macOS build host
         run: |
@@ -255,7 +259,7 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: '3.13'
+          python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: |
             requirements.txt

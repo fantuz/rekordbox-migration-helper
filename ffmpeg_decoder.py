@@ -382,7 +382,11 @@ def probe_command(tools, suffix, stream, path, entries, output):
     return command, keep
 
 
-def ffprobe(tools, suffix, stream, path, entries, output, timeout):
+class PacketProbeIncomplete(ValueError):
+    """A long probe exhausted a resource budget or was cancelled, not a decode refusal."""
+
+
+def ffprobe(tools, suffix, stream, path, entries, output, timeout, *, retry_timeout=False):
     """The standard output of one short metadata probe, or None when it fails."""
     command, keep = probe_command(tools, suffix, stream, path, entries, output)
     options = {'pass_fds': keep} if os.name != 'nt' else {}
@@ -396,6 +400,10 @@ def ffprobe(tools, suffix, stream, path, entries, output, timeout):
             **options,
             **process_options(),
         )
+    except subprocess.TimeoutExpired as exc:
+        if retry_timeout:
+            raise PacketProbeIncomplete('Metadata probe took too long') from exc
+        return None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     return result.stdout if result.returncode == 0 else None
@@ -409,7 +417,7 @@ def listing_lines(command, keep, deadline, wanted=None):
         while data := pipe.read(CHUNK, deadline, wanted=wanted):
             count += len(data)
             if count > MAX_PACKET_LISTING or time.monotonic() >= deadline:
-                raise ValueError('Packet listing exceeded its budget')
+                raise PacketProbeIncomplete('Packet listing exceeded its budget')
             *lines, tail = (tail + data).split(b'\n')
             if len(tail) > MAX_PACKET_LINE:
                 raise ValueError('Packet listing line too long')
@@ -419,7 +427,9 @@ def listing_lines(command, keep, deadline, wanted=None):
                 # Normalize only CRLF separators; keep stray carriage returns and invalid bytes.
                 yield line.removesuffix(b'\r').decode('ascii', 'replace')
         remaining = deadline - time.monotonic()
-        if pipe.stopping.is_set() or remaining <= 0 or pipe.process.wait(timeout=remaining):
+        if pipe.stopping.is_set() or remaining <= 0 or (wanted is not None and not wanted()):
+            raise PacketProbeIncomplete('Packet probe did not complete within its budget or was cancelled')
+        if pipe.process.wait(timeout=remaining):
             raise ValueError('Packet probe did not complete successfully')
         if tail:
             yield tail.decode('ascii', 'replace')
@@ -432,16 +442,21 @@ def counted_seconds(tools, suffix, stream, path, time_base, rate, timeout, wante
 
     The length is the packets' durations less the encoder delay and padding: LAME and FFmpeg mark those of a
     gapless MP3 as side data of its first and last packets, and FFmpeg drops those samples when it decodes. None
-    when a duration is unknown or counting is too slow. The index is None when no packet has a byte position.
+    when a duration is unknown; raise PacketProbeIncomplete when counting is interrupted. The index is None
+    when no packet has a byte position.
     """
-    if time_base is None or time_base <= 0 or not rate or timeout <= 0:
+    if time_base is None or time_base <= 0 or not rate:
         return None
+    if timeout <= 0:
+        raise PacketProbeIncomplete('Packet probe took too long')
     deadline = time.monotonic() + timeout
     entries = 'packet=duration,pos:packet_side_data=skip_samples,discard_padding'
     # One key=value per line: a packet's side data cannot be mistaken for its duration.
     command, keep = probe_command(tools, suffix, stream, path, entries, 'default=nw=1')
     total, dropped, packets, begin, delay = 0, 0, 0, 0, 0
     step, mark = INDEX_SECONDS / time_base, 0
+    # Give normal gapless encoder delay/padding room at the boundary, even without byte positions.
+    max_ticks = (MAX_SECONDS + 1) / time_base
     starts, positions = array('q'), array('q')
     with closing(listing_lines(command, keep, deadline, wanted)) as lines:
         try:
@@ -464,7 +479,7 @@ def counted_seconds(tools, suffix, stream, path, time_base, rate, timeout, wante
                 if key == 'duration':
                     begin = total
                     total += value
-                    if total > MAX_PACKET_VALUE:
+                    if total > MAX_PACKET_VALUE or total > max_ticks:
                         return None
                     packets += 1
                 else:
@@ -472,9 +487,15 @@ def counted_seconds(tools, suffix, stream, path, time_base, rate, timeout, wante
                         # The encoder delay: the decoded audio starts this many samples into the first packet.
                         delay = value
                     dropped += value
+        except PacketProbeIncomplete:
+            raise
+        except subprocess.TimeoutExpired as exc:
+            raise PacketProbeIncomplete('Packet probe took too long') from exc
         except (OSError, subprocess.SubprocessError, ValueError):
             return None
-    if not packets or time.monotonic() >= deadline:
+    if time.monotonic() >= deadline:
+        raise PacketProbeIncomplete('Packet probe took too long')
+    if not packets:
         return None
     shift = delay / rate
     index = SeekIndex(array('d', (ticks * time_base - shift for ticks in starts)), positions) if starts else None
@@ -489,6 +510,7 @@ def probe(tools, suffix, stream, path, *, check=None, wanted=None):
     if demuxer(suffix) is None or (wanted and not wanted()):
         return None
     started = time.monotonic()
+    counted = demuxer(suffix) in COUNTED_DEMUXERS
     output = ffprobe(
         tools,
         suffix,
@@ -497,6 +519,7 @@ def probe(tools, suffix, stream, path, *, check=None, wanted=None):
         'stream=codec_type,sample_rate,channels,duration,duration_ts,time_base:format=duration',
         'json',
         PROBE_TIMEOUT,
+        retry_timeout=counted,
     )
     try:
         report = json.loads(output[: 1024 * 1024]) if output is not None else None
@@ -505,7 +528,7 @@ def probe(tools, suffix, stream, path, *, check=None, wanted=None):
     audio, rate, channels = described_audio(report)
     layout = None
     if rate is not None and (wanted is None or wanted()):
-        if demuxer(suffix) in COUNTED_DEMUXERS:
+        if counted:
             # An estimated duration can exceed the limit while the exact count still fits (or vice versa).
             remaining = COUNTED_PROBE_TIMEOUT - (time.monotonic() - started)
             seconds, index = counted_seconds(

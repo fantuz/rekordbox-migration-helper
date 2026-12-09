@@ -227,7 +227,7 @@ class QuickExportAPITests(unittest.TestCase):
         self.catalog=example_catalog()
         self.session={'id':'test','catalog':self.catalog,'backup_acknowledged':None,'decisions':{'sample':{'action':'merge'}},'relocations':{'a':'file:///new/location.mp3'}}
         self.outputs=[]
-        def launch(work,message):
+        def launch(work,message,*,pool=None):
             self.outputs.append(work(lambda *_:None));return 'job'
         for name,value in (('DATA',self.root),('TEMPORARY',temporary),('sessions',{'test':self.session}),('active','test'),('launch',launch)):
             p=patch.object(application,name,value);p.start();self.addCleanup(p.stop)

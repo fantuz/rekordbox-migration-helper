@@ -18,7 +18,15 @@ window.Intelligence=(()=>{
   async function load(){
     const [info,context]=await Promise.all([api('/api/lab'),api('/api/journeys')]);
     choices=[...info.snapshots,...context.sources.filter(r=>r.id.startsWith('capture:'))];
-    for(const id of ['intelligence-source','intelligence-before','intelligence-after'])select(id,choices,r=>r.label+' · '+date(r.created));
+    const labels=new Map(),frequency=new Map();
+    for(const row of choices){
+      const base=[row.label,t(row.id.startsWith('capture:')?'Captured metadata':'Saved snapshot'),snapshotMoment(row.created)].join(' · ');
+      labels.set(row.id,base);frequency.set(base,(frequency.get(base)||0)+1);
+    }
+    for(const id of ['intelligence-source','intelligence-before','intelligence-after'])select(id,choices,r=>{
+      const base=labels.get(r.id);
+      return frequency.get(base)>1?base+' · '+r.id.split(':').at(-1):base;
+    });
     const shared=window.Journeys?.context?.();
     const selected=shared?.snapshot || (shared?.source?.startsWith('capture:')?shared.source:'');
     if(shared && !node('intelligence-source').value)node('intelligence-source').value=choices.some(r=>r.id===selected)?selected:'';

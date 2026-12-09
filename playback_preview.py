@@ -1,10 +1,11 @@
 """Grant private, read-only browser streams for one resolved local track."""
 
+from collections import OrderedDict
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass, replace
 import hmac
 from pathlib import Path
-from threading import BoundedSemaphore, Lock, RLock
+from threading import BoundedSemaphore, Event, Lock, RLock
 import os
 import re
 import secrets
@@ -26,6 +27,8 @@ COOKIE_NAME = 'workbench-preview'
 ROUTE = '/api/playback/preview'
 # How long a decoded stream waits for one of the FFmpeg process slots before answering 503.
 DECODE_WAIT = 1
+# A maximum-duration sparse index takes about 340 KiB; 32 entries cap it near 11 MiB.
+COUNTED_CACHE_SIZE = 32
 MEDIA_TYPES = {
     '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.wave': 'audio/wav',
     '.aif': 'audio/aiff', '.aiff': 'audio/aiff', '.aifc': 'audio/aiff', '.m4a': 'audio/mp4',
@@ -114,6 +117,8 @@ class PlaybackPreviews:
         self.decode_slots = BoundedSemaphore(ffmpeg_decoder.MAX_PROCESSES)
         # The decoded PCM layout of each grant, once probed (None when FFmpeg refused the file).
         self.decodings = {}
+        self.counted_layouts = OrderedDict()
+        self.counted_flights = {}
         # Decoded streams still open for each grant, stopped when the grant is closed or replaced.
         self.views = {}
 
@@ -295,6 +300,48 @@ class PlaybackPreviews:
 
         return check
 
+    def counted_layout(self, identity, grant, tools, stream, suffix, check):
+        """Share successful layouts, while letting a closed grant cancel its own scan."""
+        key = (grant.fingerprint, suffix, tools)
+        while True:
+            if not self.current(identity, grant):
+                abort(404, 'This preview is unavailable')
+            with self.lock:
+                if identity in self.decodings:
+                    return self.decodings[identity]
+                if key in self.counted_layouts:
+                    layout = self.counted_layouts[key]
+                    self.counted_layouts.move_to_end(key)
+                    return layout
+                flight = self.counted_flights.get(key)
+                if flight is None:
+                    flight = self.counted_flights[key] = Event()
+                    break
+            # A scan is bounded, but a waiting request should also stop when its own grant closes.
+            flight.wait(ffmpeg_decoder.WANTED_INTERVAL)
+        try:
+            with self.decode_slot():
+                layout = ffmpeg_decoder.probe(
+                    tools, suffix, stream, grant.path, check=check,
+                    wanted=lambda: self.current(identity, grant),
+                )
+            if not self.current(identity, grant):
+                abort(404, 'This preview is unavailable')
+            with self.lock:
+                if self.grants.get(identity) is not grant:
+                    abort(404, 'This preview is unavailable')
+                self.decodings[identity] = layout
+                if layout is not None:
+                    self.counted_layouts[key] = layout
+                    self.counted_layouts.move_to_end(key)
+                    while len(self.counted_layouts) > COUNTED_CACHE_SIZE:
+                        self.counted_layouts.popitem(last=False)
+            return layout
+        finally:
+            with self.lock:
+                self.counted_flights.pop(key)
+                flight.set()
+
     def decoded_source(self, identity, grant, tools, stream):
         """The decoded layout, input and identity check of the open, verified file; 415 when FFmpeg cannot read it."""
         suffix = grant.path.suffix.lower()
@@ -305,15 +352,13 @@ class PlaybackPreviews:
         if not known:
             try:
                 if ffmpeg_decoder.demuxer(suffix) in ffmpeg_decoder.COUNTED_DEMUXERS:
-                    # A long scan is an FFmpeg workload too. It owns a process slot
-                    # only while the layout is being determined, not during playback.
-                    with self.decode_slot():
-                        layout = ffmpeg_decoder.probe(
-                            tools, suffix, stream, grant.path, check=check,
-                            wanted=lambda: self.current(identity, grant),
-                        )
+                    layout = self.counted_layout(identity, grant, tools, stream, suffix, check)
                 else:
                     layout = ffmpeg_decoder.probe(tools, suffix, stream, grant.path, check=check)
+            except ffmpeg_decoder.PacketProbeIncomplete:
+                if not self.current(identity, grant):
+                    abort(404, 'This preview is unavailable')
+                abort(503, 'Measuring this long audio file did not finish. Try again.')
             except OSError:
                 abort(404, 'The audio file changed. Start the preview again.')
             with self.lock:

@@ -167,9 +167,12 @@ def register(owner):
             entries, complete = files.inventory(client, mapped, checkpoint, targets=paths)
             rows=[]
             coverage={name:getattr(entries,name,None) for name in ('entries_listed','pages_read','unsupported_paths')}
+            coverage['incomplete_reasons']=list(getattr(entries,'incomplete_reasons',()))
             unsupported=int(getattr(entries,'unsupported_paths',0))
             scan_note=('Some Google Drive names cannot match a recorded path, for example names containing / or \\. '
                        'Tracks not found in those folders stay unverified.') if unsupported else None
+            if not complete:
+                scan_note='Search was incomplete. Review the folder warnings and scan again.'
             for track, destination in zip(matching_tracks(snapshot['tracks'], 'Google Drive', progress), destinations):
                 remote,state=files.lookup(entries,destination['relative_path']) if destination else (None,'unmapped')
                 if state=='not_found' and not complete:state='unverified'

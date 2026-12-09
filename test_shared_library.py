@@ -280,6 +280,24 @@ class RecentTests(unittest.TestCase):
         self.assertIs(self.cache.fetch('a', 1, self.load('a')), first)
         self.assertEqual(self.loads, ['a'])
 
+    def test_a_derived_view_reuses_its_value_and_leaves_with_its_entry(self):
+        builds = []
+
+        def view(value):
+            builds.append(value['load'])
+            return {'row': value}
+
+        derive = ('fixture-index', view)
+        first = self.cache.fetch('a', 1, self.load('a'), derive=derive)
+        self.assertIs(first['row'], self.cache.fetch('a', 1, self.load('a')))
+        self.assertIs(first, self.cache.fetch('a', 1, self.load('a'), derive=derive))
+        changed = self.cache.fetch('a', 2, self.load('a'), derive=derive)
+        self.assertIsNot(first, changed)
+        for name in ('b', 'c'):
+            self.cache.fetch(name, 1, self.load(name))
+        self.assertIsNot(changed, self.cache.fetch('a', 2, self.load('a'), derive=derive))
+        self.assertEqual(builds, [1, 2, 5])
+
     def test_a_changed_mark_replaces_the_value(self):
         first = self.cache.fetch('a', 1, self.load('a'))
         second = self.cache.fetch('a', 2, self.load('a'))

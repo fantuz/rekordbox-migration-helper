@@ -199,7 +199,7 @@ def check_sharing_ui(page,base,sid,output):
     assert not page.locator('#preparation-scan').is_checked()
     page.locator('#preparation-later').click()
     page.select_option('#share-preset','public');page.locator('#share-working').uncheck()
-    page.wait_for_function('document.querySelector("#share-disclosure strong")?.textContent.startsWith("1 tracks") && !document.querySelector("#quick-generate").disabled')
+    page.wait_for_function('document.querySelector("#share-disclosure strong")?.textContent.startsWith("1 track ·") && !document.querySelector("#quick-generate").disabled')
     _,from_xml,xml_html=generate()
     assert from_xml['aggregates']['tracks']==1 and from_xml['rows']==[]
     assert from_xml['aggregates']['categories']['artists'][0]['label']=='XML artist'

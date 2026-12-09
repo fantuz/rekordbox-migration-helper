@@ -490,7 +490,11 @@ class ProbeTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0, stdout=failure, stderr=b'')
 
                 with patch('ffmpeg_decoder.subprocess.run', side_effect=failing), mock_listing(failing):
-                    self.assertIsNone(ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__)))
+                    if isinstance(failure, subprocess.TimeoutExpired):
+                        with self.assertRaises(ffmpeg_decoder.PacketProbeIncomplete):
+                            ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__))
+                    else:
+                        self.assertIsNone(ffmpeg_decoder.probe(tools(), '.mp3', stream, Path(__file__)))
 
         # Empty lines, and side data of other kinds, do not matter.
         def lines(command, **options):
@@ -513,6 +517,14 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(layout.frames, near_limit)
         self.assertEqual(layout.index.before(0), (0.0, 42))
         self.assertIsNone(listed_probe('.aac', [((ffmpeg_decoder.MAX_SECONDS + 1) * 44100, None)], estimated))
+
+    def test_positionless_count_stops_reading_as_soon_as_duration_exceeds_limit(self):
+        def excessive():
+            yield f'duration={ffmpeg_decoder.MAX_SECONDS + 2}'
+            self.fail('continued reading the packet listing after the limit')
+
+        with open(__file__, 'rb') as stream, patch('ffmpeg_decoder.listing_lines', return_value=excessive()):
+            self.assertIsNone(ffmpeg_decoder.counted_seconds(tools(), '.aac', stream, Path(__file__), 1, 1, 1))
 
     def test_packet_scan_does_not_accept_an_over_limit_or_aborted_process(self):
         def packet_lines(code, **kwargs):
@@ -598,68 +610,73 @@ class ProbeTests(unittest.TestCase):
 
 
 class FakeProcess:
-    """Stands in for FFmpeg: writes the reference PCM from the requested frame, then exits."""
+    """Model a child's PCM output and interruptible EOF without a second in-process pipe writer."""
 
     instances = []
 
     def __init__(self, data, stall=False, delay=0):
-        self.read_end, write_end = os.pipe()
-        self.stdout = os.fdopen(self.read_end, 'rb')
+        self.stdout = self
         self.returncode = None
         self.terminated = self.killed = 0
-        # Set once the fake has "opened its input": just before its first output, or its end without output.
         self.opened = threading.Event()
-        # Unbuffered, so closing it has nothing to flush. Windows raised ValueError when a buffered writer
-        # was closed by this thread and the writer thread at once, and could leave the pipe open, so the
-        # reader never saw its end.
-        self.writer = os.fdopen(write_end, 'wb', buffering=0)
-        self.closing = threading.Lock()
-        self.thread = threading.Thread(target=self.write, args=(data, stall, delay), daemon=True)
-        self.thread.start()
+        self.blocked = threading.Event()
+        self.condition = threading.Condition()
+        self.pending = memoryview(data)
+        self.ready = time.monotonic() + delay
+        self.stall = stall
         FakeProcess.instances.append(self)
 
-    def write(self, data, stall, delay):
-        try:
-            time.sleep(delay)
-            self.opened.set()
-            view = memoryview(data)
-            while view:
-                view = view[self.writer.write(view[:4096]) :]
-            if stall:
-                while self.returncode is None:
-                    time.sleep(0.01)
-        except (BrokenPipeError, OSError, ValueError):
-            pass
-        finally:
-            try:
-                self.close_writer()
-            finally:
+    def read1(self, count):
+        with self.condition:
+            while self.returncode is None:
+                left = self.ready - time.monotonic()
+                if left > 0:
+                    self.condition.wait(left)
+                    continue
                 self.opened.set()
-                if self.returncode is None:
+                if self.pending:
+                    size = min(count, 4096, len(self.pending))
+                    chunk = self.pending[:size].tobytes()
+                    self.pending = self.pending[size:]
+                    return chunk
+                if not self.stall:
                     self.returncode = 0
+                    self.condition.notify_all()
+                    break
+                self.blocked.set()
+                self.condition.wait()
+            return b''
 
-    def close_writer(self):
-        with self.closing:
-            try:
-                self.writer.close()
-            except (OSError, ValueError):
-                pass
+    def close(self):
+        # Only the reader closes its output. Termination wakes it just as the end
+        # of a real child process does, without trying to close a busy CRT handle.
+        with self.condition:
+            if self.returncode is None:
+                self.returncode = 0
+            self.pending = self.pending[:0]
+            self.condition.notify_all()
 
     def poll(self):
-        return self.returncode
+        with self.condition:
+            return self.returncode
 
     def terminate(self):
-        self.terminated += 1
-        self.returncode = -15
-        self.close_writer()
+        with self.condition:
+            self.terminated += 1
+            self.returncode = -15
+            self.condition.notify_all()
 
     def kill(self):
-        self.killed += 1
-        self.returncode = -9
+        with self.condition:
+            self.killed += 1
+            self.returncode = -9
+            self.condition.notify_all()
 
     def wait(self, timeout=None):
-        self.thread.join(timeout)
-        return self.returncode
+        with self.condition:
+            if not self.condition.wait_for(lambda: self.returncode is not None, timeout):
+                raise subprocess.TimeoutExpired('ffmpeg', timeout)
+            return self.returncode
 
 
 class DecodedViewTests(unittest.TestCase):
@@ -850,6 +867,20 @@ class DecodedViewTests(unittest.TestCase):
 
 
 class PipeTests(unittest.TestCase):
+    def test_terminate_releases_a_reader_waiting_with_no_more_pcm(self):
+        process = FakeProcess(b'x', stall=True)
+        self.assertEqual(process.stdout.read1(1), b'x')
+        output = []
+        reader = threading.Thread(target=lambda: output.append(process.stdout.read1(1)), daemon=True)
+        reader.start()
+        self.assertTrue(process.blocked.wait(1))
+        self.assertIsNone(process.poll())
+        ffmpeg_decoder.stop(process)
+        reader.join(1)
+        self.assertFalse(reader.is_alive())
+        self.assertEqual(output, [b''])
+        self.assertEqual((process.terminated, process.killed, process.poll()), (1, 0, -15))
+
     def test_reads_whole_counts_and_ends(self):
         process = FakeProcess(b'abcdef' * 20000)
         with patch('ffmpeg_decoder.spawn', return_value=process):
@@ -878,7 +909,6 @@ class PipeTests(unittest.TestCase):
             def wait(self, timeout=None):
                 if not self.killed:
                     raise subprocess.TimeoutExpired('ffmpeg', timeout)
-                self.close_writer()
                 return super().wait(timeout)
 
         process = Stubborn(b'', stall=True)

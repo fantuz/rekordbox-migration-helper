@@ -1,6 +1,8 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from task_control import OperationCancelled
 from media import scan,verify_pair
 
 
@@ -41,6 +43,28 @@ class InventoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result=scan({"a":track("C:/Old/song.mp3",3)},[{"root":str(Path(tmp)/"absent")}],lambda *_:None)
             self.assertEqual(result["matches"]["a"]["status"],"unverified")
+
+    def test_inventory_verification_holds_over_budget_and_cloud_before_open(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('one.mp3','two.mp3'):
+                (root/name).write_bytes(b'abc')
+            result = scan({'a':track('C:/one.mp3',3),'b':track('C:/two.mp3',3)},[{'root':tmp}],lambda *_:None)
+            class Catalog: pairs={'pair':{'a':'a','b':'b'}}
+            with patch('playback_preview.open_without_recalling') as opener:
+                with patch('audio_hash_io.MAX_AUDIO_READ', 5):
+                    with self.assertRaisesRegex(ValueError, 'exceed the audio read budget'):
+                        verify_pair(Catalog(),result,'pair',lambda *_:None)
+                with patch('media.cloud_placeholder', return_value=True):
+                    with self.assertRaisesRegex(ValueError, 'Cloud-only'):
+                        verify_pair(Catalog(),result,'pair',lambda *_:None)
+                opener.assert_not_called()
+
+            def cancel(percent, _):
+                if percent:
+                    raise OperationCancelled('cancelled during read')
+            with self.assertRaises(OperationCancelled):
+                verify_pair(Catalog(),result,'pair',cancel)
 
     def test_hash_verification_detects_changes(self):
         with tempfile.TemporaryDirectory() as tmp:

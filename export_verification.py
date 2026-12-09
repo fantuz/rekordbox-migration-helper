@@ -98,21 +98,24 @@ def input_marks(path, wanted):
     first mark at a slot and time counts, as it does on import.
     """
     marks={};attributes={}
-    for _,element in etree.iterparse(str(path),events=('end',),resolve_entities=False,no_network=True,huge_tree=True):
-        parent=element.getparent()
-        if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
-            identity=element.get('TrackID')
-            if identity in wanted:
-                attributes[identity]=dict(element.attrib);found=marks[identity]={}
-                for mark in element.iter('POSITION_MARK'):
-                    try:
-                        key=(int(mark.get('Num','-1')),round(float(mark.get('Start'))*1000),
-                             round(float(mark.get('End'))*1000) if mark.get('End') is not None else -1)
-                    except (TypeError,ValueError):continue
-                    found.setdefault(key,{name:mark.get(name) for name in ('Red','Green','Blue','Type') if mark.get(name) is not None})
-            element.clear()
-            while element.getprevious() is not None:del parent[0]
-        elif element.tag=='COLLECTION':break
+    # An early break from lxml's iterator does not always close a file that
+    # lxml opened itself. Own the stream so both that path and errors close it.
+    with Path(path).open('rb') as source:
+        for _,element in etree.iterparse(source,events=('end',),resolve_entities=False,no_network=True,huge_tree=True):
+            parent=element.getparent()
+            if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
+                identity=element.get('TrackID')
+                if identity in wanted:
+                    attributes[identity]=dict(element.attrib);found=marks[identity]={}
+                    for mark in element.iter('POSITION_MARK'):
+                        try:
+                            key=(int(mark.get('Num','-1')),round(float(mark.get('Start'))*1000),
+                                 round(float(mark.get('End'))*1000) if mark.get('End') is not None else -1)
+                        except (TypeError,ValueError):continue
+                        found.setdefault(key,{name:mark.get(name) for name in ('Red','Green','Blue','Type') if mark.get(name) is not None})
+                element.clear()
+                while element.getprevious() is not None:del parent[0]
+            elif element.tag=='COLLECTION':break
     return marks,attributes
 
 

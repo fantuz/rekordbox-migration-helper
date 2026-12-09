@@ -44,6 +44,15 @@ def check_inline_ratings_ui(browser, base, store, output):
         page.select_option('#dj-perspective', 'all')
         page.locator('#dj-filter-form [type="submit"]').click()
         node = widget('#dj-tracks'); expect(node).to_be_visible()
+        rating = node.locator('[data-inline-stars="2"]')
+        expect(rating).to_be_enabled()
+        expect(node.locator('[data-inline-stars][tabindex="0"]')).to_have_count(1)
+        expect(rating).to_have_attribute('tabindex','0')
+        rating.press('ArrowRight')
+        expect(node.locator('[data-inline-stars="3"]')).to_be_focused()
+        expect(rating).to_have_attribute('aria-pressed','true')
+        expect(node.locator('[data-inline-stars][tabindex="0"]')).to_have_count(1)
+        assert not writes
         choose(node, 4)
         expect(node).to_have_class('inline-rating inline-rating-staged')
         assert store.overrides(scope)['stars-one']['rating']['value'] == 4

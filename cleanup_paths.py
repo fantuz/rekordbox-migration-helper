@@ -1,6 +1,5 @@
 """Evidence for collection cleanup. Only the native, always-local Music tree can prove absence."""
 import errno
-import hashlib
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -10,6 +9,7 @@ import sys
 import unicodedata
 from urllib.parse import urlsplit, unquote
 
+from audio_hash_io import hash_exact
 from cloud_locations import small_json
 from media import cloud_placeholder
 from metadata_sidecars import is_name_sidecar
@@ -392,19 +392,16 @@ class PathInspector:
                 if (not _ordinary(info) or not stat.S_ISREG(info.st_mode) or _stamp(info) != evidence['stamp']
                         or self.inspect(raw) != evidence):
                     return None, count
-                digest = hashlib.sha256()
-                while count < evidence['size']:
-                    chunk = stream.read(min(_BLOCK_SIZE, evidence['size'] - count))
-                    if not chunk:
-                        return None, count
-                    count += len(chunk)
-                    digest.update(chunk)
-                    if progress and (count % (8 * 1024 ** 2) < len(chunk) or count == evidence['size']):
+                def charge(size):
+                    nonlocal count
+                    count += size
+                    if progress and (count % (8 * 1024 ** 2) < size or count == evidence['size']):
                         progress(count)
+                digest = hash_exact(stream, evidence['size'], charge, chunk_size=_BLOCK_SIZE)
                 after = os.fstat(stream.fileno())
-                if (_stamp(after) == evidence['stamp'] and after.st_ctime_ns == info.st_ctime_ns
-                        and self.inspect(raw) == evidence):
-                    return digest.hexdigest(), count
+                if (digest is not None and _stamp(after) == evidence['stamp']
+                        and after.st_ctime_ns == info.st_ctime_ns and self.inspect(raw) == evidence):
+                    return digest.hex(), count
         except InterruptedError:
             raise
         except (OSError, RuntimeError, ValueError):

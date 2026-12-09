@@ -6647,6 +6647,21 @@
       "pt-PT": "Pasta neste computador",
       "pt-BR": "Pasta neste computador"
     },
+    "Could not copy the folder path. Select and copy it manually.": {
+      "en": "Could not copy the folder path. Select and copy it manually.",
+      "de": "Der Ordnerpfad konnte nicht kopiert werden. Markiere und kopiere ihn manuell.",
+      "fr": "Impossible de copier le chemin du dossier. Sélectionnez-le et copiez-le manuellement.",
+      "it": "Impossibile copiare il percorso della cartella. Selezionalo e copialo manualmente.",
+      "es": "No se pudo copiar la ruta de la carpeta. Selecciónala y cópiala manualmente.",
+      "el": "Δεν ήταν δυνατή η αντιγραφή της διαδρομής του φακέλου. Επιλέξτε την και αντιγράψτε την με μη αυτόματο τρόπο.",
+      "pl": "Nie udało się skopiować ścieżki folderu. Zaznacz ją i skopiuj ręcznie.",
+      "cs": "Cestu ke složce se nepodařilo zkopírovat. Vyberte ji a zkopírujte ručně.",
+      "ru": "Не удалось скопировать путь к папке. Выделите и скопируйте его вручную.",
+      "ja": "フォルダーのパスをコピーできませんでした。選択して手動でコピーしてください。",
+      "ar": "تعذّر نسخ مسار المجلد. حدّده وانسخه يدويًا.",
+      "pt-PT": "Não foi possível copiar o caminho da pasta. Selecione-o e copie-o manualmente.",
+      "pt-BR": "Não foi possível copiar o caminho da pasta. Selecione-o e copie-o manualmente."
+    },
     "Folder path copied": {
       "de": "Ordnerpfad kopiert",
       "fr": "Chemin du dossier copié",
@@ -9986,6 +10001,21 @@
       "pt-PT": "Sem género",
       "pt-BR": "Sem gênero"
     },
+    "No groups in this scope. Choose different evidence or clear filters.": {
+      "en": "No groups in this scope. Choose different evidence or clear filters.",
+      "de": "Keine Gruppen in diesem Bereich. Wähle andere Belege oder lösche die Filter.",
+      "fr": "Aucun groupe dans ce périmètre. Choisissez d’autres critères de comparaison ou effacez les filtres.",
+      "it": "Nessun gruppo in questo ambito. Scegli altri criteri di confronto o rimuovi i filtri.",
+      "es": "No hay grupos en este ámbito. Elige otros criterios de comparación o borra los filtros.",
+      "el": "Δεν υπάρχουν ομάδες σε αυτό το εύρος. Επιλέξτε άλλα κριτήρια σύγκρισης ή καταργήστε τα φίλτρα.",
+      "pl": "Brak grup w tym zakresie. Wybierz inne kryteria porównania lub wyczyść filtry.",
+      "cs": "V tomto rozsahu nejsou žádné skupiny. Zvolte jiná kritéria porovnání nebo vymažte filtry.",
+      "ru": "В этом диапазоне нет групп. Выберите другие критерии сравнения или сбросьте фильтры.",
+      "ja": "この範囲にグループはありません。別の比較条件を選ぶか、フィルターを解除してください。",
+      "ar": "لا توجد مجموعات في هذا النطاق. اختر معايير مقارنة أخرى أو أزل عوامل التصفية.",
+      "pt-PT": "Não há grupos neste âmbito. Escolha outros critérios de comparação ou limpe os filtros.",
+      "pt-BR": "Não há grupos neste escopo. Escolha outros critérios de comparação ou limpe os filtros."
+    },
     "No groups in this scope.": {
       "de": "Keine Gruppen in diesem Bereich.",
       "fr": "Aucun groupe dans ce périmètre.",
@@ -13277,6 +13307,21 @@
       "ar": "مواضع Cue المحفوظة",
       "pt-PT": "Posições de cues guardadas",
       "pt-BR": "Posições de cues salvas"
+    },
+    "This view records XML/ZIP workspace decisions. Saved evidence reports are in Library lab.": {
+      "en": "This view records XML/ZIP workspace decisions. Saved evidence reports are in Library lab.",
+      "de": "Diese Ansicht erfasst Entscheidungen im XML/ZIP-Arbeitsbereich. Gespeicherte Berichte stehen im Bibliothekslabor.",
+      "fr": "Cette vue consigne les décisions de l’espace de travail XML/ZIP. Les rapports sauvegardés se trouvent dans le laboratoire de bibliothèque.",
+      "it": "Questa vista registra le decisioni dello spazio di lavoro XML/ZIP. I rapporti salvati si trovano nel laboratorio della raccolta.",
+      "es": "Esta vista registra las decisiones del espacio de trabajo XML/ZIP. Los informes guardados están en el laboratorio de la colección.",
+      "el": "Αυτή η προβολή καταγράφει αποφάσεις χώρου εργασίας XML/ZIP. Οι αποθηκευμένες αναφορές βρίσκονται στο εργαστήριο βιβλιοθήκης.",
+      "pl": "Ten widok zapisuje decyzje obszaru roboczego XML/ZIP. Zapisane raporty znajdują się w laboratorium biblioteki.",
+      "cs": "Toto zobrazení zaznamenává rozhodnutí v pracovním prostoru XML/ZIP. Uložené zprávy najdete v laboratoři knihovny.",
+      "ru": "Здесь фиксируются решения в рабочем пространстве XML/ZIP. Сохранённые отчёты находятся в лаборатории библиотеки.",
+      "ja": "このビューには XML/ZIP ワークスペースの判断が表示されます。保存したレポートはライブラリラボにあります。",
+      "ar": "يعرض هذا القسم قرارات مساحة عمل XML/ZIP. وتوجد التقارير المحفوظة في مختبر المكتبة.",
+      "pt-PT": "Esta vista regista as decisões da área de trabalho XML/ZIP. Os relatórios guardados estão no laboratório da biblioteca.",
+      "pt-BR": "Esta visualização registra as decisões da área de trabalho XML/ZIP. Os relatórios salvos estão no laboratório da biblioteca."
     },
     "Saved evidence reports": {
       "de": "Gespeicherte Nachweisberichte",
@@ -19746,6 +19791,34 @@
       "pt-PT": "Navegação do espaço de trabalho",
       "pt-BR": "Navegação do espaço de trabalho"
     },
+    "Waiting for: {job}": {
+      "de": "Warten auf: {job}",
+      "fr": "En attente de : {job}",
+      "it": "In attesa di: {job}",
+      "es": "Esperando a: {job}",
+      "el": "Αναμονή για: {job}",
+      "pl": "Oczekiwanie na: {job}",
+      "cs": "Čeká se na: {job}",
+      "ru": "Ожидание: {job}",
+      "ja": "待機中: {job}",
+      "ar": "في انتظار: {job}",
+      "pt-PT": "À espera de: {job}",
+      "pt-BR": "Aguardando: {job}"
+    },
+    "Waiting for another operation to finish.": {
+      "de": "Warten, bis ein anderer Vorgang abgeschlossen ist.",
+      "fr": "En attente de la fin d’une autre opération.",
+      "it": "In attesa del completamento di un’altra operazione.",
+      "es": "Esperando a que termine otra operación.",
+      "el": "Αναμονή για την ολοκλήρωση άλλης λειτουργίας.",
+      "pl": "Oczekiwanie na zakończenie innej operacji.",
+      "cs": "Čeká se na dokončení jiné operace.",
+      "ru": "Ожидание завершения другой операции.",
+      "ja": "別の処理が完了するまで待機しています。",
+      "ar": "في انتظار انتهاء عملية أخرى.",
+      "pt-PT": "A aguardar a conclusão de outra operação.",
+      "pt-BR": "Aguardando a conclusão de outra operação."
+    },
     "Operation in progress": {
       "de": "Vorgang läuft",
       "fr": "Opération en cours",
@@ -24622,6 +24695,207 @@
       "ar": "مكتمل",
       "pt-PT": "Concluído",
       "pt-BR": "Concluído"
+    },
+    "Google Drive folder ID or URL": {
+      "de": "Google-Drive-Ordner-ID oder URL",
+      "fr": "ID ou URL du dossier Google Drive",
+      "it": "ID o URL della cartella di Google Drive",
+      "es": "ID o URL de la carpeta de Google Drive",
+      "el": "Αναγνωριστικό ή URL φακέλου Google Drive",
+      "pl": "Identyfikator lub adres URL folderu Dysku Google",
+      "cs": "ID nebo URL složky Disku Google",
+      "ru": "Идентификатор или URL папки Google Диска",
+      "ja": "Google ドライブのフォルダ ID または URL",
+      "ar": "معرّف أو عنوان URL لمجلد Google Drive",
+      "pt-PT": "ID ou URL da pasta do Google Drive",
+      "pt-BR": "ID ou URL da pasta do Google Drive"
+    },
+    "Saved entries": {
+      "de": "Gespeicherte Einträge",
+      "fr": "Entrées sauvegardées",
+      "it": "Voci salvate",
+      "es": "Entradas guardadas",
+      "el": "Αποθηκευμένες καταχωρίσεις",
+      "pl": "Zapisane wpisy",
+      "cs": "Uložené položky",
+      "ru": "Сохранённые записи",
+      "ja": "保存済みの項目",
+      "ar": "الإدخالات المحفوظة",
+      "pt-PT": "Entradas guardadas",
+      "pt-BR": "Entradas salvas"
+    },
+    "Track order captured": {
+      "de": "Titelreihenfolge erfasst",
+      "fr": "Ordre des pistes capturé",
+      "it": "Ordine delle tracce acquisito",
+      "es": "Orden de las pistas capturado",
+      "el": "Καταγράφηκε η σειρά των κομματιών",
+      "pl": "Zarejestrowano kolejność utworów",
+      "cs": "Zachycené pořadí skladeb",
+      "ru": "Порядок треков зафиксирован",
+      "ja": "トラック順を取得済み",
+      "ar": "تم تسجيل ترتيب المسارات",
+      "pt-PT": "Ordem das faixas capturada",
+      "pt-BR": "Ordem das faixas capturada"
+    },
+    "Distinct tracks": {
+      "de": "Unterschiedliche Titel",
+      "fr": "Pistes distinctes",
+      "it": "Tracce distinte",
+      "es": "Pistas distintas",
+      "el": "Διακριτά κομμάτια",
+      "pl": "Różne utwory",
+      "cs": "Různé skladby",
+      "ru": "Различные треки",
+      "ja": "重複を除いたトラック",
+      "ar": "المسارات المميزة",
+      "pt-PT": "Faixas distintas",
+      "pt-BR": "Faixas distintas"
+    },
+    "Repeated entries": {
+      "de": "Wiederholte Einträge",
+      "fr": "Entrées répétées",
+      "it": "Voci ripetute",
+      "es": "Entradas repetidas",
+      "el": "Επαναλαμβανόμενες καταχωρίσεις",
+      "pl": "Powtarzające się wpisy",
+      "cs": "Opakované položky",
+      "ru": "Повторяющиеся записи",
+      "ja": "繰り返し登録された項目",
+      "ar": "الإدخالات المكررة",
+      "pt-PT": "Entradas repetidas",
+      "pt-BR": "Entradas repetidas"
+    },
+    "Missing track metadata": {
+      "de": "Fehlende Titelmetadaten",
+      "fr": "Métadonnées de piste manquantes",
+      "it": "Metadati delle tracce mancanti",
+      "es": "Metadatos de pistas ausentes",
+      "el": "Λείπουν μεταδεδομένα κομματιών",
+      "pl": "Brak metadanych utworu",
+      "cs": "Chybějící metadata skladeb",
+      "ru": "Отсутствуют метаданные треков",
+      "ja": "トラックのメタデータなし",
+      "ar": "بيانات المسارات الوصفية مفقودة",
+      "pt-PT": "Metadados de faixas em falta",
+      "pt-BR": "Metadados de faixas ausentes"
+    },
+    "Collection tracks": {
+      "de": "Titel in der Sammlung",
+      "fr": "Pistes de la collection",
+      "it": "Tracce della raccolta",
+      "es": "Pistas de la colección",
+      "el": "Κομμάτια της συλλογής",
+      "pl": "Utwory w kolekcji",
+      "cs": "Skladby v kolekci",
+      "ru": "Треки в коллекции",
+      "ja": "コレクションのトラック",
+      "ar": "مسارات المجموعة",
+      "pt-PT": "Faixas da coleção",
+      "pt-BR": "Faixas da coleção"
+    },
+    "Captured sessions": {
+      "de": "Erfasste Sitzungen",
+      "fr": "Sessions capturées",
+      "it": "Sessioni acquisite",
+      "es": "Sesiones capturadas",
+      "el": "Καταγεγραμμένες συνεδρίες",
+      "pl": "Zarejestrowane sesje",
+      "cs": "Zachycené relace",
+      "ru": "Зафиксированные сеансы",
+      "ja": "取得済みのセッション",
+      "ar": "الجلسات المسجّلة",
+      "pt-PT": "Sessões capturadas",
+      "pt-BR": "Sessões capturadas"
+    },
+    "Tracks outside playlists": {
+      "de": "Titel ohne Wiedergabeliste",
+      "fr": "Pistes hors des listes de lecture",
+      "it": "Tracce fuori dalle playlist",
+      "es": "Pistas fuera de listas de reproducción",
+      "el": "Κομμάτια εκτός λιστών αναπαραγωγής",
+      "pl": "Utwory poza listami odtwarzania",
+      "cs": "Skladby mimo seznamy skladeb",
+      "ru": "Треки вне плейлистов",
+      "ja": "プレイリストに含まれないトラック",
+      "ar": "مسارات خارج قوائم التشغيل",
+      "pt-PT": "Faixas fora das listas de reprodução",
+      "pt-BR": "Faixas fora das playlists"
+    },
+    "History entries without track metadata": {
+      "de": "Verlaufseinträge ohne Titelmetadaten",
+      "fr": "Entrées d’historique sans métadonnées de piste",
+      "it": "Voci della cronologia senza metadati delle tracce",
+      "es": "Entradas del historial sin metadatos de pista",
+      "el": "Καταχωρίσεις ιστορικού χωρίς μεταδεδομένα κομματιών",
+      "pl": "Wpisy historii bez metadanych utworu",
+      "cs": "Položky historie bez metadat skladby",
+      "ru": "Записи истории без метаданных треков",
+      "ja": "トラックのメタデータがない履歴項目",
+      "ar": "إدخالات السجل بلا بيانات وصفية للمسار",
+      "pt-PT": "Entradas do histórico sem metadados da faixa",
+      "pt-BR": "Entradas do histórico sem metadados da faixa"
+    },
+    "{count} tracks": {
+      "en": {
+        "one": "{count} track",
+        "other": "{count} tracks"
+      },
+      "de": {
+        "one": "{count} Titel",
+        "other": "{count} Titel"
+      },
+      "fr": {
+        "one": "{count} piste",
+        "other": "{count} pistes"
+      },
+      "it": {
+        "one": "{count} traccia",
+        "other": "{count} tracce"
+      },
+      "es": {
+        "one": "{count} pista",
+        "other": "{count} pistas"
+      },
+      "el": {
+        "one": "{count} κομμάτι",
+        "other": "{count} κομμάτια"
+      },
+      "pl": {
+        "one": "{count} utwór",
+        "few": "{count} utwory",
+        "many": "{count} utworów",
+        "other": "{count} utworu"
+      },
+      "cs": {
+        "one": "{count} skladba",
+        "few": "{count} skladby",
+        "many": "{count} skladby",
+        "other": "{count} skladeb"
+      },
+      "ru": {
+        "one": "{count} трек",
+        "few": "{count} трека",
+        "many": "{count} треков",
+        "other": "{count} трека"
+      },
+      "ja": "トラック{count}件",
+      "ar": {
+        "zero": "{count} مسارات",
+        "one": "{count} مسار",
+        "two": "{count} مساران",
+        "few": "{count} مسارات",
+        "many": "{count} مسارًا",
+        "other": "{count} مسار"
+      },
+      "pt-PT": {
+        "one": "{count} faixa",
+        "other": "{count} faixas"
+      },
+      "pt-BR": {
+        "one": "{count} faixa",
+        "other": "{count} faixas"
+      }
     },
     "not_started": {
       "en": "Not started",
@@ -29902,6 +30176,21 @@
       "ar": "صيغ المقام المحفوظة",
       "pt-PT": "Formatos de tonalidade guardados",
       "pt-BR": "Formatos de tonalidade salvos"
+    },
+    "This view uses Collection context.": {
+      "en": "This view uses Collection context.",
+      "de": "Diese Ansicht verwendet den Sammlungskontext.",
+      "fr": "Cette vue utilise le contexte de la collection.",
+      "it": "Questa vista usa il contesto della raccolta.",
+      "es": "Esta vista utiliza el contexto de la colección.",
+      "el": "Αυτή η προβολή χρησιμοποιεί το πλαίσιο συλλογής.",
+      "pl": "Ten widok korzysta z kontekstu kolekcji.",
+      "cs": "Toto zobrazení používá kontext kolekce.",
+      "ru": "В этом представлении используется контекст коллекции.",
+      "ja": "このビューではコレクションのコンテキストを使用します。",
+      "ar": "يستخدم هذا العرض سياق المجموعة.",
+      "pt-PT": "Esta vista utiliza o contexto da coleção.",
+      "pt-BR": "Esta visualização usa o contexto da coleção."
     },
     "This view uses Collection context. Prepare a snapshot for insight tools.": {
       "de": "Diese Ansicht nutzt den Sammlungskontext. Erstellen Sie einen Snapshot für die Analysewerkzeuge.",
@@ -37855,6 +38144,62 @@
       "ar": "يتوفر Prolink فقط من Workbench المحلي.",
       "pt-PT": "O prolink só está disponível no Workbench local.",
       "pt-BR": "O prolink só está disponível no Workbench local."
+    },
+    "The local check found errors. Fix them before testing the export on a deck.": {
+      "de": "Die lokale Prüfung hat Fehler gefunden. Behebe sie vor dem Test am Player.",
+      "fr": "Le contrôle local a trouvé des erreurs. Corrigez-les avant de tester l’export sur une platine.",
+      "it": "Il controllo locale ha rilevato errori. Correggili prima di provare l’esportazione su un lettore.",
+      "es": "La comprobación local encontró errores. Corrígelos antes de probar la exportación en un reproductor.",
+      "el": "Ο τοπικός έλεγχος βρήκε σφάλματα. Διορθώστε τα πριν δοκιμάσετε την εξαγωγή σε συσκευή αναπαραγωγής.",
+      "pl": "Kontrola lokalna wykryła błędy. Napraw je przed sprawdzeniem eksportu na odtwarzaczu.",
+      "cs": "Místní kontrola našla chyby. Opravte je před zkouškou exportu v přehrávači.",
+      "ru": "Локальная проверка выявила ошибки. Исправьте их перед проверкой экспорта на плеере.",
+      "ja": "ローカルチェックでエラーが見つかりました。プレーヤーでエクスポートをテストする前に修正してください。",
+      "ar": "عثر الفحص المحلي على أخطاء. أصلحها قبل اختبار التصدير على جهاز التشغيل.",
+      "pt-PT": "A verificação local encontrou erros. Corrija-os antes de testar a exportação num leitor.",
+      "pt-BR": "A verificação local encontrou erros. Corrija-os antes de testar a exportação em um reprodutor."
+    },
+    "No errors were reported by the local check. The target deck still needs a playback test.": {
+      "de": "Die lokale Prüfung hat keine Fehler gemeldet. Teste die Wiedergabe trotzdem am vorgesehenen Player.",
+      "fr": "Le contrôle local n’a signalé aucune erreur. Testez tout de même la lecture sur la platine prévue.",
+      "it": "Il controllo locale non ha segnalato errori. Prova comunque la riproduzione sul lettore previsto.",
+      "es": "La comprobación local no detectó errores. Aun así, prueba la reproducción en el reproductor que vas a usar.",
+      "el": "Ο τοπικός έλεγχος δεν ανέφερε σφάλματα. Δοκιμάστε την αναπαραγωγή στη συσκευή που θα χρησιμοποιήσετε.",
+      "pl": "Kontrola lokalna nie zgłosiła błędów. Nadal sprawdź odtwarzanie na docelowym odtwarzaczu.",
+      "cs": "Místní kontrola nehlásila žádné chyby. Přehrávání přesto ověřte v cílovém přehrávači.",
+      "ru": "Локальная проверка не выявила ошибок. Всё равно проверьте воспроизведение на выбранном плеере.",
+      "ja": "ローカルチェックでエラーは報告されませんでした。使用予定のプレーヤーで再生をテストしてください。",
+      "ar": "لم يبلغ الفحص المحلي عن أخطاء. لا يزال عليك اختبار التشغيل على الجهاز المقصود.",
+      "pt-PT": "A verificação local não indicou erros. Teste ainda assim a reprodução no leitor que vai utilizar.",
+      "pt-BR": "A verificação local não apontou erros. Mesmo assim, teste a reprodução no equipamento que vai usar."
+    },
+    "For missing audio, compare the exact catalog path with the export, including case and Unicode spelling. Do not rename files based on a close match.": {
+      "de": "Vergleiche bei fehlendem Audio den genauen Katalogpfad mit dem Export, einschließlich Groß-/Kleinschreibung und Unicode-Schreibweise. Benenne Dateien nicht aufgrund einer bloßen Ähnlichkeit um.",
+      "fr": "Si un fichier audio manque, comparez le chemin exact du catalogue à l’export, y compris la casse et les caractères Unicode. Ne renommez pas de fichiers sur la base d’une correspondance approximative.",
+      "it": "Se manca un file audio, confronta il percorso esatto del catalogo con l’esportazione, comprese maiuscole, minuscole e grafia Unicode. Non rinominare i file in base a una corrispondenza approssimativa.",
+      "es": "Si falta audio, compara la ruta exacta del catálogo con la exportación, incluidas mayúsculas, minúsculas y escritura Unicode. No cambies el nombre de los archivos basándote en una coincidencia aproximada.",
+      "el": "Αν λείπει αρχείο ήχου, συγκρίνετε την ακριβή διαδρομή του καταλόγου με την εξαγωγή, μαζί με πεζά, κεφαλαία και χαρακτήρες Unicode. Μη μετονομάζετε αρχεία επειδή τα ονόματα μοιάζουν.",
+      "pl": "Gdy brakuje dźwięku, porównaj dokładną ścieżkę katalogu z eksportem, uwzględniając wielkość liter i zapis Unicode. Nie zmieniaj nazw plików tylko dlatego, że są podobne.",
+      "cs": "Pokud chybí zvukový soubor, porovnejte přesnou cestu z katalogu s exportem, včetně velikosti písmen a zápisu Unicode. Nepřejmenovávejte soubory jen podle podobnosti názvů.",
+      "ru": "Если аудиофайл не найден, сравните точный путь в каталоге и экспорте, учитывая регистр и запись символов Unicode. Не переименовывайте файлы на основании приблизительного совпадения.",
+      "ja": "音声ファイルが見つからない場合は、大文字・小文字やUnicodeの表記も含め、カタログのパスをエクスポートと照合してください。似た名前だけを根拠にファイル名を変更しないでください。",
+      "ar": "إذا كان الملف الصوتي مفقودًا، فقارن مسار الفهرس الدقيق بالتصدير، مع مراعاة حالة الأحرف وكتابتها بترميز Unicode. لا تعِد تسمية الملفات بناءً على تطابق تقريبي.",
+      "pt-PT": "Se faltar áudio, compare o caminho exato do catálogo com a exportação, incluindo maiúsculas, minúsculas e grafia Unicode. Não mude nomes de ficheiros com base numa correspondência aproximada.",
+      "pt-BR": "Se faltar áudio, compare o caminho exato do catálogo com a exportação, incluindo maiúsculas, minúsculas e grafia Unicode. Não renomeie arquivos com base em uma correspondência aproximada."
+    },
+    "On the target deck, browse, load, play and seek a known-good stereo PCM WAV (16-bit, 44.1 kHz), then test tracks from your set.": {
+      "de": "Suche, lade und spiele am vorgesehenen Player eine bekannte funktionierende Stereo-PCM-WAV-Datei (16 Bit, 44,1 kHz) ab und springe zu einer anderen Position. Teste dann Titel aus deinem Set.",
+      "fr": "Sur la platine prévue, parcourez l’export, chargez et lisez un WAV PCM stéréo de référence (16 bits, 44,1 kHz), puis sautez à un autre point du morceau. Testez ensuite les titres du set.",
+      "it": "Sul lettore previsto, trova, carica e riproduci un WAV PCM stereo sicuramente funzionante (16 bit, 44,1 kHz), provando anche a saltare a un altro punto. Poi prova le tracce del tuo set.",
+      "es": "En el reproductor que vas a usar, busca, carga y reproduce un WAV PCM estéreo que sepas que funciona (16 bits, 44,1 kHz) y salta a otro punto. Después, prueba las pistas de tu set.",
+      "el": "Στη συσκευή που θα χρησιμοποιήσετε, εντοπίστε, φορτώστε και αναπαραγάγετε ένα δοκιμασμένο στερεοφωνικό WAV PCM (16 bit, 44,1 kHz) και μεταβείτε σε άλλο σημείο. Έπειτα δοκιμάστε κομμάτια του σετ σας.",
+      "pl": "Na docelowym odtwarzaczu znajdź, wczytaj i odtwórz sprawdzony stereofoniczny PCM WAV (16 bitów, 44,1 kHz), a następnie przeskocz do innego miejsca. Potem sprawdź utwory ze swojego setu.",
+      "cs": "V cílovém přehrávači vyhledejte, načtěte a přehrajte ověřený stereo PCM WAV (16 bitů, 44,1 kHz) a přeskočte na jiné místo. Potom vyzkoušejte skladby ze svého setu.",
+      "ru": "На выбранном плеере найдите, загрузите и воспроизведите заведомо рабочий стереофайл PCM WAV (16 бит, 44,1 кГц), затем перейдите к другой позиции. После этого проверьте треки своего сета.",
+      "ja": "使用予定のプレーヤーで、動作確認済みのステレオPCM WAV（16ビット、44.1 kHz）を一覧から探し、読み込み・再生・シークを試してください。次にセットの曲をテストしてください。",
+      "ar": "على الجهاز المقصود، ابحث عن ملف WAV بصيغة PCM ستيريو معروف بصلاحيته (16 بت، 44.1 كيلوهرتز)، ثم حمّله وشغّله وانتقل إلى موضع آخر فيه. بعد ذلك اختبر مقاطع مجموعتك.",
+      "pt-PT": "No leitor que vai utilizar, localize, carregue e reproduza um WAV PCM estéreo que sabe funcionar (16 bits, 44,1 kHz) e salte para outro ponto. Depois, teste as faixas do seu set.",
+      "pt-BR": "No equipamento que vai usar, localize, carregue e reproduza um WAV PCM estéreo que você sabe que funciona (16 bits, 44,1 kHz) e avance para outro ponto. Depois, teste as faixas do seu set."
     },
     "Classic Device Library was inspected. This is not a playback or deck-compatibility guarantee.": {
       "de": "Die klassische Device Library wurde geprüft. Dies garantiert weder die Wiedergabe noch die Kompatibilität mit dem Player.",

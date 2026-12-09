@@ -7,6 +7,7 @@ import re
 import shutil
 import sqlite3
 import storage_errors
+from import_artifacts import incomplete_stamps
 from result_cache import clear as clear_results,connection as cache_connection
 from threading import RLock
 from uuid import uuid4
@@ -229,6 +230,15 @@ def register(owner):
             result.append({'key':'captures:'+folder.name,'kind':'captures','id':folder.name,'label':'Incomplete source analysis',
                            'created':None,'bytes':sum(r[1] for r in stamps),
                            'stamp':sha256(encoded(sorted(stamps)).encode()).hexdigest() if fingerprint else '', 'refs':[],'blocked':''})
+        for folder in owner.DATA.glob('*'):
+            if not ID.fullmatch(folder.name) or folder.name in owner.sessions:
+                continue
+            stamps = incomplete_stamps(folder)
+            if stamps is not None:
+                result.append({'key':'incomplete-imports:'+folder.name,'kind':'incomplete-imports','id':folder.name,
+                               'label':'Incomplete import','created':None,'bytes':sum(r[1] for r in stamps),
+                               'stamp':sha256(encoded(stamps).encode()).hexdigest() if fingerprint else '',
+                               'refs':[],'blocked':''})
         return sorted(result, key=lambda r: (str(r.get('created') or ''), r['key']), reverse=True)
     def plan(keys,fresh=False):
         if not isinstance(keys, list) or (not keys and not fresh) or any(not isinstance(k, str) for k in keys):
@@ -275,10 +285,11 @@ def register(owner):
             if candidate.is_symlink() or candidate.is_junction():raise ValueError('Investigation folders must not be linked')
 
     def file_location(kind, identity):
-        if not ID.fullmatch(identity) or kind not in ('captures', 'workspaces','discovery','storage'):
+        if not ID.fullmatch(identity) or kind not in ('captures', 'workspaces','discovery','storage','incomplete-imports'):
             raise ValueError('Invalid archived investigation')
         if kind=='discovery':return owner.DATA/'discovery'/(identity+'.json')
         if kind=='storage':return owner.DATA/'storage'/identity
+        if kind=='incomplete-imports':return owner.DATA/identity
         return owner.DATA / 'analyzers' / identity if kind == 'captures' else owner.DATA / identity / 'state.json'
 
     @app.get('/api/investigations')
@@ -320,9 +331,11 @@ def register(owner):
                     folder.mkdir(parents=True)
                     rollback.callback(remove_empty_archive, folder)
                     for r in chosen:
-                        if r['kind'] in ('captures', 'workspaces', 'discovery', 'storage'):
+                        if r['kind'] in ('captures', 'workspaces', 'discovery', 'storage', 'incomplete-imports'):
                             src = file_location(r['kind'], r['id'])
                             ordinary_path(src)
+                            if r['kind'] == 'incomplete-imports' and incomplete_stamps(src) is None:
+                                raise ValueError('The incomplete import changed; review the selection again')
                             dst = folder / r['kind'] / r['id']
                             dst.parent.mkdir(parents=True, exist_ok=True)
                             src.rename(dst)
@@ -396,6 +409,8 @@ def register(owner):
                         src = owner.DATA / 'archived-investigations' / identity / key / value
                         ordinary_path(src)
                         ordinary_path(dst)
+                        if key == 'incomplete-imports' and incomplete_stamps(src) is None:
+                            raise ValueError('The incomplete import archive changed')
                         if dst.exists():
                             raise ValueError('An investigation already exists at the restore destination')
                         dst.parent.mkdir(parents=True, exist_ok=True)
