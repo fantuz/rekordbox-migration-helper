@@ -554,8 +554,9 @@ class DecodedStreamTests(TestCase):
 
         url = self.grant()
         result = {}
+        reader = self.counted_client(url)
         with patch('ffmpeg_decoder.probe', return_value=long), patch('ffmpeg_decoder.spawn', side_effect=window):
-            waiting = threading.Thread(target=lambda: result.update(response=self.client.get(url + '/decoded/waveform')))
+            waiting = threading.Thread(target=lambda: result.update(response=reader.get(url + '/decoded/waveform')))
             waiting.start()
             deadline = time.monotonic() + 5
             while len(FakeProcess.instances) < 2 and time.monotonic() < deadline:
