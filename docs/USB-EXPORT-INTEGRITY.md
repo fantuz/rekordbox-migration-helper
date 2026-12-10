@@ -56,12 +56,28 @@ optional ANLZ flag, never the executable or its arguments.
   do not all resolve those names the same way. Workbench neither guesses which
   near-match to use nor renames files. If multiple files could match, check the
   intended track in the source library and re-export rather than guessing.
-- Optional **Validate ANLZ file framing** checks analysis containers using the
-  helper's read budget. Neither mode tests audio decoding or player firmware.
+- **Deck format compatibility** matches these exact model names to the catalog
+  they require, based on [AlphaTheta’s equipment notice](https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/)
+  and [OneLibrary FAQ](https://rekordbox.com/en/support/faq/onelibrary-7/).
+  The classic CDJ-3000 is not the CDJ-3000X. Unlisted devices or firmware
+  revisions are not qualified. An unreadable classic catalog is not reported
+  as ready just because its name exists. Neither check tests USB formatting,
+  audio decoding, player firmware, or physical playback.
+- Optional **Validate ANLZ file framing** checks referenced classic analysis
+  containers using the helper's budget. Workbench also looks for recognized
+  cue entries in standard ANLZ files under `PIONEER/USBANLZ` on the same USB
+  volume, using its existing read-only analysis reader. The scan skips links
+  and other volumes and has separate directory, time, and read caps (20,000
+  entries, a 10-second budget checked between entries, and 64 MiB total;
+  2 MiB per file). Cue-sidecar counts refer to files, not unique cues or catalog tracks.
+  A verified sidecar may not be linked to a track in either catalog; no
+  entries found or an incomplete scan is not proof that the set has no cues.
 - **OneLibrary detected** means `exportLibrary.db` was found by filename. It
   wasn't opened or compared with classic data, and a valid classic report is
   not proof the OneLibrary playlists match.
-- Download the versioned JSON when useful. It can include export-relative
+- Download the versioned JSON when useful. It retains prolink schema 1 and adds
+  Workbench’s `deck_compatibility` and `file_evidence` keys. An older helper does
+  not need an update to use them. The report can include export-relative
   track filenames; review before sharing. Workbench doesn't persist the report
   as a library or modify existing exports.
 
