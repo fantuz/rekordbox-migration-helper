@@ -2,6 +2,18 @@
 
 Download **Windows x64 installer** from the [GitHub release](https://github.com/fantuz/rekordbox-migration-helper/releases/latest), when available. Run Setup, then open **Library Workbench** from Start. Setup installs for the current Windows account. Python and dependencies are bundled. The setup executable and portable launcher are unsigned. Use the official validated download and follow your organization's software approval process if Windows blocks it.
 
+## Verify before running
+
+Download `SHA256SUMS` from the **same release** as the installer or portable ZIP. In PowerShell, from your download folder, set `$file` to the exact filename and compare the printed hash to the entry for that file:
+
+```powershell
+$file = 'REPLACE_WITH_EXACT_DOWNLOADED_FILENAME'
+Get-FileHash -Algorithm SHA256 -LiteralPath $file
+Select-String -LiteralPath .\SHA256SUMS -SimpleMatch -Pattern ('  ' + $file)
+```
+
+The 64 hexadecimal digits must match; their case does not matter. If the file is not listed or the digest differs, do not run or extract it. This checks the download against the release, not the publisher's Windows signature.
+
 ## Carry your work forward
 
 1. In the running app, choose **Stop and clean up** before installing the update.
