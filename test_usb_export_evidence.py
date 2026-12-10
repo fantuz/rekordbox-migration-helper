@@ -1,9 +1,11 @@
+from contextlib import contextmanager
 from hashlib import sha256
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test_asset_formats import anlz_bytes, extended_cue_file
 from test_prolink_integrity import example
@@ -98,6 +100,27 @@ class CueEvidenceTests(unittest.TestCase):
         self.assertEqual(result['files_not_checked'], 0)
         self.assertEqual({p: sha256(p.read_bytes()).digest() for p in files}, before)
         self.assertEqual(self.check(False)['status'], 'not_checked')
+
+    def test_missing_direntry_file_identity_is_refreshed_before_read(self):
+        cue = self.file('P001/ANLZ0000.EXT', extended_cue_file(b''))
+        entries = evidence._entries
+
+        @contextmanager
+        def windows_style_enumeration(path, device):
+            with entries(path, device) as items:
+                yield (
+                    SimpleNamespace(name=entry.name, stat=Mock(return_value=SimpleNamespace(
+                        st_mode=cue.stat().st_mode, st_ino=0, st_dev=0,
+                    ))) if entry.name == cue.name else entry
+                    for entry in items
+                )
+
+        with patch.object(evidence, '_entries', windows_style_enumeration):
+            # Windows scandir does not expose file identity. The fresh lstat
+            # still provides the device and inode used by the read guard.
+            result = self.check()
+            self.assertEqual(result['status'], 'entries_found')
+            self.assertEqual(result['files_with_verified_entries'], 1)
 
     def test_read_limits_do_not_turn_an_unknown_into_no_cues(self):
         self.assertEqual(self.check()['status'], 'no_sidecars_found')

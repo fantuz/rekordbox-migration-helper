@@ -191,6 +191,11 @@ def cue_sidecars(root, *, requested):
                     candidate = CUE_FILENAME.fullmatch(entry.name)
                     try:
                         info = entry.stat(follow_symlinks=False)
+                        # Windows DirEntry.stat() supplies zeros for both
+                        # device and inode. Get a fresh, non-following identity
+                        # for sidecars before checking the volume or opening.
+                        if candidate and not info.st_dev and not info.st_ino and not _link(info):
+                            info = child.lstat()
                         if _link(info):
                             result['scan_limited'] = True
                             if candidate:
