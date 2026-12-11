@@ -24,13 +24,15 @@ Switching language refreshes views without submitting edit forms. Pending upload
 - Use native language names in the selector. Do not use country flags as language identifiers.
 - Check narrow layouts, long labels, disabled controls and sensitive confirmations. Native-speaker review is welcome; automated checks establish structural correctness, not linguistic perfection.
 
+To report an awkward, misleading or untranslated control, include the language (including `pt-PT` or `pt-BR`), the page, the label and what it should mean. Avoid including library filenames or metadata in screenshots. Product names, file formats and raw metadata are intentionally unchanged.
+
 New languages can be added to the supported-language registry after their catalogue and browser checks are complete. Missing messages fall back to English at runtime, while CI rejects incomplete supported-language catalogues. See [contributing](../CONTRIBUTING.md) and [Unicode/input tests](UNICODE-INPUTS.md).
 
 ## Regional selection and writing direction
 
 Portuguese (Portugal) and Portuguese (Brazil) have separate catalogue entries and selector options. Browser preferences such as `pt-BR` select Brazilian Portuguese; bare `pt` and other Portuguese regions fall back to European Portuguese. An explicitly saved choice takes precedence. Japanese and Arabic regional preferences select `ja` and `ar` respectively. Language changes also update the document language and direction.
 
-Arabic uses right-to-left navigation and text flow in the live application and offline exports. Local font fallbacks support Arabic shaping and Japanese text without downloading fonts. Paths, code, numeric inputs and timeline coordinates retain their appropriate direction. Mixed-script metadata and interpolated values are isolated without modifying the stored or copied characters. English Markdown documentation retains left-to-right flow.
+Arabic uses right-to-left navigation and text flow in the live application and offline exports. Local font fallbacks support Arabic shaping and Japanese text without downloading fonts. Paths, code, numeric inputs and timeline coordinates retain their appropriate direction. Mixed-script metadata and interpolated values are isolated without modifying the stored or copied characters. The bundled Markdown guides are in English and retain left-to-right flow, even when the interface and the Documentation navigation are localized.
 
 The image shows DJ insights in Arabic. The sidebar is on the right and the results table is mirrored, with the track column on the right. Track titles and artists stay in their saved Latin script. Genre family names, such as Techno and Other / unmapped, are not in the catalogue yet and stay in English.
 

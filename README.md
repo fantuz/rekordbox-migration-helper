@@ -296,7 +296,7 @@ The launcher can repair missing pip inside its existing `.venv` using `ensurepip
 
 On Windows x64, choose **Windows x64 installer** from the release downloads when available, then open **Library Workbench** from Start. Setup works for your Windows account and keeps saved work across upgrades and uninstall. To run without installing, extract the complete portable ZIP and double-click **Library Workbench.exe**. Both options include Python and dependencies. See the [Windows setup guide](docs/WINDOWS-SETUP.md).
 
-**Windows first launch:** Setup and the portable launcher are currently unsigned. If Microsoft Defender SmartScreen shows **Windows protected your PC**, and you downloaded this copy from this project’s [GitHub Releases](https://github.com/fantuz/rekordbox-migration-helper/releases), click **More info**, check that the file is the versioned Workbench setup or **Library Workbench.exe**, then choose whether to continue. **Unknown publisher** is expected for the unsigned build. If your organization prevents this option, follow its software approval process. You do not need to disable SmartScreen.
+**Windows first launch:** [Verify Setup or the portable ZIP against `SHA256SUMS`](docs/WINDOWS-SETUP.md#verify-before-running) before opening it. Setup and the portable launcher are currently unsigned. If Microsoft Defender SmartScreen shows **Windows protected your PC**, and you downloaded this copy from this project’s [GitHub Releases](https://github.com/fantuz/rekordbox-migration-helper/releases), click **More info**, check that the file is the versioned Workbench setup or **Library Workbench.exe**, then choose whether to continue. **Unknown publisher** is expected for the unsigned build. If your organization prevents this option, follow its software approval process. You do not need to disable SmartScreen.
 
 Mac users choose the Apple Silicon (`arm64`) or Intel (`x86_64`) archive. The [macOS first-launch guide](docs/MACOS-FIRST-LAUNCH.md) explains how to verify your download, open **Library Workbench.app** and diagnose macOS alerts. Source checkout remains available for developers.
 
@@ -348,7 +348,8 @@ identifies OneLibrary by filename only. See [setup and report details](docs/USB-
 | v5 and earlier `.edb` | Format detection and file footprint | Legacy records are not decoded or converted |
 | v6 `master.db` | Schema-based read-only checks | Same modern SQLCipher family; genuine v6 sample validation pending |
 | v7 `master.db` | Read-only checks and experimental copy preparation | Reader/writers checked with v7.2.19 data on Linux; user reports a successful Windows 11 restore, with version recalled approximately as 7.2.19 |
-| USB `export.pdb` / `exportLibrary.db` | Detected as a device export | Not treated as the desktop master library |
+| Classic USB `export.pdb` | Inspect the catalog header; optionally check tracks, playlists and analysis with the local prolink helper | Read-only; no player, LINK or playback validation |
+| USB OneLibrary `exportLibrary.db` | Detect the catalog filename | No record decoding, conversion or comparison with the classic catalog |
 
 The major desktop conversion was v5 → v6. AlphaTheta documents that v6 → v7 needs no library conversion. This tool does not implement version downgrading. A format match or successful CI run does not establish that rekordbox will restore a generated backup correctly. See [compatibility and validation](docs/COMPATIBILITY.md).
 
