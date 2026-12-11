@@ -250,11 +250,11 @@ window.NativeCollection=(()=>{
       const option=select.querySelector('option[value="'+basis+'"]');
       if(option && Number.isInteger(counts[basis]))option.textContent=I18n.t(label)+' · '+num(counts[basis]);
     }
-    return counts;
     for(const button of presets.querySelectorAll('[data-native-preset]')){
       const count=result?.preset_counts?.[button.dataset.nativePreset]?.[reviewStatus];
       button.querySelector('[data-native-preset-count]').textContent=Number.isInteger(count)?num(count):'—';
     }
+    return counts;
   }
   function keeperSummary(result){
     const keeper=result.keeper;

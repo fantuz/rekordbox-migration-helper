@@ -25,7 +25,10 @@ def check(browser_name, browser_path=None):
         store = Store(data / 'workbench-sidecar.sqlite3')
         library = {
             'schema': 1, 'scope_key': 'test:issue-ui', 'source_kind': 'Synthetic issue fixture',
-            'tracks': [track({'id': 'one', 'title': 'Issue fixture', 'artist': 'Synthetic artist','rating':2})],
+            'tracks': [track({'id': 'one', 'title': 'Issue fixture', 'artist': 'Synthetic artist','rating':2,
+                              'current_path': 'D:/Music/one.mp3'}),
+                       track({'id': 'two', 'title': 'Issue fixture', 'artist': 'Synthetic artist','rating':0,
+                              'current_path': 'D:/Other/two.mp3'})],
             'playlists': [{'id': 'p1', 'name': 'Test playlist', 'tracks': ['one']}],
             'histories': [], 'capabilities': {'playlist_order': True},
         }
@@ -117,6 +120,9 @@ def exercise(browser, base, identity):
     expect(page.locator('#activity-list')).to_be_hidden()
     expect(page.locator('#collection-metrics')).to_be_hidden()
     expect(page.locator('.dataset-bar')).to_be_hidden()
+    # No two records share a path, but two share artist and title: the review opens on that evidence.
+    page.locator('.nav[data-view="review"]').click()
+    expect(page.locator('#view-review select[name=mode]')).to_have_value('metadata')
     page.locator('.nav[data-view="file-health"]').click()
     expect(page.locator('#file-health-state')).to_contain_text('Scan local files: Not started')
     page.locator('.nav[data-view="onetagger"]').click()
