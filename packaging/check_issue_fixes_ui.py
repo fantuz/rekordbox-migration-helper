@@ -112,6 +112,8 @@ def exercise(browser, base, identity):
     expect(page.locator('#activity-empty')).to_contain_text('Saved evidence reports are in Library lab.')
     expect(page.locator('#activity-empty')).to_be_visible()
     expect(page.locator('#report-download')).to_be_hidden()
+    expect(page.locator('#activity-open-lab')).to_be_visible()
+    expect(page.locator('#activity-open-preparation')).to_be_visible()
     expect(page.locator('#activity-list')).to_be_hidden()
     expect(page.locator('#collection-metrics')).to_be_hidden()
     expect(page.locator('.dataset-bar')).to_be_hidden()
@@ -123,6 +125,8 @@ def exercise(browser, base, identity):
     page.locator('.nav[data-view="intelligence"]').click()
     expect(page.locator('#intelligence-source option[value^="capture:"]')).to_contain_text('Captured metadata')
     expect(page.locator(f'#intelligence-source option[value="{identity}"]')).to_contain_text('Saved snapshot')
+    expect(page.locator('#intelligence-before option[value=""]')).to_have_text('Choose the earlier snapshot')
+    expect(page.locator('#intelligence-after option[value=""]')).to_have_text('Choose the later snapshot')
     page.select_option('#intelligence-source', identity)
     expect(page.locator('#intelligence-playlist option[value="p1"]')).to_be_attached()
     expect(page.locator('#intelligence-playlist option[value=""]')).to_have_text('Choose a playlist')
@@ -151,6 +155,8 @@ def exercise(browser, base, identity):
     copy_path.click()
     expect(page.locator('#toast')).to_have_text('Folder path copied')
     page.locator('.nav[data-view="statistics"]').click()
+    # A pointer click moves focus to the new heading at wide widths as well.
+    expect(page.locator('#page-title')).to_be_focused()
     expect(page.get_by_role('region',name='Release year distribution')).to_have_attribute('tabindex','0')
     assert page.evaluate('trackCount(1)') == '1 track'
     assert page.evaluate('trackCount(2)') == '2 tracks'

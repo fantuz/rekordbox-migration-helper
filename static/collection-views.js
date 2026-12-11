@@ -250,6 +250,7 @@ window.NativeCollection=(()=>{
       const option=select.querySelector('option[value="'+basis+'"]');
       if(option && Number.isInteger(counts[basis]))option.textContent=I18n.t(label)+' · '+num(counts[basis]);
     }
+    return counts;
     for(const button of presets.querySelectorAll('[data-native-preset]')){
       const count=result?.preset_counts?.[button.dataset.nativePreset]?.[reviewStatus];
       button.querySelector('[data-native-preset-count]').textContent=Number.isInteger(count)?num(count):'—';
@@ -572,7 +573,15 @@ window.NativeCollection=(()=>{
     const results=panel.querySelector('.native-table');
     ResultNavigation.commit(results,scope);
     reveal?.(results,{reset:true,label:'Duplicate review'});
-    void refreshCounts();
+    void refreshCounts().then(counts=>{
+      // A first visit lands on the first evidence kind that has groups, not on an empty table.
+      if(!counts || window.BrowseState?.value('native-review-basis') || values.basis!=='path' || counts.path!==0
+        || scope!==source() || revision!==revisions.review || !panel.isConnected)return;
+      const next=bases.map(([key])=>key).find(key=>counts[key]>0);
+      if(!next)return;
+      values.basis=next;values.offset=0;BrowseState.set('native-review-basis',next);
+      void load();
+    });
   }
   function bindByteComparison(host,root,id,groupQuery,initialProof){
     const panel=host.querySelector('.native-audio-hash');

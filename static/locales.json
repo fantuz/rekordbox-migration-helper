@@ -38900,6 +38900,34 @@
       "ar": "OneLibrary",
       "pt-PT": "OneLibrary",
       "pt-BR": "OneLibrary"
+    },
+    "Choose the earlier snapshot": {
+      "de": "Früheren Snapshot auswählen",
+      "fr": "Choisir l’instantané précédent",
+      "it": "Scegli l’istantanea precedente",
+      "es": "Elegir la instantánea anterior",
+      "el": "Επιλογή προηγούμενου στιγμιοτύπου",
+      "pl": "Wybierz wcześniejszą migawkę",
+      "cs": "Vybrat dřívější snímek",
+      "ru": "Выбрать более ранний снимок",
+      "ja": "前のスナップショットを選択",
+      "ar": "اختر اللقطة الأقدم",
+      "pt-PT": "Escolha o instantâneo anterior",
+      "pt-BR": "Escolha o instantâneo anterior"
+    },
+    "Choose the later snapshot": {
+      "de": "Späteren Snapshot auswählen",
+      "fr": "Choisir l’instantané suivant",
+      "it": "Scegli l’istantanea successiva",
+      "es": "Elegir la instantánea posterior",
+      "el": "Επιλογή νεότερου στιγμιοτύπου",
+      "pl": "Wybierz późniejszą migawkę",
+      "cs": "Vybrat pozdější snímek",
+      "ru": "Выбрать более поздний снимок",
+      "ja": "後のスナップショットを選択",
+      "ar": "اختر اللقطة الأحدث",
+      "pt-PT": "Escolha o instantâneo posterior",
+      "pt-BR": "Escolha o instantâneo posterior"
     }
   }
 }

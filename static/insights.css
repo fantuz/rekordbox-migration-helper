@@ -63,3 +63,5 @@
 
 /* The sidebar and the balance card otherwise squeeze the track table on laptop screens. */
 @media(max-width:1550px){.insights-columns{grid-template-columns:minmax(0,1fr)}}
+/* At laptop widths the side panel stacks below, so the track table keeps its columns readable. */
+@media(max-width:1520px){.insights-columns{grid-template-columns:minmax(0,1fr)}}
