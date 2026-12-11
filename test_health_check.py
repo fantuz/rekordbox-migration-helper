@@ -535,6 +535,18 @@ class HealthCheckTests(unittest.TestCase):
         self.assertEqual(self.checks()['duplicate_paths'], ('review', 1))
         self.assertIn('Repeated recorded paths: review (1)', out)
 
+    def test_database_statistics_are_information_and_never_fail_the_run(self):
+        source = library_folder(self.root / 'rekordbox')
+        status, out, _ = self.run_check(source)
+        self.assertEqual(status, 0)
+        stats = self.saved()['database_statistics']
+        self.assertGreaterEqual(stats['page_count'], 1)
+        self.assertIsInstance(stats['free_pages'], int)
+        self.assertIs(stats['planner_statistics_present'], False)
+        self.assertIsInstance(stats['low_cardinality_indexes'], list)
+        self.assertEqual(self.saved()['issues'], 0)
+        self.assertIn('information only', out)
+
     def test_a_database_without_readable_tracks_reports_its_issue_and_no_metadata_result(self):
         source = library_folder(self.root / 'rekordbox', title_column=False)
         status, out, err = self.run_check(source)

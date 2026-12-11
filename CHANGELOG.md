@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 1.5.0 — 2026-12-11
+
+### Health check reports the database file
+
+- **Free pages and planner statistics, as information.** The health check report gains `database_statistics`: pages, free pages and bytes, whether planner statistics are present, and indexes that lead with a column of 20 or fewer values in tables of 100 rows or more. They are never an issue and never a baseline regression. (#253)
+
+### Documentation
+
+- **What rekordbox's XML import changes** in an existing collection, and what it leaves alone. (#255, #264)
+- **Entries owned by another computer**, and rekordbox behaviours measured before a clean-up: slow right-click on cloud tracks, background sync reads, planner statistics, rewritten key labels. (#254, #257)
+
 ### Large libraries, memory, and clearer messages
 
 - **A memory budget for kept libraries.** Kept libraries and path caches share a budget of a quarter of the computer's memory (1–2 GiB by default). Choose 1–16 GiB in Saved investigations → Memory budget. Only the workspace in use and the one before it stay loaded. (#188)
