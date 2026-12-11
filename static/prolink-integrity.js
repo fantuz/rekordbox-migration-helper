@@ -48,6 +48,63 @@
     }
   }));
 
+  const catalogStatuses = {
+    absent: 'Required catalog not detected',
+    present_unchecked: 'Catalog name detected; contents not inspected',
+    inspection_failed: 'Catalog detected; inspection did not succeed',
+    inspected: 'Catalog inspected locally',
+  };
+  const audioStatuses = {
+    not_checked: 'Classic audio references were not checked.',
+    no_tracks: 'The inspected classic catalog lists no tracks.',
+    problems_found: 'The local check found classic audio file problems.',
+    inconclusive: 'Classic audio file results are incomplete.',
+    no_problems_reported: 'No classic audio file problems were reported; audio was not decoded.',
+  };
+  const cueStatuses = {
+    not_checked: 'Cue sidecars were not checked.',
+    no_sidecars_found: 'No standard cue sidecars were found in PIONEER/USBANLZ.',
+    no_entries_found: 'No recognized cue entries were found in the sidecars checked.',
+    entries_found: 'Cue entries were verified in USB analysis sidecars.',
+    unknown: 'Cue availability could not be confirmed.',
+  };
+
+  function renderCompatibility(data) {
+    const compatibility = data.deck_compatibility;
+    append(result, 'h5', I18n.t('Deck format compatibility'));
+    const models = append(result, 'dl', '');
+    for (const [key, label] of [['classic', 'Classic Device Library'], ['one_library', 'OneLibrary']]) {
+      const row = compatibility[key];
+      append(models, 'dt', I18n.t(label));
+      append(models, 'dd', I18n.t(catalogStatuses[row.status]) + ': ' + row.models.join(', '));
+    }
+    append(result, 'p', I18n.t('Only listed models are covered. Format matching does not verify playback, firmware or USB filesystem compatibility.'));
+
+    const {classic_audio: audio, cue_sidecars: cues} = data.file_evidence;
+    append(result, 'h5', I18n.t('Audio files and cue evidence'));
+    append(result, 'p', I18n.t(audioStatuses[audio.status]));
+    if (audio.reported_tracks_with_problems) {
+      const counts = append(result, 'dl', '');
+      append(counts, 'dt', I18n.t('Reported tracks with audio problems'));
+      append(counts, 'dd', num(audio.reported_tracks_with_problems));
+    }
+    append(result, 'p', I18n.t(cueStatuses[cues.status]));
+    if (cues.status !== 'not_checked') {
+      const counts = append(result, 'dl', '');
+      for (const [label, count] of [
+        ['Sidecar files with verified cue entries', cues.files_with_verified_entries],
+        ['Invalid or unreadable sidecar files', cues.files_invalid_or_unreadable],
+        ['Sidecar files not checked', cues.files_not_checked],
+      ]) {
+        append(counts, 'dt', I18n.t(label));
+        append(counts, 'dd', num(count));
+      }
+      if (cues.scan_limited || cues.files_invalid_or_unreadable || cues.files_not_checked)
+        append(result, 'p', I18n.t('The cue scan was incomplete.'));
+      append(result, 'p', I18n.t('Sidecar cues are not matched to catalog tracks or counted as unique cues.'));
+    }
+  }
+
   function render(data) {
     result.replaceChildren();
     append(result, 'h4', I18n.t(formats[data.format]));
@@ -62,6 +119,7 @@
     }
     if (data.one_library_detected)
       append(result, 'p', I18n.t('OneLibrary detected by filename only; its contents were not inspected.'));
+    renderCompatibility(data);
     if (data.analysis_validation_budget_exhausted)
       append(result, 'p', I18n.t('The ANLZ read budget was reached. Some file framing was not checked.'));
     if (data.findings.some(finding => finding.code === 'audio_missing'))

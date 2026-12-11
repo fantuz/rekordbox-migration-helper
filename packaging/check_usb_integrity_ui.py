@@ -15,6 +15,7 @@ from ui_policy import PolicyWatch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from test_prolink_integrity import example
+from test_asset_formats import extended_cue_file
 
 
 def run(browser_name, browser_path=None):
@@ -24,6 +25,12 @@ def run(browser_name, browser_path=None):
         export.mkdir()
         sentinel = export / 'sentinel'
         sentinel.write_bytes(b'leave original intact')
+        cue = export / 'PIONEER' / 'USBANLZ' / 'P001' / '日本' / 'ANLZ0000.EXT'
+        cue.parent.mkdir(parents=True)
+        cue.write_bytes(extended_cue_file(b''))
+        invalid = cue.with_suffix('.DAT')
+        invalid.write_bytes(b'PMAI malformed')
+        before = {f: sha256(f.read_bytes()).digest() for f in (sentinel, cue, invalid)}
         report = example(kind='both', checked=True, severity='error')
         report['findings'][0]['code'] = 'audio_missing'
         report['findings'][0]['message'] = '<img src="/never-loaded" onerror="throw 1">'
@@ -91,23 +98,39 @@ def run(browser_name, browser_path=None):
                     expect(page.locator('#usb-integrity-local-outcome')).to_contain_text('The local check found errors')
                     expect(page.locator('#usb-integrity-result')).to_contain_text('including case and Unicode spelling')
                     expect(page.locator('#usb-integrity-result')).to_contain_text('known-good stereo PCM WAV')
+                    expect(page.get_by_role('heading', name='Deck format compatibility')).to_be_visible()
+                    expect(page.locator('#usb-integrity-result')).to_contain_text('Catalog inspected locally: CDJ-3000,')
+                    expect(page.locator('#usb-integrity-result')).to_contain_text('contents not inspected: CDJ-3000X,')
+                    expect(page.locator('#usb-integrity-result')).to_contain_text('Cue entries were verified in USB analysis sidecars')
+                    expect(page.locator('#usb-integrity-result')).to_contain_text('Sidecar cues are not matched to catalog tracks')
                     page.locator('#usb-integrity-result details summary').click()
                     expect(page.locator('#usb-integrity-result')).to_contain_text('<img src="/never-loaded"')
                     assert page.locator('img[src="/never-loaded"]').count() == 0
                     with page.expect_download() as downloaded:
                         page.click('#usb-integrity-download')
                     downloaded.value.save_as(root / 'integrity.json')
-                    assert json.loads((root / 'integrity.json').read_text(encoding='utf-8')) == report
+                    saved = json.loads((root / 'integrity.json').read_text(encoding='utf-8'))
+                    compatibility = saved.pop('deck_compatibility')
+                    evidence = saved.pop('file_evidence')
+                    assert saved == report
+                    assert compatibility['classic']['status'] == 'inspected'
+                    assert compatibility['one_library']['status'] == 'present_unchecked'
+                    assert not compatibility['hardware_playback_verified']
+                    assert evidence['classic_audio']['reported_tracks_with_problems'] == 1
+                    assert evidence['cue_sidecars']['files_with_verified_entries'] == 1
+                    assert evidence['cue_sidecars']['files_invalid_or_unreadable'] == 1
                     page.uncheck('#usb-integrity-analysis')
                     page.click('#usb-integrity-submit')
                     expect(page.locator('#usb-integrity-local-outcome')).to_contain_text('No errors were reported')
                     expect(page.locator('#usb-integrity-result')).to_contain_text('target deck still needs a playback test')
                     expect(page.locator('#usb-integrity-result')).not_to_contain_text('including case and Unicode spelling')
                     expect(page.locator('#usb-integrity-result')).not_to_contain_text('OneLibrary detected by filename only')
+                    expect(page.locator('#usb-integrity-result')).to_contain_text('Required catalog not detected: CDJ-3000X,')
+                    expect(page.locator('#usb-integrity-result')).to_contain_text('Cue sidecars were not checked.')
                     assert not errors, errors
                     policy.check()
                     browser.close()
-                assert sentinel.read_bytes() == b'leave original intact'
+                assert {f: sha256(f.read_bytes()).digest() for f in before} == before
             finally:
                 server.terminate()
                 try:
