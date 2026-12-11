@@ -117,6 +117,12 @@ class LibraryBudgetTests(unittest.TestCase):
         self.assertEqual(bare, 1000 * policy.BYTES_PER_TRACK)
         self.assertEqual(marked, bare + 3000 * policy.BYTES_PER_MARK)
 
+    def test_estimate_tolerates_counts_and_missing_values_in_place_of_lists(self):
+        odd = {'tracks': [{'cues': 3, 'tempo_markers': None}, {'cues': '2'}, 'not a track', {}]}
+        self.assertEqual(shared_library.estimate_bytes(odd), 4 * policy.BYTES_PER_TRACK)
+        self.assertEqual(shared_library.estimate_bytes(None), 0)
+        self.assertEqual(shared_library.estimate_bytes({'tracks': []}), 0)
+
 
 class ResourceRouteTests(unittest.TestCase):
     def test_route_reports_and_saves_the_budget(self):

@@ -139,7 +139,8 @@ def estimate_bytes(value):
     for track in tracks:
         for field in ('cues', 'tempo_markers'):
             marks = track.get(field) if isinstance(track, dict) else None
-            if marks:
+            # A track may carry a list of marks, or only a count of them.
+            if isinstance(marks, (list, tuple)) and marks:
                 total += len(marks) * resource_policy.BYTES_PER_MARK
     return total
 
@@ -210,7 +211,7 @@ class Recent:
                 if keep:
                     self._make_room(key)
                 value = load()
-                entry = _Entry(mark, value, self._size(value) if self._size else 0)
+                entry = _Entry(mark, value, self._measure(value))
                 if keep and (current is None or current() == mark):
                     with self._lock:
                         self._entries[key] = entry
@@ -219,6 +220,15 @@ class Recent:
                             self._entries.popitem(last=False)
                         self._fit()
         return entry.get(derive)
+
+    def _measure(self, value):
+        """The estimated bytes of ``value``; an estimate that cannot be made never fails the request."""
+        if self._size is None:
+            return 0
+        try:
+            return int(self._size(value))
+        except (TypeError, ValueError, AttributeError):
+            return 0
 
     def _fit(self):
         """Free the least recently used values while the kept ones exceed the memory budget.
