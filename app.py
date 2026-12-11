@@ -63,6 +63,8 @@ except sqlite3.Error as error:
 from temporary_files import TemporaryWorkspace
 from shutdown_cleanup import ShutdownController
 TEMPORARY=TemporaryWorkspace(DATA)
+from import_artifacts import sweep_stale_attempts
+sweep_stale_attempts(DATA,__import__('logging').getLogger('werkzeug'))
 INPUTS=DATA/"inputs"
 INPUTS.mkdir(exist_ok=True)
 # Windows takes these types from its registry, which other software can change. Responses
@@ -76,6 +78,9 @@ TOKEN = secrets.token_urlsafe(32)
 executor = ThreadPoolExecutor(max_workers=1)
 # An extra slot for explicitly audited reports, with no backlog behind it.
 report_executor = ThreadPoolExecutor(max_workers=1,thread_name_prefix="workbench-report")
+# Read-only checks (file health, storage comparison, byte verification, quick exports) change no shared
+# workspace state, so two of them may run beside the one job that can (#191).
+read_executor = ThreadPoolExecutor(max_workers=2,thread_name_prefix="workbench-read")
 # Unfinished jobs of each pool, in the order they were submitted.
 pool_jobs = {}
 lock = RLock()
@@ -167,8 +172,10 @@ def waiting(job):
         task=tasks.get(job)
         line=pool_jobs.get(task.get('_pool'),()) if task else ()
         if not task or not task.get('_waiting') or job not in line:return None
-        ahead=line.index(job)
-        if not ahead:return None
+        # A pool with two workers starts the first two jobs of its line at once.
+        workers=2 if task['_pool']==id(read_executor) else 1
+        ahead=line.index(job)-workers+1
+        if ahead<=0:return None
         return {'queued':True,'ahead':ahead,'waiting_for':tasks[line[0]]['_title']}
 
 
@@ -214,9 +221,9 @@ def job_failure(title, error):
     return unexpected_job_failure(title,error)
 
 
-def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False, committed_on_return=False):
+def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False, committed_on_return=False, read_only=False):
     job = uuid4().hex
-    chosen = pool or executor
+    chosen = pool or (read_executor if read_only else executor)
     independent_report = chosen is report_executor
     with lock:
         if shutdown.requested.is_set():raise ValueError('The application is stopping')
@@ -663,7 +670,7 @@ def quick_xml_upload():
     except Exception:
         partial.unlink(missing_ok=True);raise
     from xml_analysis import analyze_xml
-    return jsonify(job=launch(lambda p:analyze_xml(final,DATA/'analyzers'/identity,p,name),'Reading XML metadata for an offline summary'),source=identity)
+    return jsonify(job=launch(lambda p:analyze_xml(final,DATA/'analyzers'/identity,p,name),'Reading XML metadata for an offline summary',read_only=True),source=identity)
 
 
 @app.post("/api/quick-export")
@@ -734,7 +741,7 @@ def start_storage():
             audit["warning_count"]+=1
         save_storage(audit)
         return {"id":audit_id,"totals":audit["totals"]}
-    return jsonify(job=launch(work,"Comparing local and cloud-visible folders without reading audio"))
+    return jsonify(job=launch(work,"Comparing local and cloud-visible folders without reading audio",read_only=True))
 
 
 @app.get("/api/storage/<audit_id>")
@@ -765,7 +772,7 @@ def verify_storage(audit_id):
         result=verify_group(audit,group,progress)
         save_storage(audit)
         return result
-    return jsonify(job=launch(work,"Verifying explicitly selected local file bytes"))
+    return jsonify(job=launch(work,"Verifying explicitly selected local file bytes",read_only=True))
 
 
 @app.post("/api/example")
@@ -1499,7 +1506,7 @@ def verify_media():
             session.setdefault("media_verifications",{})[pair]=result
             log(session,"Media hash verification "+("agreed" if result["same_file_bytes"] else "differed")+" for "+pair)
         return result
-    return jsonify(job=launch(work,"Verifying local media bytes"))
+    return jsonify(job=launch(work,"Verifying local media bytes",read_only=True))
 
 
 @app.post("/api/inventory/stage")

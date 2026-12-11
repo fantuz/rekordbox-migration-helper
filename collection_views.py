@@ -736,7 +736,7 @@ def register(owner):
         if not hash_slot.acquire(blocking=False):
             raise Conflict('An audio byte comparison is already running.')
         try:
-            job = owner.launch(work, 'Checking local audio files for comparison', local_only=True,
+            job = owner.launch(work, 'Checking local audio files for comparison', local_only=True, read_only=True,
                                on_finished=lambda _: hash_slot.release())
         except Exception:
             hash_slot.release()

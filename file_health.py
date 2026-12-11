@@ -252,7 +252,7 @@ def register(owner):
                 raise ValueError('The collection or its audio folders changed. Check the paths again.')
             return {'source': source, 'rows': rows}
 
-        job = owner.launch(work, 'Checking recorded and mapped paths', local_only=True)
+        job = owner.launch(work, 'Checking recorded and mapped paths', local_only=True, read_only=True)
         return jsonify(job=job, source=source)
 
     @app.post('/api/file-health/scan')
@@ -325,7 +325,7 @@ def register(owner):
                 with saved.connection() as db:
                     db.execute('UPDATE file_health_scans SET state=?,checked_at=? WHERE source=?',
                                ('complete' if finished else 'partial',time.time(),source))
-        job=owner.launch(work,'Checking local file health')
+        job=owner.launch(work,'Checking local file health',read_only=True)
         # Keep the existing task list useful for refresh and duplicate-click checks.
         if job in jobs:
             jobs[job]['file_health_source']=source
