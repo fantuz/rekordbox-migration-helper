@@ -186,6 +186,28 @@ class AnalyzerTests(unittest.TestCase):
                 snapshot_database(self.source,self.output,lambda *_:None)
         self.assertFalse((self.output/'master.db').exists())
 
+    def test_tracks_are_counted_per_owning_device(self):
+        with closing(sqlite3.connect(self.source/'master.db')) as db:
+            schema(db);add_track(db,'a');add_track(db,'b');add_track(db,'c');add_track(db,'retired',1)
+            db.execute('ALTER TABLE djmdContent ADD COLUMN DeviceID TEXT');db.execute('ALTER TABLE djmdContent ADD COLUMN ServiceID INTEGER')
+            db.execute('CREATE TABLE djmdDevice(ID TEXT,Name TEXT,rb_local_deleted INTEGER DEFAULT 0)')
+            db.executemany('INSERT INTO djmdDevice VALUES (?,?,0)',[('here','DESK'),('there','LAPTOP')])
+            db.executemany('UPDATE djmdContent SET DeviceID=?,ServiceID=? WHERE ID=?',[('there',2,'a'),('there',0,'b'),('here',0,'c'),('here',0,'retired')])
+            db.commit()
+        report=analyze_folder(str(self.source),self.output,lambda *_:None)
+        self.assertEqual(report['database']['owning_devices'],[
+            {'device_id':'there','name':'LAPTOP','tracks':2,'service_tracks':1},
+            {'device_id':'here','name':'DESK','tracks':1,'service_tracks':0}])
+        self.assertTrue(any('more than one device' in note for note in report['database']['notes']))
+
+    def test_single_owner_and_absent_device_column_add_no_owner_note(self):
+        with closing(sqlite3.connect(self.source/'master.db')) as db:
+            schema(db);add_track(db)
+            db.commit()
+        report=analyze_folder(str(self.source),self.output,lambda *_:None)
+        self.assertNotIn('owning_devices',report['database'])
+        self.assertFalse(any('more than one device' in note for note in report['database']['notes']))
+
     def test_partial_schema_does_not_invent_zero_for_missing_statistics(self):
         with closing(sqlite3.connect(self.source/'master.db')) as db:
             db.execute('CREATE TABLE djmdContent(ID TEXT,Title TEXT,FolderPath TEXT)')
