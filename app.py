@@ -208,7 +208,9 @@ def unexpected_job_failure(title, error):
 def job_failure(title, error):
     """The status fields of a failed job: a planned error keeps its own message."""
     from werkzeug.exceptions import HTTPException
-    if isinstance(error,(*PLANNED_JOB_ERRORS,HTTPException)):return {'message':str(error)}
+    if isinstance(error,(*PLANNED_JOB_ERRORS,HTTPException)):
+        from user_message import fields
+        return {'message':str(error),**fields(error,'message')}
     return unexpected_job_failure(title,error)
 
 
@@ -389,7 +391,8 @@ def http_error(error):
 
 @app.errorhandler(ValueError)
 def bad(error):
-    return jsonify(error=str(error)),400
+    from user_message import fields
+    return jsonify(error=str(error),**fields(error,'error')),400
 
 
 @app.errorhandler(Exception)
