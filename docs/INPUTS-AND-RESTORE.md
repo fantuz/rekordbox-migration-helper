@@ -55,6 +55,15 @@ Workbench never overwrites the running rekordbox library itself. The restore abo
 4. To import a playlist, expand its folder in the XML tree and drag it into the main **Playlists** section (or use the available **Import Playlist** command). Menu wording can vary by version.
 5. Check counts and preparation in the test library before adopting it. The XML file is not an input for **Restore Library**.
 
+### What the XML import changes in an existing collection
+
+These points were measured with rekordbox 7.3.0 on a library that uses Cloud Library Sync ([details](https://github.com/fantuz/rekordbox-migration-helper/issues/255)):
+
+- **Import To Collection** updates tracks already in the collection: select them in the **rekordbox xml** tree and run it. For each track, rekordbox asks whether to load the information from the XML. **Yes** replaces the track's rating, cues, beat grid, BPM, key and play count with the values in the file. **Don't ask me again** applies that answer to later imports too.
+- **Import Playlist** leaves existing tracks unchanged. It adds one matching entry for each path. If two entries share a path, only one of them is added per import.
+- **Tracks are matched by file path.** A cloud track also matches the local path it was uploaded from. When several entries match one path, rekordbox uses the entry **created first**. That can be a cloud copy rather than your local track ([cloud twins](https://github.com/fantuz/rekordbox-migration-helper/issues/263)).
+- About a minute after an import, rekordbox writes to most of the imported tracks again. Count and compare after that.
+
 ## Sources and tested scope
 
 The [official rekordbox 7 instruction manual](https://cdn.rekordbox.com/files/20260409151936/rekordbox7.214_manual_EN.pdf) documents backup/restore on pages 21–22, XML browsing on page 19, playlist XML import on page 45, and the File menu on pages 245–246. The [XML format specification](https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf) describes exported fields. These formats do not imply that all desktop, cloud and device libraries are interchangeable.
