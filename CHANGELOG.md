@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+## 1.4.0 — 2026-12-11
+
+### Check USB exports against the right deck catalog
+
+- **See which catalog each deck needs.** Library Lab → Checks lists exact AlphaTheta models by the export catalog they require (classic or OneLibrary) and reports each as missing, detected only or inspected. A catalog match does not confirm the USB filesystem, firmware, codec or physical playback, and unlisted models are not qualified.
+- **Find cue evidence in analysis files.** When analysis is selected, Workbench also scans bounded, regular `PIONEER/USBANLZ` files on the same volume for recognised cue entries and reports observed, absent and indeterminate evidence separately. Counts refer to files, not unique cues or catalog tracks, and the scan does not decode OneLibrary. Source media is never changed.
+- **Same deck-status wording as Recordbox.** The report keeps the original prolink schema 1 fields and adds `deck_compatibility` and `file_evidence`, so an older helper still works. On Windows, cue files are now checked with the real file identity instead of being refused.
+
+### Edit track details without losing your place
+
+- **Open the metadata editor from a title.** Click the playing title in the audition bar, or a title in File references, to open the editor for that exact source and track. Playback keeps playing and the export-reference action is unchanged.
+- **One exit flow, no lost edits.** Esc, a deliberate click outside and × behave the same. With unsaved work you can Save (local Workbench edits only), Discard changes or Keep editing. A failed save keeps the editor open with your uncommitted fields, and saving on exit cannot write MP3 tags. The title and close button stay visible above the scrollable editor.
+
+### See which computer owns each library entry
+
+- **Source analyzer reports tracks per owning device.** Cloud Library Sync shares entries between computers and `djmdContent.DeviceID` names each owner. The analyzer lists owners with track counts and cloud or streaming counts, and notes that entries owned by another computer keep that computer's paths and are missing from rekordbox's XML export on this one. Libraries without `DeviceID` are unchanged. Labelling these entries in file checks and holding merges for them is still to come (#254).
+
+### Documentation
+
+- Windows setup tells you to verify Setup or the portable ZIP against `SHA256SUMS` before first launch and explains the difference between a matching hash and a publisher signature.
+- USB helper setup names the correct Prolink CLI download and shows how to start source, Linux portable, macOS and Windows builds so the helper settings reach the app. The bundled guides are in English in every interface language, and the localization guide lists what to include in a report.
+
+### Development
+
+- Test tooling updated: Playwright 1.65.3 and Hypothesis 6.170.32. These are test-only dependencies and do not ship.
+
 ## 1.3.28 — 2026-12-09
 
 ### Know what the USB checker actually verified
