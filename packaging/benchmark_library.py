@@ -1,4 +1,4 @@
-"""CI-only synthetic budgets: the duplicate query and saved-snapshot views at 33k/100k tracks, and a 50,000-finding report."""
+"""CI-only synthetic budgets: the duplicate query and saved-snapshot views at 33k/100k tracks, a 50,000-finding report, and 150k/250k-track availability and path-cache checks."""
 import argparse
 import json
 import os
@@ -210,6 +210,56 @@ def measure_snapshot_views(count,application):
             'budgets':{**SNAPSHOT_BUDGETS,'first_load_seconds':allowed,'library_lab_page_seconds':lab_allowed}}
 
 
+# Libraries above 131,072 tracks used to thrash the path caches and decode again on every request (#187, #188).
+LARGE_BUDGETS={'availability_repeat_seconds':.1,'second_pass_path_hit_rate':.5,'peak_rss_bytes_150000':1536*1024**2}
+
+
+def peak_rss():
+    """The peak resident memory of this process in bytes, or None where the system does not say (Linux only)."""
+    try:
+        for line in Path('/proc/self/status').read_text(encoding='ascii').splitlines():
+            if line.startswith('VmHWM:'):return int(line.split()[1])*1024
+    except (OSError,ValueError):return None
+    return None
+
+
+def measure_large_library(count,application):
+    """A saved snapshot of ``count`` tracks: repeat availability checks and two passes over every recorded path."""
+    import cloud_file_status,metadata_sidecars,resource_policy
+    from workbench_store import Store
+    saved=Store(application.DATA/'workbench-sidecar.sqlite3');document=snapshot_library(count)
+    identity=saved.save_snapshot(document,'Large benchmark '+str(count))['id'];paths=[row['current_path'] for row in document['tracks']]
+    del document
+    client=application.app.test_client();ids=[str(count//2+step) for step in range(100)]
+    def ask():
+        started=perf_counter();response=client.post('/api/playback/availability',json={'snapshot':identity,'track_ids':ids},
+                                                    headers={'X-Workbench-Token':application.TOKEN})
+        elapsed=perf_counter()-started
+        if response.status_code!=200:raise AssertionError('Availability failed at '+str(count)+' tracks: '+str(response.status_code))
+        return elapsed
+    first=ask();repeats=[ask() for _ in range(3)]
+    rates={}
+    for name,cache,call in (('lexical_path',cloud_file_status._parsed,cloud_file_status.lexical_path),
+                            ('leaf_name',metadata_sidecars._leaf,metadata_sidecars.leaf_name)):
+        cache.clear()
+        started=perf_counter()
+        for path in paths:call(path)
+        first_pass=perf_counter()-started;cache.hits=cache.misses=0
+        started=perf_counter()
+        for path in paths:call(path)
+        rates[name]={'hit_rate':round(cache.info()['hit_rate'],4),'first_pass_seconds':round(first_pass,4),
+                     'second_pass_seconds':round(perf_counter()-started,4),'limit':cache.limit()}
+    peak=peak_rss()
+    problems=[]
+    if min(repeats)>LARGE_BUDGETS['availability_repeat_seconds']:problems.append('availability repeat '+str(round(min(repeats),4)))
+    problems+=[name+' hit rate '+str(value['hit_rate']) for name,value in rates.items()
+               if value['hit_rate']<LARGE_BUDGETS['second_pass_path_hit_rate']]
+    if count<=150000 and peak and peak>LARGE_BUDGETS['peak_rss_bytes_150000']:problems.append('peak RSS '+str(peak))
+    if problems:raise AssertionError('A large-library budget failed at '+str(count)+' tracks: '+'; '.join(problems))
+    return {'tracks':count,'availability_first_seconds':round(first,4),'availability_repeat_seconds':[round(v,4) for v in repeats],
+            'path_caches':rates,'peak_rss_bytes':peak,'memory_budget_bytes':resource_policy.budget(),'budgets':LARGE_BUDGETS}
+
+
 # A saved Library lab report of 50,000 findings, the default limit. A page reads only its own rows
 # and the counts are stored with the report; sorting, search and the download read every row. The
 # limits leave room for a shared runner; on a 4-core development machine these take a quarter of it.
@@ -263,12 +313,13 @@ def main():
         results=[measure(count,application.in_scope,application.media_evidence) for count in (33000,100000)]
         snapshot_views=[measure_snapshot_views(count,application) for count in (33000,100000)]
         report_views=measure_report_views(application)
+        large_libraries=[measure_large_library(count,application) for count in (150000,250000)]
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps({'status':'passed','scope':'Synthetic duplicate graph, real API filters, 40-row pages; '
                                                'saved-snapshot views and a 50,000-finding report over the real routes',
                                      'python':sys.version,'results':results,'snapshot_views':snapshot_views,
-                                     'report_views':report_views},indent=2),encoding='utf-8')
-    print(json.dumps({'results':results,'snapshot_views':snapshot_views,'report_views':report_views},indent=2))
+                                     'report_views':report_views,'large_libraries':large_libraries},indent=2),encoding='utf-8')
+    print(json.dumps({'results':results,'snapshot_views':snapshot_views,'report_views':report_views,'large_libraries':large_libraries},indent=2))
 
 
 if __name__=='__main__':main()

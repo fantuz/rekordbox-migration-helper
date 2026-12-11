@@ -546,7 +546,7 @@ class SharedViewTests(unittest.TestCase):
     def test_audio_bytes_of_a_shared_duplicate_group_are_compared_in_the_job(self):
         jobs = []
 
-        def launch(work, message, *, local_only, on_finished):
+        def launch(work, message, *, local_only, on_finished, **_kwargs):
             jobs.append(work(lambda *_: None))
             on_finished('complete')
             return 'test-job'

@@ -77,3 +77,24 @@ KiB chunks. A two-byte browser range probe now requests two bytes from the
 file wrapper.
 
 Visible play buttons now submit one coalesced availability request as soon as the current group of rows is ready. Workbench verifies a selected file again before issuing or serving a preview. Before adding cue markers to the projection, a synthetic 40,000-track snapshot with cue data spent about 410 ms on its cold decode and projection and about 4 ms on a warm source lookup. Holding cue timings adds cold projection work for cue-heavy collections. These timings exclude filesystem probing, HTTP transport and browser decoding. The shared on-disk file-status cache keeps up to 100,000 observations so repeated passes through a 40,000-track collection can reuse recent evidence. Cold collection reads and batches with many file-status misses remain separate targets. Audio transfers use 64 KiB chunks for ordinary reads and respect shorter browser byte-range probes.
+
+## Memory budget and very large libraries
+
+A decoded 100,000-track synthetic library measures about 155 MB (1,550 bytes per track, before cues and tempo markers; the earlier figure of 160 MB was this number rounded up). The estimate Workbench uses is 1,600 bytes per track plus 250 bytes per cue or tempo marker. A parsed recorded path costs about 600 bytes in the path cache and a file-name leaf about 250.
+
+Kept libraries and the two path caches share one memory budget. It is a ceiling for what is kept between requests, not a limit on the whole process.
+
+| Setting | Value |
+| --- | --- |
+| Default | A quarter of the memory the process can use (the machine, or the container limit when lower), at least 1 GiB and at most 2 GiB |
+| Choice | 1 to 16 GiB in Saved investigations → Memory budget, or the `LIBRARY_WORKBENCH_MEMORY_GIB` environment variable |
+| Ceiling | Never more than half of the memory the process can use |
+| Libraries | Up to half of the budget. The library in use always stays, even when it alone is larger |
+| Path caches | One fifth of the budget, never fewer than 131,072 entries |
+| Workspaces | Only the workspace in use and the one before it stay loaded; another is read again from its folder when it is resumed |
+
+Path caches used to be least-recently-used caches of 131,072 entries. A pass over a library with more recorded paths than that evicts each entry just before the next pass needs it, so a 150,000-track library had no hits at all. The caches now keep what they hold once they are full, and their size follows the budget. `GET /api/resources` reports the budget, the bytes kept and the hit rate of each cache.
+
+`packaging/benchmark_library.py` measures 150,000 and 250,000 tracks: a repeated `/api/playback/availability` request (limit 0.1 s) and a second pass over every recorded path (hit rate above 0.5). A development container measured, at 150,000 tracks, 0.005 s for the repeated request, a hit rate of 1.0 for both caches and a peak resident memory of 539 MB for the whole benchmark process. CI fails above 1.5 GiB at 150,000 tracks.
+
+Not yet bounded by the budget: derived indexes kept next to a library, the XML analysis (limit 4 GB, measured by file size), collection cleanup (250,000 tracks), Serato (100,000 tracks, 64 MB) and media recovery (50,000 against an inventory of 300,000).

@@ -8,7 +8,10 @@ from metadata_export import track
 from workbench_store import now
 
 
-def capture_orphans(inventory,progress,limit=5000):
+MAX_ORPHAN_FILES=50_000
+
+
+def capture_orphans(inventory,progress,limit=MAX_ORPHAN_FILES):
     from tinytag import TinyTag
     files=inventory.get('orphans',[])
     total=len(files)

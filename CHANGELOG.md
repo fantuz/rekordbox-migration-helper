@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Large libraries, memory, and clearer messages
+
+- **A memory budget for kept libraries.** Kept libraries and path caches share a budget of a quarter of the computer's memory (1–2 GiB by default). Choose 1–16 GiB in Saved investigations → Memory budget. Only the workspace in use and the one before it stay loaded. (#188)
+- **Large libraries no longer thrash the path caches.** Libraries over 131,072 tracks now keep their parsed paths; repeated availability checks at 150,000 and 250,000 tracks are benchmarked in CI. (#187)
+- **Read-only checks run beside a writing job.** File health, storage comparison, byte verification and quick exports use a second lane, so they no longer wait behind an import. (#191)
+- **Start-up cleans unfinished import scratch folders.** Stale `.catalog-*` attempts inside workspace folders are removed. (#192)
+- **Tag capture reads up to 50,000 files.** The limit was 5,000; the capture still names any files it left unread. (#189)
+- **Duplicate review opens on evidence that has groups.** Library intelligence names the earlier and later snapshot, the Activity page offers Library lab and Library preparation for XML sources, focus follows every view change, DJ insights keeps its table full-width on laptops, and the Release year chart is labelled. (#193, #194, #195)
+- **More messages translate.** Server errors carry a catalogue key and parameters, so they appear in the chosen language. Parameterised errors, common upload and import errors and the Library intelligence notes are translated; a test stops untranslated errors from growing. (#196)
+
 ## 1.4.0 — 2026-12-11
 
 ### Check USB exports against the right deck catalog
