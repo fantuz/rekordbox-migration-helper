@@ -396,7 +396,7 @@ def register(owner):
             return create_batch(saved,eligible,b.get('top_genres',5),b.get('seed','preview'),
                                 SPEEDS[speed],b.get('sample_size'),target,value,
                                 playable_only=not include,excluded_unplayable=excluded)
-        return jsonify(job=owner.launch(work,'Checking local audio before batch preview'))
+        return jsonify(job=owner.launch(work,'Checking local audio before batch preview',read_only=True))
 
     @app.get('/api/lab/musicbrainz/batches')
     def lab_pilot_batches():
@@ -489,4 +489,4 @@ def register(owner):
         if b.get('working') is True:s=store().effective(s)
         s['data_state']='working' if b.get('working') is True else 'captured'
         identity=uuid4().hex
-        return jsonify(job=owner.launch(lambda p:export_metadata(s,owner.DATA/'quick-exports',identity,owner.ROOT/'static',p,title=b.get('title') or s['label'],include_paths=False,temporary_root=owner.TEMPORARY.folder('exports')),'Exporting the selected snapshot as offline HTML'))
+        return jsonify(job=owner.launch(lambda p:export_metadata(s,owner.DATA/'quick-exports',identity,owner.ROOT/'static',p,title=b.get('title') or s['label'],include_paths=False,temporary_root=owner.TEMPORARY.folder('exports')),'Exporting the selected snapshot as offline HTML',read_only=True))

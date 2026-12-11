@@ -6,7 +6,7 @@ Library Workbench is a local library-preparation utility. The maintained release
 
 | Version | Security maintenance |
 | --- | --- |
-| 1.4.x (latest release) / main | Maintained release line |
+| 1.5.x (latest release) / main | Maintained release line |
 | Earlier release lines | Upgrade to the latest release for dependency fixes |
 
 ## Report a vulnerability privately

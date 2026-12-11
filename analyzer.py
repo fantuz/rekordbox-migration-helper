@@ -144,6 +144,28 @@ def footprint(root,progress,recursive=False,max_entries=None,max_seconds=None,ma
             "warnings":warnings,"unreadable_entries":unreadable},directories if recursive and complete else None
 
 
+def database_statistics(db,tables):
+    """Planner statistics and free pages of the private copy, as information only (#253). Nothing here is a finding."""
+    def number(sql):
+        row=db.execute(sql).fetchone()
+        return row[0] if row else None
+    pages,free,size=number("PRAGMA page_count"),number("PRAGMA freelist_count"),number("PRAGMA page_size")
+    flagged=[]
+    for table in sorted(tables):
+        if table.startswith("sqlite_"):continue
+        try:
+            if (db.execute("SELECT count(*) FROM "+quoted(table)).fetchone()[0] or 0)<100:continue
+            for index in db.execute("PRAGMA index_list("+quoted(table)+")").fetchall():
+                columns=db.execute("PRAGMA index_info("+quoted(index[1])+")").fetchall()
+                if not columns or columns[0][2] is None:continue
+                distinct=db.execute("SELECT count(DISTINCT "+quoted(columns[0][2])+") FROM "+quoted(table)).fetchone()[0]
+                if distinct<=20:flagged.append({"table":table,"index":index[1],"column":columns[0][2],"distinct_values":distinct})
+        except Exception:continue
+    return {"page_count":pages,"page_size":size,"free_pages":free,
+            "free_bytes":free*size if free is not None and size is not None else None,
+            "planner_statistics_present":"sqlite_stat1" in tables,
+            "low_cardinality_indexes":flagged}
+
 def inspect_database(path,asset_folders):
     with path.open("rb") as stream:plaintext=stream.read(16)==b"SQLite format 3\x00"
     from research_capture import open_capture
@@ -156,11 +178,12 @@ def inspect_database(path,asset_folders):
         integrity=[row[0] for row in db.execute("PRAGMA integrity_check(20)")]
         tables={row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
         columns={name:{row[1] for row in db.execute("PRAGMA table_info("+quoted(name)+")")} for name in tables}
+        storage=database_statistics(db,tables)
         schema_digest=sha256(json.dumps({name:sorted(cols) for name,cols in sorted(columns.items())},sort_keys=True).encode()).hexdigest()
         result={"encryption":"Unencrypted SQLite" if plaintext else "SQLCipher SQLite",
                 "integrity":integrity,"integrity_ok":integrity==["ok"],"table_count":len(tables),
                 "schema_sha256":schema_digest,"sqlite_user_version":db.execute("PRAGMA user_version").fetchone()[0],
-                "tables":sorted(tables),"missing_core_columns":[],"counters":{},"health":{},"notes":[]}
+                "tables":sorted(tables),"storage_statistics":storage,"missing_core_columns":[],"counters":{},"health":{},"notes":[]}
         for field in ("ID","Title","FolderPath"):
             if field not in columns.get("djmdContent",set()):result["missing_core_columns"].append("djmdContent."+field)
         if result["missing_core_columns"]:

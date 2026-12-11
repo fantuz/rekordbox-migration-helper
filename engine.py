@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.parsers import expat
 import json
+from user_message import UserMessage
 import ntpath
 import os
 import re
@@ -488,10 +489,10 @@ def _analyze(backup, xml, folder, progress, scratch=None):
             by_id = {r["ID"]: r for r in rows}
             missing = set(xml_tracks) - by_id.keys()
             if missing:
-                raise ValueError(f"{len(missing)} XML track IDs are absent from the backup. Select a matching pair.")
+                raise UserMessage("{count} XML track IDs are absent from the backup. Select a matching pair.",count=len(missing))
             mismatches = sum(int(x["attrs"].get("Size", "0")) != (by_id[i]["FileSize"] or 0) for i, x in xml_tracks.items())
             if mismatches:
-                raise ValueError(f"{mismatches} XML file lengths differ from the backup. Select a matching pair.")
+                raise UserMessage("{count} XML file lengths differ from the backup. Select a matching pair.",count=mismatches)
             progress(40, "Fingerprinting saved preview waveforms")
             assets = {}
             dats = analysis_dat_index(infos)

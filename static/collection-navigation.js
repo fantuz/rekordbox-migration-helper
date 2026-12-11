@@ -15,7 +15,7 @@ window.CollectionNavigation=(()=>{
     setText('collection-context-current',option?.dataset.contextName || caption,caption);
     document.getElementById('collection-context-fallback').hidden=Boolean(context&&!context.hidden&&context.children.length);
     const select=selectors[view]&&document.getElementById(selectors[view]),shared=window.Journeys?.context?.();
-    setText('collection-snapshot-current',select?.value?select.selectedOptions[0]?.textContent || '':shared?.snapshot?I18n.t('Saved snapshot'):I18n.t(select?'Choose a snapshot':'Collection context'));
+    setText('collection-snapshot-current',select?.value?select.selectedOptions[0]?.textContent || '':shared?.snapshot?I18n.t('Saved snapshot'):shared?.source?.startsWith('capture:')?I18n.t('Captured metadata'):I18n.t(select?'Choose a snapshot':'Collection context'));
     const note=document.getElementById('collection-snapshot-scope');
     note.textContent=shared?.snapshot?I18n.t('Saved snapshot')+' · '+snapshotMoment(shared.saved_at || shared.captured):I18n.t('This view uses Collection context.');
     document.getElementById('context-prepare-snapshot').hidden=Boolean(shared?.snapshot);

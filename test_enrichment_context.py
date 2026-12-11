@@ -36,7 +36,7 @@ class CurrentLibraryTests(unittest.TestCase):
             result=prepare(app,self.store,'session:current',lambda *_:None)
         provider.assert_not_called();self.assertEqual(result['tracks'],1)
         self.assertEqual(self.zip.read_bytes(),b'untouched');self.assertEqual(self.xml.read_bytes(),b'untouched')
-        def launch(work,*args):work(lambda *_:None);return 'synthetic-preview'
+        def launch(work,*args,**_kwargs):work(lambda *_:None);return 'synthetic-preview'
         with patch.object(app,'launch',side_effect=launch):
             preview=self.client.post('/api/lab/musicbrainz/preview',json={'snapshot':result['id'],'include_unavailable':True},headers=self.headers)
         self.assertEqual(preview.status_code,200,preview.json)
@@ -54,7 +54,7 @@ class CurrentLibraryTests(unittest.TestCase):
         self.assertEqual(warmed.status_code,200,warmed.json)
         self.assertTrue(warmed.json['tracks']['play'])
         result={}
-        def launch(work,*args):result.clear();result.update(work(lambda *_:None));return 'synthetic-preview'
+        def launch(work,*args,**_kwargs):result.clear();result.update(work(lambda *_:None));return 'synthetic-preview'
         with patch.object(app,'launch',side_effect=launch):
             preview='/api/lab/musicbrainz/preview'
             with patch('file_status_cache.inspect_audio_details') as probe:

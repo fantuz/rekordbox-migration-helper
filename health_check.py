@@ -43,9 +43,9 @@ OWN_MODULES = frozenset(
     '''
     analyzer asset_formats cleanup_capture cloud_file_status cue_colours database_journals duplicate_evidence engine ffmpeg_decoder
     hot_cue_banks journey_templates journeys library_checks localization media metadata_concurrency metadata_export
-    metadata_overrides migration_readiness native_embedding native_export native_grid platform_paths playback_preview
-    preview_formats report_files report_limits report_pages research_capture source_insights stems_formats storage_errors
-    storage_sizes stored_json temporary_files track_playback track_tags workbench_store xml_analysis
+    metadata_overrides migration_readiness native_embedding native_export native_grid path_cache platform_paths playback_preview
+    preview_formats report_files report_limits report_pages research_capture resource_policy source_insights stems_formats storage_errors
+    storage_sizes stored_json temporary_files track_playback track_tags user_message workbench_store xml_analysis
     '''.split()
 )
 READER = 'The private database copy could not be read with the available database reader'
@@ -381,7 +381,8 @@ def examine(source, data, include_paths):
         for check in checks:
             if check['id'] == 'metadata':
                 check.update(status='not_checked', count=None)
-    return checks, tracks, findings(snapshot, rows, checks) if include_paths else None
+    storage = (capture.get('database') or {}).get('storage_statistics')
+    return checks, tracks, findings(snapshot, rows, checks) if include_paths else None, storage
 
 
 def ffmpeg_found():
@@ -410,6 +411,22 @@ def summary(report):
             moved = ' rose from ' if row['current'] > row['baseline'] else ' fell from '
             lines.append('Baseline: ' + row['title'] + moved + str(row['baseline']) + ' to ' + str(row['current']))
         result.append(number(len(worse), 'count is', 'counts are') + ' worse than in the baseline')
+    stats = report.get('database_statistics')
+    if stats and stats.get('free_pages') is not None:
+        lines.append(
+            'Database free pages: '
+            + str(stats['free_pages'])
+            + ' of '
+            + str(stats['page_count'])
+            + ' (information only)'
+        )
+        lines.append(
+            'Planner statistics: '
+            + ('present' if stats['planner_statistics_present'] else 'absent')
+            + '; '
+            + str(len(stats['low_cardinality_indexes']))
+            + ' index(es) lead with a column of 20 or fewer values (information only)'
+        )
     lines.append('FFmpeg for the player: ' + ('found' if report['player']['ffmpeg'] else 'not found'))
     lines.append('Result: ' + '; '.join(result) + '.')
     return '\n'.join(lines)
@@ -444,7 +461,7 @@ def run(options, settled=lambda: None):
                     'Write the report and keep the data folder outside the signed macOS application bundle.'
                 )
     baseline = read_baseline(options.baseline, kind, source) if options.baseline else None
-    checks, tracks, details = examine(source, data, options.include_paths)
+    checks, tracks, details, storage = examine(source, data, options.include_paths)
     issues = sum(check['status'] == 'issue' for check in checks)
     worse = regressions(checks, tracks, baseline) if baseline else []
     status = 1 if issues or worse else 0
@@ -461,6 +478,8 @@ def run(options, settled=lambda: None):
         'exit_status': status,
         # Whether the player bar of this computer can decode formats the browser cannot, with an installed FFmpeg.
         'player': {'ffmpeg': ffmpeg_found()},
+        # Information only, never an issue or a baseline regression: how full the file is and what the query planner knows.
+        'database_statistics': storage,
     }
     if baseline:
         report['baseline'] = {

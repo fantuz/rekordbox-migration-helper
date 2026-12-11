@@ -25,7 +25,10 @@ def check(browser_name, browser_path=None):
         store = Store(data / 'workbench-sidecar.sqlite3')
         library = {
             'schema': 1, 'scope_key': 'test:issue-ui', 'source_kind': 'Synthetic issue fixture',
-            'tracks': [track({'id': 'one', 'title': 'Issue fixture', 'artist': 'Synthetic artist','rating':2})],
+            'tracks': [track({'id': 'one', 'title': 'Issue fixture', 'artist': 'Synthetic artist','rating':2,
+                              'current_path': 'D:/Music/one.mp3'}),
+                       track({'id': 'two', 'title': 'Issue fixture', 'artist': 'Synthetic artist','rating':0,
+                              'current_path': 'D:/Other/two.mp3'})],
             'playlists': [{'id': 'p1', 'name': 'Test playlist', 'tracks': ['one']}],
             'histories': [], 'capabilities': {'playlist_order': True},
         }
@@ -112,9 +115,14 @@ def exercise(browser, base, identity):
     expect(page.locator('#activity-empty')).to_contain_text('Saved evidence reports are in Library lab.')
     expect(page.locator('#activity-empty')).to_be_visible()
     expect(page.locator('#report-download')).to_be_hidden()
+    expect(page.locator('#activity-open-lab')).to_be_visible()
+    expect(page.locator('#activity-open-preparation')).to_be_visible()
     expect(page.locator('#activity-list')).to_be_hidden()
     expect(page.locator('#collection-metrics')).to_be_hidden()
     expect(page.locator('.dataset-bar')).to_be_hidden()
+    # No two records share a path, but two share artist and title: the review opens on that evidence.
+    page.locator('.nav[data-view="review"]').click()
+    expect(page.locator('#view-review select[name=mode]')).to_have_value('metadata')
     page.locator('.nav[data-view="file-health"]').click()
     expect(page.locator('#file-health-state')).to_contain_text('Scan local files: Not started')
     page.locator('.nav[data-view="onetagger"]').click()
@@ -123,6 +131,8 @@ def exercise(browser, base, identity):
     page.locator('.nav[data-view="intelligence"]').click()
     expect(page.locator('#intelligence-source option[value^="capture:"]')).to_contain_text('Captured metadata')
     expect(page.locator(f'#intelligence-source option[value="{identity}"]')).to_contain_text('Saved snapshot')
+    expect(page.locator('#intelligence-before option[value=""]')).to_have_text('Choose the earlier snapshot')
+    expect(page.locator('#intelligence-after option[value=""]')).to_have_text('Choose the later snapshot')
     page.select_option('#intelligence-source', identity)
     expect(page.locator('#intelligence-playlist option[value="p1"]')).to_be_attached()
     expect(page.locator('#intelligence-playlist option[value=""]')).to_have_text('Choose a playlist')
@@ -151,6 +161,8 @@ def exercise(browser, base, identity):
     copy_path.click()
     expect(page.locator('#toast')).to_have_text('Folder path copied')
     page.locator('.nav[data-view="statistics"]').click()
+    # A pointer click moves focus to the new heading at wide widths as well.
+    expect(page.locator('#page-title')).to_be_focused()
     expect(page.get_by_role('region',name='Release year distribution')).to_have_attribute('tabindex','0')
     assert page.evaluate('trackCount(1)') == '1 track'
     assert page.evaluate('trackCount(2)') == '2 tracks'

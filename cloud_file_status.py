@@ -1,6 +1,7 @@
 """Provider path evidence, not a remote inventory or an audio-content reader."""
 from copy import deepcopy
-from functools import lru_cache
+import resource_policy
+from path_cache import PathCache
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
@@ -45,8 +46,7 @@ def lexical_path(value):
     return _parsed(value) if isinstance(value, str) and value else None
 
 
-@lru_cache(maxsize=PARSED_PATHS)
-def _parsed(value):
+def _parse(value):
     if _CONTROL.search(value):
         return None
     if value.casefold().startswith('file:'):
@@ -69,6 +69,9 @@ def _parsed(value):
     return path
 
 
+
+
+_parsed = PathCache(_parse, lambda: resource_policy.path_entries())
 def path_providers(value, roots):
     """Return evidence labels; neither matching method verifies cloud membership."""
     path = lexical_path(str(value) if isinstance(value, Path) else value)

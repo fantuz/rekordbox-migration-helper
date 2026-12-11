@@ -55,8 +55,34 @@ Workbench never overwrites the running rekordbox library itself. The restore abo
 4. To import a playlist, expand its folder in the XML tree and drag it into the main **Playlists** section (or use the available **Import Playlist** command). Menu wording can vary by version.
 5. Check counts and preparation in the test library before adopting it. The XML file is not an input for **Restore Library**.
 
+### What the XML import changes in an existing collection
+
+These points were measured with rekordbox 7.3.0 on a library that uses Cloud Library Sync ([details](https://github.com/fantuz/rekordbox-migration-helper/issues/255)):
+
+- **Import To Collection** updates tracks already in the collection: select them in the **rekordbox xml** tree and run it. For each track, rekordbox asks whether to load the information from the XML. **Yes** replaces the track's rating, cues, beat grid, BPM, key and play count with the values in the file. **Don't ask me again** applies that answer to later imports too.
+- **Import Playlist** leaves existing tracks unchanged. It adds one matching entry for each path. If two entries share a path, only one of them is added per import.
+- **Tracks are matched by file path.** A cloud track also matches the local path it was uploaded from. When several entries match one path, rekordbox uses the entry **created first**. That can be a cloud copy rather than your local track ([cloud twins](https://github.com/fantuz/rekordbox-migration-helper/issues/263)).
+- About a minute after an import, rekordbox writes to most of the imported tracks again. Count and compare after that.
+
 ## Sources and tested scope
 
 The [official rekordbox 7 instruction manual](https://cdn.rekordbox.com/files/20260409151936/rekordbox7.214_manual_EN.pdf) documents backup/restore on pages 21–22, XML browsing on page 19, playlist XML import on page 45, and the File menu on pages 245–246. The [XML format specification](https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf) describes exported fields. These formats do not imply that all desktop, cloud and device libraries are interchangeable.
 
 Native transformed ZIP generation is currently limited to supported v7 inputs. The project has a user-reported successful Windows 11 restore, with the rekordbox version recalled approximately as 7.2.19; that report does not certify other installations or every restore scenario.
+
+## Entries owned by another computer
+
+With Cloud Library Sync on, `djmdContent.DeviceID` names the computer that owns each entry. rekordbox's own *File → Export Collection in xml format* writes only the entries the exporting computer owns. Cloud entries and entries owned by another computer are left out, so the `COLLECTION Entries` count can be well below the number of tracks you see. Importing another owner's `TRACK` on this computer matches nothing and creates a new entry. The source analyzer lists the owners with their track counts. An entry owned by another computer keeps that computer's paths, so it can look missing here while it is fine on its own computer. Removing a synced entry also removes it for its owner. (#254)
+
+## Behaviours of rekordbox that can look like changes or slowness
+
+These were measured on rekordbox 7.3.0 for Windows. They are not caused by Workbench, and anything that compares two copies of `master.db` will see some of them as changes.
+
+- **Right-click on many cloud tracks is slow.** With about 17,700 cloud entries among 39,278 selected tracks, the menu took about 3.5 minutes. With the cloud tracks left out of the selection it appeared at once.
+- **Cloud Library Sync reads in the background.** With sync on, `rekordboxAgent` read about 190 MB of `master.db` every 30 seconds while nobody used the app. With sync paused, nothing was read. This is a second reason to pause sync before a clean-up.
+- **Planner statistics make sync heavier.** Adding them made each sync pass about 2.8 times heavier. The health check reports them as information only and never as an issue.
+- **Opening a track changes `CueUpdated`**, and loading it can rewrite its key label (for example from "Bm" to "10A").
+- **About a minute after an XML import**, rekordbox writes to most imported tracks again: `CueUpdated` rises once more and empty text fields become NULL.
+- **A copy of `master.db` can be inconsistent.** Paired with an older `master.db-wal`, it gave "database disk image is malformed". Copy both files from the same moment, ideally with rekordbox closed.
+
+(#257)

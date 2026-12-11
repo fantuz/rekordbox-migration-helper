@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+from user_message import UserMessage
 from pathlib import Path
 from metadata_overrides import change_summary
 import shutil
@@ -69,7 +70,7 @@ def fingerprint_inputs(metadata, *, content=False, progress=None):
             stat=path.stat()
             if not path.is_file():raise OSError()
         except OSError:
-            raise ValueError(MISSING_INPUT.format(kind=kind.upper())) from None
+            raise UserMessage(MISSING_INPUT,kind=kind.upper()) from None
         result[kind]={"path":str(path.resolve()),"bytes":stat.st_size,"mtime_ns":stat.st_mtime_ns}
         if content:
             value=sha256()
@@ -131,7 +132,7 @@ def require_contents(metadata):
         # An import made before the parts were recorded has no other answer.
         if recorded is None:raise
         # A backup that is gone is reported as such, not as one to create again.
-        if isinstance(error,OSError):raise ValueError(MISSING_INPUT.format(kind='ZIP')) from None
+        if isinstance(error,OSError):raise UserMessage(MISSING_INPUT,kind='ZIP') from None
         present=False
     if not present:raise ValueError(NO_CONTENTS)
     return recorded is False
@@ -171,7 +172,7 @@ def prepare_export(catalog,decisions,relocations,snapshot,root,export_id,kind,pr
             writer=xml_writer if format_name=="xml" else native_writer
             validations[format_name]=writer(catalog,deepcopy(decisions),dict(relocations),destination,update)
             if not destination.is_file() or not destination.stat().st_size:
-                raise ValueError(format_name.upper()+" export did not produce a file")
+                raise UserMessage("{format} export did not produce a file",format=format_name.upper())
             validations[format_name]['independent_verification']=expectations.check(format_name,destination,update)
             check_inputs(metadata)
         if kind=="pair" and validations["xml"]["merges"]!=validations["zip"]["merges"]:

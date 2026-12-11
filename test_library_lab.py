@@ -491,7 +491,7 @@ class LabApiTests(unittest.TestCase):
 
     def test_local_sample_preview_does_not_enable_network(self):
         result={}
-        def launch(work,*args):result.update(work(lambda *_:None));return 'synthetic-preview'
+        def launch(work,*args,**_kwargs):result.update(work(lambda *_:None));return 'synthetic-preview'
         with patch('enrichment_context.source_details',return_value={'kind':'workspace'}),patch.object(self.application,'launch',side_effect=launch):
             response=self.client.post('/api/lab/musicbrainz/preview',json={'snapshot':self.sid,'speed':'gentle','include_unavailable':True},headers=self.headers)
         self.assertEqual(response.status_code,200);self.assertEqual(result['summary']['seconds_per_request'],3)

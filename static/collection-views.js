@@ -254,6 +254,7 @@ window.NativeCollection=(()=>{
       const count=result?.preset_counts?.[button.dataset.nativePreset]?.[reviewStatus];
       button.querySelector('[data-native-preset-count]').textContent=Number.isInteger(count)?num(count):'—';
     }
+    return counts;
   }
   function keeperSummary(result){
     const keeper=result.keeper;
@@ -572,7 +573,15 @@ window.NativeCollection=(()=>{
     const results=panel.querySelector('.native-table');
     ResultNavigation.commit(results,scope);
     reveal?.(results,{reset:true,label:'Duplicate review'});
-    void refreshCounts();
+    void refreshCounts().then(counts=>{
+      // A first visit lands on the first evidence kind that has groups, not on an empty table.
+      if(!counts || window.BrowseState?.value('native-review-basis') || values.basis!=='path' || counts.path!==0
+        || scope!==source() || revision!==revisions.review || !panel.isConnected)return;
+      const next=bases.map(([key])=>key).find(key=>counts[key]>0);
+      if(!next)return;
+      values.basis=next;values.offset=0;BrowseState.set('native-review-basis',next);
+      void load();
+    });
   }
   function bindByteComparison(host,root,id,groupQuery,initialProof){
     const panel=host.querySelector('.native-audio-hash');
@@ -839,4 +848,25 @@ window.Investigations=(()=>{
   function invalidate(){preview=null;$('#investigation-preview')?.replaceChildren();}
   async function refreshLists(){await load();await Journeys.load();await loadAnalyzer();await loadLab();await loadWorkspace();notify(I18n.t('Saved investigations updated'));}
   return {load,runAction,updateBusyState};
+})();
+
+// The memory the application may spend on kept libraries and file-name caches (#188).
+window.MemoryBudget=(()=>{
+  const node=id=>document.getElementById(id);
+  const size=bytes=>I18n.number(bytes/1024**3,{maximumFractionDigits:1})+' GiB';
+  async function load(){
+    const info=await api('/api/resources',{feedback:false}),select=node('memory-budget-select');
+    const ceiling=Math.min(info.maximum_gib,Math.max(info.minimum_gib,Math.floor(info.ceiling_bytes/1024**3)));
+    const chosen=Math.round(info.budget_bytes/1024**3*100)/100;
+    select.replaceChildren(new Option(I18n.t('Default ({size})',{size:size(info.default_bytes)}),''));
+    for(let gib=info.minimum_gib;gib<=ceiling;gib++)select.append(new Option(I18n.number(gib)+' GiB',String(gib)));
+    select.value=chosen===Math.round(info.default_bytes/1024**3*100)/100?'':String(Math.round(chosen));
+    node('memory-budget').hidden=false;
+  }
+  node('memory-budget-select').onchange=wrap(async()=>{
+    const value=node('memory-budget-select').value;
+    await api('/api/resources',{method:'POST',body:JSON.stringify({memory_gib:value?Number(value):null})});
+    notify(I18n.t('Memory budget saved'));
+  });
+  return {load};
 })();

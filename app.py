@@ -63,6 +63,14 @@ except sqlite3.Error as error:
 from temporary_files import TemporaryWorkspace
 from shutdown_cleanup import ShutdownController
 TEMPORARY=TemporaryWorkspace(DATA)
+from import_artifacts import sweep_stale_attempts
+try:
+    import resource_policy
+    from workbench_store import Store as _Store
+    _gib=_Store(DATA/'workbench-sidecar.sqlite3').setting('memory_budget_gib')
+    if isinstance(_gib,int) and not isinstance(_gib,bool) and 1<=_gib<=16:resource_policy.choose(_gib)
+except Exception:pass  # A missing or unreadable setting leaves the default.
+sweep_stale_attempts(DATA,__import__('logging').getLogger('werkzeug'))
 INPUTS=DATA/"inputs"
 INPUTS.mkdir(exist_ok=True)
 # Windows takes these types from its registry, which other software can change. Responses
@@ -76,6 +84,9 @@ TOKEN = secrets.token_urlsafe(32)
 executor = ThreadPoolExecutor(max_workers=1)
 # An extra slot for explicitly audited reports, with no backlog behind it.
 report_executor = ThreadPoolExecutor(max_workers=1,thread_name_prefix="workbench-report")
+# Read-only checks (file health, storage comparison, byte verification, quick exports) change no shared
+# workspace state, so two of them may run beside the one job that can (#191).
+read_executor = ThreadPoolExecutor(max_workers=2,thread_name_prefix="workbench-read")
 # Unfinished jobs of each pool, in the order they were submitted.
 pool_jobs = {}
 lock = RLock()
@@ -167,8 +178,10 @@ def waiting(job):
         task=tasks.get(job)
         line=pool_jobs.get(task.get('_pool'),()) if task else ()
         if not task or not task.get('_waiting') or job not in line:return None
-        ahead=line.index(job)
-        if not ahead:return None
+        # A pool with two workers starts the first two jobs of its line at once.
+        workers=2 if task['_pool']==id(read_executor) else 1
+        ahead=line.index(job)-workers+1
+        if ahead<=0:return None
         return {'queued':True,'ahead':ahead,'waiting_for':tasks[line[0]]['_title']}
 
 
@@ -208,13 +221,15 @@ def unexpected_job_failure(title, error):
 def job_failure(title, error):
     """The status fields of a failed job: a planned error keeps its own message."""
     from werkzeug.exceptions import HTTPException
-    if isinstance(error,(*PLANNED_JOB_ERRORS,HTTPException)):return {'message':str(error)}
+    if isinstance(error,(*PLANNED_JOB_ERRORS,HTTPException)):
+        from user_message import fields
+        return {'message':str(error),**fields(error,'message')}
     return unexpected_job_failure(title,error)
 
 
-def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False, committed_on_return=False):
+def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, local_only=False, committed_on_return=False, read_only=False):
     job = uuid4().hex
-    chosen = pool or executor
+    chosen = pool or (read_executor if read_only else executor)
     independent_report = chosen is report_executor
     with lock:
         if shutdown.requested.is_set():raise ValueError('The application is stopping')
@@ -308,8 +323,12 @@ def load_session(metadata, sid, progress):
         log(session,f"Loaded {len(catalog.tracks):,} tracks and {len(catalog.pairs):,} candidate pairs")
         notice=fingerprint_notice(metadata.get('backup_parts'))
         if notice:log(session,notice)
+        previous=active
         sessions[sid]=session
         active=sid
+        # Only the workspace in use and the one before it stay in memory (#188). A saved workspace
+        # that is dropped here is read again from its folder when it is resumed.
+        for other in [key for key in sessions if key not in (sid,previous)]:sessions.pop(other,None)
     return {"session":sid}
 
 
@@ -389,7 +408,8 @@ def http_error(error):
 
 @app.errorhandler(ValueError)
 def bad(error):
-    return jsonify(error=str(error)),400
+    from user_message import fields
+    return jsonify(error=str(error),**fields(error,'error')),400
 
 
 @app.errorhandler(Exception)
@@ -426,6 +446,27 @@ def status_summary(session):
     except (sqlite3.Error,OSError) as error:
         storage_errors.report_once('status','Workspace status without staged metadata edits: %s',error)
         return {**summary(session,{'overrides':{},'edit_revision':'0'}),'degraded':True}
+
+
+@app.get("/api/resources")
+def resources():
+    """The memory budget for kept libraries and path caches, and what is held now (#188)."""
+    import resource_policy,shared_library,cloud_file_status,metadata_sidecars
+    return jsonify({**resource_policy.describe(),
+                   'kept':{'libraries_bytes':shared_library.LIBRARIES.kept_bytes(),'workspaces':len(sessions)},
+                   'path_cache':{'parsed':cloud_file_status._parsed.info(),'names':metadata_sidecars._leaf.info()}})
+
+
+@app.post("/api/resources")
+def choose_resources():
+    import resource_policy
+    value=request.get_json(silent=True)
+    gib=value.get('memory_gib') if isinstance(value,dict) else None
+    if gib is not None and (isinstance(gib,bool) or not isinstance(gib,int)):raise ValueError('Choose a memory budget from 1 to 16 GiB')
+    resource_policy.choose(gib)
+    from workbench_store import Store
+    Store(DATA/'workbench-sidecar.sqlite3').set_setting('memory_budget_gib',gib)
+    return resources()
 
 
 @app.get("/api/status")
@@ -660,7 +701,7 @@ def quick_xml_upload():
     except Exception:
         partial.unlink(missing_ok=True);raise
     from xml_analysis import analyze_xml
-    return jsonify(job=launch(lambda p:analyze_xml(final,DATA/'analyzers'/identity,p,name),'Reading XML metadata for an offline summary'),source=identity)
+    return jsonify(job=launch(lambda p:analyze_xml(final,DATA/'analyzers'/identity,p,name),'Reading XML metadata for an offline summary',read_only=True),source=identity)
 
 
 @app.post("/api/quick-export")
@@ -731,7 +772,7 @@ def start_storage():
             audit["warning_count"]+=1
         save_storage(audit)
         return {"id":audit_id,"totals":audit["totals"]}
-    return jsonify(job=launch(work,"Comparing local and cloud-visible folders without reading audio"))
+    return jsonify(job=launch(work,"Comparing local and cloud-visible folders without reading audio",read_only=True))
 
 
 @app.get("/api/storage/<audit_id>")
@@ -762,7 +803,7 @@ def verify_storage(audit_id):
         result=verify_group(audit,group,progress)
         save_storage(audit)
         return result
-    return jsonify(job=launch(work,"Verifying explicitly selected local file bytes"))
+    return jsonify(job=launch(work,"Verifying explicitly selected local file bytes",read_only=True))
 
 
 @app.post("/api/example")
@@ -1496,7 +1537,7 @@ def verify_media():
             session.setdefault("media_verifications",{})[pair]=result
             log(session,"Media hash verification "+("agreed" if result["same_file_bytes"] else "differed")+" for "+pair)
         return result
-    return jsonify(job=launch(work,"Verifying local media bytes"))
+    return jsonify(job=launch(work,"Verifying local media bytes",read_only=True))
 
 
 @app.post("/api/inventory/stage")

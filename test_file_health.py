@@ -30,7 +30,7 @@ class FileHealthTests(unittest.TestCase):
         for name,value in [('DATA',self.data),('sessions',{}),('tasks',{}),('active',None)]:
             p=patch.object(application,name,value);p.start();self.addCleanup(p.stop)
         # Run explicit jobs synchronously; no external paths or real libraries.
-        def execute(work,_message,*,local_only=False):
+        def execute(work,_message,*,local_only=False,**_kwargs):
             self.launched_local_only=local_only
             self.result=work(lambda *_:None)
             return 'synthetic-health-job'
@@ -255,7 +255,7 @@ class FileHealthTests(unittest.TestCase):
             if progress > 0:
                 raise OperationCancelled('Stop after one synthetic checkpoint')
 
-        def run_one_checkpoint(work, _message):
+        def run_one_checkpoint(work, _message, **_kwargs):
             with self.assertRaises(OperationCancelled):
                 work(cancel_after_checkpoint)
             return 'synthetic-partial-health-job'

@@ -136,7 +136,7 @@ class DuplicateHashTests(unittest.TestCase):
         app.config['TESTING'] = True
         app.register_error_handler(ValueError, lambda error: (jsonify(error=str(error)), 400))
         jobs = []
-        def launch(work, message, *, local_only, on_finished):
+        def launch(work, message, *, local_only, on_finished, **_kwargs):
             self.assertTrue(local_only)
             jobs.append(work(lambda *_: None))
             on_finished('complete')

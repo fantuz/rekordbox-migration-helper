@@ -264,7 +264,7 @@ function renderActivityReport(){
   const report=$('#report-download');
   report.hidden=!usesWorkspace;
   report.href=usesWorkspace?'/api/report?'+new URLSearchParams({workspace:session.id}):'#';
-  $('#activity-empty').hidden=usesWorkspace;
+  $('#activity-empty').hidden=usesWorkspace;$('#activity-empty-actions').hidden=usesWorkspace;
   $('#activity-list').hidden=!usesWorkspace;
   if(!view.hidden){
     $('#collection-metrics').hidden=!usesWorkspace;
@@ -272,6 +272,8 @@ function renderActivityReport(){
   }
 }
 window.addEventListener('workbench-context',renderActivityReport);
+$('#activity-open-lab').onclick=()=>showView('lab');
+$('#activity-open-preparation').onclick=()=>showView('files');
 function renderSession() {
   renderActivityReport();
   forgetXmlOnlyMerges();
@@ -744,7 +746,7 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   if(view==='journeys'){$('#page-title').textContent=I18n.t('Library journeys');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
   if (view==='quick') $('#page-title').textContent=I18n.t('Share & offline summary');
   if (view==='docs'){$('#page-title').textContent=I18n.t('Documentation');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
-  if(view==='investigations'){$('#page-title').textContent=I18n.t('Saved investigations');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;Investigations.load().catch(notifyError);}
+  if(view==='investigations'){$('#page-title').textContent=I18n.t('Saved investigations');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;Investigations.load().catch(notifyError);MemoryBudget.load().catch(()=>{});}
   const collection=window.NativeCollection;
   read(view==='review' && stalePaths ? collection?.openStalePaths(stalePaths) : collection?.update(view));
   Activity.loadView(document.getElementById('view-'+view),reads).catch(notifyError);
@@ -753,8 +755,11 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
     // Keyboard navigation moves directly to the chosen view at any width.
     // On narrow layouts the navigation stacks above the heading for pointer users too.
     const heading=$('#page-title');
-    if(chosen && (keyboard || getComputedStyle($('.sidebar')).position==='static')){
-      heading.focus({preventScroll:true});heading.scrollIntoView({block:'start',behavior:'instant'});
+    // Focus follows the chosen view at every width, so a screen reader announces the new heading.
+    if(chosen){
+      heading.focus({preventScroll:true});
+      if(keyboard || getComputedStyle($('.sidebar')).position==='static')heading.scrollIntoView({block:'start',behavior:'instant'});
+      else window.scrollTo(0,0);
     }else window.scrollTo(0,0);
   }
   window.HeaderInformation?.refresh(view);
@@ -1015,6 +1020,7 @@ function renderReleaseYearChart(chart){
   const rows=[...chart.rows].sort((a,b)=>Number(Boolean(a.unknown))-Number(Boolean(b.unknown))||
     (selected==='count_desc'?Number(b.count)-Number(a.count):0)||Number(b.label)-Number(a.label));
   host.innerHTML=renderCollectionChart({...chart,rows});
+  host.setAttribute('role','region');host.setAttribute('aria-label',I18n.t('Release year distribution'));
   order.onchange=()=>{window.BrowseState?.set('statistics-release-order',order.value);renderReleaseYearChart(chart);host.scrollTop=0;};
 }
 function renderCollectionChart(chart){

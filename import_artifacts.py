@@ -75,3 +75,31 @@ def incomplete_stamps(folder):
         return sorted(stamps) if recognizable else None
     except OSError:
         return None
+
+
+def sweep_stale_attempts(data, logger):
+    """Remove scratch catalog attempts that an earlier run left in a workspace folder (#192).
+
+    Only a ``.catalog-*`` folder that holds nothing but catalog files is removed, and only at start-up,
+    before any import of this run can own one. A published workspace keeps its own files."""
+    removed = 0
+    try:
+        folders = [p for p in data.iterdir() if len(p.name) == 32 and p.is_dir() and not p.is_symlink() and not p.is_junction()]
+    except OSError:
+        return 0
+    for folder in folders:
+        try:
+            attempts = [p for p in folder.iterdir() if p.name.startswith('.catalog-')]
+        except OSError:
+            continue
+        for attempt in attempts:
+            try:
+                if (not attempt.is_dir() or attempt.is_symlink() or attempt.is_junction()
+                        or any(child.name not in CATALOG_FILES or not child.is_file() or child.is_symlink()
+                               for child in attempt.iterdir())):
+                    continue
+                shutil.rmtree(attempt)
+                removed += 1
+            except OSError:
+                logger.warning('Could not remove an unfinished import scratch folder', exc_info=True)
+    return removed

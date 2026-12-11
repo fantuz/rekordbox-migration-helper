@@ -6,7 +6,7 @@
 .collection-navigation summary::after{content:'';width:6px;height:6px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(45deg);flex:none;margin-inline-start:3px}
 .collection-navigation [open]>summary::after{transform:rotate(225deg)}
 .collection-navigation summary>span:first-child{white-space:nowrap;font-weight:650}
-.collection-navigation .context-current{font-size:11px;color:var(--muted);max-width:16ch;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.collection-navigation .context-current{unicode-bidi:plaintext;text-align:start;font-size:11px;color:var(--muted);max-width:16ch;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #collection-context-toggle{--context-ring:#dd9c50}
 #collection-snapshot-toggle{--context-ring:#d984aa}
 [data-theme=light] #collection-context-toggle{--context-ring:#a35e0b}
