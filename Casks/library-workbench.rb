@@ -2,9 +2,9 @@
 cask "library-workbench" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "1.3.28"
-  sha256 arm:   "4c702ae85313000eb467aeb7e3d7655e34c435906d1a2859a3e52e2da16dc638",
-         intel: "fde20b1cc2e3793070aa577206429ad838e5a218c7b89804795b91ca5425585f"
+  version "1.4.0"
+  sha256 arm:   "5f986dbc812ec4bf9f71dfafe4ed5ee75ca1b65dc983bf70c9df5e310ae41fe6",
+         intel: "33301e2d7eb45bd5fa2e07479d13e5b9cfbb25d5b5ba27e4a2b123b9dce0979a"
 
   url "https://github.com/fantuz/rekordbox-migration-helper/releases/download/v#{version}/Library-Workbench-#{version}-macos-#{arch}.zip"
   name "Library Workbench"
