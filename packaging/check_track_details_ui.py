@@ -171,6 +171,8 @@ def check_track_details_ui(browser,base,output):
         assert edits['comment']['value']=='Other tab'
         assert page.locator('#track-comment-text').input_value()=='My stale draft'
         page.locator('#track-detail-dialog .close-dialog').click()
+        page.locator('#track-detail-discard').click()
+        page.wait_for_selector('#track-detail-dialog',state='hidden')
         page.locator('[data-lab-edit="0"]').click();page.wait_for_selector('#track-detail-dialog[open]')
         assert page.locator('#track-comment-text').input_value()=='Other tab'
         page.fill('#track-comment-text','Reviewed new comment');page.locator('#track-comment-save').click()

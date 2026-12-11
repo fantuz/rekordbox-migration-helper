@@ -198,6 +198,8 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         expect(page.locator('#track-comment-text')).to_have_value('Unsaved local draft')
         assert not page.locator('#track-detail-unlock').is_checked()
         page.locator('#track-detail-dialog .close-dialog').click()
+        page.locator('#track-detail-discard').click()
+        page.wait_for_selector('#track-detail-dialog',state='hidden')
         navigate('intelligence');page.wait_for_selector('#intelligence-history option[value=demo]',state='attached')
         page.select_option('#intelligence-history','demo');page.locator('#intelligence-session').click()
         page.wait_for_selector('#intelligence-results tbody tr')

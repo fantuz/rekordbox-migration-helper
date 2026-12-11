@@ -127,7 +127,12 @@ class RouteTests(unittest.TestCase):
                         break
                     time.sleep(0.02)
                 self.assertEqual(response.json['status'], 'complete', response.json)
-                self.assertEqual(response.json['result'], report)
+                result = dict(response.json['result'])
+                self.assertEqual(result.pop('deck_compatibility')['one_library']['status'], 'present_unchecked')
+                evidence = result.pop('file_evidence')
+                self.assertEqual(evidence['classic_audio']['status'], 'not_checked')
+                self.assertEqual(evidence['cue_sidecars']['status'], 'no_sidecars_found')
+                self.assertEqual(result, report)
         self.assertEqual(self.catalog.read_bytes(), b'original bytes')
 
     @unittest.skipIf(os.name == 'nt', 'Fake helper uses an executable POSIX Python script')

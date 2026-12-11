@@ -34,3 +34,20 @@
 #track-catalog-review { margin-top: .75rem; }
 #track-catalog-review dl { display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: .2rem .6rem; }
 #track-catalog-review dd { margin: 0; overflow-wrap: anywhere; }
+
+
+/* Scroll the form, not the title or its exit button. */
+#track-detail-dialog{padding:0;max-height:min(90vh,calc(100dvh - 16px));overflow:hidden}
+#track-detail-dialog[open]{display:flex;flex-direction:column}
+.track-detail-header{position:relative;flex:none;padding:15px 52px 10px 22px;padding-inline:22px 52px;border-bottom:1px solid var(--line);background:var(--panel)}
+#track-detail-dialog .track-detail-header h2{margin:4px 0 0;min-inline-size:0}
+#track-detail-title .track-cell-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-inline-size:0}
+#track-detail-close{inset:auto;inset-block-start:8px;inset-inline-end:8px;inline-size:40px;block-size:40px}
+#track-detail-close:focus-visible{outline:2px solid var(--accent)}
+#track-detail-scroll{min-block-size:0;overflow:auto;overscroll-behavior:contain;padding:12px 22px 22px}
+#track-detail-dismiss-status:empty{display:none}
+#track-detail-dismiss .lab-actions{flex-wrap:wrap}
+@media(max-width:520px){
+  .track-detail-header{padding-inline-start:14px}
+  #track-detail-scroll{padding-inline:14px}
+}

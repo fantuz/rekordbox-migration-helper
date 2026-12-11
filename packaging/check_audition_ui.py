@@ -866,12 +866,35 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         expect(page.locator('#view-start')).to_be_visible()
         expect(dock).to_be_visible()
         assert audio.evaluate('(player,source) => player.currentSrc===source && !player.paused', first_stream)
+        phase = 'open the playing track metadata with another collection selected'
+        page.evaluate('(id) => Journeys.selectContext("snapshot:" + id, true)', original_sid)
+        assert page.evaluate('() => Journeys.context().snapshot') == original_sid
+        title = dock.get_by_role('button', name='Metadata editor: ' + titles['first'])
+        audio.evaluate("""player => {
+            window.fixtureTitleAudio = player;
+            window.fixtureTitleAudioEvents = [];
+            for (const type of ['pause', 'play', 'seeking', 'emptied']) {
+              player.addEventListener(type, () => window.fixtureTitleAudioEvents.push(type));
+            }
+        }""")
+        with page.expect_response(base + '/api/lab/track?snapshot=' + sid + '&track_id=first') as metadata:
+            title.press('Enter')
+        assert metadata.value.ok
+        details = page.locator('#track-detail-dialog')
+        expect(details.locator('#track-detail-title')).to_have_text(titles['first'])
+        assert audio.evaluate("""(player,source) => player===window.fixtureTitleAudio &&
+            player.currentSrc===source && !player.paused &&
+            window.fixtureTitleAudioEvents.length===0""", first_stream)
+        details.get_by_role('button', name='Close track details', exact=True).click()
+        expect(details).to_be_hidden()
+        expect(title).to_be_focused()
         start_view.focus()
         expect(start_view).to_be_focused()
         # Pause while outside the track view and verify the next view change
         # does not displace focus or replace the playback source.
         toggle.click()
         page.wait_for_function('document.querySelector("#audition-audio").paused')
+        page.evaluate('(id) => Journeys.selectContext("snapshot:" + id, true)', sid)
         insights = page.locator('.nav[data-view="insights"]')
         with page.expect_response(lambda response: response.url.startswith(base + '/api/insights/tracks?')):
             insights.click()
@@ -1010,6 +1033,7 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
             'close_cues': close_report,
             'dense_cues': dense_report,
             'transport_icons': True,
+            'title_opens_playing_track_metadata_without_restarting': True,
             'explicit_stream_retry': True,
             'targeted_grant_error': True,
         }

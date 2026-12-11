@@ -14,6 +14,7 @@ from time import monotonic
 from flask import abort, jsonify, request
 
 from file_health import local_request
+from usb_export_evidence import classic_audio, cue_sidecars, deck_compatibility
 
 
 HELPER_SETTING = 'LIBRARY_WORKBENCH_PROLINK'
@@ -224,7 +225,14 @@ def check_export(root, check_analysis, configuration, progress):
     if not _regular(root, stat.S_ISDIR):
         raise ValueError('Choose an accessible local USB export directory, not a link.')
     executable = checked_helper(*configuration)
-    return _run(executable, root, check_analysis, progress)
+    report = _run(executable, root, check_analysis, progress)
+    report['deck_compatibility'] = deck_compatibility(report)
+    progress(95, 'Reading integrity report')
+    report['file_evidence'] = {
+        'classic_audio': classic_audio(report),
+        'cue_sidecars': cue_sidecars(root, requested=check_analysis and report['format'] != 'none'),
+    }
+    return report
 
 
 def register(owner):

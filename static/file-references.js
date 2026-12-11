@@ -100,7 +100,7 @@ window.FileReferences=(()=>{
       }).join('')+'</div>';
   }
 
-  function trackRow(row,source){
+  function trackRow(row,source,viewScope){
     const saved=source.startsWith('snapshot:')?source.slice(9):source;
     const play=source==='workspace'?TrackPlayback.button('',row.id,session?.id):TrackPlayback.button(saved,row.id);
     const flags=row.flags.map(flag=>'<span class="metadata-flag">'+text(filterLabels[flag])+'</span>').join('');
@@ -114,17 +114,22 @@ window.FileReferences=(()=>{
     const paths=['current_path','original_path','analysis_path'].map(field=>'<td><code dir="ltr">'+
       (row[field]?esc(row[field]):text('Unknown'))+'</code></td>').join('');
     const size=Number.isSafeInteger(row.size)&&row.size>=0?num(row.size):text('Unknown');
-    return '<tr data-reference-track="'+esc(row.id)+'"><td><div class="track-cell-line">'+play+
-      '<strong class="track-cell-title" dir="auto">'+esc(row.title||I18n.t('Untitled'))+'</strong></div>'+
+    const name=esc(row.title||I18n.t('Untitled'));
+    const editorLabel=text('Metadata editor')+': '+name;
+    const title=row.id && /^(session|snapshot|capture):.+$/u.test(viewScope)
+      ?'<button type="button" class="track-cell-title insight-track-title text-button" dir="auto" aria-haspopup="dialog" data-reference-metadata="'+
+        esc(row.id)+'" aria-label="'+editorLabel+'" title="'+editorLabel+'">'+name+'</button>'
+      :'<strong class="track-cell-title" dir="auto">'+name+'</strong>';
+    return '<tr data-reference-track="'+esc(row.id)+'"><td><div class="track-cell-line">'+play+title+'</div>'+
       '<div class="track-cell-meta">'+(row.artist?'<bdi>'+esc(row.artist)+'</bdi>':'')+catalogTrackIdentifier(row.catalog_ids)+'</div>'+
       (flags?'<div class="reference-row-flags">'+flags+'</div>':'')+localCheck+action+'</td><td class="reference-key">'+
       DisplayPreferences.keyBadge(row.tonality)+'</td>'+paths+'<td>'+size+
       '<details class="subtle reference-observed" data-reference-observed hidden><summary></summary><dl></dl></details></td></tr>';
   }
 
-  function tableBodies(rows,source){
+  function tableBodies(rows,source,viewScope){
     if(!rows.length)return '<tbody><tr><td colspan="6">'+text('No matching references')+'</td></tr></tbody>';
-    if(state.group_by==='none')return '<tbody>'+rows.map(row=>trackRow(row,source)).join('')+'</tbody>';
+    if(state.group_by==='none')return '<tbody>'+rows.map(row=>trackRow(row,source,viewScope)).join('')+'</tbody>';
     const groups=new Map();
     for(const row of rows){
       const key=row.group.key;
@@ -136,7 +141,7 @@ window.FileReferences=(()=>{
       const title=translated?text(groupValues[label]||'Unknown'):label?esc(label):text('Unknown');
       return '<tbody><tr class="reference-group-row"><th scope="rowgroup" colspan="6" data-reference-group>'+
         '<bdi>'+title+'</bdi> · '+num(count)+' '+text('tracks')+'</th></tr>'+
-        group.map(row=>trackRow(row,source)).join('')+'</tbody>';
+        group.map(row=>trackRow(row,source,viewScope)).join('')+'</tbody>';
     }).join('');
   }
 
@@ -172,7 +177,7 @@ window.FileReferences=(()=>{
     if(attributes.length)field('File attributes',attributes.join(' · '));
   }
 
-  function render(panel,data,source){
+  function render(panel,data,source,viewScope){
     const workspace=source==='workspace';
     const title=workspace?'File references':'Captured file references';
     const action=workspace?'Open Media inventory':'File health';
@@ -191,7 +196,7 @@ window.FileReferences=(()=>{
       '<p class="subtle cloud-analysis-note">'+[I18n.t(CloudAnalysis.note),DisplayPreferences.sidecarNote(data)].filter(Boolean).map(esc).join(' · ')+'</p>'+
       '<div class="native-table"><table data-sort-scope="server"><thead><tr>'+heading('title','Track')+
       heading('tonality','Saved tonality','reference-key')+pathColumns.map(args=>heading(...args)).join('')+
-      heading('size','Recorded size (bytes)')+'</tr></thead>'+tableBodies(data.rows,source)+'</table></div>'+
+      heading('size','Recorded size (bytes)')+'</tr></thead>'+tableBodies(data.rows,source,viewScope)+'</table></div>'+
       pager(data)+'</article>';
     CloudAnalysis.paint(panel.querySelector('[data-cloud-analysis-provider]'),data.cloud.counts);
     DisplayPreferences.sync();
@@ -278,6 +283,13 @@ window.FileReferences=(()=>{
       if(!workspace)FileHealth.forSource(source);
       showView(workspace?'inventory':'file-health');
     };
+    for(const button of panel.querySelectorAll('[data-reference-metadata]')){
+      button.onclick=readAction(()=>{
+        if(!button.isConnected || viewScope!==identity(scope()))return;
+        button.focus({preventScroll:true});
+        return openTrackDetailsFromSource(viewScope,button.dataset.referenceMetadata);
+      });
+    }
     for(const button of panel.querySelectorAll('[data-reference-editor]')){
       button.onclick=()=>{
         const row=data.rows.find(row=>String(row.id)===button.dataset.referenceEditor);
@@ -322,7 +334,7 @@ window.FileReferences=(()=>{
       if(reading===request&&current===identity(scope())&&!host.hidden){
         state.key=data.key;
         if(data.key_query)state.q='';
-        render(panel,data,source);
+        render(panel,data,source,current);
         BrowseState.commit('reference');
         const results=panel.querySelector('.native-table');
         ResultNavigation.commit(results,current);

@@ -175,7 +175,7 @@ def inspect_database(path,asset_folders):
             fields=','.join(quoted(name) if name in columns[table] else "NULL AS "+quoted(name) for name in wanted)
             return [dict(zip(wanted,row)) for row in db.execute("SELECT "+fields+" FROM "+quoted(table)+" WHERE "+active(table))]
 
-        tracks=rows("djmdContent",["ID","Title","FolderPath","OrgFolderPath","FileSize","Length","Rating","DJPlayCount","Analysed","AnalysisDataPath","ArtistID","AlbumID"])
+        tracks=rows("djmdContent",["ID","Title","FolderPath","OrgFolderPath","FileSize","Length","Rating","DJPlayCount","Analysed","AnalysisDataPath","ArtistID","AlbumID","DeviceID","ServiceID"])
         ids={t["ID"] for t in tracks}
         cues=rows("djmdCue",["ContentID","Comment"])
         cue_groups=defaultdict(list)
@@ -221,6 +221,16 @@ def inspect_database(path,asset_folders):
         result["track_paths"]=[{"id":t["ID"],"current_path":t["FolderPath"],"original_path":t["OrgFolderPath"],"size":t["FileSize"]} for t in tracks]
         result["health"]["different_original_paths"]=sum(bool(t["OrgFolderPath"] and str(t["OrgFolderPath"]).replace("\\","/").casefold()!=str(t["FolderPath"] or "").replace("\\","/").casefold()) for t in tracks)
         result["cloud_related_columns_present"]=sorted(columns["djmdContent"] & {"CloudID","ServiceID","DeviceID","OrgFolderPath","FileID","MasterDBID"})
+        if "DeviceID" in columns["djmdContent"]:
+            # Cloud Library Sync shares entries between computers; DeviceID names the owner (#254).
+            device_names={str(d["ID"]):d["Name"] for d in rows("djmdDevice",["ID","Name"])} if {"ID","Name"}<=columns.get("djmdDevice",set()) else {}
+            devices=defaultdict(lambda:[0,0])
+            for t in tracks:
+                entry=devices["" if t["DeviceID"] is None else str(t["DeviceID"])];entry[0]+=1;entry[1]+=t["ServiceID"] not in (0,None)
+            service="ServiceID" in columns["djmdContent"]
+            result["owning_devices"]=sorted(({"device_id":key or None,"name":device_names.get(key),"tracks":count,"service_tracks":service_count if service else None}
+                                             for key,(count,service_count) in devices.items()),key=lambda d:(-d["tracks"],d["device_id"] or ""))
+            if len(devices)>1:result["notes"].append("Tracks belong to more than one device (djmdContent.DeviceID). Entries owned by another computer keep that computer's paths and can look missing here; rekordbox's own XML export only contains the tracks owned by the computer it runs on.")
         if any(value is None for value in counters.values()):result["notes"].append("Some optional tables or columns are absent. Their statistics are shown as unavailable rather than zero.")
         result["notes"].extend(["Cue origin is inferred from CUE(Auto) and 1.1Bars labels; labels can be edited.",
             "Cue counters use active djmdCue rows. Mirrored cue JSON is not counted a second time.",

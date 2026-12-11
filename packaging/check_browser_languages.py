@@ -152,6 +152,8 @@ def main():
                 assert page.locator('#track-detail-unlock').is_checked() is False
                 assert page.locator('#track-detail-save').is_disabled()
                 page.locator('#track-detail-dialog .close-dialog').click()
+                page.locator('#track-detail-discard').click()
+                page.wait_for_selector('#track-detail-dialog',state='hidden')
                 page.select_option('#language','de');page.locator('.nav[data-view="docs"]').click()
                 page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"');page.wait_for_selector('#docs-content h1')
                 assert page.locator('#docs-content').inner_text()

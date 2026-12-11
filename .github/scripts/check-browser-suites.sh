@@ -55,5 +55,6 @@ run_suite cloud xvfb-run -a -n 199 python packaging/check_cloud_connections_ui.p
   --headed --browser "$browser" --output "$output/cloud-connections" || failed=1
 run_suite usb_integrity python packaging/check_usb_integrity_ui.py --browser "$browser" || failed=1
 run_suite issue_fixes python packaging/check_issue_fixes_ui.py --browser "$browser" || failed=1
+run_suite track_editor python packaging/check_track_editor_exit_ui.py --browser "$browser" || failed=1
 wait "$interface_pid" || failed=1
 exit "$failed"

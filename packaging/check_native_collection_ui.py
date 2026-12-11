@@ -924,7 +924,7 @@ def check_native_collection_ui(browser, base, data, output, root):
         search.press('Enter')
         page.wait_for_function('''() => {
           const field=document.querySelector("#reference-filters [name=query]");
-          return document.querySelector("#view-reference [data-reference-track] strong")?.textContent==="Sort 058"
+          return document.querySelector("#view-reference [data-reference-track] [data-reference-metadata]")?.textContent==="Sort 058"
             && document.activeElement===field && field.selectionStart===4;
         }''')
         references.get_by_role('button', name='File health', exact=True).click()
