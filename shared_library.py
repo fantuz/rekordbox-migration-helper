@@ -132,6 +132,7 @@ _caches = WeakSet()
 def estimate_bytes(value):
     """The approximate memory of a decoded library, from its track count and the cues and markers on its tracks."""
     import resource_policy
+
     tracks = value.get('tracks') if isinstance(value, dict) else None
     if not tracks:
         return 0
