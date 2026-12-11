@@ -92,6 +92,17 @@ def check_reference_flags_ui(browser,base,store,root,output):
         reference.scroll_into_view_if_needed()
         expect(badge).to_have_text('Accessible')
         expect(reference.locator('code').first).to_have_text('E:/Music/000.wav')
+        title=reference.get_by_role('button',name='Metadata editor: Flag track 000-0',exact=True)
+        editor=page.locator('#track-detail-dialog')
+        expect(editor).to_be_hidden()
+        with page.expect_response(base+'/api/lab/track?snapshot='+sid+'&track_id=000-0') as metadata:
+            title.click()
+        assert metadata.value.ok
+        expect(editor.locator('#track-detail-title')).to_have_text('Flag track 000-0')
+        expect(page.locator('#audition-dock')).to_be_hidden()
+        editor.get_by_role('button',name='Close track details',exact=True).click()
+        expect(editor).to_be_hidden()
+        expect(title).to_be_focused()
         original=music/'000.wav';displaced=music/'Moved for recheck.wav'
         original.rename(displaced)
         try:
@@ -192,7 +203,7 @@ def check_reference_flags_ui(browser,base,store,root,output):
         assert not errors,errors
         return {'zero_flags_before_paging':True,'playability_independent':True,'mapping_refreshes_review_badges':True,
                 'individual_reference_file_checks':True,'unmapped_foreign_paths_unverified':True,'references_page_size':100,
-                'reference_read_locks':True,
+                'reference_read_locks':True,'reference_title_opens_track_metadata_without_playing':True,
                 'four_dj_filters':True,'filter_survives_reload':True,'target_controls':True,'captured_metadata_unchanged':True}
     except Exception:
         page.screenshot(path=str(output/'reference-flags-failure.png'),full_page=True)

@@ -41,8 +41,26 @@
   white-space:nowrap;
 }
 .audition-title {
+  display:block;
+  max-inline-size:100%;
+  inline-size:fit-content;
+  padding:0;
+  border:0;
+  background:none;
+  color:inherit;
+  font-family:inherit;
   font-size:13px;
   font-weight:600;
+  text-align:start;
+}
+.audition-title:not(:disabled) {
+  cursor:pointer;
+  text-decoration:underline;
+  text-underline-offset:.16em;
+}
+.audition-title:focus-visible {
+  outline:2px solid currentColor;
+  outline-offset:-2px;
 }
 .audition-artist {
   color:var(--muted);

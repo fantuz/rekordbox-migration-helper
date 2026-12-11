@@ -273,8 +273,14 @@ window.TrackAudition=(()=>{
 
   function render(forceCueLabels=false){
     if(!active)return;
-    title.textContent=active.title || t('Track audition');
-    title.title=active.title || '';
+    const name=active.title || t('Track audition');
+    const canEdit=Boolean(active.id && active.detailsSource);
+    const editorLabel=canEdit?t('Metadata editor')+': '+name:'';
+    if(title.textContent!==name)title.textContent=name;
+    title.disabled=!canEdit;
+    if(editorLabel)title.setAttribute('aria-label',editorLabel);
+    else title.removeAttribute('aria-label');
+    title.title=editorLabel || active.title || '';
     artist.textContent=active.artist;
     artist.title=active.artist;
     artist.hidden=!active.artist;
@@ -502,7 +508,10 @@ window.TrackAudition=(()=>{
     audio.preload='metadata';
     audio.volume=Number(volume.value)/100;
     document.getElementById('audition-audio').replaceWith(audio);
-    const entry={key,source,trackId,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],waveformKnown:false,
+    // Bind metadata to the preview's original identity, not the library currently on screen.
+    const detailsSource=!trackId?'':source.workspace?'session:'+source.workspace:
+      source.snapshot?.startsWith('capture:')?source.snapshot:source.snapshot?'snapshot:'+source.snapshot:'';
+    const entry={key,source,trackId,detailsSource,audio,trigger,openExternal,id:null,title:'',artist:'',peaks:[],waveformKnown:false,
       measuringWaveform:false,failed:false,cues:[],retryable:true,hasPlayed:false,openingExternal:false,decoder:false,
       decoded:false,watchdog:0,waveformRequest:new AbortController()};
     active=entry;
@@ -583,6 +592,12 @@ window.TrackAudition=(()=>{
     }
   }
 
+  title.addEventListener('click',event=>{
+    const entry=active;
+    if(!entry?.id || !entry.detailsSource)return;
+    title.focus({preventScroll:true});
+    void wrap(()=>openTrackDetailsFromSource(entry.detailsSource,entry.trackId))(event);
+  });
   toggle.addEventListener('click',()=>{
     const entry=active;
     if(!entry)return;

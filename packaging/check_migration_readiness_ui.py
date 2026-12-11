@@ -73,8 +73,18 @@ def check_migration_readiness_ui(browser,base,store,root,output):
         expect(page.locator('#toast')).to_contain_text('XML-compatible')
         assert store.edit_state(source['scope_key'],history=True)==before
         expect(page.locator('[data-track-edit-field="title"]')).to_have_value('Invalid\ufffe title')
+        # Locking does not drop an unsaved draft. Close and explicitly discard
+        # the rejected title before continuing to the Checks panel.
         page.locator('#track-detail-unlock').uncheck()
-        page.locator('#track-detail-dialog .close-dialog').click()
+        expect(page.locator('[data-track-edit-field="title"]')).to_be_disabled()
+        editor=page.locator('#track-detail-dialog')
+        editor.locator('.close-dialog').click()
+        prompt=page.locator('#track-detail-dismiss')
+        expect(prompt).to_be_visible()
+        prompt.locator('#track-detail-discard').click()
+        expect(prompt).to_be_hidden()
+        expect(editor).to_be_hidden()
+        assert store.edit_state(source['scope_key'],history=True)==before
         page.locator('[data-lab-tab="checks"]').click()
         page.fill('#lab-backup-path',str(backup));page.locator('#lab-backup-verify').check()
         manifest=run_report('backup')
