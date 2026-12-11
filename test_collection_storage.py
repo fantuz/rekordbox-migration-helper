@@ -97,7 +97,7 @@ class StorageObservationTests(TestCase):
             'Storage observations')['id']
         self.store.set_setting('audio_paths:synthetic:storage-observations', mappings)
 
-        def execute(job, _message):
+        def execute(job, _message, **_kwargs):
             job(lambda *_: None)
             return 'storage-scan-job'
 

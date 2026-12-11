@@ -746,7 +746,7 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   if(view==='journeys'){$('#page-title').textContent=I18n.t('Library journeys');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
   if (view==='quick') $('#page-title').textContent=I18n.t('Share & offline summary');
   if (view==='docs'){$('#page-title').textContent=I18n.t('Documentation');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
-  if(view==='investigations'){$('#page-title').textContent=I18n.t('Saved investigations');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;Investigations.load().catch(notifyError);}
+  if(view==='investigations'){$('#page-title').textContent=I18n.t('Saved investigations');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;Investigations.load().catch(notifyError);MemoryBudget.load().catch(()=>{});}
   const collection=window.NativeCollection;
   read(view==='review' && stalePaths ? collection?.openStalePaths(stalePaths) : collection?.update(view));
   Activity.loadView(document.getElementById('view-'+view),reads).catch(notifyError);

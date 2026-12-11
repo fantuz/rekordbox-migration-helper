@@ -129,9 +129,24 @@ def loads(text):
 _caches = WeakSet()
 
 
+def estimate_bytes(value):
+    """The approximate memory of a decoded library, from its track count and the cues and markers on its tracks."""
+    import resource_policy
+    tracks = value.get('tracks') if isinstance(value, dict) else None
+    if not tracks:
+        return 0
+    total = resource_policy.library_bytes(len(tracks))
+    for track in tracks:
+        for field in ('cues', 'tempo_markers'):
+            marks = track.get(field) if isinstance(track, dict) else None
+            if marks:
+                total += len(marks) * resource_policy.BYTES_PER_MARK
+    return total
+
+
 class _Entry:
-    def __init__(self, mark, value):
-        self.mark, self.value = mark, value
+    def __init__(self, mark, value, size=0):
+        self.mark, self.value, self.size = mark, value, size
         self.derived = {}
         self.derive_lock = Lock()
 
@@ -149,8 +164,11 @@ class _Entry:
 class Recent:
     """A few recently used values, each kept while the mark of its evidence is unchanged."""
 
-    def __init__(self, limit):
+    def __init__(self, limit, budget=None, size=None):
+        # ``budget`` returns the bytes the kept values may use together; ``size`` estimates one value.
         self.limit = limit
+        self._budget = budget
+        self._size = size
         self._entries = OrderedDict()
         self._lock = Lock()
         self._loading = Lock()
@@ -191,22 +209,41 @@ class Recent:
                 keep = current is None or current() == mark
                 if keep:
                     self._make_room(key)
-                entry = _Entry(mark, load())
+                value = load()
+                entry = _Entry(mark, value, self._size(value) if self._size else 0)
                 if keep and (current is None or current() == mark):
                     with self._lock:
                         self._entries[key] = entry
                         self._entries.move_to_end(key)
                         while len(self._entries) > self.limit:
                             self._entries.popitem(last=False)
+                        self._fit()
         return entry.get(derive)
+
+    def _fit(self):
+        """Free the least recently used values while the kept ones exceed the memory budget.
+
+        The value just used stays even when it alone is larger than the budget: a request must be answered."""
+        if self._budget is None:
+            return
+        allowed = self._budget()
+        while len(self._entries) > 1 and sum(e.size for e in self._entries.values()) > allowed:
+            self._entries.popitem(last=False)
+
+    def kept_bytes(self):
+        with self._lock:
+            return sum(e.size for e in self._entries.values())
 
     def clear(self):
         with self._lock:
             self._entries.clear()
 
 
-# Decoded libraries, by data directory and source. A 100,000-track library takes about 160 MB.
-LIBRARIES = Recent(2)
+# Decoded libraries, by data directory and source. A 100,000-track library takes about 155 MB before cues;
+# the memory budget in resource_policy limits how many are kept (the last one used always stays).
+import resource_policy  # noqa: E402
+
+LIBRARIES = Recent(2, budget=lambda: resource_policy.share('libraries'), size=estimate_bytes)
 
 
 def clear():

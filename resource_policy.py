@@ -1,0 +1,139 @@
+"""How much memory the application may use for what it keeps between requests (#188).
+
+The budget is a ceiling for caches and kept libraries, not a promise about total memory. The default is a
+quarter of the machine's memory, between 1 and 2 GiB. A person can choose 1 to 16 GiB in the interface, or an
+administrator can set ``LIBRARY_WORKBENCH_MEMORY_GIB``; the value never exceeds half of the physical memory or
+of the container limit. Memory is read with the standard library only.
+"""
+import os
+import sys
+from pathlib import Path
+from threading import RLock
+
+GIB = 1024 ** 3
+MIB = 1024 ** 2
+MINIMUM_GIB = 1
+MAXIMUM_GIB = 16
+DEFAULT_CEILING_GIB = 2
+ENVIRONMENT = 'LIBRARY_WORKBENCH_MEMORY_GIB'
+# What each cache may take of the budget.
+SHARES = {'libraries': .5, 'paths': .2, 'workspaces': .3}
+# Measured footprints, used to turn a budget into entry counts. See docs/PERFORMANCE.md.
+BYTES_PER_TRACK = 1_600
+BYTES_PER_MARK = 250
+BYTES_PER_PATH_ENTRY = 600
+BYTES_PER_LEAF_ENTRY = 250
+MINIMUM_PATH_ENTRIES = 131_072
+
+_lock = RLock()
+_chosen = None
+
+
+def _cgroup_limit():
+    for name in ('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'):
+        try:
+            text = Path(name).read_text(encoding='ascii').strip()
+        except (OSError, ValueError):
+            continue
+        if text.isdigit() and 0 < int(text) < 1 << 60:
+            return int(text)
+    return None
+
+
+def _windows_memory():
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong), ('total', ctypes.c_ulonglong),
+                    ('available', ctypes.c_ulonglong), ('page_total', ctypes.c_ulonglong),
+                    ('page_available', ctypes.c_ulonglong), ('virtual_total', ctypes.c_ulonglong),
+                    ('virtual_available', ctypes.c_ulonglong), ('extended', ctypes.c_ulonglong)]
+
+    status = Status()
+    status.length = ctypes.sizeof(Status)
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return int(status.total)
+    return None
+
+
+def physical_memory():
+    """Bytes of memory this process may use at most, or None when the system does not say."""
+    found = []
+    try:
+        if sys.platform == 'win32':
+            found.append(_windows_memory())
+        else:
+            found.append(os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES'))
+    except (AttributeError, OSError, ValueError):
+        pass
+    found.append(_cgroup_limit())
+    found = [value for value in found if value]
+    return min(found) if found else None
+
+
+# Read once at start-up: the machine's memory does not change during a run.
+PHYSICAL = physical_memory()
+
+
+def ceiling(memory=None):
+    """The largest budget allowed: 16 GiB, and never more than half of the memory the process can use."""
+    memory = PHYSICAL if memory is None else memory
+    limit = MAXIMUM_GIB * GIB
+    return min(limit, memory // 2) if memory else limit
+
+
+def default_budget(memory=None):
+    memory = PHYSICAL if memory is None else memory
+    if not memory:
+        return DEFAULT_CEILING_GIB * GIB
+    return max(MINIMUM_GIB * GIB, min(DEFAULT_CEILING_GIB * GIB, memory // 4))
+
+
+def _clamp(value, memory=None):
+    low = MINIMUM_GIB * GIB
+    return max(low, min(int(value), max(low, ceiling(memory))))
+
+
+def choose(gib):
+    """Remember a budget chosen in whole GiB for this run; None returns to the default."""
+    global _chosen
+    with _lock:
+        if gib is None:
+            _chosen = None
+            return budget()
+        if isinstance(gib, bool) or not isinstance(gib, int) or not MINIMUM_GIB <= gib <= MAXIMUM_GIB:
+            raise ValueError('Choose a memory budget from 1 to 16 GiB')
+        _chosen = gib * GIB
+        return budget()
+
+
+def budget(memory=None):
+    """The memory, in bytes, that caches and kept libraries may use together."""
+    with _lock:
+        chosen = _chosen
+    if chosen is None:
+        text = os.environ.get(ENVIRONMENT, '')
+        if text.isdigit() and MINIMUM_GIB <= int(text) <= MAXIMUM_GIB:
+            chosen = int(text) * GIB
+    return _clamp(chosen, memory) if chosen is not None else default_budget(memory)
+
+
+def share(name, memory=None):
+    return int(budget(memory) * SHARES[name])
+
+
+def library_bytes(track_count):
+    """The estimated footprint of a decoded library of ``track_count`` tracks."""
+    return max(0, int(track_count)) * BYTES_PER_TRACK
+
+
+def path_entries(entry_bytes=BYTES_PER_PATH_ENTRY, memory=None):
+    """How many parsed paths or file names the path caches may keep."""
+    return max(MINIMUM_PATH_ENTRIES, share('paths', memory) // entry_bytes)
+
+
+def describe():
+    memory = PHYSICAL
+    return {'budget_bytes': budget(memory), 'default_bytes': default_budget(memory), 'ceiling_bytes': ceiling(memory),
+            'minimum_gib': MINIMUM_GIB, 'maximum_gib': MAXIMUM_GIB, 'physical_bytes': memory,
+            'shares': {name: share(name, memory) for name in SHARES}}

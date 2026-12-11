@@ -849,3 +849,24 @@ window.Investigations=(()=>{
   async function refreshLists(){await load();await Journeys.load();await loadAnalyzer();await loadLab();await loadWorkspace();notify(I18n.t('Saved investigations updated'));}
   return {load,runAction,updateBusyState};
 })();
+
+// The memory the application may spend on kept libraries and file-name caches (#188).
+window.MemoryBudget=(()=>{
+  const node=id=>document.getElementById(id);
+  const size=bytes=>I18n.number(bytes/1024**3,{maximumFractionDigits:1})+' GiB';
+  async function load(){
+    const info=await api('/api/resources',{feedback:false}),select=node('memory-budget-select');
+    const ceiling=Math.min(info.maximum_gib,Math.max(info.minimum_gib,Math.floor(info.ceiling_bytes/1024**3)));
+    const chosen=Math.round(info.budget_bytes/1024**3*100)/100;
+    select.replaceChildren(new Option(I18n.t('Default ({size})',{size:size(info.default_bytes)}),''));
+    for(let gib=info.minimum_gib;gib<=ceiling;gib++)select.append(new Option(I18n.number(gib)+' GiB',String(gib)));
+    select.value=chosen===Math.round(info.default_bytes/1024**3*100)/100?'':String(Math.round(chosen));
+    node('memory-budget').hidden=false;
+  }
+  node('memory-budget-select').onchange=wrap(async()=>{
+    const value=node('memory-budget-select').value;
+    await api('/api/resources',{method:'POST',body:JSON.stringify({memory_gib:value?Number(value):null})});
+    notify(I18n.t('Memory budget saved'));
+  });
+  return {load};
+})();

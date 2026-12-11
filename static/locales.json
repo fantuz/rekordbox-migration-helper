@@ -39208,6 +39208,76 @@
       "ar": "تاريخ الإضافة إلى المكتبة المسجَّل، منفصل عن سنة الإصدار",
       "pt-PT": "Data de adição à biblioteca registada, separada do ano de lançamento",
       "pt-BR": "Data de adição à biblioteca registada, separada do ano de lançamento"
+    },
+    "Memory budget": {
+      "de": "Speicherbudget",
+      "fr": "Budget mémoire",
+      "it": "Budget di memoria",
+      "es": "Presupuesto de memoria",
+      "el": "Προϋπολογισμός μνήμης",
+      "pl": "Budżet pamięci",
+      "cs": "Paměťový rozpočet",
+      "ru": "Лимит памяти",
+      "ja": "メモリ予算",
+      "ar": "ميزانية الذاكرة",
+      "pt-PT": "Orçamento de memória",
+      "pt-BR": "Orçamento de memória"
+    },
+    "Default ({size})": {
+      "de": "Standard ({size})",
+      "fr": "Par défaut ({size})",
+      "it": "Predefinito ({size})",
+      "es": "Predeterminado ({size})",
+      "el": "Προεπιλογή ({size})",
+      "pl": "Domyślnie ({size})",
+      "cs": "Výchozí ({size})",
+      "ru": "По умолчанию ({size})",
+      "ja": "既定 ({size})",
+      "ar": "الافتراضي ({size})",
+      "pt-PT": "Predefinição ({size})",
+      "pt-BR": "Predefinição ({size})"
+    },
+    "Libraries and file-name caches kept between requests may use up to this much memory. The library in use always stays. The budget never exceeds half of this computer's memory.": {
+      "de": "Zwischen Anfragen gehaltene Bibliotheken und Dateinamen-Caches dürfen bis zu dieser Menge Speicher nutzen. Die verwendete Bibliothek bleibt immer erhalten. Das Budget überschreitet nie die Hälfte des Speichers dieses Computers.",
+      "fr": "Les bibliothèques et caches de noms de fichiers conservés entre les requêtes peuvent utiliser jusqu’à cette quantité de mémoire. La bibliothèque en cours reste toujours en mémoire. Le budget ne dépasse jamais la moitié de la mémoire de cet ordinateur.",
+      "it": "Le librerie e le cache dei nomi file mantenute tra una richiesta e l’altra possono usare fino a questa quantità di memoria. La libreria in uso resta sempre in memoria. Il budget non supera mai metà della memoria di questo computer.",
+      "es": "Las bibliotecas y las cachés de nombres de archivo que se conservan entre solicitudes pueden usar hasta esta cantidad de memoria. La biblioteca en uso siempre se mantiene. El presupuesto nunca supera la mitad de la memoria de este equipo.",
+      "el": "Οι βιβλιοθήκες και οι κρυφές μνήμες ονομάτων αρχείων που διατηρούνται μεταξύ αιτημάτων μπορούν να χρησιμοποιούν έως αυτό το ποσό μνήμης. Η βιβλιοθήκη που χρησιμοποιείται παραμένει πάντα. Ο προϋπολογισμός δεν υπερβαίνει ποτέ το μισό της μνήμης αυτού του υπολογιστή.",
+      "pl": "Biblioteki i pamięci podręczne nazw plików przechowywane między żądaniami mogą zająć do tylu pamięci. Używana biblioteka zawsze zostaje. Budżet nigdy nie przekracza połowy pamięci tego komputera.",
+      "cs": "Knihovny a mezipaměti názvů souborů uchovávané mezi požadavky mohou využít až tolik paměti. Používaná knihovna zůstává vždy. Rozpočet nikdy nepřekročí polovinu paměti tohoto počítače.",
+      "ru": "Библиотеки и кэши имён файлов, которые хранятся между запросами, могут занимать не более этого объёма памяти. Используемая библиотека остаётся всегда. Лимит никогда не превышает половину памяти этого компьютера.",
+      "ja": "リクエスト間で保持されるライブラリとファイル名キャッシュは、この量までメモリを使用できます。使用中のライブラリは常に保持されます。予算がこのコンピューターのメモリの半分を超えることはありません。",
+      "ar": "يمكن للمكتبات وذاكرات أسماء الملفات المؤقتة المحفوظة بين الطلبات استخدام هذا القدر من الذاكرة كحد أقصى. تبقى المكتبة المستخدمة دائماً. لا تتجاوز الميزانية نصف ذاكرة هذا الكمبيوتر.",
+      "pt-PT": "As bibliotecas e as caches de nomes de ficheiro mantidas entre pedidos podem usar até esta quantidade de memória. A biblioteca em uso permanece sempre. O orçamento nunca excede metade da memória deste computador.",
+      "pt-BR": "As bibliotecas e as caches de nomes de ficheiro mantidas entre pedidos podem usar até esta quantidade de memória. A biblioteca em uso permanece sempre. O orçamento nunca excede metade da memória deste computador."
+    },
+    "Memory budget saved": {
+      "de": "Speicherbudget gespeichert",
+      "fr": "Budget mémoire enregistré",
+      "it": "Budget di memoria salvato",
+      "es": "Presupuesto de memoria guardado",
+      "el": "Ο προϋπολογισμός μνήμης αποθηκεύτηκε",
+      "pl": "Zapisano budżet pamięci",
+      "cs": "Paměťový rozpočet byl uložen",
+      "ru": "Лимит памяти сохранён",
+      "ja": "メモリ予算を保存しました",
+      "ar": "تم حفظ ميزانية الذاكرة",
+      "pt-PT": "Orçamento de memória guardado",
+      "pt-BR": "Orçamento de memória guardado"
+    },
+    "Choose a memory budget from 1 to 16 GiB": {
+      "de": "Wählen Sie ein Speicherbudget von 1 bis 16 GiB",
+      "fr": "Choisissez un budget mémoire de 1 à 16 Gio",
+      "it": "Scegli un budget di memoria da 1 a 16 GiB",
+      "es": "Elige un presupuesto de memoria de 1 a 16 GiB",
+      "el": "Επιλέξτε προϋπολογισμό μνήμης από 1 έως 16 GiB",
+      "pl": "Wybierz budżet pamięci od 1 do 16 GiB",
+      "cs": "Vyberte paměťový rozpočet od 1 do 16 GiB",
+      "ru": "Выберите лимит памяти от 1 до 16 ГиБ",
+      "ja": "1〜16 GiB のメモリ予算を選択してください",
+      "ar": "اختر ميزانية ذاكرة من 1 إلى 16 غيغابايت",
+      "pt-PT": "Escolha um orçamento de memória de 1 a 16 GiB",
+      "pt-BR": "Escolha um orçamento de memória de 1 a 16 GiB"
     }
   }
 }

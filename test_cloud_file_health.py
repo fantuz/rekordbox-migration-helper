@@ -128,7 +128,7 @@ class CloudHealthAPITests(unittest.TestCase):
             p=patch.object(application,name,value);p.start();self.addCleanup(p.stop)
         for module in ('cloud_file_status','file_status_cache'):
             p=patch(module+'.provider_context',return_value=self.roots);p.start();self.addCleanup(p.stop)
-        def execute(work,_message):self.result=work(lambda *_:None);return 'synthetic'
+        def execute(work,_message,**_kwargs):self.result=work(lambda *_:None);return 'synthetic'
         p=patch.object(application,'launch',execute);p.start();self.addCleanup(p.stop)
         self.client=workspace_client(application);self.headers={'X-Workbench-Token':application.TOKEN}
 

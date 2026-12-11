@@ -64,6 +64,12 @@ from temporary_files import TemporaryWorkspace
 from shutdown_cleanup import ShutdownController
 TEMPORARY=TemporaryWorkspace(DATA)
 from import_artifacts import sweep_stale_attempts
+try:
+    import resource_policy
+    from workbench_store import Store as _Store
+    _gib=_Store(DATA/'workbench-sidecar.sqlite3').setting('memory_budget_gib')
+    if isinstance(_gib,int) and not isinstance(_gib,bool) and 1<=_gib<=16:resource_policy.choose(_gib)
+except Exception:pass  # A missing or unreadable setting leaves the default.
 sweep_stale_attempts(DATA,__import__('logging').getLogger('werkzeug'))
 INPUTS=DATA/"inputs"
 INPUTS.mkdir(exist_ok=True)
@@ -317,8 +323,12 @@ def load_session(metadata, sid, progress):
         log(session,f"Loaded {len(catalog.tracks):,} tracks and {len(catalog.pairs):,} candidate pairs")
         notice=fingerprint_notice(metadata.get('backup_parts'))
         if notice:log(session,notice)
+        previous=active
         sessions[sid]=session
         active=sid
+        # Only the workspace in use and the one before it stay in memory (#188). A saved workspace
+        # that is dropped here is read again from its folder when it is resumed.
+        for other in [key for key in sessions if key not in (sid,previous)]:sessions.pop(other,None)
     return {"session":sid}
 
 
@@ -436,6 +446,27 @@ def status_summary(session):
     except (sqlite3.Error,OSError) as error:
         storage_errors.report_once('status','Workspace status without staged metadata edits: %s',error)
         return {**summary(session,{'overrides':{},'edit_revision':'0'}),'degraded':True}
+
+
+@app.get("/api/resources")
+def resources():
+    """The memory budget for kept libraries and path caches, and what is held now (#188)."""
+    import resource_policy,shared_library,cloud_file_status,metadata_sidecars
+    return jsonify({**resource_policy.describe(),
+                   'kept':{'libraries_bytes':shared_library.LIBRARIES.kept_bytes(),'workspaces':len(sessions)},
+                   'path_cache':{'parsed':cloud_file_status._parsed.info(),'names':metadata_sidecars._leaf.info()}})
+
+
+@app.post("/api/resources")
+def choose_resources():
+    import resource_policy
+    value=request.get_json(silent=True)
+    gib=value.get('memory_gib') if isinstance(value,dict) else None
+    if gib is not None and (isinstance(gib,bool) or not isinstance(gib,int)):raise ValueError('Choose a memory budget from 1 to 16 GiB')
+    resource_policy.choose(gib)
+    from workbench_store import Store
+    Store(DATA/'workbench-sidecar.sqlite3').set_setting('memory_budget_gib',gib)
+    return resources()
 
 
 @app.get("/api/status")
