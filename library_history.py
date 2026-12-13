@@ -11,6 +11,7 @@ watcher or, for the current session, from the start-up file rekordbox writes.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from sync_state import REGISTRY_ROWS
 
@@ -164,3 +165,298 @@ def label_writes(db, all_sessions, tables=None):
             moment = parse_time(updated_at)
             running = moment if running is None or moment > running else running
         yield table, str(identity), n, updated_at, *result
+
+
+# ---- Capture side: closing backups, start-up evidence and history.json ----
+
+BACKUP_PATTERN = 'master.backup'
+STARTUP_FILE = 'automixPlaylist6.xml'
+
+
+def _utc(timestamp):
+    return datetime.fromtimestamp(timestamp, timezone.utc)
+
+
+def _read_backup(path):
+    """Counters, active entries and latest change of one privately copied backup."""
+    from contextlib import closing
+
+    from research_capture import open_capture
+
+    with closing(open_capture(path)) as db:
+        facts = counters(db)
+        active = latest = None
+        columns = _columns(db, 'djmdContent')
+        if 'ID' in columns:
+            where = ' WHERE coalesce(rb_local_deleted,0)=0' if 'rb_local_deleted' in columns else ''
+            active = db.execute('SELECT count(*) FROM djmdContent' + where).fetchone()[0]
+            if 'updated_at' in columns:
+                latest = parse_time(db.execute('SELECT max(updated_at) FROM djmdContent').fetchone()[0])
+    return {
+        'local_update_count': facts['local_update_count'],
+        'last_update_count': facts['last_update_count'],
+        'active_entries': active,
+        'latest_change': latest.isoformat() if latest else None,
+    }
+
+
+def backup_files(root):
+    names = []
+    for path in sorted(root.iterdir(), key=lambda item: item.name.casefold()):
+        name = path.name.casefold()
+        if name.startswith(BACKUP_PATTERN) and name.endswith('.db') and path.is_file() and not path.is_symlink():
+            names.append(path)
+    return names
+
+
+def backup_facts(root, scratch, store, key):
+    """Facts of every closing backup in ``root``; each file is copied and read once.
+
+    Returns ``(facts, messages)``. A backup that can't be copied or read is
+    skipped with a message; the capture continues.
+    """
+    import shutil
+
+    import history_store
+
+    known = {(row['name'], row['size'], row['mtime']): row for row in history_store.backups(store, key)}
+    facts, messages = [], []
+    for path in backup_files(root):
+        try:
+            status = path.stat()
+        except OSError:
+            messages.append('Closing backup ' + path.name + ' could not be read and was skipped.')
+            continue
+        identity = (path.name, status.st_size, status.st_mtime)
+        if identity in known:
+            facts.append(known[identity])
+            continue
+        copy = scratch / path.name
+        try:
+            scratch.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, copy)
+            values = _read_backup(copy)
+            if values['local_update_count'] is None:
+                raise ValueError('no sync counters')
+        except Exception:
+            messages.append('Closing backup ' + path.name + ' could not be read and was skipped.')
+            continue
+        finally:
+            for leftover in scratch.glob(path.name + '*'):
+                leftover.unlink(missing_ok=True)
+        row = {
+            'name': path.name,
+            'size': status.st_size,
+            'mtime': status.st_mtime,
+            'close_time': _utc(status.st_mtime).isoformat(),
+            **values,
+        }
+        history_store.save_backup(store, key, row)
+        facts.append(row)
+    return facts, messages
+
+
+def startup_evidence(root, last_close):
+    """The start of the current session from rekordbox's start-up file, when it is newer than the last close."""
+    try:
+        moment = _utc((root / STARTUP_FILE).stat().st_mtime)
+    except OSError:
+        return None
+    last_close = parse_time(last_close)
+    return moment if last_close is None or moment > last_close else None
+
+
+def _iso(value):
+    value = parse_time(value)
+    return value.isoformat() if value else None
+
+
+def _service(value):
+    from sync_state import service_label
+
+    return service_label(value)
+
+
+def _removed(db, labels):
+    columns = _columns(db, 'djmdContent')
+    if 'rb_local_deleted' not in columns:
+        return []
+    wanted = (
+        'ID',
+        'Title',
+        'ArtistID',
+        'ServiceID',
+        'FolderPath',
+        'OrgFolderPath',
+        'FileSize',
+        'Length',
+        'Rating',
+        'created_at',
+        'updated_at',
+        'usn',
+        'rb_local_usn',
+        'DeviceID',
+        'FileNameL',
+    )
+    fields = ','.join('c."' + name + '"' if name in columns else 'NULL' for name in wanted)
+    artist = 'a.Name' if 'Name' in _columns(db, 'djmdArtist') and 'ArtistID' in columns else 'NULL'
+    join = ' LEFT JOIN djmdArtist a ON a.ID=c.ArtistID' if artist != 'NULL' else ''
+    rows = []
+    for row in db.execute(
+        'SELECT ' + fields + ',' + artist + ' FROM djmdContent c' + join + ' WHERE c.rb_local_deleted=1'
+    ):
+        values = dict(zip(wanted, row[:-1]))
+        identity = str(values['ID'])
+        state, reason = labels.get(('djmdContent', identity), ('unknown', 'before_backups'))
+        rows.append(
+            {
+                'id': identity,
+                'title': values['Title'] or '',
+                'artist': row[-1] or '',
+                'service': _service(values['ServiceID']),
+                'folder_path': values['FolderPath'],
+                'org_path': values['OrgFolderPath'],
+                'file_name': values['FileNameL'],
+                'size': values['FileSize'],
+                'length': values['Length'],
+                'rating': values['Rating'],
+                'created_at': _iso(values['created_at']),
+                'updated_at': _iso(values['updated_at']),
+                'usn': values['usn'],
+                'local_usn': values['rb_local_usn'],
+                'device': values['DeviceID'],
+                'label': state,
+                'reason': reason,
+            }
+        )
+    return rows
+
+
+def _playlists(db, labels):
+    columns = _columns(db, 'djmdPlaylist')
+    if not {'ID', 'Name'} <= columns:
+        return []
+
+    def pick(table, available, wanted):
+        return ','.join('"' + name + '"' if name in available else 'NULL' for name in wanted)
+
+    rows_by_playlist = {}
+    song_columns = _columns(db, 'djmdSongPlaylist')
+    if {'PlaylistID', 'ContentID'} <= song_columns:
+        wanted = ('PlaylistID', 'ContentID', 'TrackNo', 'rb_local_deleted', 'created_at', 'updated_at')
+        for row in db.execute(
+            'SELECT ' + pick('djmdSongPlaylist', song_columns, wanted) + ' FROM djmdSongPlaylist ORDER BY TrackNo'
+        ):
+            values = dict(zip(wanted, row))
+            rows_by_playlist.setdefault(str(values['PlaylistID']), []).append(
+                {
+                    'content_id': str(values['ContentID']),
+                    'track_no': values['TrackNo'],
+                    'deleted': bool(values['rb_local_deleted']),
+                    'created_at': _iso(values['created_at']),
+                    'updated_at': _iso(values['updated_at']),
+                }
+            )
+    wanted = ('ID', 'Name', 'Attribute', 'ParentID', 'rb_local_deleted', 'created_at', 'updated_at')
+    result = []
+    for row in db.execute('SELECT ' + pick('djmdPlaylist', columns, wanted) + ' FROM djmdPlaylist'):
+        values = dict(zip(wanted, row))
+        identity = str(values['ID'])
+        state, reason = labels.get(('djmdPlaylist', identity), ('unknown', 'before_backups'))
+        result.append(
+            {
+                'id': identity,
+                'name': values['Name'],
+                'attribute': values['Attribute'],
+                'parent': values['ParentID'],
+                'deleted': bool(values['rb_local_deleted']),
+                'created_at': _iso(values['created_at']),
+                'updated_at': _iso(values['updated_at']),
+                'label': state,
+                'reason': reason,
+                'rows': rows_by_playlist.get(identity, []),
+            }
+        )
+    return result
+
+
+def size_series(db, captured_at):
+    """Active entries per day, local and cloud, from creation and removal times."""
+    columns = _columns(db, 'djmdContent')
+    if not {'ID', 'created_at'} <= columns:
+        return {'days': [], 'local': [], 'cloud': []}
+    service = 'ServiceID' if 'ServiceID' in columns else 'NULL'
+    deleted = 'rb_local_deleted' if 'rb_local_deleted' in columns else '0'
+    changes = {}
+    first = None
+    for created, updated, removed, value in db.execute(
+        'SELECT created_at,updated_at,' + deleted + ',' + service + ' FROM djmdContent'
+    ):
+        kind = 'cloud' if _service(value) == 'dropbox' else 'local'
+        start = parse_time(created)
+        if start is None:
+            continue
+        day = start.date()
+        first = day if first is None or day < first else first
+        changes.setdefault(day, {'local': 0, 'cloud': 0})[kind] += 1
+        end = parse_time(updated) if removed else None
+        if end is not None:
+            changes.setdefault(end.date(), {'local': 0, 'cloud': 0})[kind] -= 1
+    last = parse_time(captured_at).date()
+    days, local, cloud = [], [], []
+    if first is None:
+        return {'days': days, 'local': local, 'cloud': cloud}
+    totals = {'local': 0, 'cloud': 0}
+    day = first
+    while day <= last:
+        for kind in totals:
+            totals[kind] += changes.get(day, {}).get(kind, 0)
+        days.append(day.isoformat())
+        local.append(totals['local'])
+        cloud.append(totals['cloud'])
+        day += timedelta(days=1)
+    return {'days': days, 'local': local, 'cloud': cloud}
+
+
+def extract(db, root, scratch, store, captured_at):
+    """The history.json document of one capture (see the design, approach A)."""
+    import history_store
+
+    root = Path(root)
+    captured_at = parse_time(captured_at)
+    dbid = read_dbid(db)
+    key = history_store.library_key(dbid, str(root))
+    facts, messages = backup_facts(root, Path(scratch), store, key)
+    starts = [dict(row) for row in history_store.sessions(store, key)]
+    closes = sorted(parse_time(row.get('close_time')) for row in facts if parse_time(row.get('close_time')))
+    last_close = closes[-1] if closes else None
+    startup = startup_evidence(root, last_close)
+    if startup is not None and startup <= captured_at:
+        starts.append({'started_at': startup.isoformat(), 'source': 'startup_file'})
+    all_sessions = sessions(facts, starts, captured_at)
+    sources = {parse_time(row['started_at']): row['source'] for row in starts if parse_time(row['started_at'])}
+    labels = {}
+    for table, identity, _n, _updated, state, reason in label_writes(db, all_sessions):
+        if table in ('djmdContent', 'djmdPlaylist'):
+            labels[(table, identity)] = (state, reason)
+    return {
+        'library': {'dbid': dbid, 'folder': str(root), 'key': key},
+        'captured_at': captured_at.isoformat(),
+        'counters': counters(db),
+        'backups': facts,
+        'sessions': [
+            {
+                'k_from': session.k_from,
+                'k_to': session.k_to,
+                'closed_at': session.closed_at.isoformat() if session.closed_at else None,
+                'ended_at': session.ended_at.isoformat() if session.ended_at else None,
+                'started_at': session.started_at.isoformat() if session.started_at else None,
+                'start_source': sources.get(session.started_at) if session.started_at else None,
+            }
+            for session in all_sessions
+        ],
+        'removed': _removed(db, labels),
+        'playlists': _playlists(db, labels),
+        'size_series': size_series(db, captured_at),
+        'messages': messages,
+    }

@@ -51,3 +51,4 @@ test_history_store.py
 library_history.py
 history_fixture.py
 test_library_history_labels.py
+test_library_history_capture.py

@@ -557,7 +557,7 @@ def start_analyzer():
     recursive=body.get('recursive_inventory',False)
     if not isinstance(recursive,bool):raise ValueError('Recursive inventory must be true or false')
     report_id=uuid4().hex
-    return jsonify(job=launch(lambda progress:analyze_folder(source,DATA/"analyzers"/report_id,progress,version,snapshot_root=TEMPORARY.folder('analyzers',report_id),recursive_inventory=recursive),
+    return jsonify(job=launch(lambda progress:analyze_folder(source,DATA/"analyzers"/report_id,progress,version,snapshot_root=TEMPORARY.folder('analyzers',report_id),recursive_inventory=recursive,history_store_path=DATA/'workbench-sidecar.sqlite3'),
                              "Capturing a read-only source-folder snapshot"),report_id=report_id)
 
 

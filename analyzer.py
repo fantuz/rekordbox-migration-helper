@@ -273,7 +273,23 @@ def inspect_database(path,asset_folders):
         return result
 
 
-def analyze_folder(source,output,progress,version_hint="",snapshot_root=None,recursive_inventory=False):
+def record_history(db,root,scratch,store_path,output,result):
+    """Write history.json from the private copy (Library history); a failure never fails the capture."""
+    import shutil
+    try:
+        import library_history
+        from workbench_store import Store
+        try:
+            history=library_history.extract(db,root,scratch,Store(store_path),result['created'])
+        finally:
+            shutil.rmtree(scratch,ignore_errors=True)
+        (output/'history.json').write_text(json.dumps(history,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+        result['history_available']=True
+    except Exception as error:
+        result['messages'].append({'level':'warning','text':'Library history could not be read from this capture ('+type(error).__name__+').'})
+
+
+def analyze_folder(source,output,progress,version_hint="",snapshot_root=None,recursive_inventory=False,history_store_path=None):
     root=Path(str(source).strip().strip('"')).expanduser()
     selected_database=None
     if root.is_absolute() and root.is_file() and root.suffix.lower()=='.xml':
@@ -301,7 +317,7 @@ def analyze_folder(source,output,progress,version_hint="",snapshot_root=None,rec
     result={"id":output.name,"created":datetime.now(timezone.utc).isoformat(),"source":str(root),"version_hint":version_hint or None,
             "mode":"Read-only source-folder analysis","source_writes":False,"compatibility_matrix":COMPATIBILITY,
             "format":"Modern desktop master.db" if modern else "Legacy .edb candidate" if legacy else "USB / device export",
-            "source_files":[],"database":None,"messages":[],"directory":str(output)}
+            "source_files":[],"database":None,"messages":[],"directory":str(output),"history_available":False}
     stamps=None
     if modern:
         result["source_files"],stamps=snapshot_database(root,private,progress,database_name)
@@ -329,6 +345,8 @@ def analyze_folder(source,output,progress,version_hint="",snapshot_root=None,rec
                 with closing(open_capture(private/'master.db')) as captured:
                     comparison=capture_private_database(captured,'capture:'+output.name,base_snapshot=metadata,
                                                         analysis_folder_bytes=analysis_folder_bytes if assets is not None else None)
+                    if history_store_path is not None:
+                        record_history(captured,root,Path(snapshot_root or output)/'history-scratch',history_store_path,output,result)
                 comparison.update(captured=result['created'],source_kind='Saved source-folder capture',source_captured=result['created'])
                 (output/'comparison.json').write_text(json.dumps(comparison,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
             paths=db.pop("track_paths",[])
