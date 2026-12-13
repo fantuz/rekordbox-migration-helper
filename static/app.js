@@ -61,7 +61,9 @@ const evidenceLabels={
   get history(){return I18n.t("A saved play history is available");},
   get recency_differs(){return I18n.t("Added dates differ");},
   get both_in_xml(){return I18n.t("Both siblings appear in the XML");},
-  get input_mismatch(){return I18n.t("ZIP / XML cue versions differ");}
+  get input_mismatch(){return I18n.t("ZIP / XML cue versions differ");},
+  get waveform_close(){return I18n.t("Saved waveforms agree within the tolerance");},
+  get sampler_slot(){return I18n.t("A Sampler slot uses one of the copies");}
 };
 const recordedEvidenceMessages={
   isrc_agrees:"Same recorded ISRC",
@@ -529,6 +531,7 @@ function renderDetail() {
   let note=r.cue_equal?I18n.t("The saved cue positions and loop endpoints agree."):
     autoConflicts.length && !other.length?I18n.t("The conflicting donor slots have automatic labels. The keeper policy can resolve these."):
     other.length?I18n.t("Some cue differences need a choice. Swapping the keeper may preserve the preferred preparation."):I18n.t("These cue sets can be combined without a slot conflict.");
+  if (r.conflicts.some(c=>c.type==="sampler_slot")) note=I18n.t("A Sampler slot uses the copy that would be retired. Keep that copy, or leave the pair unmerged.");
   if (r.group_note) note+=" "+I18n.t("Group review ·")+" "+r.group_note;
   if (r.grid_differs) note+=" "+I18n.t("The selected keeper's grid will be used.");
   for(const [key,label] of recordedEvidenceLabels()){
