@@ -200,10 +200,49 @@ path does not prove that a resident local file has identical audio bytes.
 
 ## Attach deliberately
 
-Attach is offered only after a complete preview finds at least one matching
-track and no ambiguous matches. An incomplete listing, wrong folder, duplicate
-remote path or changed source remains unverified. A failed request does not
-turn unchecked files into missing files.
+Attach is offered only after a preview finds at least one matching track, no
+ambiguous matches and no **Unverified** paths: every mapped path was found or
+conclusively checked. A listing that stopped early still allows attaching when
+it had already found every mapped path. Otherwise the reason names what stopped
+the listing and what to change. A wrong folder, duplicate remote path or
+changed source still blocks the attachment. A failed request does not turn
+unchecked files into missing files.
+
+Names with a backslash or a control character can't be referenced by a
+collection. macOS `Icon` files are the usual case: their name ends in an
+invisible return character, and Dropbox keeps them online without syncing them
+to Windows. Such a name can't be one of the collection's mapped paths, so it
+doesn't make the listing inconclusive: a mapped track that isn't listed is
+**Not found**, not **Unverified**. The preview's coverage still lists up to
+five such names with the control characters written out (for example
+`/Album/Icon\r`) and how many were skipped.
+
+The review shows at most six example rows. When some tracks are unverified,
+missing or ambiguous, only two matched rows come first, so the rows that
+explain the result are visible. Size differences are counted in full; the
+twenty largest are kept, largest first. A difference of a fifth or more is
+marked as possibly a different recording, and so is a recorded path inside
+rekordbox's cloud contents folder, which normally only rekordbox writes to.
+
+### rekordbox's cloud library
+
+rekordbox records the files it uploaded to its cloud library as
+`/contents_<id>/artist/album/file`, relative to its own `rekordbox` folder in
+the cloud account. The collection doesn't say where that folder is: in a
+personal Dropbox it is usually `/rekordbox`, in a Dropbox team it sits in the
+member folder, and with Google Drive it is in that account instead. Workbench
+doesn't search the account to find it.
+
+When the review finds unmapped tracks of that kind, it counts them separately
+from other unmapped tracks. For Dropbox it then asks about exactly two folders
+below the chosen cloud folder, `rekordbox/contents_<id>` and `contents_<id>`,
+and offers **Use this setup and preview again** when one exists. The button
+sets the cloud folder to the `rekordbox` folder, the local folder to the
+matching folder below the chosen local folder, and the recorded prefix to `/`,
+then previews again. Nothing is attached until you confirm the new preview.
+Audio folders also offers each `/contents_<id>` prefix beside drives and
+shares, so a cloud library that Dropbox also keeps on this computer can be
+mapped to its local folder.
 
 The confirmation expires after two minutes and can be used once. Workbench
 rechecks the selected account, collection, mappings and local folder identity

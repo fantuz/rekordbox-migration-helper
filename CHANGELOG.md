@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 1.6.1 — 2026-12-13
+
+### Cloud connections
+
+- **Attach works when every mapped path was found.** The review step used to require a complete provider listing, so one unreadable name anywhere in the scanned Dropbox folders (a macOS `Icon\r` file is enough) or a listing that reached its page limit kept **Attach this location** disabled, even with every mapped track matched and nothing unverified. Attaching now needs at least one match, no ambiguous paths and no **Unverified** paths. A track that wasn't found while the listing stopped early still stays **Unverified**. (#271)
+- **Unreadable names no longer leave tracks Unverified.** A Dropbox name with a backslash or control character, such as a macOS `Icon\r` file, can't be one of the collection's paths, so it no longer makes a preview or **Check remote files** inconclusive: a mapped track that isn't listed is **Not found**. The coverage still lists up to five such names, with their control characters written out, and how many were skipped. (#273)
+- **The reason says what stopped the check.** When paths stay unverified, the review step names the listing's page or entry limit. The preview returns the listing's coverage. (#271)
+- **Problem rows are visible in the review.** The review table shows six rows; when some tracks are unverified, missing or ambiguous, only two matched rows come first. (#271, #273)
+- **rekordbox's cloud library is recognised.** Unmapped tracks recorded as `/contents_<id>/…` are counted separately from other unmapped tracks. For Dropbox, the review checks exactly two folders below the chosen one (`rekordbox/contents_<id>` and `contents_<id>`) and, when one exists, offers **Use this setup and preview again**, which sets the cloud folder, the local folder and the `/` prefix and previews again. Cloud path suggestions label these references Dropbox when rekordbox recorded its Dropbox service for them, and Audio folders offers each `/contents_<id>` prefix beside drives and shares. (#273)
+- **Size differences are ranked.** All size differences are counted; the twenty largest are kept, largest first. A difference of a fifth or more, or a recorded path inside rekordbox's cloud contents folder, is marked as possibly a different recording. (#273)
+- **A partial check says so.** The notification after **Check remote files** says "Cloud check partial" with the reason (a page, entry or folder limit, unreadable names, or an incomplete provider listing) instead of "Cloud check complete". (#220)
+- **Status answers during a long listing.** Dropbox and Google Drive requests no longer hold the connection lock while they wait for the network, so the connection status, connect and disconnect respond during a long check. Token refreshes are still serialised, and a renewed token is never replaced by a late failure of the old one. (#220)
+
 ## 1.6.0 — 2026-12-13
 
 ### Sampler slots are kept

@@ -103,6 +103,87 @@ def check_native_dropbox_attachment_review(browser, base, fixture):
         context.close()
 
 
+def check_cloud_library_setup_review(browser, base, fixture):
+    """The review offers the folders that map rekordbox's cloud library (#273)."""
+    import shutil
+    from playwright.sync_api import expect
+
+    library = 'contents_987654321'
+    tracks = [{'id': 'mapped', 'title': 'Invented mapped track', 'current_path': 'Z:/Old/Album/Dropbox 000.mp3'}]
+    tracks.extend(
+        {'id': f'library-{n}', 'title': f'Invented cloud library track {n}',
+         'current_path': f'/{library}/Album/Cloud {n}.mp3'}
+        for n in range(2)
+    )
+    snapshot = {'scope_key': 'synthetic:cloud-library-setup', 'tracks': tracks, 'playlists': []}
+    sid = fixture.store.save_snapshot(snapshot, 'Invented cloud library collection')['id']
+    source = 'snapshot:' + sid
+    before = deepcopy(fixture.store.snapshot(sid))
+    attachment = deepcopy(fixture.store.setting('dropbox_mapping', None))
+    dropbox = fixture.providers['dropbox']
+    entries = deepcopy(dropbox.entries)
+    downloads = list(dropbox.downloads)
+    seed = deepcopy(entries[0])
+    for path in ('/Music/rekordbox', f'/Music/rekordbox/{library}'):
+        dropbox.entries.append({'.tag': 'folder', 'id': 'id:' + path, 'name': path.rsplit('/', 1)[-1],
+                                'path_display': path, 'path_lower': path.lower()})
+    for n in range(2):
+        path = f'/Music/rekordbox/{library}/Album/Cloud {n}.mp3'
+        dropbox.entries.append({**seed, 'id': f'id:cloud-{n}', 'name': path.rsplit('/', 1)[-1],
+                                'path_display': path, 'path_lower': path.lower()})
+    local_library = fixture.dropbox_cache / 'rekordbox'
+    (local_library / library / 'Album').mkdir(parents=True)
+    context = browser.new_context(locale='en-US')
+    context.add_init_script("localStorage.setItem('library-workbench.language.v1', 'en')")
+    page = context.new_page()
+    actions = []
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('request', lambda request: actions.append((urlsplit(request.url).path, request.post_data_json))
+            if request.method == 'POST' and urlsplit(request.url).path.startswith('/api/cloud-setup/') else None)
+    try:
+        page.goto(base, wait_until='networkidle')
+        page.evaluate('(source)=>{CloudConnections.forSource(source,"dropbox");showView("cloud-connect");}', source)
+        expect(page.locator('#cloud-setup-source')).to_have_value(source)
+        next_step = page.locator('#cloud-setup-next')
+        next_step.click()
+        next_step.click()
+        page.locator('#cloud-setup-local-root').fill(str(fixture.dropbox_cache))
+        page.locator('#cloud-setup-remote-root').fill('/Music')
+        page.locator('#cloud-setup-recorded-root').fill('Z:/Old')
+        next_step.click()
+
+        state = page.locator('#cloud-setup-review-state')
+        expect(state).to_contain_text('1 / 3')
+        panel = page.locator('[data-cloud-panel="3"]')
+        expect(panel).to_contain_text("Unmapped tracks in rekordbox's cloud library 2")
+        offer = page.locator('#cloud-setup-recommended-prefix')
+        expect(offer).to_be_visible()
+        expect(offer).to_contain_text("rekordbox's cloud library is in this cloud folder:")
+        expect(offer.locator('code').first).to_have_text('/Music/rekordbox')
+        offer.get_by_role('button', name='Use this setup and preview again').click()
+
+        expect(state).to_contain_text('2 / 3')
+        expect(page.locator('#cloud-setup-review-examples tbody')).to_contain_text(f'/Music/rekordbox/{library}/Album/Cloud 0.mp3')
+        expect(panel).not_to_contain_text("Unmapped tracks in rekordbox's cloud library")
+        expect(page.locator('#cloud-setup-attach')).to_be_enabled()
+        previews = [body for path, body in actions if path == '/api/cloud-setup/preview']
+        assert len(previews) == 2 and all(path == '/api/cloud-setup/preview' for path, _ in actions), actions
+        assert previews[1]['remote_root'] == '/Music/rekordbox'
+        assert previews[1]['local_root'] == str(local_library)
+        assert previews[1]['recorded_root'] == '/'
+        assert previews[0]['source'] == previews[1]['source'] == source
+        assert fixture.store.setting('dropbox_mapping', None) == attachment
+        assert fixture.store.snapshot(sid) == before
+        assert dropbox.downloads == downloads
+        assert not errors, errors
+        return {'cloud_library_offer': True, 'offer_previews_again': True, 'attached': False, 'downloads': 0}
+    finally:
+        context.close()
+        dropbox.entries = entries
+        shutil.rmtree(local_library, ignore_errors=True)
+
+
 def check_cloud_root_suggestions_ui(browser,base,fixture,output):
     from playwright.sync_api import expect
     old='C:/Users/OLD/Cloud Option DJ team Dropbox/Invented member'

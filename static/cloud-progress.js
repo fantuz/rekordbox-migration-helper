@@ -44,8 +44,19 @@ window.CloudOperations=(()=>{
   function post(provider,endpoint,path,body={},item=''){
     return run(provider,phases[path],()=>api(endpoint+path,{method:'POST',body:JSON.stringify(body),feedback:false}),item);
   }
+  // A check whose listing stopped early says so, with the reason (#220).
+  const stops={page_limit:'Metadata page limit reached',entry_limit:'Metadata entry limit reached',
+    unsupported_paths:"Names Workbench can't read",path_limit:'Folder path limit reached',
+    folder_limit:'Folder limit reached',no_mapped_paths:'No recorded paths map to this folder',
+    provider_incomplete:'The provider returned an incomplete listing'};
   function checked(provider,result){
-    const parts=[providers[provider],I18n.t('Cloud check complete')];
+    const partial=result?.complete===false;
+    const parts=[providers[provider],I18n.t(partial?'Cloud check partial':'Cloud check complete')];
+    if(partial){
+      const reasons=(Array.isArray(result.coverage?.incomplete_reasons)?result.coverage.incomplete_reasons:[])
+        .filter(reason=>Object.hasOwn(stops,reason)).map(reason=>I18n.t(stops[reason]));
+      parts.push(reasons.length?reasons.join(', '):I18n.t('Some remote files were not confirmed'));
+    }
     if(validCount(result.checked))parts.push(I18n.t('Tracks')+' '+num(result.checked));
     if(validCount(result.coverage?.entries_listed))parts.push(I18n.t('Entries')+' '+num(result.coverage.entries_listed));
     if(validCount(result.coverage?.pages_read))parts.push(I18n.t('Metadata pages')+' '+num(result.coverage.pages_read));

@@ -337,20 +337,30 @@ def main():
                 assert len(dropbox_checks)==checks_before_draft
                 assert provider_calls()==calls_before_draft
 
-                # An unsupported provider filename makes the listing partial;
-                # positive matches survive and the plain uncertainty note is
-                # visible instead of treating unseen paths as missing.
+                # A provider filename Workbench can't read can't be a collection
+                # path, so it leaves the check conclusive (#273).
                 original_entries=deepcopy(fixture.providers['dropbox'].entries)
                 unsupported=deepcopy(original_entries[0])
                 unsupported.update(id='id:unsupported-name',name='Legacy\\Archive.mp3',
                     path_display='/Music/Album/Legacy\\Archive.mp3',path_lower='/music/album/legacy\\archive.mp3')
                 fixture.providers['dropbox'].entries.append(unsupported)
-                partial=run_ui_job(dropbox_check,'/api/dropbox/check')
+                conclusive=run_ui_job(dropbox_check,'/api/dropbox/check')
+                assert conclusive['complete'] is True and conclusive['coverage']['unsupported_names_skipped']==1
+                expect(page.locator('#dropbox-checked')).not_to_contain_text('Unverified')
+                fixture.providers['dropbox'].entries=original_entries
+                # A listing that stops early is partial: positive matches survive,
+                # the plain uncertainty note is visible, and the toast says partial
+                # with the reason instead of "complete" (#220).
+                import dropbox_files
+                limit=dropbox_files.MAX_ENTRIES;dropbox_files.MAX_ENTRIES=1
+                try:partial=run_ui_job(dropbox_check,'/api/dropbox/check')
+                finally:dropbox_files.MAX_ENTRIES=limit
                 assert partial['complete'] is False and partial['scan_note']
                 expect(page.locator('#dropbox-checked')).to_contain_text('Unverified')
                 expect(page.locator('#dropbox-checked')).to_contain_text(partial['scan_note'])
                 assert page.locator('#dropbox-checked').locator('*').count()==0
-                fixture.providers['dropbox'].entries=original_entries
+                expect(page.locator('#toast')).to_contain_text('Cloud check partial')
+                expect(page.locator('#toast')).to_contain_text('Metadata entry limit reached')
                 complete=run_ui_job(dropbox_check,'/api/dropbox/check')
                 assert complete['complete'] is True
                 expect(page.locator('#dropbox-checked')).not_to_contain_text('Unverified')
@@ -501,10 +511,11 @@ def main():
                     snapshot_unchanged=True,mobile_layout=True,downloaded_files=1,external_requests=external,
                     measured_cloud_metadata_and_track_progress=True,confirmed_download_byte_progress=True,
                     explicit_google_folder_choice=True,google_folder_browser_draft_preserved=True)
-                from check_cloud_root_suggestions_ui import (check_cloud_root_suggestions_ui,
-                    check_native_dropbox_attachment_review)
+                from check_cloud_root_suggestions_ui import (check_cloud_library_setup_review,
+                    check_cloud_root_suggestions_ui,check_native_dropbox_attachment_review)
                 report['cloud_root_suggestions_ui']=check_cloud_root_suggestions_ui(browser,base,fixture,output)
                 report['native_dropbox_attachment_review']=check_native_dropbox_attachment_review(browser,base,fixture)
+                report['cloud_library_setup_review']=check_cloud_library_setup_review(browser,base,fixture)
                 policy.check()
             except Exception:
                 page.screenshot(path=str(output/'cloud-connections-failure.png'),full_page=True);raise

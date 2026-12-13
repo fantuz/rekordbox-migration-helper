@@ -220,7 +220,7 @@ class DropboxConnectorTests(unittest.TestCase):
         self.connection.download.assert_not_called()
         self.assertEqual(self.store.snapshot(snapshot['id'])['tracks'],tracks)
 
-    def test_unsupported_provider_path_preserves_known_present_and_unseen_uncertainty(self):
+    def test_unsupported_provider_name_is_skipped_and_unlisted_tracks_are_not_found(self):
         self.map_folder()
         unsupported={**self.entries[0],'id':'id:unsupported','path_lower':'/music/literal\\name.mp3',
                      'path_display':'/Music/literal\\name.mp3'}
@@ -228,16 +228,20 @@ class DropboxConnectorTests(unittest.TestCase):
         with patch.object(Path,'open',side_effect=AssertionError('Audio opened during metadata check')):
             self.check()
         result=self.files().json
-        self.assertFalse(result['complete'])
-        self.assertEqual(result['unsupported_paths'],1)
+        # A name Workbench can't read can't be one of the collection's paths, so the listing
+        # stays conclusive and unlisted tracks are Not found (#273).
+        self.assertTrue(result['complete'])
+        self.assertEqual(result['unsupported_paths'],0)
         self.assertTrue(result['coverage']['listing_complete'])
-        self.assertEqual(result['coverage']['incomplete_reasons'],['unsupported_paths'])
+        self.assertEqual(result['coverage']['incomplete_reasons'],[])
+        self.assertEqual(result['coverage']['unsupported_names_skipped'],1)
+        self.assertEqual(result['coverage']['unsupported_examples'],['/Music/literal\\name.mp3'])
         self.assertEqual(result['coverage']['files_listed'],2)
         self.assertEqual(result['coverage']['files_indexed'],1)
-        self.assertIn('Only positive path matches are confirmed',result['scan_note'])
+        self.assertIsNone(result['scan_note'])
         self.assertEqual(self.files(status='present').json['total'],1)
-        self.assertEqual(self.files(status='not_found').json['total'],0)
-        self.assertGreaterEqual(self.files(status='unverified').json['total'],61)
+        self.assertGreaterEqual(self.files(status='not_found').json['total'],61)
+        self.assertEqual(self.files(status='unverified').json['total'],0)
         self.connection.download.assert_not_called();self.assertEqual(self.store.snapshot(self.sid),self.before)
 
     def test_unmapped_rows_retain_private_reference_diagnostics_at_metadata_check_time(self):
