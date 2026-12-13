@@ -107,6 +107,13 @@ def register(owner):
             'library_folder': str(saved.setting('history_library_folder', '') or ''),
         }
 
+    def paused():
+        """The watcher's last free-space check, when it found the disk low or unreadable."""
+        space = getattr(getattr(owner, 'HISTORY_WATCHER', None), 'space', None)
+        if not isinstance(space, dict) or space.get('state') not in ('low', 'unknown'):
+            return None
+        return {key: space.get(key) for key in ('state', 'free_ratio', 'largest_user_items')}
+
     def listed(value, allowed):
         chosen = [item for item in str(value or '').split(',') if item]
         unknown = [item for item in chosen if item not in allowed]
@@ -251,6 +258,7 @@ def register(owner):
             batch_total=len(chosen),
             page=page,
             maintenance=history_store.maintenance(saved, 10),
+            paused=paused(),
             messages=history.get('messages', []),
         )
 

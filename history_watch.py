@@ -57,6 +57,7 @@ class Watcher:
         self.awaiting_start = False
         self.unsaved_starts = []
         self.state = 'ok'
+        self.space = None
         self.folder_checked = None
         self.default_folder = None
         self.thread = None
@@ -166,7 +167,7 @@ class Watcher:
         if self._capture_job_running():
             return None
         space = history_maintenance.ensure_space(self.owner, self.store, disk_usage=self.disk_usage)
-        self.state = space['state']
+        self.space, self.state = space, space['state']
         if self.state == 'low':
             return None
         trigger = self.pending
@@ -242,9 +243,8 @@ class Watcher:
                 self.tick()
                 if last_space is None or now - last_space >= SPACE_EVERY:
                     last_space = now
-                    self.state = history_maintenance.ensure_space(self.owner, self.store, disk_usage=self.disk_usage)[
-                        'state'
-                    ]
+                    self.space = history_maintenance.ensure_space(self.owner, self.store, disk_usage=self.disk_usage)
+                    self.state = self.space['state']
                 if last_prune is None or now - last_prune >= PRUNE_EVERY:
                     last_prune = now
                     history_maintenance.prune(self.store, datetime.now(timezone.utc))

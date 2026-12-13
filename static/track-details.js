@@ -384,6 +384,10 @@ async function openTrackDetails(snapshot,trackId){
     $('[data-track-edit-field="'+button.dataset.trackFieldReset+'"]').value=t[button.dataset.trackFieldReset] ?? '';button.hidden=true;notify(I18n.t("Restored the captured field value"));
   }));
   renderTrackCatalog(s,true);
+  // Library history for entries of a saved source capture (design 2026-12-13).
+  const historyPanel=$('#track-history-panel'),scope=String(record.scope||'');
+  historyPanel.hidden=!scope.startsWith('capture:');historyPanel.open=false;
+  if(!historyPanel.hidden && window.LibraryHistory)LibraryHistory.fillTrack($('#track-detail-history'),scope,trackId).then(()=>{if(trackDetailState===s)historyPanel.open=true;});
   if(!trackDialog.open){
     trackDialog.showModal();
     $('#track-detail-scroll').scrollTop=0;

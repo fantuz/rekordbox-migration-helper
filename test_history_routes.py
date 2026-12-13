@@ -131,6 +131,18 @@ class HistoryRouteTests(unittest.TestCase):
         self.assertEqual(set(states.values()), {'not_checked'})
         self.assertIn('raw', states)
 
+    def test_summary_reports_paused_automatic_captures(self):
+        from types import SimpleNamespace
+
+        self.assertIsNone(self.client.get('/api/history?source=capture:' + REPORT).json['paused'])
+        largest = [{'kind': 'analyzers', 'name': REPORT, 'bytes': 900, 'path': None}]
+        watcher = SimpleNamespace(
+            space={'state': 'low', 'free_ratio': 0.05, 'largest_user_items': largest, 'steps': []}
+        )
+        with patch.object(application, 'HISTORY_WATCHER', watcher):
+            paused = self.client.get('/api/history?source=capture:' + REPORT).json['paused']
+        self.assertEqual(paused, {'state': 'low', 'free_ratio': 0.05, 'largest_user_items': largest})
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -726,6 +726,7 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   if (view==="tonality") read(loadTonalityInsights(nearbyTrack));
   if (view==="docs" && typeof loadDocumentation==='function') loadDocumentation().catch(notifyError);
   if (view==="intelligence") read(Intelligence.load());
+  if (view==='library-history') read(window.LibraryHistory?.load());
   if (refreshJourneys && (view==="files" || view==="start") && window.Journeys)read(Journeys.load());
   if (refreshWorkspace && (view==="files" || view==="exports"))read(loadWorkspace());
   if (view==="exports") read(loadXmlOnlyMerges());
@@ -742,6 +743,7 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   if(view==='file-health')$('#page-title').textContent=I18n.t('File health');
   if (view==='lab') $('#page-title').textContent=I18n.t("Library lab");
   if (view==='history') $('#page-title').textContent=I18n.t("Play history");
+  if(view==='library-history'){$('#page-title').textContent=I18n.t('Library history');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
   if (view==='insights') $('#page-title').textContent=I18n.t("DJ insights");
   if (view==='bubbles') $('#page-title').textContent=I18n.t("Library bubbles");
   if (view==='tonality') $('#page-title').textContent=I18n.t("Tonality and tempo");
