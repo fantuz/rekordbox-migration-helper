@@ -170,7 +170,9 @@ def label_writes(db, all_sessions, tables=None):
 # ---- Capture side: closing backups, start-up evidence and history.json ----
 
 BACKUP_PATTERN = 'master.backup'
-STARTUP_FILE = 'automixPlaylist6.xml'
+# Files rekordbox writes when it starts (measured 13 December: both at 16:35:24). automixPlaylist6.xml
+# was rewritten again just before the close, so the earliest one newer than the last close is the start.
+STARTUP_FILES = ('networkAnalyze6.db', 'automixPlaylist6.xml')
 
 
 def _utc(timestamp):
@@ -257,13 +259,17 @@ def backup_facts(root, scratch, store, key):
 
 
 def startup_evidence(root, last_close):
-    """The start of the current session from rekordbox's start-up file, when it is newer than the last close."""
-    try:
-        moment = _utc((root / STARTUP_FILE).stat().st_mtime)
-    except OSError:
-        return None
+    """The start of the current session: the earliest start-up file written after the last close."""
     last_close = parse_time(last_close)
-    return moment if last_close is None or moment > last_close else None
+    moments = []
+    for name in STARTUP_FILES:
+        try:
+            moment = _utc((Path(root) / name).stat().st_mtime)
+        except OSError:
+            continue
+        if last_close is None or moment > last_close:
+            moments.append(moment)
+    return min(moments, default=None)
 
 
 def _iso(value):

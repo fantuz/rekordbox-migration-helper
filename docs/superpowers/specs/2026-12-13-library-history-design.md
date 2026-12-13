@@ -80,7 +80,7 @@ Library history makes Workbench answer the same questions on its own, as timelin
 2. **Build sessions.** The backups' `localUpdateCount` values K₁ < K₂ < … split this database's writes into sessions. Writes with `rb_local_usn` in (Kᵢ, Kᵢ₊₁] happened in the session that ended at close i+1. Writes after the last K belong to the current session, which ends at the capture time.
 3. **Find when each session started.** rekordbox records when it closes (the backup), not when it starts. A start time comes from one of two places:
    - **Workbench's watcher**, from now on: the first change to `master.db` after a close. This is exact to about a minute.
-   - **For the current session only:** the modification time of `automixPlaylist6.xml`, which rekordbox 7.3.0 writes at start (measured on 13 December: 16:35:24), when it is newer than the last close.
+   - **For the current session only:** the earliest modification time of `networkAnalyze6.db` and `automixPlaylist6.xml` that is newer than the last close. rekordbox 7.3.0 writes both at start (measured on 13 December: 16:35:24). `automixPlaylist6.xml` was written again at 18:40:21, just before the close at 18:40:33, so it alone can come later than the start.
 4. **Label each write**, taking every table that has both `rb_local_usn` and `updated_at`, in `rb_local_usn` order:
    - **elsewhere:** `updated_at` is earlier than the close that preceded its session. It happened before this computer's previous close, yet was written here later, so it was received. This is certain.
    - **elsewhere:** the session start is known and `updated_at` is more than 2 minutes before it. It was made while rekordbox was closed here, and received at start.

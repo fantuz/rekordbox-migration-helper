@@ -70,5 +70,28 @@ class LabelTests(unittest.TestCase):
         self.assertFalse([sql for sql in statements if 'agentCredentials' in sql])
 
 
+    def test_start_is_the_earliest_start_up_file_newer_than_the_last_close(self):
+        # Measured on 13 December: networkAnalyze6.db kept the 16:35:24 start while
+        # automixPlaylist6.xml was rewritten later (at 18:40:21, just before the close).
+        import os
+        from datetime import datetime
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stamps = {'automixPlaylist6.xml': '2026-12-13T16:10:00+00:00', 'networkAnalyze6.db': '2026-12-13T15:35:24+00:00'}
+            for name, stamp in stamps.items():
+                (root / name).write_bytes(b'')
+                moment = datetime.fromisoformat(stamp).timestamp()
+                os.utime(root / name, (moment, moment))
+            started = library_history.startup_evidence(root, '2026-12-13T11:39:44+00:00')
+            self.assertEqual(started.isoformat(), '2026-12-13T15:35:24+00:00')
+            # A file rewritten at or before the last close is no evidence of a later start.
+            self.assertEqual(
+                library_history.startup_evidence(root, '2026-12-13T15:50:00+00:00').isoformat(), '2026-12-13T16:10:00+00:00'
+            )
+            self.assertIsNone(library_history.startup_evidence(root, '2026-12-13T17:40:33+00:00'))
+
+
 if __name__ == '__main__':
     unittest.main()
