@@ -78,17 +78,25 @@ Library history makes Workbench answer the same questions on its own, as timelin
 
    Store these facts in Workbench's database, keyed by file name, size and modification time, and delete the copy. Each backup is read once.
 2. **Build sessions.** The backups' `localUpdateCount` values K₁ < K₂ < … split this database's writes into sessions. Writes with `rb_local_usn` in (Kᵢ, Kᵢ₊₁] happened in the session that ended at close i+1. Writes after the last K belong to the current session, which ends at the capture time.
-3. **Label each write in a session, in `rb_local_usn` order:**
-   - The **startup burst** is the longest prefix of the session whose latest `updated_at` is earlier than the earliest `updated_at` of everything written after it. Those writes arrived from the cloud at start: **elsewhere**.
-   - After the burst, a write is **here**. The exception is a write whose `updated_at` is more than a tolerance earlier than the latest **here** write before it, which was received live while this computer was open: **elsewhere**.
-   - Writes older than the oldest backup are **unknown**, with the reason "earlier than the closing backups rekordbox keeps".
-4. **Known limit:** two closes on the same day leave only the later backup. A start and stop in between can't be seen, so a burst received at that hidden start can be labelled **here**. The documentation says so.
+3. **Find when each session started.** rekordbox records when it closes (the backup), not when it starts. A start time comes from one of two places:
+   - **Workbench's watcher**, from now on: the first change to `master.db` after a close. This is exact to about a minute.
+   - **For the current session only:** the modification time of `automixPlaylist6.xml`, which rekordbox 7.3.0 writes at start (measured on 13 December: 16:35:24), when it is newer than the last close.
+4. **Label each write**, taking every table that has both `rb_local_usn` and `updated_at`, in `rb_local_usn` order:
+   - **elsewhere:** `updated_at` is earlier than the close that preceded its session. It happened before this computer's previous close, yet was written here later, so it was received. This is certain.
+   - **elsewhere:** the session start is known and `updated_at` is more than 2 minutes before it. It was made while rekordbox was closed here, and received at start.
+   - **elsewhere:** the session start is known and `updated_at` is more than 2 minutes earlier than the latest **here** write before it. It was received live while this computer was open.
+   - **here:** the session start is known and none of the above applies.
+   - **unknown, "this session's start was not recorded":** the start isn't known and the first rule doesn't apply.
+   - **unknown, "earlier than the closing backups rekordbox keeps":** the write is older than the oldest backup.
+5. **Known limit:** two closes on the same day leave only the later backup, so a hidden start and stop in between can merge two sessions. With the watcher running, starts and closes are recorded as they happen, so this only affects history from before Workbench watched.
 
-This rule must reproduce 13 December on the reference library:
-- 2,736 removals from 11:07 to 12:19 Zurich time: **here**;
-- the close at 12:39;
-- 1,464 removals from 13:15 to 15:22, received in a burst at the 16:35 start: **elsewhere**;
-- one removal at 16:57: **here**.
+Acceptance: a capture taken on 13 December at 17:35, with no watcher history before it, must give:
+- the 12-11 removals that LENOVO-MAX received that morning: **elsewhere** (made before its 12-12 close);
+- the 2,736 removals from 11:07 to 12:19: **unknown, start not recorded** (no start time exists for that session);
+- the 1,464 removals from 13:15 to 15:22: **elsewhere** (before the 16:35 start);
+- the removal at 16:57: **here**.
+
+From the first watched session on, removals made on this computer are labelled **here**.
 
 ### Batches (A)
 
