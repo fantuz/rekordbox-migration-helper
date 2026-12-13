@@ -51,6 +51,8 @@ h1{font-size:clamp(48px,6.5vw,94px);letter-spacing:-.058em;line-height:1.06;marg
 .source small{color:var(--sub);font-size:13px}
 .source svg{margin-right:4px}
 #alert{color:#98250d;background:#ffe5d7;padding:12px;overflow-wrap:anywhere}
+#reading{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 0;font-size:14px}
+#progress{flex:1;min-width:80px;height:9px;accent-color:var(--orange)}
 dl{display:grid;grid-template-columns:repeat(4,1fr);margin:26px 0 32px}
 dl div+div{border-left:1px solid var(--rule);padding-left:10%}
 dt{color:var(--sub)}
@@ -195,6 +197,11 @@ td:nth-child(n+4){font-size:12px}
   <strong id="source" role="status">Sample library · Fictional tracks</strong>
   <small><svg width="14" height="15" viewBox="0 0 16 17" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="7" width="11" height="8" rx="1.2"/><path d="M5 7V5a3 3 0 0 1 6 0v2M8 10v2"/></svg>Read-only · Your XML stays in this tab</small>
  </div>
+ <div id="reading" hidden>
+   <span id="progressText">Reading XML locally…</span>
+   <progress id="progress" aria-label="XML read progress" max="100" value="0"></progress>
+   <button class="textbtn" id="cancel">Cancel</button>
+ </div>
  <p id="alert" role="alert" hidden></p>
  <dl>
   <div><dt>Tracks</dt><dd id="total">—</dd></div>
@@ -229,7 +236,7 @@ td:nth-child(n+4){font-size:12px}
  </section>
 </main>
 <footer>
- <span>Browser edition · Metadata only · XML files up to 24 MiB</span>
+ <span>Browser edition · Metadata only · XML read in chunks using your device’s memory</span>
  <a href="https://github.com/fantuz/rekordbox-migration-helper/releases/latest">Get the full migration helper ↗</a>
 </footer>
 <noscript>This explorer requires JavaScript to read the sample or your XML file locally.</noscript>
@@ -271,39 +278,119 @@ function sample(){
   return {tracks,lists};
 }
 
-function parseCollection(xml){
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw Error('Unsupported XML declarations. Choose an original rekordbox collection export.');
-  const doc = new DOMParser().parseFromString(xml,'application/xml');
-  const collection = doc.querySelector('DJ_PLAYLISTS > COLLECTION');
-  if (doc.querySelector('parsererror') || doc.documentElement.tagName !== 'DJ_PLAYLISTS' || !collection)
-    throw Error('Choose a valid rekordbox collection XML export. ZIP files and databases require the desktop app.');
-  const tracks = [], lists = [], byId = new Map(), byPath = new Map();
+// Stream the element-only rekordbox export. Keep a stack across batches and let
+// the browser's XML parser validate each start tag and decode its attributes.
+// No collection-sized text string or DOM is created.
+async function parseCollection(file, token) {
+  const tracks = [], lists = [], byId = new Map(), byPath = new Map(), stack = [];
+  const invalid = () => {throw Error('Choose a valid UTF-8 rekordbox collection XML export. ZIP files and databases require the desktop app.');};
   const get = (n,k) => (n.getAttribute(k)||'').trim();
   const number = (v,max) => Number.isFinite(+v) && +v>0 && +v<=max ? +v : null;
-  for (const n of collection.children){
-    if (n.tagName !== 'TRACK') continue;
-    const t = {title:get(n,'Name'), artist:get(n,'Artist'), genre:get(n,'Genre'), key:get(n,'Tonality'),
-      bpm:number(get(n,'AverageBpm'),9999), seconds:number(Math.round(+get(n,'TotalTime')),864000), year:number(get(n,'Year'),9999)};
-    tracks.push(t);
-    if (get(n,'TrackID')) byId.set(get(n,'TrackID'),t);
-    if (get(n,'Location')) byPath.set(get(n,'Location'),t);
+  let rootSeen = false, collectionSeen = false;
+  function enter(n) {
+    const parent = stack.at(-1), frame = {tag:n.tagName};
+    if (!parent) {
+      if (rootSeen || frame.tag !== 'DJ_PLAYLISTS') invalid();
+      rootSeen = true;
+    } else if (stack.length===1 && frame.tag==='COLLECTION') {
+      if (collectionSeen) invalid();
+      collectionSeen = true;
+    } else if (stack.length===2 && parent.tag==='COLLECTION' && frame.tag==='TRACK') {
+      const t = {title:get(n,'Name'), artist:get(n,'Artist'), genre:get(n,'Genre'), key:get(n,'Tonality'),
+        bpm:number(get(n,'AverageBpm'),9999), seconds:number(Math.round(+get(n,'TotalTime')),864000), year:number(get(n,'Year'),9999)};
+      tracks.push(t);
+      const id=get(n,'TrackID'), path=get(n,'Location');
+      if (id) byId.set(id,t);
+      if (path) byPath.set(path,t);
+    } else if (stack[1]?.tag==='PLAYLISTS' && frame.tag==='NODE') {
+      frame.label = get(n,'Name');
+      if (get(n,'Type')==='1') {
+        // Skip the synthetic ROOT node when displaying the folder hierarchy.
+        const folders = stack.slice(3).map(x=>x.label).filter(Boolean);
+        const name = [...folders,frame.label || 'Untitled playlist'].join(' / ');
+        frame.index = get(n,'KeyType')==='1' ? byPath : byId;
+        frame.list = {name,tracks:new Set()};
+        lists.push(frame.list);
+      }
+    } else if (parent.list && frame.tag==='TRACK') {
+      const key = get(n,'Key');
+      if (collectionSeen) {
+        const match = parent.index.get(key);
+        if (match) parent.list.tracks.add(match);
+      } else {
+        // Some exporters place PLAYLISTS before COLLECTION.
+        (parent.list.pending ??= []).push([parent.index,key]);
+      }
+    }
+    if (stack.length > 256) invalid();
+    stack.push(frame);
   }
+
+  const parser = new DOMParser();
+  const decoder = new TextDecoder('utf-8',{fatal:true});
+  const pattern = /[\t\n\r ]+|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\/[a-zA-Z_][\w:.-]*\s*>|<[a-zA-Z_][\w:.-]*(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/y;
+  let tail='', lastPaint=0;
+  const stride=256*1024;
+  for (let pos=0; pos<file.size; pos+=stride) {
+    const end=Math.min(pos+stride,file.size);
+    const bytes = await file.slice(pos,end).arrayBuffer();
+    if (token !== request) return;
+    let batch;
+    try { batch=tail+decoder.decode(bytes,{stream:end<file.size}); }
+    catch { invalid(); }
+    const tags=[], events=[];
+    let consumed=0;
+    // A quoted '>' does not end a tag. Carry a split token into the next slice.
+    while (consumed<batch.length) {
+      pattern.lastIndex=consumed;
+      const match=pattern.exec(batch);
+      if (!match) break;
+      consumed=pattern.lastIndex;
+      const raw=match[0];
+      if (raw[0]!=='<' || raw.startsWith('<!--') || raw.startsWith('<?')) continue;
+      if (raw.startsWith('</')) {
+        events.push(raw.slice(2,-1).trimEnd());
+      } else {
+        const single=raw.endsWith('/>');
+        tags.push(single ? raw : raw.slice(0,-1) + '/>');
+        events.push(single);
+      }
+    }
+    tail=batch.slice(consumed);
+    if (/^<!(DOCTYPE|ENTITY)/i.test(tail))
+      throw Error('Unsupported XML declarations. Choose an original rekordbox collection export.');
+    if (tail.length>2*1024*1024 || (end===file.size && tail)) invalid();
+    const doc=parser.parseFromString('<batch>'+tags.join('')+'</batch>','application/xml');
+    if (doc.querySelector('parsererror')) invalid();
+    let node=doc.documentElement.firstElementChild;
+    for (const event of events) {
+      if (typeof event==='string') {
+        if (stack.pop()?.tag !== event) invalid();
+      } else {
+        if (!node) invalid();
+        enter(node);
+        if (event) stack.pop();
+        node=node.nextElementSibling;
+      }
+    }
+    if (performance.now()-lastPaint>100 || end===file.size) {
+      const percent=Math.floor(end*100/file.size);
+      $('progress').value=percent;
+      $('progressText').textContent='Reading locally · '+percent+'% · '+fmt(tracks.length)+' tracks';
+      lastPaint=performance.now();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      if (token !== request) return;
+    }
+  }
+  if (stack.length || !collectionSeen) invalid();
   if (!tracks.length) throw Error('The XML contains no collection tracks. Choose an export with tracks.');
-  for (const n of doc.querySelectorAll('PLAYLISTS NODE[Type="1"]')){
-    const name = [get(n,'Name') || 'Untitled playlist'];
-    let parent = n.parentElement;
-    while (parent && parent.tagName==='NODE' && parent.parentElement?.tagName==='NODE'){
-      if (get(parent,'Name')) name.unshift(get(parent,'Name'));
-      parent = parent.parentElement;
+  for (const list of lists) {
+    if (!list.pending) continue;
+    for (const [index,key] of list.pending) {
+      const match=index.get(key);
+      if (match) list.tracks.add(match);
     }
-    const index = get(n,'KeyType')==='1' ? byPath : byId;
-    const members = new Set();
-    for (const ref of n.children){
-      if (ref.tagName !== 'TRACK') continue;
-      const t = index.get(get(ref,'Key'));
-      if (t) members.add(t);
-    }
-    lists.push({name:name.join(' / '), tracks:members});
+    delete list.pending;
   }
   return {tracks,lists};
 }
@@ -328,25 +415,33 @@ function load(data, filename){
   reset();
 }
 let request = 0;
+function stopReading() {
+  request++;
+  $('open').disabled = false;
+  $('reading').hidden = true;
+}
+$('cancel').onclick=stopReading;
 async function openFile(file){
   if (!file) return;
   const token = ++request;
   $('alert').hidden = true;
   $('open').disabled = true;
+  $('reading').hidden = false;
+  $('progress').value = 0;
+  $('progressText').textContent = 'Reading XML locally…';
   try {
-    if (file.size > 24*1024*1024) throw Error('This file exceeds 24 MiB. Try a smaller XML export or use the desktop app.');
-    const xml = await file.text();
-    if (token === request) load(parseCollection(xml),file.name);
+    const data = await parseCollection(file,token);
+    if (token === request) load(data,file.name);
   } catch (e) {
     if (token === request) {
       $('alert').textContent = e.message || 'Could not open this file.';
       $('alert').hidden = false;
     }
-  } finally { if (token === request) $('open').disabled = false; }
+  } finally { if (token === request) stopReading(); }
 }
 $('open').onclick = () => $('file').click();
 $('file').onchange = e => { openFile(e.target.files[0]); e.target.value=''; };
-$('demo').onclick = () => { request++; $('open').disabled = false; load(sample()); };
+$('demo').onclick = () => { stopReading(); load(sample()); };
 document.ondragover = e => { e.preventDefault(); document.body.classList.add('drag'); };
 document.ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('drag'); };
 document.ondrop = e => { e.preventDefault(); document.body.classList.remove('drag'); openFile(e.dataTransfer.files[0]); };
@@ -464,7 +559,12 @@ function filter(){
   $('export').disabled = !state.rows.length;
   sortRows();
 }
-for (const id of fields) $(id).addEventListener(id==='q' ? 'input' : 'change',filter);
+let typing;
+for (const id of fields) $(id).addEventListener(id==='q' ? 'input' : 'change',()=>{
+  clearTimeout(typing);
+  if (id==='q' && state.tracks.length>10000) typing=setTimeout(filter,180);
+  else filter();
+});
 for (const [id,label] of Object.entries(cols)){
   const cell = make('th'), btn = make('button',label);
   cell.scope = 'col';
