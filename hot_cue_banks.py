@@ -125,3 +125,28 @@ def check_bank_merges(db, tables, mapping, results):
     raise ValueError(f'A Hot Cue Bank uses track {owner} or one of its affected cues. '
                      f'Unstage the duplicate merge ({donors} → {keeper}) and export again, '
                      'or review the bank in rekordbox and create a fresh backup.')
+
+
+def check_sampler_merges(db, tables, mapping):
+    """Hold an export that would retire an entry a Sampler slot uses (#267).
+
+    The export repoints other links from a donor to its keeper, but a slot also
+    depends on the donor's own sampler settings, so the merge is held instead.
+    """
+    columns = next(({c.casefold() for c in cols} for name, cols in tables.items()
+                    if name.casefold() == 'djmdsongsampler'), None)
+    if not mapping or columns is None:
+        return
+    if 'contentid' not in columns:
+        raise ValueError('Cannot verify active Sampler slots. Review the Sampler in rekordbox and '
+                         'create a fresh backup, or export the XML separately.')
+    active = ' AND COALESCE(rb_local_deleted,0)=0' if 'rb_local_deleted' in columns else ''
+    donors = list(mapping)
+    for start in range(0, len(donors), 500):
+        group = donors[start:start + 500]
+        row = db.execute('SELECT ContentID FROM djmdSongSampler WHERE ContentID IN (' + ','.join('?' for _ in group)
+                         + ')' + active + ' LIMIT 1', group).fetchone()
+        if row is not None:
+            donor = str(row[0])
+            raise ValueError(f'A Sampler slot uses track {donor}. Unstage the duplicate merge '
+                             f'({donor} → {mapping[donor]}) and export again, or keep {donor} as the keeper.')

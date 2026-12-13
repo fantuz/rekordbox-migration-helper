@@ -92,7 +92,8 @@ def capture_links(db, columns, snapshot):
             if (name == 'contentfile' or name.startswith('djmdsong')) and next(iter(rows(table, [])), None) is not None:
                 unresolved = True
             continue
-        code = {'djmdsongplaylist':'playlist','djmdsonghistory':'play_history','djmdcue':'cues','contentfile':'native_link'}.get(name, 'native_link')
+        code = {'djmdsongplaylist':'playlist','djmdsonghistory':'play_history','djmdcue':'cues','contentfile':'native_link',
+                'djmdsongsampler':'sampler'}.get(name, 'native_link')
         for row in rows(table, fields_to_check):
             found = False
             for field, value in zip(fields_to_check, row):

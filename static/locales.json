@@ -39278,6 +39278,62 @@
       "ar": "اختر ميزانية ذاكرة من 1 إلى 16 غيغابايت",
       "pt-PT": "Escolha um orçamento de memória de 1 a 16 GiB",
       "pt-BR": "Escolha um orçamento de memória de 1 a 16 GiB"
+    },
+    "Sampler slot": {
+      "de": "Sampler-Slot",
+      "fr": "Emplacement du Sampler",
+      "it": "Slot del Sampler",
+      "es": "Ranura del Sampler",
+      "el": "Θέση του Sampler",
+      "pl": "Slot Samplera",
+      "cs": "Slot Sampleru",
+      "ru": "Слот Sampler",
+      "ja": "サンプラースロット",
+      "ar": "خانة في Sampler",
+      "pt-PT": "Posição do Sampler",
+      "pt-BR": "Slot do Sampler"
+    },
+    "A Sampler slot uses one of the copies": {
+      "de": "Ein Sampler-Slot verwendet eines der Duplikate",
+      "fr": "Un emplacement du Sampler utilise l’un des doublons",
+      "it": "Uno slot del Sampler usa una delle copie",
+      "es": "Una ranura del Sampler usa uno de los duplicados",
+      "el": "Μια θέση του Sampler χρησιμοποιεί ένα από τα αντίγραφα",
+      "pl": "Slot Samplera używa jednego z duplikatów",
+      "cs": "Slot Sampleru používá jeden z duplikátů",
+      "ru": "Слот Sampler использует один из дубликатов",
+      "ja": "サンプラースロットがいずれかの候補を使用",
+      "ar": "تستخدم خانة في Sampler إحدى النسخ",
+      "pt-PT": "Uma posição do Sampler usa um dos exemplares",
+      "pt-BR": "Um slot do Sampler usa um dos exemplares"
+    },
+    "Saved waveforms agree within the tolerance": {
+      "de": "Gespeicherte Wellenformen stimmen innerhalb der Toleranz überein",
+      "fr": "Les formes d’onde enregistrées concordent dans la tolérance",
+      "it": "Le forme d’onda salvate coincidono entro la tolleranza",
+      "es": "Las formas de onda guardadas coinciden dentro de la tolerancia",
+      "el": "Οι αποθηκευμένες κυματομορφές συμφωνούν εντός της ανοχής",
+      "pl": "Zapisane przebiegi są zgodne w granicach tolerancji",
+      "cs": "Uložené průběhy se shodují v rámci tolerance",
+      "ru": "Сохранённые формы волны совпадают в пределах допуска",
+      "ja": "保存された波形が許容範囲内で一致",
+      "ar": "أشكال الموجة المحفوظة متطابقة ضمن حد التسامح",
+      "pt-PT": "As formas de onda guardadas coincidem dentro da tolerância",
+      "pt-BR": "As formas de onda salvas coincidem dentro da tolerância"
+    },
+    "A Sampler slot uses the copy that would be retired. Keep that copy, or leave the pair unmerged.": {
+      "de": "Ein Sampler-Slot verwendet das Duplikat, das entfernt würde. Behalten Sie dieses Duplikat oder führen Sie das Paar nicht zusammen.",
+      "fr": "Un emplacement du Sampler utilise le doublon qui serait retiré. Conservez ce doublon ou ne fusionnez pas la paire.",
+      "it": "Uno slot del Sampler usa la copia che verrebbe ritirata. Conserva quella copia o non unire la coppia.",
+      "es": "Una ranura del Sampler usa el duplicado que se retiraría. Conserve ese duplicado o no fusione el par.",
+      "el": "Μια θέση του Sampler χρησιμοποιεί το αντίγραφο που θα αποσυρόταν. Κρατήστε αυτό το αντίγραφο ή μη συγχωνεύσετε το ζεύγος.",
+      "pl": "Slot Samplera używa duplikatu, który zostałby wycofany. Zachowaj ten duplikat albo nie scalaj pary.",
+      "cs": "Slot Sampleru používá duplikát, který by byl vyřazen. Ponechte tento duplikát, nebo dvojici neslučujte.",
+      "ru": "Слот Sampler использует дубликат, который будет убран. Сохраните этот дубликат или не объединяйте пару.",
+      "ja": "サンプラースロットが、除外される候補を使用しています。その候補を残すか、このペアを統合しないでください。",
+      "ar": "تستخدم خانة في Sampler النسخة التي ستُستبعد. احتفظ بهذه النسخة أو اترك الزوج دون دمج.",
+      "pt-PT": "Uma posição do Sampler usa o exemplar que seria retirado. Mantenha esse exemplar ou não junte o par.",
+      "pt-BR": "Um slot do Sampler usa o exemplar que seria retirado. Mantenha esse exemplar ou não mescle o par."
     }
   }
 }

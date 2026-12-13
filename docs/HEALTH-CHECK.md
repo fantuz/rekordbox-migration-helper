@@ -123,7 +123,17 @@ By default the report holds statuses and counts only. It contains no title, arti
   "issues": 1,
   "baseline": null,
   "exit_status": 1,
-  "player": {"ffmpeg": true}
+  "player": {"ffmpeg": true},
+  "cloud_sync": {
+    "last_sync_time": "2026-12-12 15:25:17.599 +00:00",
+    "last_update_count": 751260,
+    "local_update_count": 1115734,
+    "max_usn": 751260,
+    "pending_rows": 0,
+    "pending_by_table": {},
+    "complete": true,
+    "services": [{"service_id": 2, "label": "dropbox", "tracks": 15269}, {"service_id": 0, "label": "local", "tracks": 11057}]
+  }
 }
 ```
 
@@ -137,11 +147,13 @@ By default the report holds statuses and counts only. It contains no title, arti
 | `issues` | The number of checks with the status `issue`. |
 | `baseline` | `null`, or the time and version of the baseline report and `regressions`, the list of what is worse. Each entry gives the `check` (a check `id`, or `tracks`), its `title`, the `baseline` count and the `current` count. |
 | `exit_status` | The exit status of the run: 0 or 1. |
+| `database_statistics` | Pages, free pages and planner statistics of the database file. Information only. |
+| `cloud_sync` | `null` for a library without Cloud Library Sync bookkeeping, or a collection XML. Otherwise, from `agentRegistry`: `last_sync_time`, `last_update_count` (the highest cloud change number received), `local_update_count`, `max_usn` (the highest change number in the synced tables), `pending_rows` and `pending_by_table` (rows whose `usn` is above `last_update_count`, so not yet uploaded), `complete` and `services` (tracks per `ServiceID`; `0` is labelled `local` and `2` `dropbox`, other values have no label). Information only: it never changes the exit status. Only these three registry rows are read; the sync credential stored in the same table is never read or reported. |
 | `player.ffmpeg` | Whether an FFmpeg that the player bar could use was found in the environment the run had: its `PATH`, `WORKBENCH_FFMPEG` and the usual install folders (see [Decoding with FFmpeg](TRACK-PLAYBACK.md#decoding-with-ffmpeg)). A scheduler can start the job with another `PATH` or user than the desktop app, so the app on the same computer may find a different answer. It does not change the exit status. The report does not say where FFmpeg was found. |
 
 The statuses are those of the integrity checker: `clear` (no finding in the captured scope), `issue`, `review` (a candidate or quality gap to look at), `unknown` (the evidence is insufficient) and `not_checked`.
 
-The printed summary repeats the check titles, statuses and counts, whether FFmpeg was found for the player, and the result. It never shows library content or a path.
+The printed summary repeats the check titles, statuses and counts, the last Cloud Library Sync and the changes not yet uploaded (when the library has that bookkeeping), whether FFmpeg was found for the player, and the result. It never shows library content or a path.
 
 ### With `--include-paths`
 

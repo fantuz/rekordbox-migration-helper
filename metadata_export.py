@@ -83,13 +83,21 @@ def capture_catalog(catalog, scope="all"):
         captured=track({**source, "id": source["track_id"], "duration": source.get("duration_seconds"),
                              "manual_cues": cues["other"], "auto_cues": cues["auto"],
                              "playlists": [names.get(p, str(p)) for p in source.get("playlist_ids", [])]})
-        captured['source_evidence']={'service_id':source.get('service_id'),'service_id_captured':'service_id' in source,
-                                     'basis':'Captured catalog service identifier; numeric provider mapping is unverified'}
+        captured['source_evidence']=service_evidence(source.get('service_id'),'service_id' in source,'Captured catalog service identifier')
         tracks.append(captured)
     return {"tracks": tracks, "source_kind": "Loaded XML + ZIP", "scope": scope,
             "version": catalog.metadata.get("version"), "captured": datetime.now(timezone.utc).isoformat(),
             "colour_edit_support":catalog.metadata.get("colour_edit_support"),
             "cue_basis": "Combined XML/native cue metadata; automatic origin is inferred from editable labels."}
+
+
+def service_evidence(value, captured, origin):
+    """ServiceID 0 (local) and 2 (Dropbox Cloud Library Sync) were verified with rekordbox 7.3.0 (#269)."""
+    from sync_state import service_label
+    label = service_label(value)
+    basis = (origin + '; ' + {'local': 'local file entry', 'dropbox': 'Dropbox Cloud Library Sync entry'}[label]
+             + ' (measured with rekordbox 7.3.0)') if label else origin + '; numeric provider mapping is unverified'
+    return {'service_id': value, 'service_id_captured': captured, 'service': label, 'basis': basis}
 
 
 def capture_database(db, columns):
@@ -140,8 +148,7 @@ def capture_database(db, columns):
             values[target] = lookups[table].get(str(row[field]), "")
         captured=track(values)
         captured['native_evidence']=native_evidence(row,columns.get('djmdContent',set()),lookups['djmdArtist'])
-        captured['source_evidence']={'service_id':row['ServiceID'],'service_id_captured':'ServiceID' in columns.get('djmdContent',set()),
-                                     'basis':'Captured native ServiceID; numeric provider mapping is unverified'}
+        captured['source_evidence']=service_evidence(row['ServiceID'],'ServiceID' in columns.get('djmdContent',set()),'Captured native ServiceID')
         tracks.append(captured)
     return {"tracks": tracks, "source_kind": "Read-only source snapshot", "scope": "all",
             "captured": datetime.now(timezone.utc).isoformat(),

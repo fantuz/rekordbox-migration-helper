@@ -6,7 +6,7 @@ Library Workbench is a local library-preparation utility. The maintained release
 
 | Version | Security maintenance |
 | --- | --- |
-| 1.5.x (latest release) / main | Maintained release line |
+| 1.6.x (latest release) / main | Maintained release line |
 | Earlier release lines | Upgrade to the latest release for dependency fixes |
 
 ## Report a vulnerability privately
@@ -24,6 +24,7 @@ Ordinary feature requests and non-sensitive bugs can use public issues. If you a
 - Every response carries a strict Content-Security-Policy: pages run only the app's own script files (`script-src 'self'`), so an inline script or event handler hidden in a library value is refused, and plugins (`object-src 'none'`), other origins and a changed `<base>` are blocked. Images and media may also come from `data:` and `blob:` addresses that the page creates. The browser checks fail on any policy violation. The offline explorer export is a separate file with its own policy.
 - On Linux and macOS the workspace folder is readable by your account only. A folder that already existed with wider permissions is narrowed at start-up; the files inside are not changed.
 - Imported databases and XML/ZIP files are untrusted inputs. The source analyzer queries a private snapshot. Transformations write new copies, never the running rekordbox library.
+- rekordbox stores a Cloud Library Sync credential in `agentRegistry`. The source analyzer and the health check read only the sync progress rows of that table by name, so the credential is never read into a report, snapshot or log. The private snapshot is a copy of the whole database file and still contains it; that copy lives in Workbench's marked temporary folders ([cleanup behavior](docs/TEMPORARY-FILES.md)).
 - Offline HTML contains the selected metadata and, only when explicitly requested, recorded paths. It includes no credentials or native database. Check what you share; an HTML explorer is not encrypted.
 - The explorer uses embedded/local assets and blocks network connections. Exported tag values are serialized as data and rendered as text.
 - The experimental MusicBrainz pilot is disabled by default. Enabling it and confirming a sample sends selected public artist/title or ISRC queries to MusicBrainz. It sends no audio, file paths or credentials. Community scores remain separate from personal stars. Set `LIBRARY_WORKBENCH_MUSICBRAINZ=0` to force retrieval off; existing reports remain usable.

@@ -547,6 +547,40 @@ class HealthCheckTests(unittest.TestCase):
         self.assertEqual(self.saved()['issues'], 0)
         self.assertIn('information only', out)
 
+    def test_cloud_sync_state_is_information_and_the_credential_never_reaches_the_report(self):
+        source = library_folder(self.root / 'rekordbox')
+        secret = 'fixture-sync-credential-QZX'
+        with closing(sqlite3.connect(source / 'master.db')) as db:
+            db.execute('ALTER TABLE djmdContent ADD COLUMN usn INTEGER')
+            db.execute("UPDATE djmdContent SET usn=CASE ID WHEN 'a' THEN 5 ELSE 9 END")
+            db.execute('CREATE TABLE agentRegistry(registry_id TEXT,int_1 INTEGER,date_1 TEXT,str_1 TEXT)')
+            db.executemany(
+                'INSERT INTO agentRegistry VALUES (?,?,?,?)',
+                [
+                    ('lastUpdateCount', 8, None, None),
+                    ('localUpdateCount', 40, None, None),
+                    ('lastSyncTime', None, '2026-12-12 15:25:17.599 +00:00', None),
+                    ('agentCredentials', 1, secret, secret),
+                ],
+            )
+            db.commit()
+        status, out, _ = self.run_check(source)
+        self.assertEqual(status, 0)
+        sync = self.saved()['cloud_sync']
+        self.assertEqual((sync['last_update_count'], sync['max_usn'], sync['pending_rows']), (8, 9, 1))
+        self.assertEqual(sync['last_sync_time'], '2026-12-12 15:25:17.599 +00:00')
+        self.assertNotIn(secret, self.report.read_text(encoding='utf-8'))
+        self.assertNotIn(secret, out)
+        self.assertIn(
+            'Cloud Library Sync: last sync 2026-12-12 15:25:17.599 +00:00; 1 change not uploaded (information only)',
+            out,
+        )
+
+    def test_a_library_without_sync_bookkeeping_reports_no_cloud_sync_state(self):
+        source = library_folder(self.root / 'rekordbox')
+        self.run_check(source)
+        self.assertIsNone(self.saved()['cloud_sync'])
+
     def test_a_database_without_readable_tracks_reports_its_issue_and_no_metadata_result(self):
         source = library_folder(self.root / 'rekordbox', title_column=False)
         status, out, err = self.run_check(source)

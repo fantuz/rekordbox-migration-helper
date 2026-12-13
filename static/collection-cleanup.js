@@ -16,7 +16,7 @@ window.CollectionCleanup = (() => {
     ambiguous_identity:'Conflicting track IDs', cloud_reference:statuses.cloud, external_volume:statuses.external,
     foreign_os:statuses.foreign, outside_music:statuses.outside, unknown_path:statuses.unclassified,
     unavailable_folder:statuses.unavailable, metadata_sidecar:statuses.sidecar, alternate_reference:'Alternate file reference',
-    native_link:'Native library link', hot_cue_bank:'Hot Cue Bank', cues:'Cues', playlist:'Playlists',
+    native_link:'Native library link', hot_cue_bank:'Hot Cue Bank', sampler:'Sampler slot', cues:'Cues', playlist:'Playlists',
     play_history:'Play history', analysis:'Analysis', rating:'Rating', saved_metadata:'Captured metadata',
     unknown_metadata:'Unknown / not captured', size_conflict:'Recorded size differs', metadata_edit:'Staged working edits',
     edit_history:'Working metadata', enrichment_review:'Enrichment', mapped_path:'Mapped path and size',

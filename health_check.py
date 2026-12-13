@@ -45,7 +45,8 @@ OWN_MODULES = frozenset(
     hot_cue_banks journey_templates journeys library_checks localization media metadata_concurrency metadata_export
     metadata_overrides migration_readiness native_embedding native_export native_grid path_cache platform_paths playback_preview
     preview_formats report_files report_limits report_pages research_capture resource_policy source_insights stems_formats storage_errors
-    storage_sizes stored_json temporary_files track_playback track_tags user_message workbench_store xml_analysis
+    storage_sizes stored_json sync_state temporary_files track_playback track_tags user_message waveform_evidence workbench_store
+    xml_analysis
     '''.split()
 )
 READER = 'The private database copy could not be read with the available database reader'
@@ -381,7 +382,8 @@ def examine(source, data, include_paths):
         for check in checks:
             if check['id'] == 'metadata':
                 check.update(status='not_checked', count=None)
-    storage = (capture.get('database') or {}).get('storage_statistics')
+    database = capture.get('database') or {}
+    storage = {'storage': database.get('storage_statistics'), 'cloud_sync': database.get('cloud_sync')}
     return checks, tracks, findings(snapshot, rows, checks) if include_paths else None, storage
 
 
@@ -427,6 +429,16 @@ def summary(report):
             + str(len(stats['low_cardinality_indexes']))
             + ' index(es) lead with a column of 20 or fewer values (information only)'
         )
+    sync = report.get('cloud_sync')
+    if sync:
+        waiting = sync.get('pending_rows')
+        lines.append(
+            'Cloud Library Sync: last sync '
+            + (sync.get('last_sync_time') or 'unknown')
+            + '; '
+            + ('changes not compared' if waiting is None else number(waiting, 'change', 'changes') + ' not uploaded')
+            + ' (information only)'
+        )
     lines.append('FFmpeg for the player: ' + ('found' if report['player']['ffmpeg'] else 'not found'))
     lines.append('Result: ' + '; '.join(result) + '.')
     return '\n'.join(lines)
@@ -461,7 +473,7 @@ def run(options, settled=lambda: None):
                     'Write the report and keep the data folder outside the signed macOS application bundle.'
                 )
     baseline = read_baseline(options.baseline, kind, source) if options.baseline else None
-    checks, tracks, details, storage = examine(source, data, options.include_paths)
+    checks, tracks, details, statistics = examine(source, data, options.include_paths)
     issues = sum(check['status'] == 'issue' for check in checks)
     worse = regressions(checks, tracks, baseline) if baseline else []
     status = 1 if issues or worse else 0
@@ -479,7 +491,9 @@ def run(options, settled=lambda: None):
         # Whether the player bar of this computer can decode formats the browser cannot, with an installed FFmpeg.
         'player': {'ffmpeg': ffmpeg_found()},
         # Information only, never an issue or a baseline regression: how full the file is and what the query planner knows.
-        'database_statistics': storage,
+        'database_statistics': statistics['storage'],
+        # Information only: Cloud Library Sync counters from agentRegistry, read by an allow-list (#269).
+        'cloud_sync': statistics['cloud_sync'],
     }
     if baseline:
         report['baseline'] = {

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 1.6.0 — 2026-12-13
+
+### Sampler slots are kept
+
+- **A track that a Sampler slot uses is never merged away.** In Duplicate review of an XML+ZIP workspace it is the suggested keeper (**Used by a Sampler slot**). A merge that would retire it is held with its own reason, and the native ZIP export checks the slots again before it writes anything. When both copies are used by slots, the pair stays separate. A cloud upload makes a second entry for every sampler sound, so these pairs are common in synced libraries. (#267)
+- **Sampler drum captures** (`FileType` 64, `.rbsc`) are never offered as duplicates. (#267)
+- **Collection cleanup names the protection Sampler slot** instead of a generic native library link. (#267)
+
+### Duplicates confirmed from saved waveforms
+
+- **Copies analysed separately are found too.** Besides identical preview fingerprints, an XML+ZIP workspace pairs same-titled tracks whose saved waveforms differ by at most 2.5 of 31 per column on average, with a lead-in of up to three columns. Both tracks must be at least 30 seconds long and within 2 seconds of each other, with tempos that agree or are half or double. Such pairs show **Saved waveforms agree within the tolerance**; the thresholds come from 50 real duplicate pairs and 4,801 unrelated pairs of one library, so treat the evidence as a lead to review. Sampler captures and tracks used by Sampler slots are never matched this way. Workspaces imported before 1.6.0 gain these candidates when they are imported again. (#268)
+
+### Cloud Library Sync state
+
+- **The Source analyzer and the health check report sync progress.** From `agentRegistry`: the last sync time, the highest change number received, the local counter, and the rows not yet uploaded per table. The analyzer adds a note when changes are waiting; the health check report gains `cloud_sync`, as information only, and the summary prints one line about it. (#269)
+- **The sync credential is never read.** `agentRegistry` also stores a credential for Cloud Library Sync; Workbench selects only the three progress rows by name, and tests check that the credential never reaches a report or a saved file. (#269)
+- **`ServiceID` 0 and 2 are labelled** local and Dropbox in captured evidence, as measured with rekordbox 7.3.0. Other values, Google Drive's included, stay unverified. (#269)
+
+### Documentation
+
+- **rekordbox library internals**: the `master.db` tables and fields to check before a clean-up, the three forms of cloud paths, sync bookkeeping, cue moves, removal routes and the Dropbox delete checkbox, the Sampler tables, and measured waveform thresholds for confirming duplicates. (#254, #255, #262, #263)
+- The health check guide documents `database_statistics` and `cloud_sync`; the export checks describe Sampler slots.
+
 ## 1.5.0 — 2026-12-11
 
 ### Health check reports the database file

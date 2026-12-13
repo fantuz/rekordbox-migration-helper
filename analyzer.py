@@ -15,6 +15,7 @@ from media import cloud_placeholder
 from metadata_export import capture_database
 from platform_paths import database_names
 from report_files import save_json
+from sync_state import cloud_sync_state
 
 
 COMPATIBILITY=[
@@ -253,7 +254,13 @@ def inspect_database(path,asset_folders):
             service="ServiceID" in columns["djmdContent"]
             result["owning_devices"]=sorted(({"device_id":key or None,"name":device_names.get(key),"tracks":count,"service_tracks":service_count if service else None}
                                              for key,(count,service_count) in devices.items()),key=lambda d:(-d["tracks"],d["device_id"] or ""))
-            if len(devices)>1:result["notes"].append("Tracks belong to more than one device (djmdContent.DeviceID). Entries owned by another computer keep that computer's paths and can look missing here; rekordbox's own XML export only contains the tracks owned by the computer it runs on.")
+            if len(devices)>1:result["notes"].append("Tracks belong to more than one device (djmdContent.DeviceID). Entries owned by another database or device keep its paths and can look missing here; rekordbox's own XML export only contains the tracks owned by the database it runs on. A cloned computer shares the database and device identity of its source.")
+        sync=cloud_sync_state(db,columns)
+        if sync is not None:
+            # Read by an allow-list: the agentRegistry credential row is never selected (#269).
+            result["cloud_sync"]=sync
+            if sync["pending_rows"]:
+                result["notes"].append(str(sync["pending_rows"])+" changed rows have not reached Cloud Library Sync yet (usn above agentRegistry lastUpdateCount). Let sync finish before changing this library on another computer.")
         if any(value is None for value in counters.values()):result["notes"].append("Some optional tables or columns are absent. Their statistics are shown as unavailable rather than zero.")
         result["notes"].extend(["Cue origin is inferred from CUE(Auto) and 1.1Bars labels; labels can be edited.",
             "Cue counters use active djmdCue rows. Mirrored cue JSON is not counted a second time.",
