@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 1.7.0 — 2026-12-13
+
+### Library history
+
+- **See how a library changed, and where.** **Insights → Library history** shows removals, playlists created, deleted or rebuilt, and edits over time. Each batch is marked **here**, **elsewhere** (received through Cloud Library Sync) or **unknown**, with the reason. A timeline of stacked bars uses colour for the kind and a solid, hatched or outlined fill for the label, so colour is never the only cue. A sessions band shows when rekordbox was open on this computer, and a stacked area shows local and cloud entries per day. See [Library history](docs/LIBRARY-HISTORY.md).
+- **Labels come from the database itself.** Each capture of a modern `master.db` writes `history.json`. It holds removed entries, which rekordbox keeps as removed rows, and deleted playlists with their rows. Each one is labelled from its local write counter, its change time and the closing backups (`master.backup.YYYYMMDD.db`, written when rekordbox closes). rekordbox records closes, not starts, so a session whose start isn't known is shown as unknown rather than guessed. Each backup is copied once, read and deleted.
+- **Batches you can check.** Each batch can be opened and exported as CSV. A removal batch counts entries that still have a copy. It can be compared by entry ID with a rekordbox XML, CSV or JSON plan, and checked against the attached Dropbox folder (metadata only: present, gone or not checked). A rebuilt playlist shows titles lost, duplicates collapsed and its cloud share before and after.
+- **History in track details.** An entry of a saved capture shows when it was added, its playlist events, its removal with label, its remaining copies and Workbench's journal of its changes.
+- **Automatic captures and Workbench's own journal.** Workbench captures the watched library once after it starts and after rekordbox closes, when `master.db` has been quiet for 5 minutes. It then records what changed since the previous capture. Captures never overlap, and there is a setting to turn them off.
+- **One year of history, and a disk limit.** History data older than 365 days is removed. When less than 20% of the data disk is free, Workbench frees its own history data in a fixed order: temporary leftovers, older automatic captures, then the oldest journal events. Snapshots, saved captures and reports are never deleted. If space stays low, automatic captures pause and the view names the five largest items you keep.
+
+### Cloud connections
+
+- **A reviewed preview stays attachable for 30 minutes.** 1.6.1 dropped the attach token 2 minutes after the folder check, so **Attach this location** failed with HTTP 400 ("The attachment preview expired") after a longer read of the review. Attaching still re-checks the profile, the account, the collection, the folder's identity and the mappings. When a preview is older than that, **Attach** checks the folders again and says so. (#276)
+
+### Documentation
+
+- [Library history](docs/LIBRARY-HISTORY.md): the labels, the start-time limit, automatic captures, retention and the disk rule.
+- rekordbox library internals: closing backups, the start-up files, and how received changes keep their original change time.
+
 ## 1.6.1 — 2026-12-13
 
 ### Cloud connections

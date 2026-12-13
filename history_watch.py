@@ -203,7 +203,7 @@ class Watcher:
                     history_store_path=self.data / 'workbench-sidecar.sqlite3',
                 )
             if not report.get('history_available'):
-                raise ValueError('the capture has no Library history')
+                raise RuntimeError('the capture has no Library history')
             history = json.loads((output / 'history.json').read_text(encoding='utf-8'))
             key = history['library']['key']
             if key != lock:

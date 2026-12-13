@@ -57,6 +57,7 @@ The format references identify the fields and fixtures behind individual checks.
 ## Native collection views and saved investigations
 
 - Selecting a captured `master.db` supplies Collection statistics, Duplicate review, File references and Play history without an XML/ZIP workspace.
+- [Library history](docs/LIBRARY-HISTORY.md) shows removals, playlist rebuilds and edits over time from saved captures, each marked here, elsewhere or unknown. It has a timeline, a collection-size chart, batches checked against a plan or Dropbox, optional automatic captures, a one-year history window and a 20% free-space rule that never deletes your snapshots, captures or reports.
 - **Duplicate review** adds recorded ISRC, duration, file size and extension evidence to candidate review. Compare native candidates by path, artist and title, or ISRC, then save review classifications locally.
 - **File references** groups current, original and analysis paths by folder, volume, extension, cloud location or path platform. Quick searches surface changed or shared paths, missing references and platform differences across the filtered collection.
 - **Collection statistics** compares recorded library sizes with the latest explicit File Health observations. See unique recorded-path estimates, cloud-referenced totals and how much was found at declared or mapped paths. [Collection views guide](docs/NATIVE-COLLECTION-VIEWS.md)

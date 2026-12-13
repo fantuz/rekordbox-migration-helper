@@ -239,7 +239,7 @@ def backup_facts(root, scratch, store, key):
             shutil.copyfile(path, copy)
             values = _read_backup(copy)
             if values['local_update_count'] is None:
-                raise ValueError('no sync counters')
+                raise RuntimeError('no sync counters')
         except Exception:
             messages.append('Closing backup ' + path.name + ' could not be read and was skipped.')
             continue
