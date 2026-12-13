@@ -39825,20 +39825,6 @@
       "pt-PT": "Capturar automaticamente quando o Workbench inicia e depois de o rekordbox fechar",
       "pt-BR": "Capturar automaticamente quando o Workbench iniciar e depois que o rekordbox fechar"
     },
-    "Watched rekordbox folder (empty: the folder of the newest saved capture)": {
-      "de": "Überwachter rekordbox-Ordner (leer: Ordner der neuesten gespeicherten Erfassung)",
-      "fr": "Dossier rekordbox surveillé (vide : dossier de la capture enregistrée la plus récente)",
-      "it": "Cartella rekordbox monitorata (vuota: cartella dell’acquisizione salvata più recente)",
-      "es": "Carpeta de rekordbox vigilada (vacía: la carpeta de la captura guardada más reciente)",
-      "el": "Παρακολουθούμενος φάκελος rekordbox (κενό: ο φάκελος της πιο πρόσφατης αποθηκευμένης καταγραφής)",
-      "pl": "Obserwowany folder rekordbox (puste: folder najnowszego zapisanego przechwycenia)",
-      "cs": "Sledovaná složka rekordbox (prázdné: složka nejnovějšího uloženého zachycení)",
-      "ru": "Отслеживаемая папка rekordbox (пусто: папка последнего сохранённого снимка)",
-      "ja": "監視する rekordbox フォルダー（空欄: 最新の保存済みキャプチャのフォルダー）",
-      "ar": "مجلد rekordbox المراقَب (فارغ: مجلد أحدث لقطة محفوظة)",
-      "pt-PT": "Pasta rekordbox vigiada (vazio: a pasta da captura guardada mais recente)",
-      "pt-BR": "Pasta do rekordbox monitorada (vazio: a pasta da captura salva mais recente)"
-    },
     "Save folder": {
       "de": "Ordner speichern",
       "fr": "Enregistrer le dossier",
@@ -41029,20 +41015,6 @@
       "pt-PT": "As capturas automáticas têm de estar ativadas ou desativadas.",
       "pt-BR": "As capturas automáticas precisam estar ativadas ou desativadas."
     },
-    "Choose the rekordbox folder that contains master.db.": {
-      "de": "Wählen Sie den rekordbox-Ordner, der master.db enthält.",
-      "fr": "Choisissez le dossier rekordbox qui contient master.db.",
-      "it": "Scegli la cartella rekordbox che contiene master.db.",
-      "es": "Elige la carpeta de rekordbox que contiene master.db.",
-      "el": "Επιλέξτε τον φάκελο rekordbox που περιέχει το master.db.",
-      "pl": "Wybierz folder rekordbox zawierający master.db.",
-      "cs": "Vyberte složku rekordbox, která obsahuje master.db.",
-      "ru": "Выберите папку rekordbox, в которой есть master.db.",
-      "ja": "master.db を含む rekordbox フォルダーを選んでください。",
-      "ar": "اختر مجلد rekordbox الذي يحتوي على master.db.",
-      "pt-PT": "Escolha a pasta rekordbox que contém master.db.",
-      "pt-BR": "Escolha a pasta do rekordbox que contém o master.db."
-    },
     "The plan XML uses a DTD or entities, which are not read.": {
       "de": "Die Plan-XML verwendet eine DTD oder Entitäten; diese werden nicht gelesen.",
       "fr": "Le XML du plan utilise une DTD ou des entités, qui ne sont pas lues.",
@@ -41154,6 +41126,34 @@
       "ar": "نسخة الإغلاق الاحتياطية {name} متاحة عبر الإنترنت فقط فتم تخطيها.",
       "pt-PT": "A cópia de fecho {name} só está disponível online; foi ignorada.",
       "pt-BR": "O backup de fechamento {name} está só online; ele foi ignorado."
+    },
+    "Choose the folder of a saved source capture.": {
+      "de": "Wählen Sie den Ordner einer gespeicherten Quellerfassung.",
+      "fr": "Choisissez le dossier d’une capture de source enregistrée.",
+      "it": "Scegli la cartella di un’acquisizione di origine salvata.",
+      "es": "Elige la carpeta de una captura de origen guardada.",
+      "el": "Επιλέξτε τον φάκελο μιας αποθηκευμένης καταγραφής πηγής.",
+      "pl": "Wybierz folder zapisanego przechwycenia źródła.",
+      "cs": "Vyberte složku uloženého zachycení zdroje.",
+      "ru": "Выберите папку сохранённого снимка источника.",
+      "ja": "保存済みのソースキャプチャのフォルダーを選んでください。",
+      "ar": "اختر مجلد لقطة مصدر محفوظة.",
+      "pt-PT": "Escolha a pasta de uma captura de origem guardada.",
+      "pt-BR": "Escolha a pasta de uma captura de origem salva."
+    },
+    "Watched rekordbox folder": {
+      "de": "Überwachter rekordbox-Ordner",
+      "fr": "Dossier rekordbox surveillé",
+      "it": "Cartella rekordbox monitorata",
+      "es": "Carpeta de rekordbox vigilada",
+      "el": "Παρακολουθούμενος φάκελος rekordbox",
+      "pl": "Obserwowany folder rekordbox",
+      "cs": "Sledovaná složka rekordbox",
+      "ru": "Отслеживаемая папка rekordbox",
+      "ja": "監視する rekordbox フォルダー",
+      "ar": "مجلد rekordbox المراقَب",
+      "pt-PT": "Pasta rekordbox vigiada",
+      "pt-BR": "Pasta do rekordbox monitorada"
     }
   }
 }

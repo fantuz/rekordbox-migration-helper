@@ -105,6 +105,14 @@ class HistoryRouteTests(unittest.TestCase):
         self.assertEqual(refused.status_code, 403)
         wrong = self.client.post('/api/history/settings', json={'library_folder': str(self.root)}, headers=self.token)
         self.assertEqual(wrong.status_code, 400)
+        self.assertEqual(wrong.json['error'], 'Choose the folder of a saved source capture.')
+        # A folder that holds master.db but was never captured is refused too: only captured folders are watched.
+        other = self.root / 'other'
+        other.mkdir()
+        (other / 'master.db').write_bytes((self.source / 'master.db').read_bytes())
+        uncaptured = self.client.post('/api/history/settings', json={'library_folder': str(other)}, headers=self.token)
+        self.assertEqual(uncaptured.status_code, 400)
+        self.assertEqual(self.client.get('/api/history/sources').json['folders'], [str(self.source)])
         saved = self.client.post(
             '/api/history/settings',
             json={'auto_capture': False, 'library_folder': str(self.source)},

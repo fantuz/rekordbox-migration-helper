@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 import json
-from pathlib import Path
 import re
 from threading import Lock
 
@@ -153,6 +152,22 @@ def register(owner):
             'state': 'active' if track else 'unknown',
         }
 
+    def captured_folders():
+        """``{folder key: folder}`` recorded by saved captures of a modern database."""
+        found = {}
+        root = owner.DATA / 'analyzers'
+        for report_file in sorted(root.glob('*/report.json')) if root.is_dir() else []:
+            if not re.fullmatch(r'[0-9a-f]{32}', report_file.parent.name) or report_file.parent.is_symlink():
+                continue
+            report = _read_json(report_file) or {}
+            if (
+                report.get('format') == 'Modern desktop master.db'
+                and isinstance(report.get('source'), str)
+                and report['source']
+            ):
+                found.setdefault(history_store._folder_key(report['source']), report['source'])
+        return found
+
     @app.get('/api/history/sources')
     def history_sources():
         sources = []
@@ -184,7 +199,7 @@ def register(owner):
                     }
                 )
         sources.sort(key=lambda row: str(row.get('created') or ''), reverse=True)
-        return jsonify(sources=sources)
+        return jsonify(sources=sources, folders=sorted(captured_folders().values(), key=str.casefold))
 
     @app.get('/api/history')
     def history_summary():
@@ -375,15 +390,17 @@ def register(owner):
         if 'auto_capture' in body:
             if not isinstance(body['auto_capture'], bool):
                 raise ValueError('Automatic captures must be on or off.')
+        chosen = ''
         if 'library_folder' in body:
-            folder = str(body['library_folder'] or '').strip()
-            if folder:
-                path = Path(folder)
-                database = path / 'master.db'
-                if path.is_symlink() or not path.is_dir() or database.is_symlink() or not database.is_file():
-                    raise ValueError('Choose the rekordbox folder that contains master.db.')
+            # Only a folder Workbench has already captured can be watched. The value saved is the
+            # folder recorded in that capture's own report, never the text of the request.
+            wanted = history_store._folder_key(str(body['library_folder'] or '').strip())
+            if wanted:
+                chosen = captured_folders().get(wanted)
+                if chosen is None:
+                    raise ValueError('Choose the folder of a saved source capture.')
         if 'auto_capture' in body:
             saved.set_setting('history_auto_capture', body['auto_capture'])
         if 'library_folder' in body:
-            saved.set_setting('history_library_folder', str(body['library_folder'] or '').strip())
+            saved.set_setting('history_library_folder', chosen)
         return jsonify(settings())

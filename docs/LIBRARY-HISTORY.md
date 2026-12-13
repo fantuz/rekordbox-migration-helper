@@ -39,7 +39,7 @@ When **Capture automatically when Workbench starts and after rekordbox closes** 
 - once after it starts;
 - after rekordbox closes (a new or updated closing backup).
 
-It captures the watched folder: the folder you set, or else the folder of the newest saved capture of a modern database.
+It captures the watched folder. That is a folder you choose from your saved captures of a modern database, or else the folder of the newest one. A folder must be captured once by hand before it can be watched.
 
 - It checks every 60 seconds and captures only when `master.db` and `master.db-wal` have been unchanged for 5 minutes.
 - Only one capture runs for a library at a time, and none while a capture you started is running.

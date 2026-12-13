@@ -39,7 +39,9 @@ window.LibraryHistory=(()=>{
 
   async function load(){
     const revisionNow=++revision;
-    const {sources}=await api('/api/history/sources');
+    const {sources,folders}=await api('/api/history/sources');
+    const folderSelect=node('folder');
+    folderSelect.replaceChildren(new Option(t('The folder of the newest saved capture'),''),...(folders||[]).map(folder=>new Option(folder,folder)));
     if(revisionNow!==revision)return;
     const select=node('source'),old=state.source||select.value;
     select.replaceChildren(...sources.map(row=>{
@@ -76,7 +78,7 @@ window.LibraryHistory=(()=>{
       ['Watched folder',settings.library_folder||t('The folder of the newest saved capture')],
     ];
     node('summary').innerHTML=items.map(([label,value])=>'<div><span>'+e(t(label))+'</span><b>'+e(value)+'</b></div>').join('');
-    node('auto').checked=Boolean(settings.auto_capture);node('folder').value=settings.library_folder||'';
+    node('auto').checked=Boolean(settings.auto_capture);node('folder').value=settings.library_folder||'';if(node('folder').value!==(settings.library_folder||''))node('folder').value='';
     const paused=data.paused;
     node('warning').hidden=!(paused&&paused.state==='low');
     if(paused&&paused.state==='low'){
@@ -323,7 +325,7 @@ window.LibraryHistory=(()=>{
     }));
     node('source').onchange=wrap(async()=>{state.source=node('source').value;state.page=0;dropbox.clear();node('detail').hidden=true;await refresh();});
     node('auto').onchange=wrap(()=>saveSettings({auto_capture:node('auto').checked}));
-    node('folder-save').onclick=wrap(()=>saveSettings({library_folder:node('folder').value.trim()}));
+    node('folder-save').onclick=wrap(()=>saveSettings({library_folder:node('folder').value}));
     node('plan-file').onchange=wrap(()=>checkPlan(node('plan-file').files[0]));
     node('export').onclick=wrap(exportBatches);
     node('entry-close').onclick=()=>node('entry').close();
