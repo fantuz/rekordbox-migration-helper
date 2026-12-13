@@ -155,7 +155,7 @@ def main():
                 page.locator('#track-detail-discard').click()
                 page.wait_for_selector('#track-detail-dialog',state='hidden')
                 page.select_option('#language','de');page.locator('.nav[data-view="docs"]').click()
-                page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"');page.wait_for_selector('#docs-content h1')
+                page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"');page.wait_for_selector('#docs-content h2')
                 assert page.locator('#docs-content').inner_text()
                 assert page.locator('#page-title').inner_text()==messages['de']['Documentation']
                 assert not any(r['method']!='GET' and not (r['method']=='POST' and r['url'] in (base+'/api/journeys/context',base+'/api/playback/availability')) for r in requests), 'Language changes submitted a library mutation'
