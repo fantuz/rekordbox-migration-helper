@@ -80,6 +80,37 @@ h2{font-size:20px;font-weight:600;letter-spacing:-.04em}
 .panel .row:hover{text-decoration:underline}
 .empty{color:var(--sub);font-size:14px;margin:auto}
 #chartHint{margin:10px 0 32px 1px}
+.insights{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0 26px;padding:16px 0;border-block:1px solid var(--rule);gap:16px}
+.insights div{min-width:0}
+.insights strong{display:block;font-size:23px;letter-spacing:-.03em;overflow-wrap:anywhere}
+.insights .mono{color:var(--sub)}
+.explorer{margin:18px 0 30px}
+.explorer .line{flex-wrap:wrap}
+.explorer select{background:#fffefa;border:1px solid #c9cac0;border-radius:7px;height:38px;padding:0 8px;font-size:14px}
+.explorer h2{font-size:25px;line-height:1.2}
+.explorer label{display:flex;gap:7px;align-items:center;color:var(--sub);font-size:13px}
+.explorer select{color:var(--ink)}
+.crumbs{font-size:14px;color:var(--rust);margin:13px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.crumbs button{overflow-wrap:anywhere;text-align:left}
+.crumbs button:hover{text-decoration:underline}
+.crumbs button:last-child{font-weight:600;color:var(--ink)}
+.bubbleGrid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(270px,1fr);gap:20px;border-block:1px solid var(--rule);padding:14px 0}
+#map{display:grid;align-items:center;min-width:0;background:radial-gradient(#d9d9d14d .9px,transparent 1px) 0 0/14px 14px;border-radius:8px}
+#map svg{width:100%;display:block}
+#map g{cursor:pointer}
+#map text{pointer-events:none}
+#map g.hot circle{stroke:var(--ink);stroke-width:3}
+#legend{max-height:333px;overflow:auto;scrollbar-color:#aaa99f var(--paper);padding:0 8px 0 4px}
+#legend button{display:grid;align-items:center;grid-template-columns:12px 1fr auto;gap:10px;width:100%;text-align:left;min-height:40px;border-bottom:1px solid var(--rule);font-size:14px}
+#legend button:hover,#legend button.hot{background:var(--paper);color:var(--rust)}
+#legend button:focus-visible{outline-offset:-2px}
+#legend i{height:12px;width:12px;border-radius:50%}
+#legend b{font:13px var(--mono)}
+#mapFoot{margin-top:12px}
+#preview{font-size:14px;min-height:40px;overflow-wrap:anywhere;margin:0 0 6px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.mapList{min-width:0;display:flex;flex-direction:column}
+.turn{width:34px;height:34px;border:1px solid var(--rule);border-radius:50%}
+.turn:hover:enabled{border-color:var(--ink)}
 .trackhead{margin-bottom:14px}
 .trackhead h2{font-size:28px}
 .count{color:var(--sub);font-weight:500}
@@ -118,6 +149,9 @@ th:nth-child(6){width:8%}
 footer{font-size:13px;font-weight:400;color:var(--sub);border-top:1px solid var(--rule);padding:24px 0 32px;flex-wrap:wrap}
 .drag:after{position:fixed;inset:12px;z-index:3;content:'Drop a rekordbox XML file';display:grid;place-items:center;color:var(--rust);font-weight:bold;font-size:clamp(18px,4vw,52px);background:#fffefae8;outline:3px dashed var(--orange);pointer-events:none}
 @media(max-width:980px){
+.insights{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bubbleGrid{gap:10px;grid-template-columns:minmax(0,1.7fr) minmax(215px,1fr)}
+#legend{max-height:248px}
 .art{width:40%;top:24%;right:-2%}
 .hero article{max-width:60%}
 .charts{grid-template-columns:1fr 1fr}
@@ -130,6 +164,12 @@ th:nth-child(4){width:11%}
 th:nth-child(5){width:9%}
 }
 @media(max-width:700px){
+.bubbleGrid{grid-template-columns:1fr}
+.explorer label{flex:1 1 100%;justify-content:space-between}
+.explorer select{font-size:16px;width:65%}
+#dimensions{width:100%}
+#mapFoot>.hint{flex-basis:100%}
+.insights strong{font-size:21px}
 nav{min-height:54px;font-size:13px}
 .hero{padding:26px 0;min-height:0}
 .hero article{max-width:100%}
@@ -184,10 +224,11 @@ td:nth-child(n+4){font-size:12px}
   <article>
    <div class="label mono"><i class="mark"></i>rekordbox Migration Helper</div>
    <h1>Library explorer</h1>
-   <p>Find the tempo, keys and genres that shape your sets. Explore a sample library or open your own rekordbox XML export.</p>
+   <p>Explore your music in bubbles, compare genres and find unplayed tracks. Try the sample or open your own rekordbox XML export.</p>
    <div class="controls">
     <button id="open" class="cta"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 1v12M5 8l5 5 5-5M2 13v5h16v-5"/></svg> Open collection XML</button>
     <input type="file" accept=".xml,application/xml,text/xml" id="file" hidden>
+    <a class="textbtn" href="#bubbles">Explore bubbles ↓</a>
     <button class="textbtn" id="demo" hidden>Use sample library</button>
    </div>
   </article>
@@ -214,17 +255,43 @@ td:nth-child(n+4){font-size:12px}
   <div class="panel"><div class="line split"><h2>Top genres</h2><span class="hint">Tracks</span></div><div class="rank" id="genres"></div></div>
   <div class="panel"><div class="line split"><h2>Top keys</h2><span class="hint">Tracks</span></div><div class="rank" id="keys"></div></div>
  </section>
- <p class="hint" id="chartHint">Select a bar to filter the library. Metrics use available tags. Keys appear as exported.</p>
- <section aria-label="Track list">
-  <div class="trackhead line split">
-   <div class="line"><h2>Tracks</h2><span role="status" class="count" id="result"></span></div>
-   <button class="secondary" id="export">Export CSV ↓</button>
-  </div>
+ <p class="hint" id="chartHint">Select a bar to filter the library. Statistics use available tags. Keys appear as exported.</p>
+ <section aria-label="Filter the library">
   <div class="filters">
    <label class="search line"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.3" cy="8.3" r="6.3"/><path d="m13 13 5 5"/></svg><input type="search" placeholder="Track or artist" id="q" aria-label="Search tracks and artists"></label>
    <select id="playlist" aria-label="Playlist"></select><select id="genre" aria-label="Genre"></select><select id="key" aria-label="Musical key"></select>
   </div>
   <div id="active" class="line active" hidden></div>
+ </section>
+ <section class="insights" id="insights" aria-label="Selection statistics"></section>
+ <section class="panel explorer" aria-label="Library bubbles" id="bubbles">
+  <div class="line split">
+   <h2>Library bubbles</h2>
+   <div id="dimensions" class="line">
+    <label>Group by <select id="group"></select></label>
+    <label>Area <select id="metric"><option value="count">Tracks</option><option value="plays">Saved plays</option><option value="seconds">Playing time</option></select></label>
+   </div>
+  </div>
+  <div id="crumbs" class="crumbs" aria-label="Bubble path"></div>
+  <div class="bubbleGrid">
+    <div id="map"></div>
+    <div class="mapList"><p id="preview"></p><div id="legend" aria-label="Bubble categories"></div></div>
+  </div>
+  <div id="mapFoot" class="line split">
+   <p class="hint" id="mapHint"></p>
+   <div class="line">
+    <button id="saveMap" class="textbtn">Save SVG ↓</button>
+    <span class="hint" id="mapPage"></span>
+    <button id="earlier" class="turn" aria-label="Previous bubble page">←</button>
+    <button id="later" class="turn" aria-label="Next bubble page">→</button>
+   </div>
+  </div>
+ </section>
+ <section aria-label="Track list" id="tracks">
+  <div class="trackhead line split">
+   <div class="line"><h2>Tracks</h2><span role="status" class="count" id="result"></span></div>
+   <button class="secondary" id="export">Export CSV ↓</button>
+  </div>
   <table>
    <thead><tr id="columns"></tr></thead>
    <tbody id="body"></tbody>
@@ -272,7 +339,8 @@ function sample(){
     const idx = i*73%192;
     const genre = pick(genres);
     const bpm = centers[genre]+pick([-6,-4,-3,-2,-1,0,0,0,1,2,3,4,6]);
-    return {title:first[idx%16]+' '+last[Math.floor(idx/16)], artist:pick(artists), genre, bpm, key:pick(keys), year:pick([2016,2018,2019,2021,2022,2023,2024,2025]),seconds:220+idx*67%280};
+    return {title:first[idx%16]+' '+last[Math.floor(idx/16)], artist:pick(artists), genre, bpm, key:pick(keys), year:pick([2016,2018,2019,2021,2022,2023,2024,2025]),seconds:220+idx*67%280,
+      plays:idx%5 ? (idx*41+23)%47 : 0,added:2025+idx%2,format:['MP3','FLAC','AIFF','MP3','WAV'][idx%5]};
   });
   const lists = ['Warm-up','Main room','After hours'].map((name,i) => ({name, tracks:new Set(tracks.filter(t=> (t.bpm<118 ? 0 : t.bpm<131 ? 1 : 2) === i))}));
   return {tracks,lists};
@@ -298,6 +366,10 @@ async function parseCollection(file, token) {
     } else if (stack.length===2 && parent.tag==='COLLECTION' && frame.tag==='TRACK') {
       const t = {title:get(n,'Name'), artist:get(n,'Artist'), genre:get(n,'Genre'), key:get(n,'Tonality'),
         bpm:number(get(n,'AverageBpm'),9999), seconds:number(Math.round(+get(n,'TotalTime')),864000), year:number(get(n,'Year'),9999)};
+      const plays=get(n,'PlayCount'), added=get(n,'DateAdded');
+      t.plays=/^\d+$/.test(plays)&&Number.isSafeInteger(+plays)?+plays:null;
+      t.added=/^[1-9]\d{3}(?:-|$)/.test(added)?+added.slice(0,4):null;
+      t.format=get(n,'Kind');
       tracks.push(t);
       const id=get(n,'TrackID'), path=get(n,'Location');
       if (id) byId.set(id,t);
@@ -514,11 +586,218 @@ function stats(rows){
   histogram(bpms);
   rank('genre',$('genres'),rows);
   rank('key',$('keys'),rows);
+  insights(rows);
+  groupBubbles();
 }
+
+// Keep missing play counts separate from known zeroes. Use XML tags only.
+function insights(rows){
+  let played=0,total=0,zeros=0,length=0,timed=0,tagged=0;
+  const years=new Set();
+  for(const t of rows){
+    if(t.plays!=null){played++;total+=t.plays;if(!t.plays)zeros++}
+    if(t.seconds){length+=t.seconds;timed++}
+    if(t.year)years.add(t.year);
+    if(t.bpm&&t.key)tagged++;
+  }
+  const ordered=[...years].sort((a,b)=>a-b);
+  const panel=$('insights');
+  panel.replaceChildren();
+  function info(label,value,hint){
+    const box=make('div');
+    box.append(make('span',label,'mono'),make('strong',value),make('span',hint,'hint'));
+    panel.append(box);
+  }
+  info('Saved plays',played?fmt(total):'—',fmt(zeros)+' with zero plays · '+fmt(rows.length-played)+' unknown');
+  info('Average length',timed?sec(Math.round(length/timed)):'—',fmt(timed)+' timed tracks');
+  info('Release years',years.size>1?ordered[0]+' – '+ordered.at(-1):ordered[0]||'—',fmt(years.size)+' distinct years');
+  info('Tempo + key',rows.length?Math.round(100*tagged/rows.length)+'%':'—',fmt(tagged)+' with both tags');
+}
+
+const familyRules=[
+  ['House',/\bhouse\b|ハウス|хаус/], ['Techno',/\btechno\b|テクノ|техно/],
+  ['Electro',/\belectro\b/], ['Trance',/\btrance\b/],
+  ['Drum & bass',/drum[\s&'n+a-]+bass|\bdnb\b|\bjungle\b/],
+  ['Breaks',/\b(breaks|breakbeat)\b/], ['Disco',/\bdisco\b/],
+  ['Hip-hop',/hip[ -]?hop|\brap\b/], ['Ambient',/\bambient\b/],
+  ['Downtempo',/\bdowntempo\b/], ['Jazz',/\bjazz\b/],
+  ['Rock',/\brock\b/], ['Pop',/\bpop\b/], ['Soul',/\bsoul\b/],
+  ['Funk',/\bfunk\b/], ['Reggae',/\breggae\b/], ['Electronic',/\belectronic\b/]
+];
+function family(name) {
+  if(!name)return '';
+  const tag=name.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  const matches=familyRules.filter(([,re])=>re.test(tag));
+  return matches.length>1?'Mixed families':matches[0]?.[0]||'Other tags';
+}
+const groups={
+ family:['Genre family',t=>family(t.genre)],genre:['Saved genre',t=>t.genre],
+ initial:['Artist initial',t=>t.artist?String.fromCodePoint(t.artist.codePointAt(0)).toUpperCase():''],
+ artist:['Artist',t=>t.artist],track:['Track',t=>t],
+ year:['Release year',t=>t.year],added:['Year added',t=>t.added],
+ bpm:['Tempo band',t=>t.bpm?Math.floor(t.bpm/10)*10+'–<'+(Math.floor(t.bpm/10)*10+10)+' BPM':''],
+ key:['Key',t=>t.key],format:['Format',t=>t.format],
+ usage:['Saved plays',t=>t.plays==null?'':t.plays===0?'Unplayed':t.plays<6?'1–5 plays':t.plays<21?'6–20 plays':'21+ plays']
+};
+const cloud={path:[],page:0,items:[],size:24};
+for(const [id,[label]] of Object.entries(groups))$('group').append(new Option(label,id));
+function follow(depth){
+  if(depth===cloud.path.length)return;
+  const step=cloud.path[depth];
+  cloud.path.length=depth;
+  $('group').value=step?.id||'family';
+  filter();
+  $('crumbs').lastElementChild.focus({preventScroll:true});
+}
+function descend(id,item){
+  cloud.path.push({id,key:item.key,label:item.name});
+  const used=new Set(cloud.path.map(p=>p.id));
+  $('group').value=({family:'genre',genre:'initial',initial:'artist',artist:'track'})[id]||'artist';
+  if(used.has($('group').value))$('group').value=used.has('artist')?'track':'artist';
+  filter();
+  if(id==='track')$('tracks').scrollIntoView({block:'start'});
+  else $('crumbs').lastElementChild.focus({preventScroll:true});
+}
+function groupBubbles(){
+  cloud.page=0;
+  const id=$('group').value, metric=$('metric').value;
+  const crumbs=$('crumbs');
+  crumbs.replaceChildren();
+  for(let i=0;i<=cloud.path.length;i++){
+    if(i)crumbs.append('›');
+    const prev=cloud.path[i-1],b=make('button',prev?prev.label:'Collection');
+    b.title=prev?groups[prev.id][0]+' · '+prev.label:'Start at the top';
+    if(i===cloud.path.length)b.setAttribute('aria-current','step');
+    b.onclick=()=>follow(i);
+    crumbs.append(b);
+  }
+  for(const option of $('group').options)option.disabled=option.value!=='track'&&cloud.path.some(p=>p.id===option.value);
+  const buckets=new Map();
+  const read=groups[id][1];
+  for(const t of state.rows){
+    const key=read(t);
+    let item=buckets.get(key);
+    if(!item){
+      const name=id==='track'?((t.title||'Untitled')+(t.artist?' · '+t.artist:'')):String(key||'Unknown');
+      item={key,name,count:0,weight:null};
+      buckets.set(key,item);
+    }
+    item.count++;
+    const value=metric==='count'?1:t[metric];
+    if(value!=null)item.weight=(item.weight??0)+value;
+  }
+  cloud.items=[...buckets.values()];
+  cloud.items.sort((a,b)=>(b.weight??-1)-(a.weight??-1));
+  bubblePage();
+}
+const palette=['#d84319','#186e6d','#466594','#eeca70','#643c5d','#437653','#d78b6c','#82679c','#3d494b','#bcd6bf'];
+const shape=(tag,attrs={},text)=>{
+  const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [name,value] of Object.entries(attrs))n.setAttribute(name,value);
+  if(text!=null)n.textContent=text;
+  return n;
+};
+// Tangent placement on a bounded page. Preserve area ratios for all nonzero values.
+function pack(values,w,h){
+  const list=[];
+  let minX=0,minY=0,maxX=0,maxY=0;
+  for(const item of values){
+    if(!item.weight)continue;
+    const r=Math.sqrt(item.weight/values[0].weight)*100;
+    let x=0,y=0,best=Infinity;
+    for(const focus of list){
+      const d=focus.r+r+5;
+      for(let a=0;a<2*Math.PI;a+=Math.PI/28){
+        const u=focus.x+Math.cos(a)*d,v=focus.y+Math.sin(a)*d;
+        const score=(u/w)**2+(v/h)**2;
+        if(score>=best||list.some(c=>(u-c.x)**2+(v-c.y)**2<(r+c.r+4.99)**2))continue;
+        best=score;x=u;y=v;
+      }
+    }
+    if(list.length&&!Number.isFinite(best))x=maxX+r+5;
+    minX=Math.min(minX,x-r);maxX=Math.max(maxX,x+r);
+    minY=Math.min(minY,y-r);maxY=Math.max(maxY,y+r);
+    list.push({x,y,r});
+  }
+  const scale=Math.min((w-14)/(maxX-minX),(h-14)/(maxY-minY));
+  return list.map(({x,y,r})=>({x:w/2+(x-(maxX+minX)/2)*scale,y:h/2+(y-(maxY+minY)/2)*scale,r:r*scale}));
+}
+function bubblePage(){
+  const id=$('group').value, metric=$('metric').value;
+  const {page,items,size}=cloud, start=page*size;
+  const visible=items.slice(start,start+size);
+  const map=$('map'),legend=$('legend');
+  map.replaceChildren();legend.replaceChildren();legend.scrollTop=0;
+  const narrow=matchMedia('(max-width:700px)').matches;
+  const w=narrow?460:710,h=narrow?415:365;
+  const svg=shape('svg',{viewBox:'0 0 '+w+' '+h,'aria-hidden':'true','font-family':'Arial, sans-serif'});
+  const description=Array.from($('crumbs').children,b=>b.textContent).join(' / ')+' · '+groups[id][0]+' · '+$('metric').selectedOptions[0].text;
+  svg.append(shape('desc',{},description));
+  const circles=pack(visible,w,h);
+  const summary=()=>{$('preview').textContent=fmt(items.length)+(items.length===1?' group':' groups')+' · '+fmt(state.rows.length)+(state.rows.length===1?' track':' tracks')};
+  summary();
+  if(circles.length)map.append(svg);
+  else map.append(make('p',items.length?'No positive values. Choose another area metric.':'No matching tracks.','empty'));
+  for(let i=0;i<visible.length;i++){
+    const item=visible[i];
+    const value=item.weight==null?'—':metric==='seconds'?(item.weight>=3600?(item.weight/3600).toFixed(1)+' h':sec(item.weight)):fmt(item.weight);
+    const col=item.key?palette[i%palette.length]:'#d2d3cc';
+    const label=item.name+' · '+fmt(item.count)+(item.count===1?' track':' tracks')+(metric==='count'?'':' · '+value+' '+$('metric').selectedOptions[0].text.toLowerCase());
+    const btn=make('button'),dot=make('i');
+    dot.style.background=col;
+    btn.title=label;btn.setAttribute('aria-label',label);
+    btn.append(dot,make('span',item.name,'truncate'),make('b',value));
+    legend.append(btn);
+    const g=shape('g');
+    const go=()=>{
+      if(cloud.path.at(-1)?.id==='track')$('tracks').scrollIntoView();
+      else descend(id,item);
+    };
+    for(const el of [g,btn]){
+      el.onclick=go;
+      el.onmouseenter=el.onfocus=()=>{g.classList.add('hot');btn.classList.add('hot');$('preview').textContent=label};
+      el.onmouseleave=el.onblur=()=>{g.classList.remove('hot');btn.classList.remove('hot');summary()};
+    }
+    if(!item.weight)continue;
+    const {x,y,r}=circles[i];
+    g.append(shape('title',{},label),shape('circle',{cx:x,cy:y,r,fill:col}));
+    const color=['#eeca70','#d78b6c','#bcd6bf','#d2d3cc'].includes(col)?'#20211f':'#fff';
+    function caption(str,dy,fs,bold){
+      const text=shape('text',{x,y:y+dy,'text-anchor':'middle','font-size':fs,'font-weight':bold?600:400,fill:color},str);
+      g.append(text);
+    }
+    if(r>=31){
+      const fs=Math.min(22,r*.32,Math.max(11,r*2.47/item.name.length)),cap=Math.floor(r*1.65/(fs*.63));
+      const name=item.name.length>cap?item.name.slice(0,cap-1)+'…':item.name;
+      caption(name,-1,fs,true);
+      caption(value,fs*1.1,Math.min(fs*.9,r*2.25/value.length),false);
+    }else if(r>15)caption(value,4,Math.min(15,r*2/value.length),true);
+    svg.append(g);
+  }
+  $('mapHint').textContent=(id==='family'?'Tag-based families. ':'')+(id==='track'?'Select a track to see its details.':'Select a group to narrow the library.')+' Area uses known values. A dash means unknown.';
+  $('mapPage').textContent=items.length?fmt(start+1)+'–'+fmt(start+visible.length)+' of '+fmt(items.length):'';
+  $('earlier').disabled=page===0;
+  $('later').disabled=start+size>=items.length;
+  $('saveMap').disabled=!circles.length;
+}
+$('earlier').onclick=()=>{cloud.page--;bubblePage()};
+$('later').onclick=()=>{cloud.page++;bubblePage()};
+$('metric').onchange=$('group').onchange=groupBubbles;
+matchMedia('(max-width:700px)').addEventListener('change',bubblePage);
+$('saveMap').onclick=()=>{
+ const svg=$('map').querySelector('svg');
+ if(!svg)return;
+ const blob=new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'});
+ const a=make('a');a.href=URL.createObjectURL(blob);a.download='library-bubbles.svg';
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+};
 
 const fields = ['q','playlist','genre','key'];
 function reset(){
   for (const id of fields) $(id).value = '';
+  cloud.path=[];
+  $('group').value='family';
+  $('metric').value='count';
   state.range = null;
   filter();
 }
@@ -536,6 +815,7 @@ function filters(){
     if (input.value) chip(id==='q' ? input.value : input.selectedOptions[0].text,()=>input.value='');
   }
   if (state.range) chip(state.range.low+' to <'+state.range.high+' BPM',()=>state.range=null);
+  if(cloud.path.length)chip('Bubbles · '+cloud.path.at(-1).label,()=>{cloud.path=[];$('group').value='family'});
   panel.hidden = !panel.childElementCount;
   if (!panel.hidden) {
     const clear = make('button','Clear filters','textbtn');
@@ -551,6 +831,7 @@ function filter(){
   const r = state.range;
   state.rows = state.tracks.filter(t=>
     (!list || list.tracks.has(t)) && matches(genre,t.genre) && matches(key,t.key)
+    && cloud.path.every(p=>groups[p.id][1](t)===p.key)
     && (!r || (t.bpm && t.bpm>=r.low && t.bpm<r.high))
     && (!q || (t.title+' '+t.artist).toLowerCase().includes(q)));
   stats(state.rows);
