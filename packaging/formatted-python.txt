@@ -68,3 +68,4 @@ history_routes.py
 test_history_routes.py
 packaging/check_library_history_ui.py
 test_accessibility_markup.py
+test_track_count_wording.py

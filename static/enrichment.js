@@ -33,7 +33,7 @@ window.BackgroundPilot=(()=>{
       if(latest){
         const message=active.length
           ?t('MusicBrainz pilot')+' · '+num(running)+' '+t('running')+' · '+num(queued)+' '+t('queued')+' · '+
-           num(totals.done)+' / '+num(totals.tracks)+' '+t('tracks')+' · '+
+           num(totals.done)+' / '+I18n.t('{count} tracks',{count:Number(totals.tracks||0)})+' · '+
            num(totals.requests)+' '+t('requests')+' · '+num(totals.cache_hits)+' '+t('cached')
           :t('MusicBrainz pilot')+' · '+t(latest.status)+' · '+num(latest.summary.done)+' / '+num(latest.summary.tracks);
         if(node('pilot-background-text').textContent!==message)node('pilot-background-text').textContent=message;
@@ -45,7 +45,7 @@ window.BackgroundPilot=(()=>{
       // completed work must not look as if it disappeared from the counters.
       const visible=[...active,...rows.filter(r=>!['preview','running','queued'].includes(r.status)).slice(0,10)];
       const focused=node('lab-pilot-queue').contains(document.activeElement)?document.activeElement.dataset.pilotBatch:null;
-      const markup=visible.map(r=>'<div class="pilot-queue-row"><button class="text-button" data-pilot-batch="'+esc(r.id)+'" aria-pressed="'+(r.id===labBatch)+'">'+esc((r.queue_position?'#'+r.queue_position+' · ':'')+(r.label||t('Library snapshot')))+'<small>'+esc(targetLabel(r.summary.target||'balanced'))+(r.summary.target_value?' · '+esc(r.summary.target_value):'')+'</small></button><span>'+esc(t(r.status))+'</span><span>'+num(r.summary.done||0)+' / '+num(r.summary.tracks||0)+' '+esc(t('tracks'))+'</span></div>').join('');
+      const markup=visible.map(r=>'<div class="pilot-queue-row"><button class="text-button" data-pilot-batch="'+esc(r.id)+'" aria-pressed="'+(r.id===labBatch)+'">'+esc((r.queue_position?'#'+r.queue_position+' · ':'')+(r.label||t('Library snapshot')))+'<small>'+esc(targetLabel(r.summary.target||'balanced'))+(r.summary.target_value?' · '+esc(r.summary.target_value):'')+'</small></button><span>'+esc(t(r.status))+'</span><span>'+num(r.summary.done||0)+' / '+esc(I18n.t('{count} tracks',{count:Number(r.summary.tracks||0)}))+'</span></div>').join('');
       if(markup!==queueMarkup){
         queueMarkup=markup;node('lab-pilot-queue').innerHTML=markup;
         for(const button of node('lab-pilot-queue').querySelectorAll('[data-pilot-batch]')){

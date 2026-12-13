@@ -89,7 +89,7 @@ async function musicBrainzTargetOptions(){
     $('#musicbrainz-target-hint').textContent=I18n.t(hints[target]||hints.balanced);
     const rows=choices[values[target]]||[];
     selector.innerHTML='<option value="">'+esc(I18n.t(rows.length?'Choose a target':'No matching references'))+'</option>'+
-      rows.map(r=>'<option value="'+esc(r.value)+'">'+esc(r.label)+' · '+num(r.tracks)+' '+esc(I18n.t('tracks'))+'</option>').join('');
+      rows.map(r=>'<option value="'+esc(r.value)+'">'+esc(r.label)+' · '+esc(I18n.t('{count} tracks',{count:Number(r.tracks||0)}))+'</option>').join('');
     if(rows.some(r=>r.value===old))selector.value=old;
     else if(rows.length)selector.value=rows[0].value;
     selector.disabled=!rows.length;selector.removeAttribute('aria-busy');
