@@ -576,6 +576,23 @@ class HealthCheckTests(unittest.TestCase):
             out,
         )
 
+    def test_cloud_twins_are_reported_as_information(self):
+        source = library_folder(self.root / 'rekordbox')
+        self.run_check(source)
+        self.assertIsNone(self.saved()['cloud_twins'])
+        with closing(sqlite3.connect(source / 'master.db')) as db, db:
+            row = db.execute("SELECT ID,FolderPath FROM djmdContent WHERE FolderPath NOT LIKE '/contents_%' LIMIT 1").fetchone()
+            columns = [r[1] for r in db.execute('PRAGMA table_info(djmdContent)')]
+            if 'OrgFolderPath' not in columns:
+                db.execute('ALTER TABLE djmdContent ADD COLUMN OrgFolderPath TEXT')
+            db.execute(
+                "INSERT INTO djmdContent(ID,Title,FolderPath,OrgFolderPath) VALUES ('twin','Twin',?,?)",
+                ('/contents_1/twin/' + row[1].rsplit('/', 1)[-1], row[1]),
+            )
+        _code, out, _errors = self.run_check(source)
+        self.assertEqual(self.saved()['cloud_twins']['pairs'], 1)
+        self.assertIn('Cloud twins: 1 pair (information only)', out)
+
     def test_a_library_without_sync_bookkeeping_reports_no_cloud_sync_state(self):
         source = library_folder(self.root / 'rekordbox')
         self.run_check(source)
