@@ -12,6 +12,7 @@ watcher or, for the current session, from the start-up file rekordbox writes.
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import shutil
 
 from sync_state import REGISTRY_ROWS
 
@@ -211,15 +212,23 @@ def backup_files(root):
     return names
 
 
+UNREADABLE = 'Closing backup {name} could not be read and was skipped.'
+ONLINE_ONLY = 'Closing backup {name} is online-only and was skipped.'
+
+
+def _message(key, name):
+    """A message for the interface: its catalogue key, parameters and English text."""
+    return {'key': key, 'params': {'name': name}, 'text': key.replace('{name}', name)}
+
+
 def backup_facts(root, scratch, store, key):
     """Facts of every closing backup in ``root``; each file is copied and read once.
 
     Returns ``(facts, messages)``. A backup that can't be copied or read is
     skipped with a message; the capture continues.
     """
-    import shutil
-
     import history_store
+    import media
 
     known = {(row['name'], row['size'], row['mtime']): row for row in history_store.backups(store, key)}
     facts, messages = [], []
@@ -227,7 +236,11 @@ def backup_facts(root, scratch, store, key):
         try:
             status = path.stat()
         except OSError:
-            messages.append('Closing backup ' + path.name + ' could not be read and was skipped.')
+            messages.append(_message(UNREADABLE, path.name))
+            continue
+        if media.cloud_placeholder(status):
+            # Copying an online-only file would download it; it is skipped instead.
+            messages.append(_message(ONLINE_ONLY, path.name))
             continue
         identity = (path.name, status.st_size, status.st_mtime)
         if identity in known:
@@ -241,7 +254,7 @@ def backup_facts(root, scratch, store, key):
             if values['local_update_count'] is None:
                 raise RuntimeError('no sync counters')
         except Exception:
-            messages.append('Closing backup ' + path.name + ' could not be read and was skipped.')
+            messages.append(_message(UNREADABLE, path.name))
             continue
         finally:
             for leftover in scratch.glob(path.name + '*'):

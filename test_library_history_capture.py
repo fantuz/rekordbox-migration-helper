@@ -63,7 +63,9 @@ class CaptureHistoryTests(unittest.TestCase):
         broken.write_bytes(bytes(range(100)))
         report, output = self.capture()
         history = json.loads((output / 'history.json').read_text(encoding='utf-8'))
-        self.assertTrue(any('master.backup.20261212.db' in message for message in history['messages']))
+        (message,) = history['messages']
+        self.assertEqual(message['key'], 'Closing backup {name} could not be read and was skipped.')
+        self.assertEqual(message['params'], {'name': 'master.backup.20261212.db'})
         names = [row['name'] for row in history_store.backups(self.store, history['library']['key'])]
         self.assertEqual(names, ['master.backup.20261213.db'])
         self.assertTrue(report['history_available'])
@@ -73,6 +75,23 @@ class CaptureHistoryTests(unittest.TestCase):
         updated = json.loads((output / 'history.json').read_text(encoding='utf-8'))['active_updated']
         self.assertEqual(sorted(updated), ['keep_raw', 'local'])
         self.assertTrue(all(value.endswith('+00:00') for value in updated.values()))
+
+    def test_online_only_backup_is_skipped_without_copying(self):
+        import media
+
+        real = media.cloud_placeholder
+        marked = (self.source / 'master.backup.20261212.db').stat().st_mtime
+        online = lambda status: status.st_mtime == marked or real(status)  # noqa: E731
+        with (
+            patch('media.cloud_placeholder', online),
+            patch('library_history.shutil.copyfile', wraps=__import__('shutil').copyfile) as copied,
+        ):
+            _report, output = self.capture()
+        history = json.loads((output / 'history.json').read_text(encoding='utf-8'))
+        self.assertEqual(
+            [m['key'] for m in history['messages']], ['Closing backup {name} is online-only and was skipped.']
+        )
+        self.assertNotIn('master.backup.20261212.db', [Path(call.args[0]).name for call in copied.call_args_list])
 
     def test_size_series_counts_local_and_cloud_per_day(self):
         _report, output = self.capture()

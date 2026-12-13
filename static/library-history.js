@@ -83,7 +83,7 @@ window.LibraryHistory=(()=>{
       const largest=(paused.largest_user_items||[]).map(item=>item.name+' ('+bytes(item.bytes)+')').join(', ');
       node('warning').textContent=t('Automatic captures are paused: less than 20% of the disk holding Workbench data is free. Largest items you keep: {items}',{items:largest||t('None found')});
     }
-    const messages=(data.messages||[]).map(text=>'<li>'+e(text)+'</li>').join('');
+    const messages=(data.messages||[]).map(m=>'<li>'+e(typeof m==='string'?m:t(m.key,m.params))+'</li>').join('');
     node('messages').innerHTML=messages?'<ul>'+messages+'</ul>':'';
   }
 

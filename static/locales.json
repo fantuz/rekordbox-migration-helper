@@ -41126,6 +41126,34 @@
       "ar": "انتهت صلاحية معاينة الربط. عاين المجلدات مرة أخرى.",
       "pt-PT": "A pré-visualização da associação expirou. Pré-visualize as pastas novamente.",
       "pt-BR": "A pré-visualização da associação expirou. Visualize as pastas novamente."
+    },
+    "Closing backup {name} could not be read and was skipped.": {
+      "de": "Die Sicherung beim Schließen {name} konnte nicht gelesen werden und wurde übersprungen.",
+      "fr": "La sauvegarde de fermeture {name} n’a pas pu être lue et a été ignorée.",
+      "it": "Il backup di chiusura {name} non è leggibile ed è stato saltato.",
+      "es": "La copia de cierre {name} no se pudo leer y se omitió.",
+      "el": "Το αντίγραφο κλεισίματος {name} δεν διαβάστηκε και παραλείφθηκε.",
+      "pl": "Nie udało się odczytać kopii przy zamknięciu {name}; pominięto ją.",
+      "cs": "Zálohu při zavření {name} nebylo možné přečíst a byla vynechána.",
+      "ru": "Резервную копию при закрытии {name} не удалось прочитать; она пропущена.",
+      "ja": "終了時バックアップ {name} を読み取れなかったため、スキップしました。",
+      "ar": "تعذّرت قراءة نسخة الإغلاق الاحتياطية {name} فتم تخطيها.",
+      "pt-PT": "Não foi possível ler a cópia de fecho {name}; foi ignorada.",
+      "pt-BR": "Não foi possível ler o backup de fechamento {name}; ele foi ignorado."
+    },
+    "Closing backup {name} is online-only and was skipped.": {
+      "de": "Die Sicherung beim Schließen {name} ist nur online verfügbar und wurde übersprungen.",
+      "fr": "La sauvegarde de fermeture {name} est uniquement en ligne et a été ignorée.",
+      "it": "Il backup di chiusura {name} è solo online ed è stato saltato.",
+      "es": "La copia de cierre {name} solo está en línea y se omitió.",
+      "el": "Το αντίγραφο κλεισίματος {name} είναι μόνο online και παραλείφθηκε.",
+      "pl": "Kopia przy zamknięciu {name} jest dostępna tylko online; pominięto ją.",
+      "cs": "Záloha při zavření {name} je jen online a byla vynechána.",
+      "ru": "Резервная копия при закрытии {name} доступна только онлайн; она пропущена.",
+      "ja": "終了時バックアップ {name} はオンラインのみのため、スキップしました。",
+      "ar": "نسخة الإغلاق الاحتياطية {name} متاحة عبر الإنترنت فقط فتم تخطيها.",
+      "pt-PT": "A cópia de fecho {name} só está disponível online; foi ignorada.",
+      "pt-BR": "O backup de fechamento {name} está só online; ele foi ignorado."
     }
   }
 }
