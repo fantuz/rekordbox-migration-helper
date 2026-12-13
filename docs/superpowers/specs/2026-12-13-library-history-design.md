@@ -1,6 +1,6 @@
 # Library history: removals, playlist rebuilds and changes over time
 
-Design, 2026-12-13. Status: draft for the owner's approval.
+Design, 2026-12-13. Status: draft for the owner's approval; capture timing decided by the owner.
 
 ## Intent
 
@@ -110,6 +110,20 @@ This rule must reproduce 13 December on the reference library:
   - The size is bounded with a cap in the resource policy. The oldest events are summarized per day when the cap is reached.
   - Removed entries already covered by A aren't stored twice.
 
+### When captures happen (owner's decision)
+
+Workbench takes a capture of the configured local library automatically:
+- **at start**;
+- **whenever it sees that rekordbox has just closed**, which is when a new or updated `master.backup.*.db` file appears in the library folder.
+
+The rules:
+- **Watching.** While Workbench runs, it checks the folder's file times about once a minute. It never opens the database to do this.
+- **Waiting for quiet files.** A capture starts only once `master.db` and `master.db-wal` have stopped changing for about 30 seconds.
+  - At start, if rekordbox is still writing, Workbench skips the start capture and takes the next one when rekordbox closes.
+  - A manual capture is still possible at any time, as now.
+- **Disk use.** Each automatic capture replaces the previous automatic capture of the same library, so only the latest one is kept. The journal keeps the differences between them. Manual captures and saved snapshots are left as they are.
+- **Visible and switchable.** A setting turns automatic captures off. The Library history view shows when the last automatic capture ran and why: "at start" or "after rekordbox closed".
+
 ### Dropbox state (optional)
 
 For removed cloud entries, the existing Dropbox attachment maps `/contents_…` paths, and a metadata listing marks each file **still in Dropbox**, **gone** or **not checked**. No audio is read and nothing is deleted.
@@ -183,4 +197,4 @@ Charts are hand-drawn SVG like the existing insight charts, with no new chart li
 
 ## Open questions for the owner
 
-See the hand-over message. Answers will be folded in here.
+None open. Capture timing: automatic at start and after rekordbox closes (see "When captures happen").
