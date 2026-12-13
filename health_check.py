@@ -389,6 +389,7 @@ def examine(source, data, include_paths):
         'storage': database.get('storage_statistics'),
         'cloud_sync': database.get('cloud_sync'),
         'cloud_twins': database.get('cloud_twins'),
+        'owning_devices': database.get('owning_devices'),
     }
     return checks, tracks, findings(snapshot, rows, checks) if include_paths else None, storage
 
@@ -443,6 +444,17 @@ def summary(report):
             + (sync.get('last_sync_time') or 'unknown')
             + '; '
             + ('changes not compared' if waiting is None else number(waiting, 'change', 'changes') + ' not uploaded')
+            + ' (information only)'
+        )
+    owners = report.get('owning_devices') or []
+    if len(owners) > 1:
+        lines.append(
+            'Owners: '
+            + str(len(owners))
+            + ' devices; '
+            + ', '.join(
+                (row.get('name') or row.get('device_id') or 'unknown') + ' ' + str(row['tracks']) for row in owners
+            )
             + ' (information only)'
         )
     twins = report.get('cloud_twins')
@@ -505,6 +517,9 @@ def run(options, settled=lambda: None):
         'cloud_sync': statistics['cloud_sync'],
         # Information only: cloud entries uploaded from a file that a local entry still uses (#263).
         'cloud_twins': statistics['cloud_twins'],
+        # Information only: entries per owning device (djmdContent.DeviceID). Another device's local paths can look
+        # missing here, and rekordbox's own XML export covers only this database's entries (#254).
+        'owning_devices': statistics['owning_devices'],
     }
     if baseline:
         report['baseline'] = {

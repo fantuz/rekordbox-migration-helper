@@ -46,3 +46,7 @@ Use a newly captured Rekordbox XML collection or supported detached desktop data
 3. Open the cleaned snapshot to inspect its tracks, or choose **Open original snapshot** to return to the full collection. The copy has its own working metadata scope. Start any further cleanup review from the original snapshot.
 
 This operation only omits selected **references** from a new snapshot in Workbench's private database. It does not reclaim audio storage, delete cloud files, edit an XML export or write to AlphaTheta Rekordbox's `master.db` or USB library. The original source and snapshot remain available. [Library lab guide](LIBRARY-LAB.md)
+
+## Entries owned by another computer
+
+A removal through rekordbox removes the entry for its owner too, on every synced computer. Another owner's local entries can look missing here because their drive or user folder only exists on that computer: check them there. The XML route cannot reach another owner's entries. See [Entries owned by another computer](INPUTS-AND-RESTORE.md#entries-owned-by-another-computer). (#254)

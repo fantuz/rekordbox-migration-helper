@@ -581,7 +581,9 @@ class HealthCheckTests(unittest.TestCase):
         self.run_check(source)
         self.assertIsNone(self.saved()['cloud_twins'])
         with closing(sqlite3.connect(source / 'master.db')) as db, db:
-            row = db.execute("SELECT ID,FolderPath FROM djmdContent WHERE FolderPath NOT LIKE '/contents_%' LIMIT 1").fetchone()
+            row = db.execute(
+                "SELECT ID,FolderPath FROM djmdContent WHERE FolderPath NOT LIKE '/contents_%' LIMIT 1"
+            ).fetchone()
             columns = [r[1] for r in db.execute('PRAGMA table_info(djmdContent)')]
             if 'OrgFolderPath' not in columns:
                 db.execute('ALTER TABLE djmdContent ADD COLUMN OrgFolderPath TEXT')
@@ -592,6 +594,23 @@ class HealthCheckTests(unittest.TestCase):
         _code, out, _errors = self.run_check(source)
         self.assertEqual(self.saved()['cloud_twins']['pairs'], 1)
         self.assertIn('Cloud twins: 1 pair (information only)', out)
+
+    def test_owning_devices_are_reported_as_information(self):
+        source = library_folder(self.root / 'rekordbox')
+        with closing(sqlite3.connect(source / 'master.db')) as db, db:
+            columns = [r[1] for r in db.execute('PRAGMA table_info(djmdContent)')]
+            if 'DeviceID' not in columns:
+                db.execute('ALTER TABLE djmdContent ADD COLUMN DeviceID TEXT')
+            db.execute("UPDATE djmdContent SET DeviceID='this'")
+            db.execute("UPDATE djmdContent SET DeviceID='other' WHERE rowid=(SELECT min(rowid) FROM djmdContent)")
+            db.execute('CREATE TABLE djmdDevice(ID TEXT, Name TEXT)')
+            db.execute("INSERT INTO djmdDevice VALUES ('this','LENOVO-MAX'),('other','TIM-N683')")
+        _code, out, _errors = self.run_check(source)
+        owners = {row['name']: row['tracks'] for row in self.saved()['owning_devices']}
+        # Only active entries count; the fixture's third row is not an active track.
+        self.assertEqual(owners, {'LENOVO-MAX': 1, 'TIM-N683': 1})
+        self.assertIn('Owners: 2 devices; ', out)
+        self.assertIn('TIM-N683 1', out)
 
     def test_a_library_without_sync_bookkeeping_reports_no_cloud_sync_state(self):
         source = library_folder(self.root / 'rekordbox')
