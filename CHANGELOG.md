@@ -17,9 +17,24 @@
 
 - **A reviewed preview stays attachable for 30 minutes.** 1.6.1 dropped the attach token 2 minutes after the folder check, so **Attach this location** failed with HTTP 400 ("The attachment preview expired") after a longer read of the review. Attaching still re-checks the profile, the account, the collection, the folder's identity and the mappings. When a preview is older than that, **Attach** checks the folders again and says so. (#276)
 
+### Clean-up through rekordbox XML
+
+- **A guard before removing by XML.** rekordbox matches an XML `Location` against `FolderPath` and against a cloud entry's `OrgFolderPath`, and when several entries match it takes the oldest. In Library history, **Check against a plan** now says which planned entries can be listed safely: a path is listed only when every active entry on it is planned. It also lists blocked paths, paths shared by several planned entries (one pass each), and entries with no local path. **Download guarded XML playlist** writes the safe paths as one rekordbox playlist for **Import Playlist**. Check the result by ID after each pass. (#262)
+- **Cloud twins are reported.** The Source analyzer and the health check count cloud entries uploaded from a file that a local entry still uses, say which of each pair is older, and count pairs whose rating, BPM or key differ. On the computer holding the file the deck opens the local entry, while an XML import or a removal by path reaches the older one. (#263)
+- **Owners per device.** The health check reports entries per owning device, as the Source analyzer already did. The docs say that rekordbox's own XML export covers only the computer's own entries, and that another owner's entries can look missing. (#254)
+
+### Interface
+
+- **Accessibility.** In-page notices are no longer complementary landmarks, so only the sidebar is one. The duplicate pair list is a named region that takes keyboard focus. Documentation chapters start at the second heading level, so each view has one `h1`. (#249)
+- **"1 track", not "1 tracks".** Thirteen places that built a count by hand now use the plural-aware message, with plural forms in every language. (#197)
+- **21 more server messages translated** in the cloud attach flow, and the ceiling on untranslated messages drops from 1,044 to 1,020. (#196)
+
 ### Documentation
 
 - [Library history](docs/LIBRARY-HISTORY.md): the labels, the start-time limit, automatic captures, retention and the disk rule.
+- **Minimum browser versions:** Chrome or Edge 105, Firefox 110 and Safari 16.0, set by CSS container queries. (#215)
+- **Large XML files in the browser explorer:** the page reads a collection XML in 256 KiB pieces with progress and cancellation, and has no size cap. (#275)
+- **More tests** for the clean-up's cloud-folder detection: Dropbox `info.json` accounts and Windows sync-root registrations. (#252)
 - rekordbox library internals: closing backups, the start-up files, and how received changes keep their original change time.
 
 ## 1.6.1 — 2026-12-13
