@@ -11,6 +11,7 @@ import unittest
 import cleanup_paths
 
 
+@unittest.skipIf(sys.platform == 'win32', 'Simulates a macOS host with POSIX paths')
 class MacProviderRootsTests(unittest.TestCase):
     def inspect(self, config):
         with TemporaryDirectory() as temporary:

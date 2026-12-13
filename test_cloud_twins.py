@@ -1,5 +1,6 @@
 """Cloud twins: a cloud entry uploaded from a file that a local entry still uses (#263)."""
 
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -66,7 +67,8 @@ class CloudTwinTests(unittest.TestCase):
             root = Path(temporary)
             source = root / 'rekordbox'
             history_fixture.thirteenth_december(source)
-            with sqlite3.connect(source / 'master.db') as db:
+            # closing(): on Windows an open connection keeps the file locked until the folder is removed.
+            with closing(sqlite3.connect(source / 'master.db')) as db, db:
                 db.execute(
                     "INSERT INTO djmdContent(ID,Title,ServiceID,FolderPath,OrgFolderPath,rb_local_deleted,created_at,updated_at)"
                     " VALUES ('cloud-twin','Edited Here',2,'/contents_4099261264/h/edited.mp3','C:/Users/here/Music/edited.mp3',0,"
