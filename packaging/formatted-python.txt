@@ -56,3 +56,5 @@ history_batches.py
 test_history_batches.py
 history_journal.py
 test_history_journal.py
+history_maintenance.py
+test_history_maintenance.py
