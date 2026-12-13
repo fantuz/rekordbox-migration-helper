@@ -72,3 +72,4 @@ test_track_count_wording.py
 test_browser_baseline_docs.py
 cloud_twins.py
 test_cloud_twins.py
+test_cleanup_path_providers.py
