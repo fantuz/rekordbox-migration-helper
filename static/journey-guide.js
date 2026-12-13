@@ -56,7 +56,7 @@ window.GuidedJourneys=(()=>{
         '<span>'+text(backup.confirmed_at?'Confirmed by you':'Backup confirmation needed')+'</span>')+
       checkRow('snapshot','Snapshot captured',hasSnapshot?'done':'pending',captured,
         checkAction('snapshot',hasSnapshot?'Saved snapshot':'Save a snapshot for insight tools')+
-        '<span>'+esc(captureLabel)+' · '+num(context.tracks)+' '+text('tracks')+'</span>')+
+        '<span>'+esc(captureLabel)+' · '+I18n.t('{count} tracks',{count:Number(context.tracks||0)})+'</span>')+
       checkRow('references','File references',filesReview?'review':'done',files.checked_at || checked_at,
         checkAction('reference:cross_platform','Different path platforms',references.cross_platform)+
         checkAction('reference:missing_path','No recorded current path',references.missing_path)+

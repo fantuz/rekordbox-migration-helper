@@ -557,8 +557,18 @@ def start_analyzer():
     recursive=body.get('recursive_inventory',False)
     if not isinstance(recursive,bool):raise ValueError('Recursive inventory must be true or false')
     report_id=uuid4().hex
-    return jsonify(job=launch(lambda progress:analyze_folder(source,DATA/"analyzers"/report_id,progress,version,snapshot_root=TEMPORARY.folder('analyzers',report_id),recursive_inventory=recursive),
-                             "Capturing a read-only source-folder snapshot"),report_id=report_id)
+    return jsonify(job=launch(lambda progress:analyze_folder(source,DATA/"analyzers"/report_id,progress,version,snapshot_root=TEMPORARY.folder('analyzers',report_id),recursive_inventory=recursive,history_store_path=DATA/'workbench-sidecar.sqlite3'),
+                             "Capturing a read-only source-folder snapshot",on_finished=lambda status:journal_capture(status,DATA/"analyzers"/report_id)),report_id=report_id)
+
+
+def journal_capture(status, folder, trigger='manual', automatic=False):
+    """After a finished capture, record it in Library history's journal; a failure never affects the capture."""
+    if status!='complete':return
+    try:
+        import history_journal
+        history_journal.after_capture(sys.modules[__name__],folder,trigger,automatic)
+    except Exception as error:
+        app.logger.warning('Library history journal skipped for %s: %s',Path(folder).name,type(error).__name__)
 
 
 @app.get("/api/analyzer/<report_id>/journal-status")
@@ -1738,6 +1748,23 @@ from library_preparation import register as register_library_preparation
 register_library_preparation(sys.modules[__name__])
 from key_notation import register as register_key_notation
 register_key_notation(app)
+from history_routes import register as register_history_routes
+register_history_routes(sys.modules[__name__])
+
+
+HISTORY_WATCHER=None
+
+
+def start_history_watcher():
+    """Start Library history's automatic captures once the server runs; never at import."""
+    global HISTORY_WATCHER
+    if HISTORY_WATCHER is None:
+        from history_watch import Watcher
+        HISTORY_WATCHER=Watcher(sys.modules[__name__]).start()
+    return HISTORY_WATCHER
+
+
+app.config['START_BACKGROUND']=start_history_watcher
 
 
 if __name__=="__main__":

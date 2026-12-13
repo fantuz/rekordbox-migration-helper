@@ -148,7 +148,7 @@ window.FileHealth=(()=>{
         throw new Error(label('The collection changed. Start the check again.'));
       page.result=result.rows.filter(row=>page.tracks.has(String(row.track_id)));
       renderRecovery(page.result,page);
-      node('recovery-state').textContent=label('Checked')+' · '+num(page.result.length)+' '+label('tracks');
+      node('recovery-state').textContent=label('Checked')+' · '+I18n.t('{count} tracks',{count:page.result.length});
     }catch(error){
       if(current())node('recovery-state').textContent=error.message;
     }finally{

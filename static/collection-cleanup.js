@@ -124,7 +124,7 @@ window.CollectionCleanup = (() => {
   function reportList(info, chosen) {
     const reports = info.reports || [];
     node('report').replaceChildren(...reports.map(r =>
-      new Option(snapshotMoment(r.created) + ' · ' + num(r.summary.counts.total) + ' ' + text('tracks'), r.id)));
+      new Option(snapshotMoment(r.created) + ' · ' + I18n.t('{count} tracks', {count: Number(r.summary.counts.total || 0)}), r.id)));
     node('report-label').hidden = reports.length < 2;
     report = reports.some(r => r.id === chosen) ? chosen : (reports[0]?.id || '');
     node('report').value = report;

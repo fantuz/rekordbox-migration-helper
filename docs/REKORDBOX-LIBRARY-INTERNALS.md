@@ -61,6 +61,13 @@ A cloud entry has `ServiceID = 2` here. Three path forms appeared:
 
 **An edit has reached the cloud when its row's `usn` is at or below `lastUpdateCount`.** Check that before you change the library on another computer, and after a clean-up before you call it done. Since 1.6.0 the Source analyzer and the [health check](HEALTH-CHECK.md) report these counters and the rows not yet uploaded, reading only these three rows. Removals replicate: **Remove from Collection** on one computer removes the entries everywhere, whoever owns them (#254).
 
+## Sessions, closing backups and received changes
+
+- **rekordbox writes `master.backup.YYYYMMDD.db` when it closes.** It writes one per day, and a later close that day overwrites it. The file's modification time is the close time. Each backup holds `localUpdateCount` and `lastUpdateCount` as they were at that close, so the rows a session wrote or received have a local write counter between two backups' `localUpdateCount`.
+- **No start time is recorded.** At start, rekordbox 7.3.0 wrote `networkAnalyze6.db` and `automixPlaylist6.xml` (both 16:35:24 on 13 December). `automixPlaylist6.xml` was written again at 18:40:21, just before the close at 18:40:33, so only the earlier of the two is a start.
+- **Received changes keep their original time.** A change made on another computer arrives with that computer's `updated_at` and a new local `rb_local_usn`. Changes received at start come as a burst: their `updated_at` is before the start, though their counter is in the new session.
+- **Nothing logs removals.** Neither the database nor rekordbox's folders keep a log of who removed what. The removed rows themselves (`rb_local_deleted=1`, with `updated_at` and `rb_local_usn`) and the closing backups are the record. [Library history](LIBRARY-HISTORY.md) reads them.
+
 ## Moving cues and ratings
 
 | Route | What it changes | Which entry it reaches |

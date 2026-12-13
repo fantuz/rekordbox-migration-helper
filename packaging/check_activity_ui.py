@@ -61,7 +61,7 @@ def check_activity_ui(browser,base,output):
         page.evaluate('''() => {window.waitResults={};void api('/api/status?wait-check=second').then(()=>waitResults.second=true);}''')
         page.wait_for_timeout(300)
         held['docs'].continue_()
-        page.wait_for_selector('#docs-content h1')
+        page.wait_for_selector('#docs-content h2')
         context.unroute('**/api/docs')
         assert page.locator('#request-activity').is_visible()
         held['second'].continue_()

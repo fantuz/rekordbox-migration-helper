@@ -345,6 +345,11 @@ def serve_application(app,port=None,no_browser=True,instance=None,port_file=None
     previous={}
     for sig,handler in ((signal.SIGINT,on_interrupt),(signal.SIGTERM,on_terminate)):
         previous[sig]=signal.signal(sig,handler)
+    # Background work such as Library history's watcher starts only once the server exists.
+    starter=app.config.get("START_BACKGROUND")
+    if starter:
+        try:starter()
+        except Exception as error:logging.warning("Background work did not start: %s",error)
     print("Library Workbench is running at "+url,flush=True)
     if not no_browser:open_browser(url)
     try:

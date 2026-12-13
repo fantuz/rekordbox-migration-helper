@@ -61,7 +61,7 @@ def check_workspace_ui(browser,page,base,sid,output,offline,watch):
     page.locator('#import-dialog [data-help-doc="inputs-and-restore"]').click()
     page.wait_for_selector('#import-dialog',state='hidden')
     page.wait_for_function('document.querySelector("#docs-source").textContent.startsWith("docs/INPUTS-AND-RESTORE.md")')
-    assert page.locator('#docs-content h1').inner_text()=='Create your input files and restore an edited copy'
+    assert page.locator('#docs-content h2').first.inner_text()=='Create your input files and restore an edited copy'
     page.locator('.nav[data-view="exports"]').click()
     restore=page.locator('.restore-file-guide');restore.scroll_into_view_if_needed()
     assert 'File → Library → Restore Library' in restore.inner_text()
@@ -71,7 +71,7 @@ def check_workspace_ui(browser,page,base,sid,output,offline,watch):
     groups={
         'Sources':['start','investigations','files','journeys','analyzer'],
         'Files':['inventory','file-health','reference','storage','cloud-connect','google-drive','dropbox'],
-        'Insights':['statistics','history','insights','bubbles','intelligence','tonality'],
+        'Insights':['statistics','history','library-history','insights','bubbles','intelligence','tonality'],
         'Enrich':['musicbrainz','onetagger'],
         'Cleanup':['review','collection-cleanup','lab'],
         'Migration':['exports','quick'],

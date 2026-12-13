@@ -339,6 +339,8 @@ window.CloudConnections=(()=>{
   async function previewAttachment(){
     invalidate();
     const value=await post('/preview',details(),node('local-root').value);
+    // The server keeps the attach token for expires_in seconds after the check finishes.
+    value.received_at=Date.now();
     renderReview(value);showStep(3);
   }
   async function browse(value=null,more=false){
@@ -390,6 +392,13 @@ window.CloudConnections=(()=>{
   document.querySelectorAll('[data-cloud-step]').forEach(button=>button.onclick=()=>showStep(Number(button.dataset.cloudStep)));
   node('attach').onclick=wrap(()=>action(async()=>{
     const intent=preview;if(!intent?.preview_token||intent.attachable!==true)return;
+    // A review left open past the token's lifetime is checked again rather than refused (HTTP 400 in 1.6.1).
+    const lifetime=Number(intent.expires_in);
+    if(Number.isFinite(lifetime)&&Date.now()-Number(intent.received_at||0)>=Math.max(lifetime-15,0)*1000){
+      await previewAttachment();
+      notify(I18n.t('This folder check was older than {minutes} minutes, so the folders were checked again. Review the result, then attach.',{minutes:Math.max(Math.round(lifetime/60),1)}));
+      return;
+    }
     invalidate();await post('/attach',{preview_token:intent.preview_token,confirm:true},node('local-root').value);await load();showStep(0);notify(t('Cloud location attached'));
   }));
   node('browse').onclick=wrap(()=>action(async()=>{folderStack=[];await browse();}));

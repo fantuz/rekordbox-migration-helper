@@ -22,7 +22,7 @@ def check_header_information_ui(page,output):
         page.wait_for_function('(name)=>document.querySelector(".nav.active")?.dataset.view===name',arg=view)
         assert page.locator('#header-information-context').is_visible()
         assert fragment in page.locator('#header-information-context').inner_text()
-        assert page.locator('#view-'+view+' > aside.callout').count()==0
+        assert page.locator('#view-'+view+' > div.callout[role=note]').count()==0
         expanded=page.locator('#header-information-details')
         expanded.locator('summary').click()
         assert expanded.get_attribute('open') is not None
@@ -59,9 +59,9 @@ def check_header_information_ui(page,output):
     page.locator('.nav[data-view="files"]').click()
     assert page.locator('#header-information-context').is_hidden()
     assert page.locator('#header-information-details').is_hidden()
-    assert page.locator('#view-history > aside.callout').count()==1
-    assert page.locator('#view-statistics > aside.callout').count()==1
-    assert page.locator('#view-lab > aside.callout').count()==1
+    assert page.locator('#view-history > div.callout[role=note]').count()==1
+    assert page.locator('#view-statistics > div.callout[role=note]').count()==1
+    assert page.locator('#view-lab > div.callout[role=note]').count()==1
     page.locator('.nav[data-view="history"]').click()
     page.select_option('#language','de')
     page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"')

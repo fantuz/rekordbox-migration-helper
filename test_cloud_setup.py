@@ -106,6 +106,26 @@ class CloudSetupTests(unittest.TestCase):
         provider.side_effect=rpc
         return provider
 
+    def test_preview_stays_attachable_while_the_person_reviews_it(self):
+        # A large review takes minutes to read; 1.6.1 refused an attach 24 minutes after its preview.
+        import time as clock
+        result=self.preview()
+        self.assertTrue(result['attachable'])
+        self.assertEqual(result['expires_in'],1800)
+        started=clock.monotonic()
+        with patch.object(cloud_setup.time,'monotonic',lambda:started+25*60):
+            response=self.attach(result)
+        self.assertEqual(response.status_code,200,response.json)
+
+    def test_preview_older_than_thirty_minutes_is_refused(self):
+        import time as clock
+        result=self.preview()
+        started=clock.monotonic()
+        with patch.object(cloud_setup.time,'monotonic',lambda:started+31*60):
+            response=self.attach(result)
+        self.assertEqual(response.status_code,400)
+        self.assertEqual(response.json['error'],'The attachment preview expired. Preview the folders again.')
+
     def test_selected_cache_outside_desktop_root_preview_does_not_attach_or_read_audio(self):
         with patch.object(Path,'open',side_effect=AssertionError('Audio opened')):
             result=self.preview()
@@ -195,7 +215,7 @@ class CloudSetupTests(unittest.TestCase):
         result=self.preview()
         denied=self.post('attach',preview_token=result['preview_token'],confirm='true')
         self.assertEqual(denied.status_code,400)
-        with patch('cloud_setup.time.monotonic',return_value=time.monotonic()+121):
+        with patch('cloud_setup.time.monotonic',return_value=time.monotonic()+cloud_setup.PREVIEW_SECONDS+1):
             self.assertEqual(self.attach(result).status_code,400)
 
     def test_both_providers_coexist_and_detach_preserves_other_account_and_files(self):

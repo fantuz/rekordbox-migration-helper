@@ -20,7 +20,7 @@ window.Activity=(()=>{
     response:'The action could not be completed',
     task:'Operation failed'
   };
-  const banner=document.createElement('aside');banner.id='request-activity';banner.hidden=true;
+  const banner=document.createElement('div');banner.setAttribute('role','note');banner.id='request-activity';banner.hidden=true;
   banner.innerHTML='<span class="spinner" aria-hidden="true"></span><div><strong role="status" aria-live="polite" aria-atomic="true"></strong><p role="status" aria-live="polite"></p><small aria-live="off"></small></div>';
   document.body.append(banner);
   const title=banner.querySelector('strong'),hint=banner.querySelector('p'),elapsed=banner.querySelector('small');

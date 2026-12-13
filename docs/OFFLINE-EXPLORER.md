@@ -45,3 +45,13 @@ Public summaries offer category tables and CSV export. Detailed presets retain s
 4. Check the generated files before sending them to someone else. Library Workbench does not upload or publish them.
 
 Finished summaries stay in the workspace for later download. Temporary imported library copies are still cleaned according to the normal exit procedure; deliberately exported summaries, reports and decisions remain.
+
+## Explore a large collection XML in the browser
+
+The [rekordbox Library Explorer](https://fantuz.github.io/rekordbox-migration-helper/) is a single web page that reads a UTF-8 rekordbox collection XML export in your browser. Start with the 192-track demo or open your own export. It shows tempo, key, genre and playlist breakdowns and exports filtered results as CSV. The XML stays on your device: nothing is uploaded.
+
+- **Large files:** the page reads the XML in 256 KiB pieces and shows progress, with a **Cancel** button. There is no file-size cap; your browser's free memory limits how many tracks and playlist entries fit. Edge opened a synthetic 108 MiB collection with 160,000 tracks.
+- **When to use Library Workbench instead:** for database backups, migration, duplicate review, edits and anything that writes a file for rekordbox.
+- **Reporting a problem:** give the browser, the approximate XML size and the track count. Keep your collection export and file paths out of public issues.
+- **Publishing:** GitHub Pages serves the page from the `gh-pages` branch (`index.html`). A change to the default branch doesn't update it.
+

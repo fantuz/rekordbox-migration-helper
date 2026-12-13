@@ -332,16 +332,16 @@ async function refresh() {
 async function loadQuickExports() {
   const info=await api("/api/quick-export"),select=$("#quick-source"),old=select.value;
   const options=[];
-  if(session) options.push(("<option value=\"session\">"+esc(I18n.t("Loaded XML/ZIP workspace ·"))+" ")+num(session.counts.tracks)+(" "+esc("tracks")+"</option>"));
+  if(session) options.push(("<option value=\"session\">"+esc(I18n.t("Loaded XML/ZIP workspace ·"))+" ")+esc(trackCount(session.counts.tracks))+"</option>");
   options.push(...(info.snapshots || []).map(s=>'<option value="lab:'+esc(s.id)+'">'+esc(s.label)+' · '+esc(snapshotMoment(s.created))+'</option>'));
-  options.push(...info.sources.map(s=>'<option value="'+esc(s.id)+("\">"+esc(I18n.t("Source snapshot ·"))+" "+"")+esc(snapshotMoment(s.created))+' · '+num(s.tracks)+(" "+esc("tracks")+"</option>")));
+  options.push(...info.sources.map(s=>'<option value="'+esc(s.id)+("\">"+esc(I18n.t("Source snapshot ·"))+" "+"")+esc(snapshotMoment(s.created))+' · '+esc(trackCount(s.tracks))+"</option>"));
   select.innerHTML=options.join("") || ("<option value=\"\">"+esc(I18n.t("Load a workspace or analyze a source folder first"))+"</option>");
   const shared=window.Journeys?.context?.();
   const wanted=shared?(shared.snapshot?'lab:'+shared.snapshot:shared.source==='workspace'?'session':shared.source?.startsWith('capture:')?shared.source.slice(8):''):old;
   if([...select.options].some(o=>o.value===wanted))select.value=wanted;else if(shared)select.value='';
   updateQuickSource();
   $("#quick-directory").textContent=info.directory;
-  $("#quick-history").innerHTML=info.exports.map(e=>'<article class="export-record"><div class="export-record-heading"><strong>'+esc(e.title)+'</strong><span>'+esc(new Date(e.created).toLocaleString(I18n.language))+'</span></div><p>'+num(e.tracks)+(" "+I18n.t("tracks")+" \u00b7 ")+esc(e.source_kind)+' · '+esc(I18n.t(({public:'Public summary',selected:'Selected track list',private:'Private explorer'})[e.preset] || 'Private explorer'))+' · '+esc(I18n.t(e.data_state==='working'?'Working metadata':'Captured metadata'))+' · '+(e.includes_paths?I18n.t("recorded paths included"):I18n.t("file paths excluded"))+'</p><div class="download-links">'+e.files.map(f=>'<a class="button secondary small" href="'+esc(f.download)+'">'+(f.kind==='html'?I18n.t("Standalone HTML"):I18n.t("Minisite ZIP"))+' ↓</a>').join("")+'<a class="text-button" href="/api/quick-export/'+esc(e.id)+("/report\">"+esc(I18n.t("Export details ↓"))+"</a></div><div class=\"folder-row\"><span>"+esc(I18n.t("Saved explorer folder"))+"</span><code>")+esc(e.directory)+'</code><button class="text-button" data-export-path="'+esc(e.directory)+("\">"+esc(I18n.t("Copy path"))+"</button></div></article>")).join("") || ("<p class=\"subtle\">"+esc(I18n.t("No offline explorers generated yet."))+"</p>");
+  $("#quick-history").innerHTML=info.exports.map(e=>'<article class="export-record"><div class="export-record-heading"><strong>'+esc(e.title)+'</strong><span>'+esc(new Date(e.created).toLocaleString(I18n.language))+'</span></div><p>'+esc(trackCount(e.tracks))+" \u00b7 "+esc(e.source_kind)+' · '+esc(I18n.t(({public:'Public summary',selected:'Selected track list',private:'Private explorer'})[e.preset] || 'Private explorer'))+' · '+esc(I18n.t(e.data_state==='working'?'Working metadata':'Captured metadata'))+' · '+(e.includes_paths?I18n.t("recorded paths included"):I18n.t("file paths excluded"))+'</p><div class="download-links">'+e.files.map(f=>'<a class="button secondary small" href="'+esc(f.download)+'">'+(f.kind==='html'?I18n.t("Standalone HTML"):I18n.t("Minisite ZIP"))+' ↓</a>').join("")+'<a class="text-button" href="/api/quick-export/'+esc(e.id)+("/report\">"+esc(I18n.t("Export details ↓"))+"</a></div><div class=\"folder-row\"><span>"+esc(I18n.t("Saved explorer folder"))+"</span><code>")+esc(e.directory)+'</code><button class="text-button" data-export-path="'+esc(e.directory)+("\">"+esc(I18n.t("Copy path"))+"</button></div></article>")).join("") || ("<p class=\"subtle\">"+esc(I18n.t("No offline explorers generated yet."))+"</p>");
   bindExportCopies();
 }
 function updateQuickSource() {
@@ -726,6 +726,7 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   if (view==="tonality") read(loadTonalityInsights(nearbyTrack));
   if (view==="docs" && typeof loadDocumentation==='function') loadDocumentation().catch(notifyError);
   if (view==="intelligence") read(Intelligence.load());
+  if (view==='library-history') read(window.LibraryHistory?.load());
   if (refreshJourneys && (view==="files" || view==="start") && window.Journeys)read(Journeys.load());
   if (refreshWorkspace && (view==="files" || view==="exports"))read(loadWorkspace());
   if (view==="exports") read(loadXmlOnlyMerges());
@@ -742,6 +743,7 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
   if(view==='file-health')$('#page-title').textContent=I18n.t('File health');
   if (view==='lab') $('#page-title').textContent=I18n.t("Library lab");
   if (view==='history') $('#page-title').textContent=I18n.t("Play history");
+  if(view==='library-history'){$('#page-title').textContent=I18n.t('Library history');$('#collection-metrics').hidden=true;$('.dataset-bar').hidden=true;}
   if (view==='insights') $('#page-title').textContent=I18n.t("DJ insights");
   if (view==='bubbles') $('#page-title').textContent=I18n.t("Library bubbles");
   if (view==='tonality') $('#page-title').textContent=I18n.t("Tonality and tempo");

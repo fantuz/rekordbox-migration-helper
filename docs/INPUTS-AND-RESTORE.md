@@ -88,3 +88,7 @@ These were measured on rekordbox 7.3.0 for Windows. They are not caused by Workb
 - **A copy of `master.db` can be inconsistent.** Paired with an older `master.db-wal`, it gave "database disk image is malformed". Copy both files from the same moment, ideally with rekordbox closed.
 
 (#257)
+
+## Entries owned by another computer
+
+With Cloud Library Sync, one library holds entries owned by several computers (`djmdContent.DeviceID`, named in `djmdDevice`). Another computer's local entries keep its paths, so they look missing on this one. rekordbox's own **File → Export Collection in xml format** writes only the entries this computer owns: cloud entries and other owners' entries are left out. Importing another owner's track through XML on this computer matches nothing and creates a new entry. The Source analyzer and the health check report entries per owning device (`owning_devices`). (#254)

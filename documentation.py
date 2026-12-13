@@ -73,6 +73,10 @@ def render_document(name,root=ROOT):
                 else:token.attrSet('href','#');token.attrSet('aria-disabled','true')
             if token.children:links(token.children)
     links(tokens)
+    # The view's own title is the page's only h1, so chapter headings start at h2 (#249).
+    for token in tokens:
+        if token.type in ('heading_open','heading_close') and token.tag in ('h1','h2','h3','h4','h5'):
+            token.tag='h'+str(int(token.tag[1])+1)
     # README badges and external images must not cause automatic network requests.
     parser.renderer.rules['image']=lambda tokens,idx,options,env:'<span class="documentation-image">'+html.escape(tokens[idx].content)+'</span>'
     return {'id':name,'file':source,'language':'en','html':parser.renderer.render(tokens,parser.options,{})}

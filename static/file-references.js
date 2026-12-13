@@ -140,7 +140,7 @@ window.FileReferences=(()=>{
       const {label,translated,count}=group[0].group;
       const title=translated?text(groupValues[label]||'Unknown'):label?esc(label):text('Unknown');
       return '<tbody><tr class="reference-group-row"><th scope="rowgroup" colspan="6" data-reference-group>'+
-        '<bdi>'+title+'</bdi> · '+num(count)+' '+text('tracks')+'</th></tr>'+
+        '<bdi>'+title+'</bdi> · '+I18n.t('{count} tracks',{count:Number(count||0)})+'</th></tr>'+
         group.map(row=>trackRow(row,source,viewScope)).join('')+'</tbody>';
     }).join('');
   }

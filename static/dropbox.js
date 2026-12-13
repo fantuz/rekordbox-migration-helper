@@ -62,7 +62,7 @@ window.DropboxConnector=(()=>{
     const memberLocal=homePath&&roots.some(value=>localKey(local?.value)===localKey(value+'/'+homePath));
     let hint=document.getElementById(context.id+'-mapping-hint');
     if(!hint){
-      hint=document.createElement('aside');hint.id=context.id+'-mapping-hint';hint.className='dropbox-note dropbox-namespace-hint';hint.setAttribute('role','note');
+      hint=document.createElement('div');hint.id=context.id+'-mapping-hint';hint.className='dropbox-note dropbox-namespace-hint';hint.setAttribute('role','note');
       hint.append(document.createElement('p'),document.createElement('button'));hint.lastElementChild.type='button';hint.lastElementChild.className='button secondary small';context.after(hint);
     }
     const rootSelected=remotePath==='/'||(!explicitRoot&&!remotePath);

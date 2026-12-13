@@ -12,7 +12,7 @@ CATALOGUE = json.loads((ROOT / 'static' / 'locales.json').read_text(encoding='ut
 SOURCES = [p for p in ROOT.glob('*.py') if not p.name.startswith('test_')]
 # Plain literal ValueError messages that the catalogue does not yet translate. Lower this number when
 # one is translated; the test refuses a higher number, so a new message needs its translations.
-UNTRANSLATED_LITERAL_ERRORS = 1044
+UNTRANSLATED_LITERAL_ERRORS = 1020
 LITERAL_ERROR = re.compile(r"raise ValueError\((['\"])((?:(?!\1).)*)\1\)")
 PLACEHOLDER = re.compile(r'\{([a-zA-Z][a-zA-Z0-9_]*)\}')
 

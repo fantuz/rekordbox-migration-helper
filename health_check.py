@@ -46,6 +46,8 @@ OWN_MODULES = frozenset(
     metadata_overrides migration_readiness native_embedding native_export native_grid path_cache platform_paths playback_preview
     preview_formats report_files report_limits report_pages research_capture resource_policy source_insights stems_formats storage_errors
     storage_sizes stored_json sync_state temporary_files track_playback track_tags user_message waveform_evidence workbench_store
+    history_store library_history history_batches history_journal history_maintenance history_watch
+    history_plan history_cloud history_routes cloud_twins
     xml_analysis
     '''.split()
 )
@@ -383,7 +385,12 @@ def examine(source, data, include_paths):
             if check['id'] == 'metadata':
                 check.update(status='not_checked', count=None)
     database = capture.get('database') or {}
-    storage = {'storage': database.get('storage_statistics'), 'cloud_sync': database.get('cloud_sync')}
+    storage = {
+        'storage': database.get('storage_statistics'),
+        'cloud_sync': database.get('cloud_sync'),
+        'cloud_twins': database.get('cloud_twins'),
+        'owning_devices': database.get('owning_devices'),
+    }
     return checks, tracks, findings(snapshot, rows, checks) if include_paths else None, storage
 
 
@@ -439,6 +446,20 @@ def summary(report):
             + ('changes not compared' if waiting is None else number(waiting, 'change', 'changes') + ' not uploaded')
             + ' (information only)'
         )
+    owners = report.get('owning_devices') or []
+    if len(owners) > 1:
+        lines.append(
+            'Owners: '
+            + str(len(owners))
+            + ' devices; '
+            + ', '.join(
+                (row.get('name') or row.get('device_id') or 'unknown') + ' ' + str(row['tracks']) for row in owners
+            )
+            + ' (information only)'
+        )
+    twins = report.get('cloud_twins')
+    if twins:
+        lines.append('Cloud twins: ' + number(twins['pairs'], 'pair', 'pairs') + ' (information only)')
     lines.append('FFmpeg for the player: ' + ('found' if report['player']['ffmpeg'] else 'not found'))
     lines.append('Result: ' + '; '.join(result) + '.')
     return '\n'.join(lines)
@@ -494,6 +515,11 @@ def run(options, settled=lambda: None):
         'database_statistics': statistics['storage'],
         # Information only: Cloud Library Sync counters from agentRegistry, read by an allow-list (#269).
         'cloud_sync': statistics['cloud_sync'],
+        # Information only: cloud entries uploaded from a file that a local entry still uses (#263).
+        'cloud_twins': statistics['cloud_twins'],
+        # Information only: entries per owning device (djmdContent.DeviceID). Another device's local paths can look
+        # missing here, and rekordbox's own XML export covers only this database's entries (#254).
+        'owning_devices': statistics['owning_devices'],
     }
     if baseline:
         report['baseline'] = {
