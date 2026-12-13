@@ -21,6 +21,26 @@ FIELDS = ('current_path', 'xml_location', 'original_path')
 UNC_SERVER=re.compile(r'(?!\.+$)[^\s<>:"/\\|?*@%\[\]]+')
 
 
+def recorded_roots(tracks, limit=50):
+    """Recorded prefixes to offer in Audio folders: drives, shares and rekordbox's cloud library.
+
+    A ``/contents_<id>`` prefix is offered too, so a cloud library that is also synchronised
+    to this computer can be mapped to its local folder (#273).
+    """
+    roots=[]
+    for track in tracks:
+        for key in FIELDS:
+            value=recorded(track.get(key))
+            if value and re.match('^[A-Za-z]:',value):root=value[:2]+'/'
+            elif value and value.startswith('//'):root='/'.join(value.split('/')[:4])
+            elif value and (match:=re.match(r'^/(contents_[A-Za-z0-9_-]+)/.',value)):root='/'+match.group(1)
+            else:continue
+            if root not in roots:
+                roots.append(root)
+                if len(roots)>=limit:return roots
+    return roots
+
+
 def recorded(value):
     """Normalize a recorded location as text. A Windows share (//server/share)
     is kept as a prefix to compare and map, never a path to open."""
@@ -264,16 +284,9 @@ def register(owner):
         local();s=snapshot(request.args.get('source',''));saved=store();rows=mappings_for(saved,s)
         from discovery import mounted_roots
         mounts=mounted_roots()
-        roots=[]
-        for track in s['tracks'][:1000]:
-            for key in FIELDS:
-                value=recorded(track.get(key))
-                if value and re.match('^[A-Za-z]:',value):root=value[:2]+'/'
-                elif value and value.startswith('//'):root='/'.join(value.split('/')[:4])
-                else:continue
-                if root not in roots:roots.append(root)
         return jsonify(scope=s['scope_key'],mappings=rows,revision=signature(rows),
-                       recorded_roots=roots,mounted_roots=mounts,allowed_roots=[str(p) for p in allowed_roots(owner)])
+                       recorded_roots=recorded_roots(s['tracks']),mounted_roots=mounts,
+                       allowed_roots=[str(p) for p in allowed_roots(owner)])
 
     @app.post('/api/audio-paths/preview')
     def preview_paths():

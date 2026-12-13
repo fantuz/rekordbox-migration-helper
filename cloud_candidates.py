@@ -89,6 +89,14 @@ def _suffix_matches(path,tail):
     return normalized(path.parts[-len(tail):])==normalized(tail)
 
 
+def _captured_service(track):
+    from sync_state import service_label
+
+    evidence=track.get('source_evidence') or {}
+    label=service_label(evidence.get('service_id')) if isinstance(evidence,dict) else None
+    return 'dropbox' if label=='dropbox' or (isinstance(evidence,dict) and evidence.get('service')=='dropbox') else None
+
+
 def suggestions(snapshot,roots):
     """Return bounded metadata hints; ``available=None`` means uninspected.
 
@@ -131,7 +139,9 @@ def suggestions(snapshot,roots):
                 groups[key].fields.add(field)
                 correlated.add(kind)
             is_contents=bool(CONTENT_FOLDER.fullmatch(path.parts[1]))
-            for kind in correlated or ({'unknown'} if is_contents else set()):
+            # rekordbox's own service identifier names the provider of its cloud library (#273).
+            captured=_captured_service(track) if is_contents else None
+            for kind in correlated or ({captured or 'unknown'} if is_contents else set()):
                 groups[kind,PurePosixPath('/'),'cloud_relative_reference'].observe(identity,field,path)
     priority={'correlated_cloud_paths':0,'cloud_relative_reference':1}
     ordered=sorted(groups.items(),key=lambda item:(priority.get(item[0][2],2),item[0][0]=='unknown',-item[1].tracks))

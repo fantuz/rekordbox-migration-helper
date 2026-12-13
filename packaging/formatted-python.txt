@@ -45,3 +45,4 @@ test_sampler_links.py
 waveform_evidence.py
 test_waveform_tolerance.py
 test_cloud_preview_completeness.py
+test_cloud_stabilization.py

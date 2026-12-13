@@ -228,6 +228,7 @@ class Inventory(dict):
         # Up to five unreadable names, control characters written out, so they can be found
         # and renamed on the provider's website (#271).
         self.unsupported_examples=[]
+        self.unsupported_skipped=0
         self.entries_listed=0;self.files_listed=0;self.folders_listed=0;self.pages_read=0
         self.listing_complete=False;self.incomplete_reasons=[]
         self.entry_limit=MAX_ENTRIES;self.page_limit=MAX_PAGES
@@ -237,7 +238,8 @@ class Inventory(dict):
                 'files_indexed':len(self),'folders_listed':self.folders_listed,'pages_read':self.pages_read,
                 'listing_complete':self.listing_complete,'incomplete_reasons':list(self.incomplete_reasons),
                 'entry_limit':self.entry_limit,'page_limit':self.page_limit,
-                'unsupported_examples':list(self.unsupported_examples)}
+                'unsupported_examples':list(self.unsupported_examples),
+                'unsupported_names_skipped':self.unsupported_skipped}
 
 
 def downloadable_metadata(remote,expected_path=None,*,require_hash=True):
@@ -281,6 +283,26 @@ def map_targets(tracks, mapping, audio_mappings, progress):
 def recommend_recorded_root(tracks, mapping):
     folder_name = mapping['remote_root'].rsplit('/', 1)[-1]
     return captured_prefix(tracks, folder_name, path_key)
+
+
+def cloud_library_folder(connection, mapping, prefix):
+    """Where a recorded ``/contents_<id>`` folder lives below the chosen folder, if anywhere (#273).
+
+    rekordbox keeps uploaded files in ``<cloud folder>/rekordbox/contents_<id>``. Only the two
+    exact folder paths are asked about; the account is never searched.
+    """
+    root = {'.tag': 'namespace_id', 'namespace_id': mapping['namespace']}
+    chosen = remote_path(mapping['remote_root'])
+    for base in (chosen + '/rekordbox', chosen):
+        try:
+            remote = connection.rpc('files/get_metadata', {'path': base + prefix}, path_root=root)
+        except DropboxError as error:
+            if error.status == 409 and error.tag in ('not_found', 'not_folder', 'not_file'):
+                continue
+            return None
+        if isinstance(remote, dict) and remote.get('.tag') == 'folder':
+            return base
+    return None
 
 
 def recorded_root_evidence(connection, tracks, mapping, progress):
@@ -444,7 +466,12 @@ def inventory(connection, mapping, progress, *, targets=None):
                         raise ValueError('Dropbox returned a different identity for the selected folder.')
                     continue
                 if not supported:
-                    files.unsupported_paths += 1
+                    # A name that can't be one of the collection's mapped paths leaves the listing
+                    # conclusive for them, so a mapped path that isn't listed is Not found (#273).
+                    if wanted is None or key in wanted:
+                        files.unsupported_paths += 1
+                    else:
+                        files.unsupported_skipped += 1
                     if len(files.unsupported_examples) < 5:
                         files.unsupported_examples.append(visible_name(display or path))
                 # Progress may show the branch or a track from this collection.

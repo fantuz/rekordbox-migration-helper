@@ -1,4 +1,4 @@
-"""A preview that found every mapped path can be attached, and a refusal says why (#271)."""
+"""A preview that found every mapped path can be attached, and a refusal says why (#271, #273)."""
 
 from copy import deepcopy
 import unittest
@@ -59,10 +59,11 @@ class PreviewCompletenessTests(unittest.TestCase):
         self.assertTrue(preview['attachable'], preview)
         self.assertTrue(preview['preview_token'])
         self.assertIsNone(preview['reason'])
-        # The listing still counts as incomplete: only paths that were found are confirmed.
-        self.assertFalse(preview['complete'])
-        self.assertEqual(preview['coverage']['incomplete_reasons'], ['unsupported_paths'])
+        # The name can't be one of the collection's paths, so the listing stays conclusive (#273).
+        self.assertTrue(preview['complete'])
+        self.assertEqual(preview['coverage']['incomplete_reasons'], [])
         self.assertEqual(preview['coverage']['unsupported_examples'], ['/electrobuzz_2026/Icon\\r'])
+        self.assertEqual(preview['coverage']['unsupported_names_skipped'], 1)
 
     def test_a_listing_that_stopped_after_every_mapped_path_was_found_can_be_attached(self):
         self.add_file('extra', '/electrobuzz_2026/Invented album/04 - Not in the collection.mp3')
@@ -88,26 +89,25 @@ class PreviewCompletenessTests(unittest.TestCase):
         self.assertIn('stopped at its page limit', preview['reason'])
         self.assertIn('1 mapped path', preview['reason'])
 
-    def test_with_an_unreadable_name_listed_a_missing_track_stays_unverified_and_the_reason_says_why(self):
-        # The collection's file is gone; a name Workbench can't read is listed beside it, so the
-        # track can't be called missing, and nothing was found to attach.
+    def test_with_an_unreadable_name_listed_a_missing_track_is_not_found(self):
+        # The collection's file is gone. A name Workbench can't read is listed beside it, but it
+        # can't be the collection's file, so the track is Not found rather than Unverified (#273).
         self.provider.entries = [row for row in self.provider.entries if row['id'] != 'id:normal']
         self.add_file('icon', '/electrobuzz_2026/Invented album/Icon\r')
         preview = self.preview()
-        self.assertEqual((preview['matched'], preview['not_found'], preview['unverified']), (0, 0, 1))
+        self.assertEqual((preview['matched'], preview['not_found'], preview['unverified']), (0, 1, 0))
+        self.assertTrue(preview['complete'])
         self.assertFalse(preview['attachable'])
-        self.assertIn("includes names Workbench can't read", preview['reason'])
-        self.assertIn('Rename or remove those files', preview['reason'])
-        # Dropbox doesn't sync such names to Windows, so the message names them.
-        self.assertIn('For example: /electrobuzz_2026/Invented album/Icon\\r', preview['reason'])
+        self.assertNotIn("names Workbench can't read", preview['reason'])
 
-
-if __name__ == '__main__':
-    unittest.main()
+    def test_a_mapped_path_can_never_be_an_unreadable_name(self):
+        # Mapped paths are validated the same way, so an unreadable name never matches one.
+        with self.assertRaises(ValueError):
+            dropbox_files.remote_path('/electrobuzz_2026/Invented album/Icon\r')
 
 
 class ProblemExampleTests(unittest.TestCase):
-    def test_unverified_rows_are_shown_before_unmapped_ones(self):
+    def test_missing_rows_are_shown_before_unmapped_ones(self):
         base = test_cloud_root_paths.CloudRootPathTests(
             'test_old_windows_and_mac_prefixes_survive_real_http_attach_to_current_native_folder'
         )
@@ -142,7 +142,7 @@ class ProblemExampleTests(unittest.TestCase):
         )
         value = f.values('dropbox', local_root=str(base.member), recorded_root=base.old, remote_root='')
         preview = f.poll(f.post('cloud-setup/preview', value))
-        self.assertEqual(preview['unverified'], 1)
+        self.assertEqual((preview['unverified'], preview['not_found']), (0, 1))
         statuses = [(row['track_id'], row['status']) for row in preview['examples']]
-        self.assertEqual(statuses[0], ('normal', 'unverified'))
+        self.assertEqual(statuses[0], ('normal', 'not_found'))
         self.assertEqual(preview['examples'][0]['remote_path'], '/' + base.tail)

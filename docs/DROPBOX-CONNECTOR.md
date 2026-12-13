@@ -159,9 +159,9 @@ an explanation for every unmapped reference.
 
 **Unverified** is different: a mapped path was not conclusively covered by an
 incomplete metadata listing. Narrow the checked folder and retry as described
-below. A listing also counts as incomplete when it includes a name Workbench
-can't read, such as a macOS `Icon\r` file; the attachment preview names up to
-five of them ([Attach deliberately](CLOUD-CONNECTIONS.md#attach-deliberately)). **Unchecked** under local access means no local file inspection has
+below. A name Workbench can't read, such as a macOS `Icon\r` file, doesn't make
+the listing incomplete, because it can't be one of the collection's paths; the
+coverage names up to five of them ([Attach deliberately](CLOUD-CONNECTIONS.md#attach-deliberately)). **Unchecked** under local access means no local file inspection has
 been performed; the remote check does not perform that scan. A captured
 **Library size** can therefore be known while cloud size/presence is Unknown
 and local access remains Unchecked. None of these combinations alone proves
@@ -206,9 +206,10 @@ the new mapping is verified. Restoring the verified values restores access to
 the saved results.
 
 The summary reports how many files and metadata pages were listed. A listing
-can stop at a bounded entry/page limit or leave unsupported paths unresolved.
-Positive path matches remain **Reachable**, while paths not covered by that
-incomplete listing remain **Unverified**. This is not an access-denied result
+can stop at a bounded entry/page limit. Positive path matches remain
+**Reachable**, while paths not covered by that incomplete listing remain
+**Unverified**, and the notification after **Check remote files** says the
+check was partial and why. This is not an access-denied result
 or evidence that those files were deleted. Verify a narrower folder containing
 the Rekordbox music, then check again. Download remains unavailable for a row
 whose remote metadata has not been confirmed.

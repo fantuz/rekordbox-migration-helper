@@ -288,34 +288,33 @@ class DropboxConnection:
         if route not in RPC_ROUTES:raise DropboxError('This Dropbox operation is not supported.',tag='invalid_argument')
         if path_root is not None:path_root=_path_root(path_root)
         if payload is not None and not isinstance(payload,dict):raise DropboxError('Provide a Dropbox metadata request.',tag='invalid_argument')
-        with self._lock:
-            access=self._ensure_access()
-            try:return self.transport.rpc(route,payload,access,path_root)
-            except DropboxError as error:
-                if error.status!=401:raise
-                self._access=None;self._expires=0
+        return self._authorized(lambda access:self.transport.rpc(route,payload,access,path_root))
+    def _authorized(self,send):
+        """Send one request without holding the lock while it waits for Dropbox (#220).
+
+        Status, connect and disconnect stay responsive during a long listing; only token
+        reads and refreshes are serialised.
+        """
+        with self._lock:access=self._ensure_access()
+        try:return send(access)
+        except DropboxError as error:
+            if error.status!=401:raise
+            with self._lock:
+                if self._access==access:self._access=None;self._expires=0
                 access=self._ensure_access()
-                try:return self.transport.rpc(route,payload,access,path_root)
-                except DropboxError as repeated:
-                    if repeated.status==401:self._access=None;self._needs_reconnect=True
-                    raise
+            try:return send(access)
+            except DropboxError as repeated:
+                if repeated.status==401:
+                    with self._lock:
+                        if self._access==access:self._access=None;self._needs_reconnect=True
+                raise
     def download(self,path_or_id,rev=None,namespace=None):
         if not isinstance(path_or_id,str) or not 1<=len(path_or_id)<=4096 or not (path_or_id.startswith('/') or path_or_id.startswith('id:')) or any(ord(c)<32 for c in path_or_id):
             raise DropboxError('Choose a verified Dropbox file.',tag='invalid_argument')
         if rev is not None and (not isinstance(rev,str) or not re.fullmatch(r'[A-Za-z0-9]{1,200}',rev)):
             raise DropboxError('Choose a verified Dropbox file revision.',tag='invalid_argument')
         if namespace is not None:namespace=_namespace(namespace)
-        with self._lock:
-            access=self._ensure_access()
-            try:return self.transport.download(path_or_id,rev,access,namespace)
-            except DropboxError as error:
-                if error.status!=401:raise
-                self._access=None;self._expires=0
-                access=self._ensure_access()
-                try:return self.transport.download(path_or_id,rev,access,namespace)
-                except DropboxError as repeated:
-                    if repeated.status==401:self._access=None;self._needs_reconnect=True
-                    raise
+        return self._authorized(lambda access:self.transport.download(path_or_id,rev,access,namespace))
     def disconnect(self):
         with self._lock:
             key=self._credential_key() if self._saved else ''

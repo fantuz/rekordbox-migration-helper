@@ -52,6 +52,72 @@ def _unverified_reason(provider,coverage,unverified):
 
 
 PREVIEW_SECONDS=120
+CLOUD_LIBRARY_PATH=re.compile(r'^/(contents_[A-Za-z0-9_-]+)/.')
+SIZE_WARNINGS=20
+LARGE_SIZE_DIFFERENCE=0.2
+
+
+def cloud_library_prefix(track):
+    """The ``/contents_<id>`` folder of a track rekordbox keeps in its cloud library, if any."""
+    for field in audio_paths.FIELDS:
+        value=track.get(field)
+        match=CLOUD_LIBRARY_PATH.match(value) if isinstance(value,str) else None
+        if match:return '/'+match.group(1)
+    return None
+
+
+def pick_examples(matched,problems,others,limit=8,shown=6):
+    """Rows for the review table, which shows the first six (#273).
+
+    Rows that explain a refusal must be among those six, so only two matched rows lead
+    when there are any.
+    """
+    lead=matched[:2] if problems else matched[:shown]
+    rest=problems+others
+    picked=lead+rest[:limit-len(lead)]
+    if len(picked)<limit:picked+=matched[len(lead):len(lead)+limit-len(picked)]
+    return picked
+
+
+def rank_size_warnings(candidates):
+    """The size differences most worth checking first, and how many there are in all.
+
+    Small differences are usually rewritten tags. A large one, or a recorded path inside
+    rekordbox's cloud contents folder, can mean the entry points at another recording.
+    """
+    def ratio(row):return abs(row['remote_size']-row['recorded_size'])/max(row['recorded_size'],1)
+    ranked=sorted(candidates,key=ratio,reverse=True)[:SIZE_WARNINGS]
+    warnings=[]
+    for row in ranked:
+        parts=['Recorded size differs from current cloud metadata']
+        different=ratio(row)>=LARGE_SIZE_DIFFERENCE
+        path=str(row.get('recorded_path') or '').replace('\\','/')
+        inside=any(CLOUD_LIBRARY_PATH.match('/'+part+'/x') for part in path.split('/')[:-1])
+        if different:parts.append('possibly a different recording')
+        if inside:parts.append("the recorded path is inside rekordbox's cloud contents folder")
+        warnings.append({'track_id':row['track_id'],'recorded_size':row['recorded_size'],'remote_size':row['remote_size'],
+                         'reason':'; '.join(parts)+'.','possibly_different':different,'inside_cloud_contents':inside})
+    return warnings,len(candidates)
+
+
+def _local_child(root,relative):
+    parts=[part for part in relative.split('/') if part]
+    return str(Path(root).joinpath(*parts)) if parts else root
+
+
+def _cloud_library_setup(files,client,mapping,prefixes):
+    """The folders that map rekordbox's cloud library, when it sits below the chosen folder."""
+    if not prefixes or not callable(getattr(files,'cloud_library_folder',None)):return None
+    prefix,tracks=max(prefixes.items(),key=lambda item:(item[1],item[0]))
+    base=files.cloud_library_folder(client,mapping,prefix)
+    if base is None:return None
+    chosen=files.remote_path(mapping['remote_root'])
+    relative=base[len(chosen):] if files.path_key(base).startswith(files.path_key(chosen)) else ''
+    offer={'remote_root':base,'local_root':_local_child(mapping['local_root'],relative) if mapping.get('local_root') else '',
+           'recorded_root':'/','recorded_root_cloud_only':True,'prefix':prefix,'tracks':tracks}
+    same=(files.path_key(base)==files.path_key(chosen) and mapping.get('recorded_root') in ('/','')
+          and mapping.get('recorded_root_cloud_only'))
+    return None if same else offer
 
 
 def _provider(owner,name):
@@ -315,7 +381,8 @@ def register(owner):
             paths = {row['remote_path'] for row in destinations if row}
             entries, complete = files.inventory(client, mapping, update, targets=paths)
             counts={name:0 for name in ('matched','unmapped','ambiguous','not_found','unverified')}
-            matched_examples=[];problem_examples=[];other_examples=[];warnings=[]
+            matched_examples=[];problem_examples=[];other_examples=[];size_candidates=[]
+            unmapped_kinds={'cloud_library':0,'other':0};library_prefixes={}
             total=len(destinations)
             sample_count=min(total,6)
             sample_indices={((2*index+1)*total)//(2*sample_count) for index in range(sample_count)}
@@ -329,11 +396,15 @@ def register(owner):
                     remote=entries.get(files.path_key(destination['remote_path']))
                     state='matched' if remote else 'not_found' if complete else 'unverified'
                 counts[state]+=1
+                if state=='unmapped':
+                    prefix=cloud_library_prefix(track)
+                    unmapped_kinds['cloud_library' if prefix else 'other']+=1
+                    if prefix:library_prefixes[prefix]=library_prefixes.get(prefix,0)+1
                 expected=track.get('size');remote_size=remote.get('size') if remote else None
                 if isinstance(remote_size,str) and remote_size.isdigit():remote_size=int(remote_size)
-                if state=='matched' and type(expected) is int and type(remote_size) is int and expected!=remote_size and len(warnings)<20:
-                    warnings.append({'track_id':str(track['id']),'recorded_size':expected,'remote_size':remote_size,
-                                     'reason':'Recorded size differs from current cloud metadata.'})
+                if state=='matched' and type(expected) is int and type(remote_size) is int and expected!=remote_size:
+                    size_candidates.append({'track_id':str(track['id']),'recorded_size':expected,'remote_size':remote_size,
+                        'recorded_path':next((track.get(k) for k in audio_paths.FIELDS if track.get(k)),'')})
                 # Unverified and missing rows explain a refusal, so they are shown before unmapped ones (#271).
                 examples=(matched_examples if state=='matched' else
                           problem_examples if state in ('unverified','not_found','ambiguous') else other_examples)
@@ -349,11 +420,10 @@ def register(owner):
                 if not recommendation:
                     recommendation=files.recommend_recorded_root(snapshot['tracks'],mapping)
                 if recommendation==mapping.get('recorded_root'):recommendation=None
+            library_setup=_cloud_library_setup(files,client,mapping,library_prefixes) if provider=='dropbox' else None
             update(98,CloudProgress(name,'Review and attach',item=mapping.get('remote_name') or mapping.get('local_root')))
-            other_examples=problem_examples+other_examples
-            examples=matched_examples[:6]
-            examples+=other_examples[:8-len(examples)]
-            if len(examples)<8:examples+=matched_examples[6:6+8-len(examples)]
+            examples=pick_examples(matched_examples,problem_examples,other_examples)
+            warnings,warning_total=rank_size_warnings(size_candidates)
             # Every mapped path must be checked conclusively. A listing that stopped early is
             # still enough when it had already found each of them: nothing is unverified.
             attachable=bool(counts['matched'] and not counts['ambiguous'] and not counts['unverified'])
@@ -379,8 +449,9 @@ def register(owner):
             return {'preview_token':token,'expires_in':PREVIEW_SECONDS,'provider':provider,'source':source,
                 'attachable':attachable,'complete':complete,'total':len(snapshot['tracks']),**counts,'counts':counts,
                 'mapping':mapping,'proposed_mapping':mapping,'configuration':configuration,'audio_mapping':audio_proposal,
-                'examples':examples,'metadata_warnings':warnings,'reason':reason,'content_verified':False,'downloads':0,
-                'coverage':coverage,
+                'examples':examples,'metadata_warnings':warnings,'metadata_warning_total':warning_total,
+                'reason':reason,'content_verified':False,'downloads':0,'coverage':coverage,'unmapped_kinds':unmapped_kinds,
+                **({'cloud_library_setup':library_setup} if library_setup else {}),
                 **({'recommended_recorded_root': recommendation} if recommendation else {}),
                 **({'recorded_root_evidence': evidence} if evidence else {})}
         job=owner.launch(work,'Verifying the cloud account and folder attachment')

@@ -233,7 +233,10 @@ window.CloudConnections=(()=>{
     }
     return value;
   }
+  let cleanup=[];
   function renderReview(value){
+    for(const element of cleanup)element.remove();
+    cleanup=[];
     preview=value;const counts=value.counts||value,matched=Number(counts.matched||0),total=Number(value.total??counts.total??0),mapping=value.mapping||value.proposed_mapping||{};
     node('review-state').textContent=t('Matching library paths')+' · '+num(matched)+' / '+num(total);
     const summary=node('review-summary');summary.replaceChildren();
@@ -243,6 +246,12 @@ window.CloudConnections=(()=>{
     const cards=node('review-counts');cards.replaceChildren();
     for(const [key,label] of [['matched','Matching library paths'],['unmapped','Unmapped'],['ambiguous','Ambiguous paths'],['not_found','Not found'],['unverified','Unverified']]){
       const item=document.createElement('span'),number=document.createElement('strong');number.textContent=num(counts[key]||0);item.append(number,document.createTextNode(t(label)));cards.append(item);
+    }
+    const kinds=value.unmapped_kinds;
+    if(kinds&&Number(kinds.cloud_library)>0){
+      const split=document.createElement('p');split.className='subtle';
+      split.textContent=t("Unmapped tracks in rekordbox's cloud library")+' '+num(kinds.cloud_library)+' · '+t('Other unmapped tracks')+' '+num(kinds.other||0);
+      cards.after(split);cleanup.push(split);
     }
     const examples=node('review-examples');examples.replaceChildren();
     if((value.examples||[]).length){
@@ -272,7 +281,23 @@ window.CloudConnections=(()=>{
     reason.hidden=!reason.textContent;
     const usable=evidence!=='not_found'&&typeof recommended==='string'
       &&/^\/(?:contents_[A-Za-z0-9_-]+)?$/iu.test(recommended)&&recommended!==node('recorded-root').value.trim();
-    offer.hidden=value.attachable===true;offer.replaceChildren();
+    const library=value.cloud_library_setup;
+    offer.hidden=value.attachable===true&&!library;offer.replaceChildren();
+    if(library&&typeof library.remote_root==='string'){
+      // rekordbox keeps uploaded files in <cloud folder>/rekordbox/contents_<id> (#273).
+      const hint=document.createElement('p'),folder=document.createElement('code'),button=document.createElement('button');
+      hint.className='subtle';hint.textContent=t("rekordbox's cloud library is in this cloud folder:")+' ';
+      folder.dir='ltr';folder.textContent=library.remote_root||'/';hint.append(folder);
+      button.type='button';button.className='button secondary small';button.textContent=t('Use this setup and preview again');
+      button.onclick=wrap(()=>action(async()=>{
+        node('remote-root').value=library.remote_root;
+        if(library.local_root)node('local-root').value=library.local_root;
+        node('recorded-root').value=library.recorded_root||'/';recordedRootCloudOnly=library.recorded_root_cloud_only!==false;
+        invalidate();showStep(2);
+        await previewAttachment();
+      }));
+      offer.append(hint,button);
+    }
     if(usable){
       const button=document.createElement('button'),prefix=document.createElement('code');
       const verified=evidence==='matched';
@@ -294,9 +319,18 @@ window.CloudConnections=(()=>{
     locations.type='button';locations.className='button secondary small';locations.textContent=t('Choose locations');
     locations.onclick=()=>{invalidate();showStep(2);};offer.append(locations);
     const warnings=node('review-warnings');warnings.replaceChildren();warnings.hidden=!(value.metadata_warnings||[]).length;
+    const warningTotal=Number(value.metadata_warning_total||(value.metadata_warnings||[]).length);
+    if(!warnings.hidden){
+      const heading=document.createElement('p');
+      heading.textContent=t('Size differences')+' '+num(warningTotal)+(warningTotal>1?' · '+t('largest first'):'');
+      warnings.append(heading);
+    }
     for(const warning of (value.metadata_warnings||[]).slice(0,5)){
       const row=document.createElement('p');row.className='track-metadata-values';
-      row.innerHTML=trackIdentifier(warning.track_id)+'<span>'+esc(warning.reason)+'</span><bdi dir="ltr">'+
+      const reason=[t('Recorded size differs from current cloud metadata.')];
+      if(warning.possibly_different)reason.push(t('Possibly a different recording.'));
+      if(warning.inside_cloud_contents)reason.push(t("The recorded path is inside rekordbox's cloud contents folder."));
+      row.innerHTML=trackIdentifier(warning.track_id)+'<span>'+esc(reason.join(' '))+'</span><bdi dir="ltr">'+
         esc(bytes(warning.recorded_size)+' → '+bytes(warning.remote_size))+'</bdi>';
       warnings.append(row);
     }

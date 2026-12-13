@@ -225,43 +225,49 @@ class GoogleDriveConnection:
     def rpc(self,route,payload=None):
         if route not in RPC_ROUTES:raise GoogleDriveError('This Google Drive operation is not supported.',tag='invalid_argument')
         if payload is not None and not isinstance(payload,dict):raise GoogleDriveError('Provide a Google Drive metadata request.',tag='invalid_argument')
-        with self._lock:
-            access=self._ensure_access()
-            try:return self.transport.rpc(route,payload or {},access)
-            except GoogleDriveError as error:
-                if error.status!=401:raise
-                self._access=None;self._expires=0;access=self._ensure_access()
-                try:return self.transport.rpc(route,payload or {},access)
-                except GoogleDriveError as repeated:
-                    if repeated.status==401:self._access=None;self._needs_reconnect=True
-                    raise
+        return self._authorized(lambda access,retry:self.transport.rpc(route,payload or {},access))
+    def _authorized(self,send):
+        """Send one request without holding the lock while it waits for Google (#220).
+
+        Status, connect and disconnect stay responsive during a long listing; only token
+        reads and refreshes are serialised. ``send`` is told when it runs a second time
+        after the account was renewed.
+        """
+        with self._lock:access=self._ensure_access()
+        try:return send(access,False)
+        except GoogleDriveError as error:
+            if error.status!=401:raise
+            with self._lock:
+                if self._access==access:self._access=None;self._expires=0
+                access=self._ensure_access()
+            try:return send(access,True)
+            except GoogleDriveError as repeated:
+                if repeated.status==401:
+                    with self._lock:
+                        if self._access==access:self._access=None;self._needs_reconnect=True
+                raise
     def download(self,identity,version=None,**_kwargs):
         identity=file_id(identity)
         if version is not None and (not isinstance(version,(str,int)) or isinstance(version,bool) or not re.fullmatch(r'[A-Za-z0-9._-]{1,200}',str(version))):
             raise GoogleDriveError('Choose a verified Google Drive file version.',tag='invalid_argument')
-        with self._lock:
-            metadata=self.rpc('files/get',{'fileId':identity,'fields':FILE_FIELDS,'supportsAllDrives':True})
-            capabilities=metadata.get('capabilities') if isinstance(metadata,dict) else None
-            if (not isinstance(metadata,dict) or capabilities is not None and not isinstance(capabilities,dict)
-                    or metadata.get('id')!=identity or metadata.get('trashed') is True
-                    or str(metadata.get('mimeType','')).startswith('application/vnd.google-apps.')
-                    or (capabilities or {}).get('canDownload') is False
-                    or version is not None and str(metadata.get('version'))!=str(version)):
-                raise GoogleDriveError('Google Drive file details changed or downloading is unavailable. Check this track again.',tag='revision_changed')
-            access=self._ensure_access()
-            try:return self.transport.download(identity,access,metadata)
-            except GoogleDriveError as error:
-                if error.status!=401:raise
-                self._access=None;self._expires=0;access=self._ensure_access()
+        metadata=self.rpc('files/get',{'fileId':identity,'fields':FILE_FIELDS,'supportsAllDrives':True})
+        capabilities=metadata.get('capabilities') if isinstance(metadata,dict) else None
+        if (not isinstance(metadata,dict) or capabilities is not None and not isinstance(capabilities,dict)
+                or metadata.get('id')!=identity or metadata.get('trashed') is True
+                or str(metadata.get('mimeType','')).startswith('application/vnd.google-apps.')
+                or (capabilities or {}).get('canDownload') is False
+                or version is not None and str(metadata.get('version'))!=str(version)):
+            raise GoogleDriveError('Google Drive file details changed or downloading is unavailable. Check this track again.',tag='revision_changed')
+        def send(access,retry):
+            pinned=metadata
+            if retry:
                 # Recheck the pinned metadata after account renewal as well.
-                fresh=self.rpc('files/get',{'fileId':identity,'fields':FILE_FIELDS,'supportsAllDrives':True})
-                if any(fresh.get(k)!=metadata.get(k) for k in ('id','version','size','md5Checksum','sha256Checksum',
+                pinned=self.rpc('files/get',{'fileId':identity,'fields':FILE_FIELDS,'supportsAllDrives':True})
+                if any(pinned.get(k)!=metadata.get(k) for k in ('id','version','size','md5Checksum','sha256Checksum',
                         'trashed','mimeType','name','parents','driveId','capabilities','modifiedTime')):
                     raise GoogleDriveError('The Google Drive file changed. Confirm this track again.',tag='revision_changed')
-                try:return self.transport.download(identity,access,fresh)
-                except GoogleDriveError as repeated:
-                    if repeated.status==401:self._access=None;self._needs_reconnect=True
-                    raise
+            return self.transport.download(identity,access,pinned)
+        return self._authorized(send)
     def disconnect(self):
         with self._lock:
             key=self._credential_key() if self._saved else '';revoked=False
