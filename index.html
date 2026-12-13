@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Explore tempo, musical keys, playlists and genres in a sample collection or your own rekordbox XML export. All analysis stays in your browser.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Library explorer · rekordbox Migration Helper</title>
+<style>
+:root{--paper:#f7f6f1;--ink:#20211f;--sub:#63645f;--rule:#d9d9d1;--orange:#e5451c;--rust:#aa3014;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace;--blue:#486994}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.42 'Helvetica Neue',Arial,sans-serif;font-variant-numeric:tabular-nums}
+main,nav,footer{width:min(1240px,91%);margin-inline:auto}
+a{color:inherit;text-underline-offset:4px}
+button,select,input{font:inherit;color:inherit;background:transparent;min-width:0}
+button,select{cursor:pointer}
+button{padding:0;border:none}
+button:disabled{opacity:.42;cursor:default}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+svg{flex:none;vertical-align:middle}
+[hidden]{display:none!important}
+h1,h2,p{margin:0}
+nav,nav a,.line,.controls,.cta,footer,.pager,.chip{display:flex;align-items:center;gap:10px}
+nav,footer{justify-content:space-between;min-height:64px;font-weight:600;font-size:14px}
+nav{border-bottom:1px solid var(--rule)}
+nav a{text-decoration:none;padding-block:10px}
+a:hover,.textbtn:hover:enabled{color:var(--rust);text-decoration:underline}
+.mono,dt,.count,th{font:600 11px/1.35 var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.hero{position:relative;display:flex;align-items:center;justify-content:space-between;isolation:isolate;min-height:276px;overflow:hidden;padding-block:32px}
+.hero article{max-width:70%}
+.label{display:flex;align-items:center;gap:9px;color:var(--rust)}
+.mark{height:15px;width:26px;background:repeating-linear-gradient(90deg,var(--orange) 0 3px,transparent 3px 5px);transform:skew(-18deg);margin-left:2px}
+h1{font-size:clamp(48px,6.5vw,94px);letter-spacing:-.058em;line-height:1.06;margin:12px 0;font-weight:600}
+.hero p{color:var(--sub);max-width:54ch}
+.controls{margin-top:22px;flex-wrap:wrap;gap:12px 18px}
+.cta,.secondary,.pager button{font-weight:600;font-size:14px;border:1px solid var(--rule);border-radius:7px;padding:10px 16px;justify-content:center}
+.cta{background:var(--ink);color:white;border-color:transparent;min-height:44px}
+.cta:hover:enabled{background:var(--rust)}
+.textbtn{font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.secondary:hover:enabled,.pager button:hover:enabled{background:#efeee8;border-color:var(--sub)}
+.art{position:absolute;right:1%;top:13%;width:36%;z-index:-1;aspect-ratio:1;background:repeating-radial-gradient(#0000 0 2px,#0007 2px 3px),conic-gradient(#191a1b 10deg,#414345 38deg,#171717 60deg,#111 105deg,#454545 140deg,#151516 167deg,#212121 191deg,#393939 220deg,#111 257deg,#222 284deg,#505050 315deg,#1e1e1f 344deg);border-radius:50%;border:4px solid #1d1e1d;box-shadow:0 8px 12px #0003;transform:rotate(-19deg);overflow:hidden}
+.art:before,.art:after,.labelArt,.labelArt:after{content:"";position:absolute;inset:13%;border:3px double #101010;border-radius:50%}
+.art:after{inset:23%;border:4px double #111}
+.labelArt{inset:31%;background:repeating-radial-gradient(ellipse at 4% 97%,#0000 0 7%,#ff9779 7% 8%),#f64d20;display:grid;place-items:center;border:0;box-shadow:0 0 0 7px #121212;overflow:hidden}
+.labelArt:after{inset:46.5%;background:var(--paper);border:0;box-shadow:0 0 0 1px #842f17}
+.labelArt b{position:absolute;top:18%;font:bold clamp(9px,1.2vw,16px) var(--mono);letter-spacing:.03em}
+.labelArt span{position:absolute;bottom:18%;width:31%;height:12%;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 5px);transform:skew(-18deg)}
+.source{justify-content:space-between;min-height:50px;border-block:1px solid var(--ink);padding:9px 0;flex-wrap:wrap}
+.source strong{font-size:14px;overflow-wrap:anywhere}
+.source strong:before{content:"";display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:50%;background:var(--orange)}
+.source small{color:var(--sub);font-size:13px}
+.source svg{margin-right:4px}
+#alert{color:#98250d;background:#ffe5d7;padding:12px;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:repeat(4,1fr);margin:26px 0 32px}
+dl div+div{border-left:1px solid var(--rule);padding-left:10%}
+dt{color:var(--sub)}
+dd{margin:6px 0 0;line-height:1.08;font-size:clamp(28px,3.1vw,46px);letter-spacing:-.05em;font-weight:500}
+dd small{font-size:.48em;letter-spacing:0;color:var(--sub)}
+.charts{display:grid;grid-template-columns:1.27fr 1fr 1fr;gap:14px}
+.panel{min-width:0;border:1px solid var(--rule);border-radius:11px;padding:19px 20px 17px;background:#fffefa}
+h2{font-size:20px;font-weight:600;letter-spacing:-.04em}
+.panel h2{font-size:18px}
+.split{justify-content:space-between}
+.hint{font-size:12px;color:var(--sub)}
+#hist{display:flex;height:150px;align-items:stretch;margin:14px 0 0;gap:4px}
+.bin{width:100%;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:end;border-bottom:1px solid var(--rule);font:11px var(--mono);color:var(--sub)}
+.bin:disabled{opacity:1}
+.bin i{display:block;width:100%;background:var(--orange);min-height:1px;border-radius:3px 3px 0 0}
+.bin span{margin-bottom:4px}
+.axis{display:flex;justify-content:space-between;margin-top:7px;font:11px var(--mono);color:var(--sub)}
+.rank{display:grid;gap:7px;margin-top:16px}
+.row{display:grid;gap:10px;grid-template-columns:minmax(52px,1fr) 1.25fr auto;align-items:center;line-height:1.5;font-size:14px;text-align:left}
+.row span,.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row i{display:block;border-radius:2px;height:10px;background:#343633}
+.row b{font:12px var(--mono);color:var(--sub)}
+#keys .row i{background:var(--blue)}
+.panel .row:is(:hover,:focus-visible) i,#hist .bin:enabled:is(:hover,:focus-visible) i{background:#9d280c}
+.panel .row:hover{text-decoration:underline}
+.empty{color:var(--sub);font-size:14px;margin:auto}
+#chartHint{margin:10px 0 32px 1px}
+.trackhead{margin-bottom:14px}
+.trackhead h2{font-size:28px}
+.count{color:var(--sub);font-weight:500}
+.filters{display:grid;grid-template-columns:2fr repeat(3,1fr);gap:10px}
+.filters select,.search{background:#fffefa;padding:0 12px;border-radius:7px;border:1px solid #c9cac0;height:42px;font-size:14px;max-width:100%}
+.search{color:var(--sub)}
+.search input{border:none;width:100%;height:90%;color:var(--ink)}
+.active{flex-wrap:wrap;margin-top:12px}
+.chip{border-radius:24px;padding:6px 12px;background:#fce2d6;color:#90290f;font-size:13px;max-width:100%;overflow-wrap:anywhere}
+.chip:after{content:"×";font-size:18px;line-height:1}
+table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:18px;text-align:left}
+th{color:var(--sub);border-bottom:1px solid #abaea5}
+th button{letter-spacing:inherit;text-transform:inherit;min-height:40px}
+th button:enabled:hover,th[aria-sort]{color:var(--rust)}
+th[aria-sort] button:after{content:" ↑"}
+th[aria-sort="descending"] button:after{content:" ↓"}
+td,th{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-right:12px}
+td{height:60px;border-bottom:1px solid var(--rule);font-size:14px}
+tbody tr:hover{background:#efefe9}
+td:nth-child(n+4){font:13px var(--mono)}
+td:last-child,th:last-child{text-align:right;padding-right:1px}
+th:nth-child(1){width:32%}
+th:nth-child(2){width:21%}
+th:nth-child(3){width:16%}
+th:nth-child(4){width:9%}
+th:nth-child(5){width:7%}
+th:nth-child(6){width:8%}
+.song{min-width:0}
+.song strong{display:block;font-weight:600}
+.song small{display:none;color:var(--sub)}
+.sleeve{display:block;flex:none;width:36px;height:36px;border-radius:3px;background:repeating-radial-gradient(circle at var(--x) var(--y),#fffffcca 0 1px,#fff0 1px 4px),var(--color)}
+.pager{justify-content:flex-end;margin:18px 0 40px}
+.pager span{font:12px var(--mono);color:var(--sub);margin-right:auto}
+.pager button{padding:8px 14px}
+#empty{text-align:center;padding:30px 0;border-bottom:1px solid var(--rule)}
+footer{font-size:13px;font-weight:400;color:var(--sub);border-top:1px solid var(--rule);padding:24px 0 32px;flex-wrap:wrap}
+.drag:after{position:fixed;inset:12px;z-index:3;content:'Drop a rekordbox XML file';display:grid;place-items:center;color:var(--rust);font-weight:bold;font-size:clamp(18px,4vw,52px);background:#fffefae8;outline:3px dashed var(--orange);pointer-events:none}
+@media(max-width:980px){
+.art{width:40%;top:24%;right:-2%}
+.hero article{max-width:60%}
+.charts{grid-template-columns:1fr 1fr}
+.panel:first-child{grid-column:1/-1}
+#hist{height:122px;gap:6px}
+th:nth-child(6),td:nth-child(6){display:none}
+th:nth-child(1){width:33%}
+th:nth-child(2){width:19%}
+th:nth-child(4){width:11%}
+th:nth-child(5){width:9%}
+}
+@media(max-width:700px){
+nav{min-height:54px;font-size:13px}
+.hero{padding:26px 0;min-height:0}
+.hero article{max-width:100%}
+h1{font-size:clamp(42px,7.8vw,56px);max-width:64%}
+.art{width:45%;right:-15%;top:24%}
+.hero p{font-size:14px;max-width:67%}
+.hero .mono{font-size:10px}
+.controls{margin-top:16px;gap:12px}
+.source{gap:5px;align-items:start;flex-direction:column}
+.source small{font-size:12px}
+dl{grid-template-columns:1fr 1fr;gap:20px 0;margin:22px 0}
+dl div:nth-child(3){border:0;padding:0}
+.panel{padding:16px}
+.filters{grid-template-columns:1fr 1fr;gap:8px}
+.filters select,.search{padding:0 8px;font-size:16px}
+.search input{font-size:16px}
+.trackhead h2{font-size:24px}
+.secondary{padding:9px 12px}
+td:nth-child(2),th:nth-child(2),td:nth-child(3),th:nth-child(3){display:none}
+th:nth-child(1){width:50%}
+th:nth-child(4){width:19%}
+th:nth-child(5){width:15%}
+.song small{display:block}
+th,td{padding-right:4px}
+td:nth-child(n+4){font-size:12px}
+.sleeve{width:30px;height:30px}
+.pager{gap:6px;flex-wrap:wrap}
+.pager button{padding:8px}
+}
+@media(max-width:580px){
+.charts{grid-template-columns:1fr}
+.rank{gap:6px}
+#hist{gap:3px}
+.controls{flex-direction:column;align-items:start}
+}
+@media(max-width:400px){
+.art{top:20%;width:49%;right:-19%}
+.songLine{gap:6px}
+.sleeve{width:24px;height:24px}
+.row{font-size:13px}
+.count{display:none}
+}
+</style>
+</head>
+<body>
+<nav>
+ <a href="../"><svg width="17" height="16" viewBox="0 0 17 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M16 8H2m6-6L2 8l6 6"/></svg> Fantuz</a>
+ <a href="https://github.com/fantuz/rekordbox-migration-helper">View on GitHub ↗</a>
+</nav>
+<main>
+ <section class="hero">
+  <article>
+   <div class="label mono"><i class="mark"></i>rekordbox Migration Helper</div>
+   <h1>Library explorer</h1>
+   <p>Find the tempo, keys and genres that shape your sets. Explore a sample library or open your own rekordbox XML export.</p>
+   <div class="controls">
+    <button id="open" class="cta"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 1v12M5 8l5 5 5-5M2 13v5h16v-5"/></svg> Open collection XML</button>
+    <input type="file" accept=".xml,application/xml,text/xml" id="file" hidden>
+    <button class="textbtn" id="demo" hidden>Use sample library</button>
+   </div>
+  </article>
+  <div class="art" aria-hidden="true"><div class="labelArt"><b>SIDE A</b><span></span></div></div>
+ </section>
+ <div class="source line">
+  <strong id="source" role="status">Sample library · Fictional tracks</strong>
+  <small><svg width="14" height="15" viewBox="0 0 16 17" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="7" width="11" height="8" rx="1.2"/><path d="M5 7V5a3 3 0 0 1 6 0v2M8 10v2"/></svg>Read-only · Your XML stays in this tab</small>
+ </div>
+ <p id="alert" role="alert" hidden></p>
+ <dl>
+  <div><dt>Tracks</dt><dd id="total">—</dd></div>
+  <div><dt>Artists</dt><dd id="artists">—</dd></div>
+  <div><dt>Playing time</dt><dd id="time">—</dd></div>
+  <div><dt>Median tempo</dt><dd id="median">—</dd></div>
+ </dl>
+ <section class="charts" aria-label="Track distributions">
+  <div class="panel"><div class="line split"><h2>Tempo</h2><span class="hint" id="range">BPM</span></div><div id="hist"></div><div id="axis" class="axis"></div></div>
+  <div class="panel"><div class="line split"><h2>Top genres</h2><span class="hint">Tracks</span></div><div class="rank" id="genres"></div></div>
+  <div class="panel"><div class="line split"><h2>Top keys</h2><span class="hint">Tracks</span></div><div class="rank" id="keys"></div></div>
+ </section>
+ <p class="hint" id="chartHint">Select a bar to filter the library. Metrics use available tags. Keys appear as exported.</p>
+ <section aria-label="Track list">
+  <div class="trackhead line split">
+   <div class="line"><h2>Tracks</h2><span role="status" class="count" id="result"></span></div>
+   <button class="secondary" id="export">Export CSV ↓</button>
+  </div>
+  <div class="filters">
+   <label class="search line"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.3" cy="8.3" r="6.3"/><path d="m13 13 5 5"/></svg><input type="search" placeholder="Track or artist" id="q" aria-label="Search tracks and artists"></label>
+   <select id="playlist" aria-label="Playlist"></select><select id="genre" aria-label="Genre"></select><select id="key" aria-label="Musical key"></select>
+  </div>
+  <div id="active" class="line active" hidden></div>
+  <table>
+   <thead><tr id="columns"></tr></thead>
+   <tbody id="body"></tbody>
+  </table>
+  <p hidden id="empty">No matching tracks. Try clearing a filter.</p>
+  <div class="pager">
+   <span id="page"></span><button id="prev">← Previous</button><button id="next">Next →</button>
+  </div>
+ </section>
+</main>
+<footer>
+ <span>Browser edition · Metadata only · XML files up to 24 MiB</span>
+ <a href="https://github.com/fantuz/rekordbox-migration-helper/releases/latest">Get the full migration helper ↗</a>
+</footer>
+<noscript>This explorer requires JavaScript to read the sample or your XML file locally.</noscript>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const make = (tag, text, cls) => {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+};
+const fmt = n => n.toLocaleString('en-US');
+const cmp = new Intl.Collator('en', {numeric:true, sensitivity:'base'}).compare;
+const sec = s => s ? Math.floor(s/60) + ':' + String(s%60).padStart(2,'0') : '—';
+const bpmText = n => n ? String(+n.toFixed(2)) : '—';
+const cols = {title:'Track', artist:'Artist', genre:'Genre', bpm:'BPM', key:'Key', year:'Year', seconds:'Time'};
+const state = {tracks:[], lists:[], rows:[], sort:'', dir:1, range:null, page:0};
+const pageSize = 20;
+function sample(){
+  let seed = 7421;
+  const pick = list => {
+    seed = (Math.imul(seed,1664525)+1013904223) >>> 0;
+    return list[Math.floor(seed/4294967296*list.length)];
+  };
+  const artists = 'Vela Studio|Lago Blu|Pale Circuit|Silk Relay|Ada Linden|Corsa 62|Night Flowers|Juno Canal|Quartz Bay|Linus Lume|Nola Mode|Aeon Wharf|Lima Moss|Satin Shore|Chrome Orchard|Signal Five|Dusk Crew|Tapes on Ice|Lou Atrium|North Pier|Oval Beach|Twelve Forty|Pink Radiator|Café Cassette|Archive 26|Theo Lark|Palm Parade|Null Gate|Belle Frame|Fiona Isles|Nimble Arms|Arno Vento|Marble Poem|Salt Pilot|Lido Mornings|Axis Bloom|Duo Soft|Delta Loft|Trip City|Evening Post|Solstice Unit|Irma Lento|Lake Pilot|Line Station'.split('|');
+  const first = 'Late|Lunar|Pacific|Electric|Open|Velvet|High|Plastic|Daylight|Golden|Outer|Sunday|Mirrored|Slow|Paper|Solar'.split('|');
+  const last = 'Radio|Drive|Affair|Passage|Current|Sky|Echoes|Station|Colours|Garden|Hours|Ritual'.split('|');
+  const genres = ['House','Deep House','House','Techno','Electro','Breaks','Disco','Deep House','Techno','House','Downtempo','Electro','Breaks','Deep House','Disco','Ambient','House'];
+  const centers = {House:126,'Deep House':121,Techno:136,Electro:128,Breaks:134,Disco:114,Downtempo:100,Ambient:94};
+  const keys = ['Am','Am','Dm','F#m','Gm','Gm','Em','Bm','C#m','Cm','C','D','F','A','Dm','G','Am','Em','Dm','Gm','Fm','Abm'];
+  const tracks = Array.from({length:192}, (_,i) => {
+    const idx = i*73%192;
+    const genre = pick(genres);
+    const bpm = centers[genre]+pick([-6,-4,-3,-2,-1,0,0,0,1,2,3,4,6]);
+    return {title:first[idx%16]+' '+last[Math.floor(idx/16)], artist:pick(artists), genre, bpm, key:pick(keys), year:pick([2016,2018,2019,2021,2022,2023,2024,2025]),seconds:220+idx*67%280};
+  });
+  const lists = ['Warm-up','Main room','After hours'].map((name,i) => ({name, tracks:new Set(tracks.filter(t=> (t.bpm<118 ? 0 : t.bpm<131 ? 1 : 2) === i))}));
+  return {tracks,lists};
+}
+
+function parseCollection(xml){
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw Error('Unsupported XML declarations. Choose an original rekordbox collection export.');
+  const doc = new DOMParser().parseFromString(xml,'application/xml');
+  const collection = doc.querySelector('DJ_PLAYLISTS > COLLECTION');
+  if (doc.querySelector('parsererror') || doc.documentElement.tagName !== 'DJ_PLAYLISTS' || !collection)
+    throw Error('Choose a valid rekordbox collection XML export. ZIP files and databases require the desktop app.');
+  const tracks = [], lists = [], byId = new Map(), byPath = new Map();
+  const get = (n,k) => (n.getAttribute(k)||'').trim();
+  const number = (v,max) => Number.isFinite(+v) && +v>0 && +v<=max ? +v : null;
+  for (const n of collection.children){
+    if (n.tagName !== 'TRACK') continue;
+    const t = {title:get(n,'Name'), artist:get(n,'Artist'), genre:get(n,'Genre'), key:get(n,'Tonality'),
+      bpm:number(get(n,'AverageBpm'),9999), seconds:number(Math.round(+get(n,'TotalTime')),864000), year:number(get(n,'Year'),9999)};
+    tracks.push(t);
+    if (get(n,'TrackID')) byId.set(get(n,'TrackID'),t);
+    if (get(n,'Location')) byPath.set(get(n,'Location'),t);
+  }
+  if (!tracks.length) throw Error('The XML contains no collection tracks. Choose an export with tracks.');
+  for (const n of doc.querySelectorAll('PLAYLISTS NODE[Type="1"]')){
+    const name = [get(n,'Name') || 'Untitled playlist'];
+    let parent = n.parentElement;
+    while (parent && parent.tagName==='NODE' && parent.parentElement?.tagName==='NODE'){
+      if (get(parent,'Name')) name.unshift(get(parent,'Name'));
+      parent = parent.parentElement;
+    }
+    const index = get(n,'KeyType')==='1' ? byPath : byId;
+    const members = new Set();
+    for (const ref of n.children){
+      if (ref.tagName !== 'TRACK') continue;
+      const t = index.get(get(ref,'Key'));
+      if (t) members.add(t);
+    }
+    lists.push({name:name.join(' / '), tracks:members});
+  }
+  return {tracks,lists};
+}
+function load(data, filename){
+  state.tracks = data.tracks;
+  state.lists = data.lists;
+  state.sort = '';
+  state.dir = 1;
+  $('source').textContent = filename ? 'Local XML · '+filename : 'Sample library · Fictional tracks';
+  $('alert').hidden = true;
+  $('demo').hidden = !filename;
+  const choices = document.createDocumentFragment();
+  data.lists.forEach((p,i)=>choices.append(new Option(p.name+' ('+fmt(p.tracks.size)+')',i)));
+  $('playlist').replaceChildren(new Option('All playlists',''),choices);
+  $('playlist').disabled = !data.lists.length;
+  for (const id of ['genre','key']){
+    const values = [...new Set(data.tracks.map(t=>t[id]))].sort(cmp);
+    const options = document.createDocumentFragment();
+    for (const v of values) options.append(new Option(v || 'Missing '+id,v ? 'v'+v : 'missing'));
+    $(id).replaceChildren(new Option(id==='genre' ? 'All genres' : 'All keys',''),options);
+  }
+  reset();
+}
+let request = 0;
+async function openFile(file){
+  if (!file) return;
+  const token = ++request;
+  $('alert').hidden = true;
+  $('open').disabled = true;
+  try {
+    if (file.size > 24*1024*1024) throw Error('This file exceeds 24 MiB. Try a smaller XML export or use the desktop app.');
+    const xml = await file.text();
+    if (token === request) load(parseCollection(xml),file.name);
+  } catch (e) {
+    if (token === request) {
+      $('alert').textContent = e.message || 'Could not open this file.';
+      $('alert').hidden = false;
+    }
+  } finally { if (token === request) $('open').disabled = false; }
+}
+$('open').onclick = () => $('file').click();
+$('file').onchange = e => { openFile(e.target.files[0]); e.target.value=''; };
+$('demo').onclick = () => { request++; $('open').disabled = false; load(sample()); };
+document.ondragover = e => { e.preventDefault(); document.body.classList.add('drag'); };
+document.ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('drag'); };
+document.ondrop = e => { e.preventDefault(); document.body.classList.remove('drag'); openFile(e.dataTransfer.files[0]); };
+
+function rank(id,target,rows){
+  const counts = new Map();
+  for (const t of rows) if (t[id]) counts.set(t[id], (counts.get(t[id])||0)+1);
+  const top = [...counts].sort((a,b)=>b[1]-a[1]||cmp(a[0],b[0])).slice(0,6);
+  target.replaceChildren();
+  if (!top.length) target.append(make('p','No '+id+' tags in this selection.','empty'));
+  for (const [name,n] of top) {
+    const btn = make('button',null,'row');
+    const bar = make('i');
+    bar.style.width = (100*n/top[0][1])+'%';
+    btn.title = name+' · '+fmt(n)+' tracks';
+    btn.append(make('span',name),bar,make('b',fmt(n)));
+    btn.onclick = () => { $(id).value = $(id).value === 'v'+name ? '' : 'v'+name; filter(); };
+    target.append(btn);
+  }
+}
+function histogram(values){
+  $('hist').replaceChildren();
+  $('axis').replaceChildren();
+  $('range').textContent = 'BPM';
+  if (!values.length){
+    $('hist').append(make('p','No tempo tags in this selection.','empty'));
+    return;
+  }
+  const min = values[0], max = values.at(-1);
+  const step = [1,2,3,4,5,6,8,10,12,15,20,25,30,40,50,75,100,150,200,250,500,1000].find(x => Math.floor(max/x)-Math.floor(min/x) < 16);
+  const start = Math.floor(min/step)*step;
+  const bins = Array(Math.floor(max/step)-Math.floor(min/step)+1).fill(0);
+  for (const v of values) bins[Math.floor(v/step)-Math.floor(min/step)]++;
+  const peak = Math.max(...bins);
+  const end = start+step*bins.length;
+  $('axis').append(make('span',start),make('span',end+' BPM'));
+  const summary = () => $('range').textContent = step+' BPM per bar';
+  summary();
+  bins.forEach((n,i)=>{
+    const low = start+i*step, high = low+step;
+    const btn = make('button',null,'bin');
+    const label = low+' to <'+high+' BPM';
+    btn.title = label+' · '+fmt(n)+' tracks';
+    btn.setAttribute('aria-label',btn.title);
+    btn.disabled = !n;
+    const bar = make('i');
+    bar.style.height = (n/peak*81)+'%';
+    if (n) btn.append(make('span',n>999 ? (n/1000).toFixed(0)+'k' : n));
+    btn.append(bar);
+    btn.onmouseenter = btn.onfocus = () => $('range').textContent = label;
+    btn.onmouseleave = btn.onblur = summary;
+    btn.onclick = () => {state.range = state.range?.low===low && state.range.high===high ? null : {low,high}; filter();};
+    $('hist').append(btn);
+  });
+}
+function stats(rows){
+  const bpms = rows.map(t=>t.bpm).filter(Boolean).sort((a,b)=>a-b);
+  const m = Math.floor(bpms.length/2);
+  const median = bpms.length % 2 ? bpms[m] : (bpms[m-1]+bpms[m])/2;
+  const total = rows.reduce((s,t)=>s+(t.seconds||0),0);
+  const minutes = Math.floor(total/60);
+  const count = new Set(rows.map(t=>t.artist).filter(Boolean)).size;
+  $('total').textContent = fmt(rows.length);
+  $('artists').textContent = count ? fmt(count) : '—';
+  $('time').replaceChildren('—');
+  if (minutes>=60) $('time').replaceChildren(fmt(Math.floor(minutes/60)),make('small',' h '),String(minutes%60),make('small',' m'));
+  else if(total) $('time').replaceChildren(String(minutes),make('small',' m '),String(total%60),make('small',' s'));
+  $('median').textContent = bpmText(median);
+  if (median) $('median').append(make('small',' BPM'));
+  histogram(bpms);
+  rank('genre',$('genres'),rows);
+  rank('key',$('keys'),rows);
+}
+
+const fields = ['q','playlist','genre','key'];
+function reset(){
+  for (const id of fields) $(id).value = '';
+  state.range = null;
+  filter();
+}
+function filters(){
+  const panel = $('active');
+  panel.replaceChildren();
+  function chip(text,fn){
+    const btn = make('button',text,'chip');
+    btn.setAttribute('aria-label','Remove filter '+text);
+    btn.onclick = ()=> {fn(); filter();};
+    panel.append(btn);
+  }
+  for (const id of fields){
+    const input = $(id);
+    if (input.value) chip(id==='q' ? input.value : input.selectedOptions[0].text,()=>input.value='');
+  }
+  if (state.range) chip(state.range.low+' to <'+state.range.high+' BPM',()=>state.range=null);
+  panel.hidden = !panel.childElementCount;
+  if (!panel.hidden) {
+    const clear = make('button','Clear filters','textbtn');
+    clear.onclick = reset;
+    panel.append(clear);
+  }
+}
+function filter(){
+  const q = $('q').value.trim().toLowerCase();
+  const list = state.lists[$('playlist').value];
+  const genre = $('genre').value, key = $('key').value;
+  const matches = (wanted,tag)=> !wanted || (wanted==='missing' ? !tag : wanted==='v'+tag);
+  const r = state.range;
+  state.rows = state.tracks.filter(t=>
+    (!list || list.tracks.has(t)) && matches(genre,t.genre) && matches(key,t.key)
+    && (!r || (t.bpm && t.bpm>=r.low && t.bpm<r.high))
+    && (!q || (t.title+' '+t.artist).toLowerCase().includes(q)));
+  stats(state.rows);
+  filters();
+  $('result').textContent = fmt(state.rows.length)+' of '+fmt(state.tracks.length);
+  $('export').disabled = !state.rows.length;
+  sortRows();
+}
+for (const id of fields) $(id).addEventListener(id==='q' ? 'input' : 'change',filter);
+for (const [id,label] of Object.entries(cols)){
+  const cell = make('th'), btn = make('button',label);
+  cell.scope = 'col';
+  cell.dataset.id = id;
+  btn.onclick = () => {
+    state.dir = state.sort===id ? -state.dir : 1;
+    state.sort = id;
+    sortRows();
+  };
+  cell.append(btn);
+  $('columns').append(cell);
+}
+function sortRows(){
+  const id = state.sort;
+  if(id) state.rows.sort((a,b)=>{
+    if (!a[id]||!b[id]) return Number(!a[id])-Number(!b[id]);
+    return (typeof a[id]==='string' ? cmp(a[id],b[id]) : a[id]-b[id])*state.dir;
+  });
+  for (const cell of $('columns').children){
+    if (cell.dataset.id===id) cell.setAttribute('aria-sort',state.dir===1?'ascending':'descending');
+    else cell.removeAttribute('aria-sort');
+  }
+  state.page = 0;
+  render();
+}
+function render(){
+  const start = state.page*pageSize;
+  const page = state.rows.slice(start,start+pageSize);
+  $('body').replaceChildren();
+  for (const t of page){
+    const row = make('tr');
+    const td = make('td');
+    const group = make('div',null,'line songLine');
+    const seed = [...(t.title+t.artist)].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0)|0,0)>>>0;
+    const sleeve = make('i',null,'sleeve');
+    sleeve.style.setProperty('--color',['#d74720','#276a71','#6a6659','#497396','#387154','#8a4d6a','#535568','#775233'][seed%8]);
+    sleeve.style.setProperty('--x',(seed%100)+'%');
+    sleeve.style.setProperty('--y',((seed>>>7)%100)+'%');
+    const song = make('div',null,'song');
+    song.append(make('strong',t.title||'Untitled','truncate'),make('small',(t.artist||'—')+(t.genre?' · '+t.genre:''),'truncate'));
+    group.append(sleeve,song);
+    td.append(group);
+    td.title = [t.title,t.artist,t.genre].filter(Boolean).join(' · ');
+    row.append(td);
+    for (const v of [t.artist,t.genre,bpmText(t.bpm),t.key,t.year,sec(t.seconds)]){
+      const cell = make('td',v||'—');
+      cell.title = v || '';
+      row.append(cell);
+    }
+    $('body').append(row);
+  }
+  $('empty').hidden = !!page.length;
+  $('page').textContent = page.length ? fmt(start+1)+'–'+fmt(start+page.length)+' of '+fmt(state.rows.length) : '0 tracks';
+  $('prev').disabled = !state.page;
+  $('next').disabled = start+pageSize >= state.rows.length;
+}
+function move(dir){state.page+=dir;render();$('columns').scrollIntoView({block:'start'});}
+$('prev').onclick = ()=> move(-1);
+$('next').onclick = ()=> move(1);
+function csvField(v){
+  const s = String(v ?? '');
+  const safe = /^\s*[=+@\-\uFF1D\uFF0B\uFF0D\uFF20]|^[\r\n\t]/.test(s) ? "'"+s : s;
+  return '"'+safe.replaceAll('"','""')+'"';
+}
+$('export').onclick = () => {
+  const lines = ['Track,Artist,Genre,BPM,Key,Year,DurationSeconds'];
+  for (const t of state.rows) lines.push(Object.keys(cols).map(k=>csvField(t[k])).join(','));
+  const blob = new Blob(['\ufeff',lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const link = make('a');
+  link.download = 'library-selection.csv';
+  link.href = URL.createObjectURL(blob);
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+};
+load(sample());
+</script>
+</body>
+</html>
