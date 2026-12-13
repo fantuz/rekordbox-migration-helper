@@ -132,7 +132,7 @@ class DropboxFileEvidenceTests(unittest.TestCase):
         self.assertFalse(complete)
         self.assertEqual(values.coverage(),{'entries_listed':3,'files_listed':2,'files_indexed':1,
             'folders_listed':1,'pages_read':2,'listing_complete':True,'incomplete_reasons':['unsupported_paths'],
-            'entry_limit':files.MAX_ENTRIES,'page_limit':files.MAX_PAGES})
+            'entry_limit':files.MAX_ENTRIES,'page_limit':files.MAX_PAGES,'unsupported_examples':['/Music/literal\\name.mp3']})
         self.connection.download.assert_not_called()
 
     def test_inventory_limits_report_actual_bounded_coverage_and_reason(self):

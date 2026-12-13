@@ -46,6 +46,16 @@ def remote_path(value):
     return value
 
 
+def visible_name(value):
+    """A path with control characters and surrogates written out, for messages."""
+    named={'\r':'\\r','\n':'\\n','\t':'\\t'}
+    def shown(c):
+        if c in named:return named[c]
+        if unicodedata.category(c) in ('Cc','Cs'):return '\\x%02x'%ord(c) if ord(c)<256 else '\\u%04x'%ord(c)
+        return c
+    return ''.join(shown(c) for c in value[:512])
+
+
 def _supported_remote_path(value):
     return len(value)<=4096 and '\\' not in value and not any(unicodedata.category(c) in ('Cc','Cs') for c in value)
 
@@ -215,6 +225,9 @@ class Inventory(dict):
     def __init__(self):
         super().__init__()
         self.unsupported_paths=0
+        # Up to five unreadable names, control characters written out, so they can be found
+        # and renamed on the provider's website (#271).
+        self.unsupported_examples=[]
         self.entries_listed=0;self.files_listed=0;self.folders_listed=0;self.pages_read=0
         self.listing_complete=False;self.incomplete_reasons=[]
         self.entry_limit=MAX_ENTRIES;self.page_limit=MAX_PAGES
@@ -223,7 +236,8 @@ class Inventory(dict):
         return {'entries_listed':self.entries_listed,'files_listed':self.files_listed,
                 'files_indexed':len(self),'folders_listed':self.folders_listed,'pages_read':self.pages_read,
                 'listing_complete':self.listing_complete,'incomplete_reasons':list(self.incomplete_reasons),
-                'entry_limit':self.entry_limit,'page_limit':self.page_limit}
+                'entry_limit':self.entry_limit,'page_limit':self.page_limit,
+                'unsupported_examples':list(self.unsupported_examples)}
 
 
 def downloadable_metadata(remote,expected_path=None,*,require_hash=True):
@@ -431,6 +445,8 @@ def inventory(connection, mapping, progress, *, targets=None):
                     continue
                 if not supported:
                     files.unsupported_paths += 1
+                    if len(files.unsupported_examples) < 5:
+                        files.unsupported_examples.append(visible_name(display or path))
                 # Progress may show the branch or a track from this collection.
                 if wanted is None or key in wanted:
                     last_item = display or path

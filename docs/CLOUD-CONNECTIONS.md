@@ -200,10 +200,22 @@ path does not prove that a resident local file has identical audio bytes.
 
 ## Attach deliberately
 
-Attach is offered only after a complete preview finds at least one matching
-track and no ambiguous matches. An incomplete listing, wrong folder, duplicate
-remote path or changed source remains unverified. A failed request does not
-turn unchecked files into missing files.
+Attach is offered only after a preview finds at least one matching track, no
+ambiguous matches and no **Unverified** paths: every mapped path was found or
+conclusively checked. A listing that stopped early, or that includes names
+Workbench can't read, still allows attaching when it had already found every
+mapped path. Otherwise the reason names what stopped the listing and what to
+change. A wrong folder, duplicate remote path or changed source still blocks
+the attachment. A failed request does not turn unchecked files into missing
+files.
+
+Names with a backslash or a control character can't be referenced by a
+collection, but they make Workbench treat the listing as incomplete. macOS
+`Icon` files are the usual case: their name ends in an invisible return
+character, and Dropbox keeps them online without syncing them to Windows. The
+preview lists up to five such names with the control characters written out
+(for example `/Album/Icon\r`); rename or remove them on dropbox.com, or choose
+a narrower cloud folder.
 
 The confirmation expires after two minutes and can be used once. Workbench
 rechecks the selected account, collection, mappings and local folder identity

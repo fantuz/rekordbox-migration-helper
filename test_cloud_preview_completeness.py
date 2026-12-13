@@ -1,0 +1,106 @@
+"""A preview that found every mapped path can be attached, and a refusal says why (#271)."""
+
+from copy import deepcopy
+import unittest
+from unittest.mock import patch
+
+import dropbox_files
+import test_cloud_root_paths
+
+
+class PreviewCompletenessTests(unittest.TestCase):
+    def setUp(self):
+        self.base = test_cloud_root_paths.CloudRootPathTests(
+            'test_old_windows_and_mac_prefixes_survive_real_http_attach_to_current_native_folder'
+        )
+        self.base.setUp()
+        self.addCleanup(self.base.doCleanups)
+        self.f = self.base.fixture
+        self.provider = self.f.providers['dropbox']
+        self.seed = deepcopy(self.provider.entries[0])
+
+    def add_file(self, identity, path):
+        self.provider.entries.append(
+            {
+                **self.seed,
+                'id': 'id:' + identity,
+                'name': path.rsplit('/', 1)[-1],
+                'path_display': path,
+                'path_lower': path.lower(),
+            }
+        )
+
+    def preview(self):
+        f = self.f
+        value = f.values('dropbox', local_root=str(self.base.member), recorded_root=self.base.old, remote_root='')
+        return f.poll(f.post('cloud-setup/preview', value))
+
+    def paged(self, first_page_paths):
+        """Serve the listing in two pages; only ``first_page_paths`` arrive before the cursor."""
+        original = self.provider.rpc
+
+        def rpc(route, payload, **kwargs):
+            if route == 'files/list_folder':
+                result = original(route, payload, **kwargs)
+                first = [row for row in result['entries'] if row['path_display'] in first_page_paths]
+                self.rest = [row for row in result['entries'] if row['path_display'] not in first_page_paths]
+                return {'entries': first, 'has_more': True, 'cursor': 'invented-page-2'}
+            if route == 'files/list_folder/continue':
+                return {'entries': self.rest, 'has_more': False, 'cursor': 'invented-end'}
+            return original(route, payload, **kwargs)
+
+        return patch.object(self.f.connections['dropbox'], 'rpc', side_effect=rpc)
+
+    def test_a_macos_icon_file_beside_the_music_does_not_block_the_attachment(self):
+        # Folders copied from a Mac often hold "Icon\r"; rekordbox can't reference such a name.
+        self.add_file('icon', '/electrobuzz_2026/Icon\r')
+        preview = self.preview()
+        self.assertEqual((preview['matched'], preview['unverified'], preview['not_found']), (1, 0, 0))
+        self.assertTrue(preview['attachable'], preview)
+        self.assertTrue(preview['preview_token'])
+        self.assertIsNone(preview['reason'])
+        # The listing still counts as incomplete: only paths that were found are confirmed.
+        self.assertFalse(preview['complete'])
+        self.assertEqual(preview['coverage']['incomplete_reasons'], ['unsupported_paths'])
+        self.assertEqual(preview['coverage']['unsupported_examples'], ['/electrobuzz_2026/Icon\\r'])
+
+    def test_a_listing_that_stopped_after_every_mapped_path_was_found_can_be_attached(self):
+        self.add_file('extra', '/electrobuzz_2026/Invented album/04 - Not in the collection.mp3')
+        with patch.object(dropbox_files, 'MAX_PAGES', 1), self.paged({'/' + self.base.tail}):
+            preview = self.preview()
+        self.assertEqual((preview['matched'], preview['unverified']), (1, 0))
+        self.assertEqual(preview['coverage']['incomplete_reasons'], ['page_limit'])
+        self.assertFalse(preview['complete'])
+        self.assertTrue(preview['attachable'], preview)
+        attached = self.f.post('cloud-setup/attach', {'preview_token': preview['preview_token'], 'confirm': True})
+        self.assertEqual(attached.status_code, 200, attached.json)
+
+    def test_a_mapped_path_the_listing_never_reached_still_blocks_and_the_reason_says_why(self):
+        self.add_file('extra', '/electrobuzz_2026/Invented album/04 - Not in the collection.mp3')
+        with (
+            patch.object(dropbox_files, 'MAX_PAGES', 1),
+            self.paged({'/electrobuzz_2026/Invented album/04 - Not in the collection.mp3'}),
+        ):
+            preview = self.preview()
+        self.assertEqual((preview['matched'], preview['unverified']), (0, 1))
+        self.assertFalse(preview['attachable'])
+        self.assertIsNone(preview['preview_token'])
+        self.assertIn('stopped at its page limit', preview['reason'])
+        self.assertIn('1 mapped path', preview['reason'])
+
+    def test_with_an_unreadable_name_listed_a_missing_track_stays_unverified_and_the_reason_says_why(self):
+        # The collection's file is gone; a name Workbench can't read is listed beside it, so the
+        # track can't be called missing, and nothing was found to attach.
+        self.provider.entries = [row for row in self.provider.entries if row['id'] != 'id:normal']
+        self.add_file('icon', '/electrobuzz_2026/Invented album/Icon\r')
+        preview = self.preview()
+        self.assertEqual((preview['matched'], preview['not_found'], preview['unverified']), (0, 0, 1))
+        self.assertFalse(preview['attachable'])
+        self.assertIn("includes names Workbench can't read", preview['reason'])
+        self.assertIn('Rename or remove those files', preview['reason'])
+        # Dropbox doesn't sync such names to Windows, so the message names them.
+        self.assertIn('For example: /electrobuzz_2026/Invented album/Icon\\r', preview['reason'])
+
+
+if __name__ == '__main__':
+    unittest.main()

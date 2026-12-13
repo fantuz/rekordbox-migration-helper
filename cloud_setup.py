@@ -27,6 +27,30 @@ from workbench_store import Store,encoded
 
 PROVIDERS=('dropbox','google_drive')
 MAPPING_KEYS={'dropbox':'dropbox_mapping','google_drive':'google_drive_mapping'}
+LISTING_STOPS={'page_limit':'stopped at its page limit','entry_limit':'stopped at its entry limit',
+               'unsupported_paths':"includes names Workbench can't read (with a backslash or a control character, such as macOS Icon files)"}
+
+
+def _coverage(entries,complete):
+    """How much of the cloud listing was read, for the review step (#271)."""
+    report=entries.coverage() if callable(getattr(entries,'coverage',None)) else {}
+    return {**report,'listing_complete':bool(report.get('listing_complete',complete)),'complete':bool(complete),
+            'incomplete_reasons':list(report.get('incomplete_reasons',getattr(entries,'incomplete_reasons',())))}
+
+
+def _unverified_reason(provider,coverage,unverified):
+    """Why some mapped paths stayed unverified, and what to change before previewing again (#271)."""
+    reasons=coverage['incomplete_reasons']
+    stops=[LISTING_STOPS.get(reason,reason.replace('_',' ')) for reason in reasons]
+    why=' and '.join(stops) if stops else 'ended early'
+    count=str(unverified)+(' mapped path' if unverified==1 else ' mapped paths')
+    advice=('Rename or remove those files in the cloud, or choose a narrower cloud folder, and preview again.'
+            if 'unsupported_paths' in reasons else 'Choose a narrower cloud folder and preview again.')
+    examples=coverage.get('unsupported_examples') or []
+    named=(' For example: '+', '.join(examples)+'.') if 'unsupported_paths' in reasons and examples else ''
+    return provider+' could not confirm '+count+': its listing '+why+'. '+advice+named
+
+
 PREVIEW_SECONDS=120
 
 
@@ -327,7 +351,10 @@ def register(owner):
             examples=matched_examples[:6]
             examples+=other_examples[:8-len(examples)]
             if len(examples)<8:examples+=matched_examples[6:6+8-len(examples)]
-            attachable=bool(complete and counts['matched'] and not counts['ambiguous'])
+            # Every mapped path must be checked conclusively. A listing that stopped early is
+            # still enough when it had already found each of them: nothing is unverified.
+            attachable=bool(counts['matched'] and not counts['ambiguous'] and not counts['unverified'])
+            coverage=_coverage(entries,complete)
             token=None
             if attachable:
                 token=secrets.token_urlsafe(32)
@@ -342,12 +369,15 @@ def register(owner):
                         'audio_proposal':audio_proposal,'configuration':configuration,'remote_identity':remote_identity,
                         'matched':counts['matched']}
             reason=None if attachable else ('The selected folders could not be verified against this collection. Choose matching folders and preview again.')
+            if not attachable and counts['unverified'] and not counts['ambiguous']:
+                reason=_unverified_reason(name,coverage,counts['unverified'])
             if not paths:
                 reason = ('No recorded track paths map to the chosen folders. Set the recorded prefix and verify the cloud folder before trying again.')
             return {'preview_token':token,'expires_in':PREVIEW_SECONDS,'provider':provider,'source':source,
                 'attachable':attachable,'complete':complete,'total':len(snapshot['tracks']),**counts,'counts':counts,
                 'mapping':mapping,'proposed_mapping':mapping,'configuration':configuration,'audio_mapping':audio_proposal,
                 'examples':examples,'metadata_warnings':warnings,'reason':reason,'content_verified':False,'downloads':0,
+                'coverage':coverage,
                 **({'recommended_recorded_root': recommendation} if recommendation else {}),
                 **({'recorded_root_evidence': evidence} if evidence else {})}
         job=owner.launch(work,'Verifying the cloud account and folder attachment')

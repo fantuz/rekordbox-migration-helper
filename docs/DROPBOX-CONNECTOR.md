@@ -159,7 +159,9 @@ an explanation for every unmapped reference.
 
 **Unverified** is different: a mapped path was not conclusively covered by an
 incomplete metadata listing. Narrow the checked folder and retry as described
-below. **Unchecked** under local access means no local file inspection has
+below. A listing also counts as incomplete when it includes a name Workbench
+can't read, such as a macOS `Icon\r` file; the attachment preview names up to
+five of them ([Attach deliberately](CLOUD-CONNECTIONS.md#attach-deliberately)). **Unchecked** under local access means no local file inspection has
 been performed; the remote check does not perform that scan. A captured
 **Library size** can therefore be known while cloud size/presence is Unknown
 and local access remains Unchecked. None of these combinations alone proves

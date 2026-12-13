@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.6.1 — 2026-12-13
+
+### Cloud connections
+
+- **Attach works when every mapped path was found.** The review step used to require a complete provider listing, so one unreadable name anywhere in the scanned Dropbox folders (a macOS `Icon\r` file is enough) or a listing that reached its page limit kept **Attach this location** disabled, even with every mapped track matched and nothing unverified. Attaching now needs at least one match, no ambiguous paths and no **Unverified** paths. A track that wasn't found while the listing was incomplete still stays **Unverified**, not **Not found**. (#271)
+- **The reason says what stopped the check.** When paths stay unverified, the review step names the listing's page or entry limit, or up to five unreadable names with their control characters written out, so they can be renamed or removed on the provider's website. The preview also returns the listing's coverage. (#271)
+
 ## 1.6.0 — 2026-12-13
 
 ### Sampler slots are kept
