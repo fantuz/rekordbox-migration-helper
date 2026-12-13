@@ -48,3 +48,6 @@ test_cloud_preview_completeness.py
 test_cloud_stabilization.py
 history_store.py
 test_history_store.py
+library_history.py
+history_fixture.py
+test_library_history_labels.py
