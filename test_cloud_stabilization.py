@@ -225,7 +225,7 @@ class SlowRequestStatusTests(unittest.TestCase):
             case.connection, case.transport, lambda: case.connection.rpc('files/list_folder', {'path': ''})
         )
         self.assertTrue(state['connected'])
-        self.assertLess(waited, 0.5)
+        self.assertLess(waited, 0.1)
 
     def test_google_drive_status_does_not_wait_for_a_listing(self):
         import test_google_drive_auth as auth
@@ -238,7 +238,7 @@ class SlowRequestStatusTests(unittest.TestCase):
             case.connection, case.transport, lambda: case.connection.rpc('files/list', {}), route='files/list'
         )
         self.assertTrue(state['connected'])
-        self.assertLess(waited, 0.5)
+        self.assertLess(waited, 0.1)
 
 
 if __name__ == '__main__':
