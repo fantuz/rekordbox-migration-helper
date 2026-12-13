@@ -46,7 +46,7 @@ OWN_MODULES = frozenset(
     metadata_overrides migration_readiness native_embedding native_export native_grid path_cache platform_paths playback_preview
     preview_formats report_files report_limits report_pages research_capture resource_policy source_insights stems_formats storage_errors
     storage_sizes stored_json sync_state temporary_files track_playback track_tags user_message waveform_evidence workbench_store
-    history_store library_history history_batches history_journal history_maintenance
+    history_store library_history history_batches history_journal history_maintenance history_watch
     xml_analysis
     '''.split()
 )

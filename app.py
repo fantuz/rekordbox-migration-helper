@@ -1750,6 +1750,21 @@ from key_notation import register as register_key_notation
 register_key_notation(app)
 
 
+HISTORY_WATCHER=None
+
+
+def start_history_watcher():
+    """Start Library history's automatic captures once the server runs; never at import."""
+    global HISTORY_WATCHER
+    if HISTORY_WATCHER is None:
+        from history_watch import Watcher
+        HISTORY_WATCHER=Watcher(sys.modules[__name__]).start()
+    return HISTORY_WATCHER
+
+
+app.config['START_BACKGROUND']=start_history_watcher
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description="Local rekordbox preparation workbench")
     parser.add_argument("--port",type=int,default=8765)

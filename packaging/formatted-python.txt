@@ -58,3 +58,5 @@ history_journal.py
 test_history_journal.py
 history_maintenance.py
 test_history_maintenance.py
+history_watch.py
+test_history_watch.py
