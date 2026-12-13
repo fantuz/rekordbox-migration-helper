@@ -41154,6 +41154,20 @@
       "ar": "مجلد rekordbox المراقَب",
       "pt-PT": "Pasta rekordbox vigiada",
       "pt-BR": "Pasta do rekordbox monitorada"
+    },
+    "Duplicate pairs": {
+      "de": "Duplikatpaare",
+      "fr": "Paires de doublons",
+      "it": "Coppie di duplicati",
+      "es": "Pares duplicados",
+      "el": "Ζεύγη διπλοτύπων",
+      "pl": "Pary duplikatów",
+      "cs": "Páry duplicit",
+      "ru": "Пары дубликатов",
+      "ja": "重複のペア",
+      "ar": "أزواج التكرارات",
+      "pt-PT": "Pares duplicados",
+      "pt-BR": "Pares duplicados"
     }
   }
 }

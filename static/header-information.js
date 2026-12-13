@@ -9,9 +9,9 @@ window.HeaderInformation=(()=>{
   const scope=document.querySelector('#header-information-scope');
   const sources=new Map();
   const locations={
-    history:'#view-history > aside.callout',
-    statistics:'#view-statistics > aside.callout',
-    lab:'#view-lab > aside.callout',
+    history:'#view-history > div.callout[role=note]',
+    statistics:'#view-statistics > div.callout[role=note]',
+    lab:'#view-lab > div.callout[role=note]',
   };
   for(const [view,selector] of Object.entries(locations)){
     const node=document.querySelector(selector);
