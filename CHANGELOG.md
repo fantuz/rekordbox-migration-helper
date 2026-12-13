@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Documentation
+
+- **rekordbox library internals**: the `master.db` tables and fields to check before a clean-up, the three forms of cloud paths, sync bookkeeping, cue moves, removal routes and the Dropbox delete checkbox, the Sampler tables, and measured waveform thresholds for confirming duplicates. (#254, #255, #262, #263)
+
 ## 1.5.0 — 2026-12-11
 
 ### Health check reports the database file

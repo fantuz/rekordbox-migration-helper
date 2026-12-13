@@ -74,6 +74,8 @@ Native transformed ZIP generation is currently limited to supported v7 inputs. T
 
 With Cloud Library Sync on, `djmdContent.DeviceID` names the computer that owns each entry. rekordbox's own *File → Export Collection in xml format* writes only the entries the exporting computer owns. Cloud entries and entries owned by another computer are left out, so the `COLLECTION Entries` count can be well below the number of tracks you see. Importing another owner's `TRACK` on this computer matches nothing and creates a new entry. The source analyzer lists the owners with their track counts. An entry owned by another computer keeps that computer's paths, so it can look missing here while it is fine on its own computer. Removing a synced entry also removes it for its owner. (#254)
 
+Cloud entry paths, cue moves, removal routes, the Sampler tables and sync bookkeeping are described in [rekordbox library internals](REKORDBOX-LIBRARY-INTERNALS.md).
+
 ## Behaviours of rekordbox that can look like changes or slowness
 
 These were measured on rekordbox 7.3.0 for Windows. They are not caused by Workbench, and anything that compares two copies of `master.db` will see some of them as changes.
