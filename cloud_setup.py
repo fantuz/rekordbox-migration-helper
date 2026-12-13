@@ -51,7 +51,10 @@ def _unverified_reason(provider,coverage,unverified):
     return provider+' could not confirm '+count+': its listing '+why+'. '+advice+named
 
 
-PREVIEW_SECONDS=120
+# How long a reviewed preview can still be attached. Reading a large review takes minutes, and
+# attaching re-checks the profile, account, collection, folder identity and mappings anyway, so
+# this bounds a stale consent rather than guarding safety on its own (1.6.1 used 2 minutes).
+PREVIEW_SECONDS=1800
 CLOUD_LIBRARY_PATH=re.compile(r'^/(contents_[A-Za-z0-9_-]+)/.')
 SIZE_WARNINGS=20
 LARGE_SIZE_DIFFERENCE=0.2

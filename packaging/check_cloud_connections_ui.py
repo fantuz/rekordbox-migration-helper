@@ -184,7 +184,22 @@ def main():
                 page.locator('#cloud-setup-previous').click()
                 setup_stage('dropbox')
                 expect(page.locator('#cloud-setup-suggestions')).to_contain_text(str(fixture.dropbox))
+                # A preview older than its lifetime is checked again instead of sending a token the
+                # server has dropped (1.6.1 answered HTTP 400 after 2 minutes of reading the review).
+                def expired(route):
+                    response=route.fetch();body=response.json()
+                    if isinstance(body.get('result'),dict) and body['result'].get('preview_token'):body['result']['expires_in']=0
+                    route.fulfill(response=response,json=body)
+                page.route('**/api/tasks/*',expired)
                 preview(2)
+                page.unroute('**/api/tasks/*',expired)
+                attaches=[]
+                page.on('request',lambda request:attaches.append(request) if urlsplit(request.url).path=='/api/cloud-setup/attach' else None)
+                with page.expect_request(lambda request:urlsplit(request.url).path=='/api/cloud-setup/preview' and request.method=='POST'):
+                    page.locator('#cloud-setup-attach').click()
+                expect(page.locator('#toast')).to_contain_text('so the folders were checked again')
+                expect(page.locator('#cloud-setup-review-state')).to_contain_text('2 / 64')
+                assert not attaches,attaches
                 expect(page.locator('#cloud-setup-attach')).to_be_enabled()
                 expect(page.locator('#cloud-setup-review-summary')).to_contain_text(str(fixture.dropbox_cache))
                 expect(page.locator('#cloud-setup-review-examples')).to_contain_text('Dropbox 000.mp3')

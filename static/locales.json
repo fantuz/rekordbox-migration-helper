@@ -39586,6 +39586,20 @@
       "ar": "يقع المسار المسجل داخل مجلد محتوى rekordbox السحابي.",
       "pt-PT": "O caminho registado está dentro da pasta de conteúdos na nuvem do rekordbox.",
       "pt-BR": "O caminho registrado está dentro da pasta de conteúdo na nuvem do rekordbox."
+    },
+    "This folder check was older than {minutes} minutes, so the folders were checked again. Review the result, then attach.": {
+      "de": "Diese Ordnerprüfung war älter als {minutes} Minuten, daher wurden die Ordner erneut geprüft. Prüfen Sie das Ergebnis und ordnen Sie den Speicherort dann zu.",
+      "fr": "Cette vérification des dossiers datait de plus de {minutes} minutes ; les dossiers ont donc été vérifiés à nouveau. Examinez le résultat, puis associez l’emplacement.",
+      "it": "Questo controllo delle cartelle risaliva a più di {minutes} minuti fa, quindi le cartelle sono state ricontrollate. Esamina il risultato, poi associa la posizione.",
+      "es": "Esta comprobación de carpetas tenía más de {minutes} minutos, así que las carpetas se han comprobado de nuevo. Revisa el resultado y después vincula la ubicación.",
+      "el": "Αυτός ο έλεγχος φακέλων ήταν παλαιότερος από {minutes} λεπτά, οπότε οι φάκελοι ελέγχθηκαν ξανά. Ελέγξτε το αποτέλεσμα και μετά κάντε τη συσχέτιση.",
+      "pl": "To sprawdzenie folderów było starsze niż {minutes} min, więc foldery sprawdzono ponownie. Przejrzyj wynik, a następnie powiąż lokalizację.",
+      "cs": "Tato kontrola složek byla starší než {minutes} minut, proto byly složky zkontrolovány znovu. Projděte výsledek a potom umístění přiřaďte.",
+      "ru": "Эта проверка папок была старше {minutes} мин., поэтому папки проверены заново. Просмотрите результат, затем привяжите расположение.",
+      "ja": "このフォルダー確認は{minutes}分以上前のものだったため、フォルダーを再確認しました。結果を確認してから関連付けてください。",
+      "ar": "كان فحص المجلدات هذا أقدم من {minutes} دقيقة، لذلك أُعيد فحص المجلدات. راجع النتيجة، ثم اربط الموقع.",
+      "pt-PT": "Esta verificação das pastas tinha mais de {minutes} minutos, por isso as pastas foram verificadas novamente. Reveja o resultado e depois associe a localização.",
+      "pt-BR": "Esta verificação das pastas tinha mais de {minutes} minutos, então as pastas foram verificadas de novo. Revise o resultado e depois associe o local."
     }
   }
 }
