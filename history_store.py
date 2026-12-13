@@ -233,3 +233,21 @@ def release(store, key, owner):
     ensure_tables(store)
     with store.connection() as db:
         db.execute('DELETE FROM history_locks WHERE library_key=? AND owner=?', (key, owner))
+
+
+def entry_events(store, key, entry_id, limit=200):
+    """Journal events of one entry, oldest first."""
+    ensure_tables(store)
+    with store.connection() as db:
+        rows = _rows(
+            db,
+            'SELECT '
+            + ','.join(EVENT_FIELDS)
+            + ' FROM history_events WHERE library_key=? AND entry_id=? ORDER BY coalesce(start_at,end_at),rowid LIMIT ?',
+            (key, str(entry_id), limit),
+            EVENT_FIELDS,
+        )
+    for row in rows:
+        for field in ('before', 'after'):
+            row[field] = None if row[field] is None else json.loads(row[field])
+    return rows

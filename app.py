@@ -1748,6 +1748,8 @@ from library_preparation import register as register_library_preparation
 register_library_preparation(sys.modules[__name__])
 from key_notation import register as register_key_notation
 register_key_notation(app)
+from history_routes import register as register_history_routes
+register_history_routes(sys.modules[__name__])
 
 
 HISTORY_WATCHER=None
