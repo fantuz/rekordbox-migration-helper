@@ -45,7 +45,8 @@ OWN_MODULES = frozenset(
     hot_cue_banks journey_templates journeys library_checks localization media metadata_concurrency metadata_export
     metadata_overrides migration_readiness native_embedding native_export native_grid path_cache platform_paths playback_preview
     preview_formats report_files report_limits report_pages research_capture resource_policy source_insights stems_formats storage_errors
-    storage_sizes stored_json sync_state temporary_files track_playback track_tags user_message workbench_store xml_analysis
+    storage_sizes stored_json sync_state temporary_files track_playback track_tags user_message waveform_evidence workbench_store
+    xml_analysis
     '''.split()
 )
 READER = 'The private database copy could not be read with the available database reader'
