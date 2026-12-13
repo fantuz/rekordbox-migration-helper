@@ -34,6 +34,8 @@ depend on features those browsers lack. The packaged macOS application's
 launch requirement above is not a guarantee about the browser available on
 that macOS version.
 
+**Minimum browser versions:** Chrome or Edge 105, Firefox 110 and Safari 16.0. The layout uses CSS container queries, which those versions introduced; the remaining script features (`AbortSignal.timeout`, ES2020 syntax) are older. Earlier versions are not supported, even if a page opens. (#215)
+
 The browser matrix exercises Chromium, Firefox and Playwright WebKit on Linux.
 [Playwright WebKit is not branded Safari](https://playwright.dev/docs/browsers#webkit),
 and browser codec support depends on the operating system. This matrix does

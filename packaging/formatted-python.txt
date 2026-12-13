@@ -69,3 +69,4 @@ test_history_routes.py
 packaging/check_library_history_ui.py
 test_accessibility_markup.py
 test_track_count_wording.py
+test_browser_baseline_docs.py
