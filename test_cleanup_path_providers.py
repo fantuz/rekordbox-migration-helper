@@ -14,7 +14,8 @@ import cleanup_paths
 class MacProviderRootsTests(unittest.TestCase):
     def inspect(self, config):
         with TemporaryDirectory() as temporary:
-            home = Path(temporary)
+            # Resolved: on macOS the temporary folder is reached through the /var link, which the rule refuses.
+            home = Path(temporary).resolve()
             (home / 'Music').mkdir()
             if config is not None:
                 (home / '.dropbox').mkdir()
