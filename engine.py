@@ -14,6 +14,7 @@ import sqlite3
 import zipfile
 from tempfile import TemporaryDirectory
 from asset_formats import anlz_sections
+from waveform_evidence import SAMPLER_CAPTURE, preview_heights, tolerant_match
 from cue_colours import confirmed_rgb, palette_index
 from duplicate_evidence import recorded_comparisons
 from migration_readiness import finite
@@ -61,8 +62,34 @@ def asset_key(value):
     return value[i + 1:] if i >= 0 else value
 
 
-# djmdContent.FileType of a Sampler drum capture (.rbsc). It is never a duplicate of an audio track (#267).
-SAMPLER_CAPTURE = 64
+def add_waveform_candidates(db, catalog):
+    """Pair same-titled tracks whose saved waveforms agree within the tolerance (#268).
+
+    Only pairs that the exact fingerprint did not already find are added, with the
+    measured difference kept as evidence. Groups larger than 50 are skipped, as above.
+    """
+    groups = defaultdict(list)
+    for t in catalog.tracks.values():
+        if t["title"] and t["artist"] and t.get("file_type") != SAMPLER_CAPTURE:
+            groups[norm(t["title"]), norm(t["artist"])].append(t["track_id"])
+    wanted = {i for ids in groups.values() if 1 < len(ids) <= 50 for i in ids}
+    if not wanted:
+        return
+    previews = {i: bytes(h) for i, h in db.execute("SELECT track_id,heights FROM preview_heights") if i in wanted}
+    existing = {tuple(sorted(row)) for row in db.execute("SELECT donor_id,candidate_id FROM match_candidate")}
+    for ids in groups.values():
+        if not 1 < len(ids) <= 50:
+            continue
+        ordered = sorted(ids)
+        for n, a in enumerate(ordered):
+            for b in ordered[n+1:]:
+                if (a, b) in existing or a not in previews or b not in previews:
+                    continue
+                difference = tolerant_match(catalog.tracks[a], catalog.tracks[b], previews[a], previews[b])
+                if difference is None:
+                    continue
+                db.execute("INSERT INTO match_candidate VALUES (?,?,2)", (a, b))
+                db.execute("INSERT INTO waveform_match VALUES (?,?,?)", (a, b, difference))
 
 
 def native_sampler_slots(db):
@@ -172,6 +199,13 @@ class Catalog:
             try:
                 for r in db.execute("SELECT track_a,track_b,evidence FROM same_cohort_review"):
                     self.add_pair(r[0], r[1], 1 if r[2].startswith("same_path") else 2)
+            except sqlite3.OperationalError:
+                pass
+            self.waveform = {}
+            try:
+                # Catalogs saved before 1.6.0 have no tolerant waveform evidence (#268).
+                for a, b, difference in db.execute("SELECT track_a,track_b,difference FROM waveform_match"):
+                    self.waveform["~".join(sorted((a, b)))] = difference
             except sqlite3.OperationalError:
                 pass
         inverse = {number:kind for kind,number in HOT_NUMBERS.items()}
@@ -315,7 +349,8 @@ class Catalog:
             "both_in_xml":bool(ta["october_xml"] and tb["october_xml"]),
             "input_mismatch":bool(self.source_cue_conflicts[pair["a"]] or self.source_cue_conflicts[pair["b"]]),
             "recency_differs":bool(ta.get("date_added") and tb.get("date_added")) and ta["date_added"]!=tb["date_added"],
-            "sampler_slot":bool(ta.get("sampler_slots") or tb.get("sampler_slots"))}
+            "sampler_slot":bool(ta.get("sampler_slots") or tb.get("sampler_slots")),
+            "waveform_close":"~".join(sorted((pair["a"], pair["b"]))) in getattr(self, "waveform", {})}
         return {**pair, "evidence":evidence, "keeper": keeper, "keeper_reason": reason, "category": category,
                 "title": self.tracks[keeper]["title"], "artist": self.tracks[keeper]["artist"],
                 "cue_equal": equal, "rating": self.tracks[keeper]["rating"],
@@ -518,11 +553,14 @@ def _analyze(backup, xml, folder, progress, scratch=None):
             sampler_slots = native_sampler_slots(native)
             progress(40, "Fingerprinting saved preview waveforms")
             assets = {}
+            heights = {}
             dats = analysis_dat_index(infos)
             for n, (key, member) in enumerate(dats.items()):
                 if "/usbanlz/" not in "/" + key or member is None or member.file_size > MAX_CATALOG_DAT:
                     continue
-                assets[key] = analysis_fingerprints(archive.read(member))
+                data = archive.read(member)
+                assets[key] = analysis_fingerprints(data)
+                heights[key] = preview_heights(data)
                 if n % 1000 == 0:
                     progress(40 + int(35*n/max(len(dats), 1)), f"Fingerprinting analysis {n:,} / {len(dats):,}")
             output = folder / "catalog.sqlite3"
@@ -532,7 +570,9 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                         size_bytes INTEGER,duration_seconds INTEGER,rating INTEGER,comment TEXT,device_id TEXT,service_id INTEGER,
                         current_path TEXT,original_path TEXT,xml_location TEXT,analysis_path TEXT,image_path TEXT,
                         preview_sha256 TEXT,grid_sha256 TEXT,xml_tempo_entries INTEGER,xml_marks_json TEXT,play_count INTEGER,
-                        xml_bpm REAL,grid_bpms_json TEXT,file_type INTEGER,sampler_slots INTEGER);
+                        xml_bpm REAL,grid_bpms_json TEXT,file_type INTEGER,sampler_slots INTEGER,native_bpm REAL);
+                    CREATE TABLE preview_heights(track_id TEXT PRIMARY KEY,heights BLOB);
+                    CREATE TABLE waveform_match(track_a TEXT,track_b TEXT,difference REAL,PRIMARY KEY(track_a,track_b));
                     CREATE TABLE source_cue(cue_id TEXT PRIMARY KEY,source_track_id TEXT,source_representation TEXT,cue_json TEXT);
                     CREATE TABLE match_candidate(donor_id TEXT,candidate_id TEXT,evidence_rank INTEGER,
                         PRIMARY KEY(donor_id,candidate_id));
@@ -541,13 +581,17 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                 for r in rows:
                     x = xml_tracks.get(r["ID"])
                     signal, grid = assets.get(asset_key(r["AnalysisDataPath"]), (None, None))
-                    db.execute("INSERT INTO source_track VALUES (" + ",".join("?"*24) + ")", (
+                    db.execute("INSERT INTO source_track VALUES (" + ",".join("?"*25) + ")", (
                         r["ID"],r["Title"] or "",r["artist_name"] or "",bool(x),r["FileSize"],r["Length"],
                         r["Rating"] or 0,r["Commnt"] or "",r["DeviceID"],r["ServiceID"],r["FolderPath"],r["OrgFolderPath"],
                         x["attrs"]["Location"] if x else None,r["AnalysisDataPath"],r["ImagePath"],signal,grid,
                         x["tempo"] if x else None,json.dumps(x["marks"] if x else []),r["DJPlayCount"],
                         finite(x['attrs'].get('AverageBpm')) if x else None,json.dumps(x['grid_bpms'] if x else []),
-                        r.get("FileType"),None if sampler_slots is None else sampler_slots.get(r["ID"],0)))
+                        r.get("FileType"),None if sampler_slots is None else sampler_slots.get(r["ID"],0),
+                        r["BPM"]/100 if isinstance(r.get("BPM"),(int,float)) and r["BPM"]>0 else None))
+                    preview = heights.get(asset_key(r["AnalysisDataPath"]))
+                    if preview:
+                        db.execute("INSERT INTO preview_heights VALUES (?,?)", (r["ID"], preview))
                 seen = set()
                 for r in native.execute("SELECT * FROM djmdCue WHERE rb_local_deleted=0"):
                     c = dict(r)
@@ -590,6 +634,7 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                     if not shared and not (norm(ta["title"])==norm(tb["title"]) and norm(ta["artist"])==norm(tb["artist"]) and ta["title"] and ta["artist"]):
                         continue
                     db.execute("INSERT INTO match_candidate VALUES (?,?,?)",(a,b,1 if shared else 2))
+        add_waveform_candidates(db, catalog)
         db.commit()
     from file_workflow import pair_signature
     parts = {"contents_xml": contents_xml,
