@@ -60,3 +60,7 @@ history_maintenance.py
 test_history_maintenance.py
 history_watch.py
 test_history_watch.py
+history_plan.py
+history_cloud.py
+test_history_plan.py
+test_history_cloud.py

@@ -47,6 +47,7 @@ OWN_MODULES = frozenset(
     preview_formats report_files report_limits report_pages research_capture resource_policy source_insights stems_formats storage_errors
     storage_sizes stored_json sync_state temporary_files track_playback track_tags user_message waveform_evidence workbench_store
     history_store library_history history_batches history_journal history_maintenance history_watch
+    history_plan history_cloud
     xml_analysis
     '''.split()
 )
