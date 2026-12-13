@@ -12,7 +12,7 @@
 
 **Tech Stack:** Python 3.13, Flask, sqlite3/sqlcipher3 (existing `research_capture.open_capture`), plain JS + SVG, `static/locales.json` (12 languages), unittest/pytest, Playwright browser checks.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-library-history-design.md`
+**Spec:** `design/specs/2026-12-13-library-history-design.md`
 
 ## Global Constraints
 
