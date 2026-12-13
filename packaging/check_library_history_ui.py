@@ -65,6 +65,17 @@ def exercise(browser, base, output):
         dialog.locator('#library-history-entry-close').click()
         expect(dialog).to_be_hidden()
 
+        plan = output / 'plan.json'
+        plan.write_text(json.dumps(['raw', 'local']), encoding='utf-8')
+        with page.expect_file_chooser() as chooser:
+            raw.get_by_role('button', name='Check against a plan', exact=True).click()
+        chooser.value.set_files(str(plan))
+        guard = page.locator('#library-history-guard')
+        expect(guard.locator('[data-lh-guard="listable"]')).to_have_text('Safe to list: 1')
+        expect(guard.locator('[data-lh-guard="not_active"]')).to_have_text('Already removed or not in this capture: 1')
+        with page.expect_download() as downloaded:
+            page.locator('#library-history-guard-xml').click()
+        assert b'edited.mp3' in Path(downloaded.value.path()).read_bytes()
         page.locator('#library-history-where input[value="here"]').uncheck()
         expect(page.locator('#library-history-batches tr[data-label="here"]')).to_have_count(0)
         page.locator('#library-history-where input[value="here"]').check()
@@ -94,6 +105,7 @@ def exercise(browser, base, output):
             'here_batch': True,
             'start_not_recorded': True,
             'entry_history': True,
+            'plan_guard': True,
             'settings_post': True,
             'track_history': True,
             'text_at_least_12px': True,

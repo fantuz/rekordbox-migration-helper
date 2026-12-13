@@ -349,13 +349,16 @@ def register(owner):
         journal = history_store.entry_events(store(), value['history']['library']['key'], identity)
         return jsonify(entry=entry, playlists=playlists, removal=removal, copies=copies, journal=journal)
 
-    @app.post('/api/history/plan')
-    def history_plan_check():
-        value = load(request.form.get('source'))
+    def planned_ids():
         upload = request.files.get('file')
         if upload is None:
             raise ValueError('Choose a plan file.')
-        planned = history_plan.parse(upload.read(history_plan.MAX_PLAN_BYTES + 1), upload.filename)
+        return history_plan.parse(upload.read(history_plan.MAX_PLAN_BYTES + 1), upload.filename)
+
+    @app.post('/api/history/plan')
+    def history_plan_check():
+        value = load(request.form.get('source'))
+        planned = planned_ids()
         batch_id = request.form.get('batch_id')
         done = set(batch_of(value, batch_id)['entry_ids']) if batch_id else set(value['removed'])
         copies = {
@@ -363,7 +366,20 @@ def register(owner):
             for identity in done
             if identity in value['removed']
         }
-        return jsonify(history_plan.compare(planned, done, copies))
+        result = history_plan.compare(planned, done, copies)
+        result['guard'] = history_plan.guard(planned, value['tracks'].values())
+        return jsonify(result)
+
+    @app.post('/api/history/plan/xml')
+    def history_plan_xml():
+        value = load(request.form.get('source'))
+        rows = history_plan.guard(planned_ids(), value['tracks'].values())['listable']
+        if not rows:
+            raise ValueError('No planned entry can be listed safely.')
+        name = 'REMOVE guarded (' + str(len(rows)) + ')'
+        response = app.response_class(history_plan.playlist_xml(name, rows), mimetype='application/xml')
+        response.headers['Content-Disposition'] = 'attachment; filename="rekordbox-removal-guarded.xml"'
+        return response
 
     @app.post('/api/history/dropbox')
     def history_dropbox():

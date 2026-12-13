@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import re
 from xml.parsers import expat
 
 ID_COLUMNS = ('EntryID', 'ID', 'id')
@@ -122,3 +123,80 @@ def compare(planned, done, copies):
 
 def _order(identity):
     return (0, int(identity), '') if str(identity).isdigit() else (1, 0, str(identity))
+
+
+# ---- Guard before removing through rekordbox XML (#262) ----
+
+
+def _local(path):
+    """A path rekordbox can match from an XML Location: a drive letter or an absolute POSIX path outside /contents_."""
+    text = str(path or '').strip()
+    if re.match(r'^[A-Za-z]:[\\/]', text):
+        return text
+    if text.startswith('/') and not re.match(r'^/contents_[^/]*/', text):
+        return text
+    return None
+
+
+def _key(path):
+    return re.sub(r'[\\/]+', '/', path).casefold()
+
+
+def guard(planned, active):
+    """Which planned entries can be listed in an XML removal playlist without hitting another entry.
+
+    rekordbox matches a Location against FolderPath and against a cloud entry's
+    OrgFolderPath, and when several entries match it takes the one created first. So a
+    path is listed only when every active entry on it is planned; a path shared by
+    several planned entries needs one pass per entry, each verified by ID.
+    """
+    planned = {str(identity) for identity in planned}
+    owners, by_id = {}, {}
+    for track in active:
+        identity = str(track.get('id'))
+        by_id[identity] = track
+        for field in ('current_path', 'original_path'):
+            path = _local(track.get(field))
+            if path:
+                owners.setdefault(_key(path), set()).add(identity)
+    listable, blocked, shared, no_path = [], [], {}, []
+    for identity in sorted(planned & set(by_id), key=_order):
+        track = by_id[identity]
+        path = _local(track.get('current_path')) or _local(track.get('original_path'))
+        if not path:
+            no_path.append(identity)
+            continue
+        others = owners.get(_key(path), set()) - {identity}
+        unplanned = sorted(others - planned, key=_order)
+        if unplanned:
+            blocked.append({'id': identity, 'path': path, 'unplanned': unplanned})
+        elif others:
+            shared.setdefault(_key(path), {'path': path, 'ids': set()})['ids'] |= others | {identity}
+        else:
+            listable.append({'id': identity, 'path': path})
+    return {
+        'listable': listable,
+        'blocked': blocked,
+        'several_passes': [{'path': row['path'], 'ids': sorted(row['ids'], key=_order)} for row in shared.values()],
+        'no_path': no_path,
+        'not_active': sorted(planned - set(by_id), key=_order),
+    }
+
+
+def playlist_xml(name, rows):
+    """A rekordbox XML file whose one playlist lists each guarded path once, for Import Playlist."""
+    from urllib.parse import quote
+    from xml.etree import ElementTree
+
+    root = ElementTree.Element('DJ_PLAYLISTS', Version='1.0.0')
+    ElementTree.SubElement(root, 'PRODUCT', Name='Library Workbench', Version='', Company='')
+    collection = ElementTree.SubElement(root, 'COLLECTION', Entries=str(len(rows)))
+    for number, row in enumerate(rows, 1):
+        location = 'file://localhost/' + quote(row['path'].replace('\\', '/').lstrip('/'), safe='/:')
+        ElementTree.SubElement(collection, 'TRACK', TrackID=str(number), Location=location)
+    playlists = ElementTree.SubElement(root, 'PLAYLISTS')
+    top = ElementTree.SubElement(playlists, 'NODE', Type='0', Name='ROOT', Count='1')
+    playlist = ElementTree.SubElement(top, 'NODE', Name=name, Type='1', KeyType='0', Entries=str(len(rows)))
+    for number in range(1, len(rows) + 1):
+        ElementTree.SubElement(playlist, 'TRACK', Key=str(number))
+    return ElementTree.tostring(root, encoding='utf-8', xml_declaration=True)

@@ -279,6 +279,24 @@ window.LibraryHistory=(()=>{
     const groups=[['done_as_planned','Done as planned'],['planned_not_done','Planned, not done'],['done_not_planned','Done, not planned'],['without_copy','Removed without a remaining copy']];
     const box=node('detail');box.hidden=false;
     box.innerHTML='<h4>'+e(t('Plan check'))+' · '+e(file.name)+'</h4><dl class="lh-plan">'+groups.map(([key,label])=>'<div data-lh-plan-group="'+key+'"><dt>'+e(t(label))+'</dt><dd>'+num(body[key].length)+(body[key].length?'<small class="subtle"> · '+e(body[key].slice(0,20).join(', '))+(body[key].length>20?' …':'')+'</small>':'')+'</dd></div>').join('')+'</dl>';
+    const guard=body.guard||{},count=key=>num((guard[key]||[]).length);
+    // #262: a path goes into an XML removal playlist only when every active entry on it is planned.
+    box.insertAdjacentHTML('beforeend','<h4>'+e(t('Before removing through rekordbox XML'))+'</h4><ul class="lh-lines" id="library-history-guard">'+
+      '<li data-lh-guard="listable">'+e(t('Safe to list: {count}',{count:count('listable')}))+'</li>'+
+      '<li data-lh-guard="blocked">'+e(t('Blocked, another entry shares the path: {count}',{count:count('blocked')}))+'</li>'+
+      '<li data-lh-guard="several_passes">'+e(t('Path shared by planned entries, one pass each: {count}',{count:count('several_passes')}))+'</li>'+
+      '<li data-lh-guard="no_path">'+e(t('No local path: {count}',{count:count('no_path')}))+'</li>'+
+      '<li data-lh-guard="not_active">'+e(t('Already removed or not in this capture: {count}',{count:count('not_active')}))+'</li></ul>'+
+      '<p class="subtle">'+e(t('After each Import Playlist and removal, check the result against the plan by ID.'))+'</p>'+
+      ((guard.listable||[]).length?'<button type="button" class="button secondary small" id="library-history-guard-xml">'+e(t('Download guarded XML playlist'))+'</button>':''));
+    const xml=node('guard-xml');
+    if(xml)xml.onclick=wrap(async()=>{
+      const form=new FormData();form.append('source',state.source);form.append('file',file);
+      const response=await fetch('/api/history/plan/xml',{method:'POST',body:form,headers:{'X-Workbench-Token':token}});
+      if(!response.ok){const failure=await response.json().catch(()=>({}));throw new Error(failure.error?I18n.error(failure.error,failure.error_key,failure.error_params):t('The action could not be completed'));}
+      const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
+      link.href=url;link.download='rekordbox-removal-guarded.xml';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+    });
   }
 
   function download(name,rows){

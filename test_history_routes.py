@@ -99,6 +99,26 @@ class HistoryRouteTests(unittest.TestCase):
         self.assertIn('burst1', body['done_not_planned'])
         self.assertNotIn('raw', body['without_copy'])
 
+    def test_plan_check_guards_xml_paths_and_offers_the_playlist(self):
+        plan = json.dumps(['local', 'raw']).encode()
+        body = self.client.post(
+            '/api/history/plan',
+            data={'source': 'capture:' + REPORT, 'file': (BytesIO(plan), 'plan.json')},
+            headers=self.token,
+            content_type='multipart/form-data',
+        ).json
+        self.assertEqual([row['id'] for row in body['guard']['listable']], ['local'])
+        self.assertEqual(body['guard']['not_active'], ['raw'])
+        response = self.client.post(
+            '/api/history/plan/xml',
+            data={'source': 'capture:' + REPORT, 'file': (BytesIO(plan), 'plan.json')},
+            headers=self.token,
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('attachment', response.headers['Content-Disposition'])
+        self.assertIn(b'file://localhost/C:/Users/here/Music/edited.mp3', response.data)
+
     def test_settings_validate_folder_and_require_token(self):
         self.assertEqual(self.client.get('/api/history/settings').json, {'auto_capture': True, 'library_folder': ''})
         refused = self.client.post('/api/history/settings', json={'auto_capture': False})

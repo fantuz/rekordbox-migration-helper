@@ -49,6 +49,38 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result['done_not_planned'], ['4'])
         self.assertEqual(result['without_copy'], ['3'])
 
+    def test_guard_lists_a_path_only_when_every_entry_on_it_is_planned(self):
+        tracks = [
+            {'id': 'a', 'current_path': 'E:/Music/a.mp3', 'original_path': 'E:/Music/a.mp3'},
+            # A cloud entry uploaded from E:/Music/b.mp3: rekordbox also matches the XML Location to it.
+            {'id': 'b', 'current_path': 'E:/Music/b.mp3'},
+            {'id': 'cloud-b', 'current_path': '/contents_1/x/b.mp3', 'original_path': 'E:/Music/b.mp3'},
+            {'id': 'c1', 'current_path': 'E:/Music/c.mp3'},
+            {'id': 'c2', 'current_path': 'e:\\music\\C.mp3'},
+            {'id': 'cloud-d', 'current_path': '/contents_1/x/d.mp3', 'original_path': 'C:/Users/maf/Music/d.mp3'},
+            {'id': 'cloud-e', 'current_path': '/contents_1/x/e.mp3'},
+        ]
+        result = history_plan.guard({'a', 'b', 'c1', 'c2', 'cloud-d', 'cloud-e', 'gone'}, tracks)
+        self.assertEqual([row['id'] for row in result['listable']], ['a', 'cloud-d'])
+        self.assertEqual(result['listable'][1]['path'], 'C:/Users/maf/Music/d.mp3')
+        self.assertEqual(result['blocked'], [{'id': 'b', 'path': 'E:/Music/b.mp3', 'unplanned': ['cloud-b']}])
+        self.assertEqual(result['several_passes'], [{'path': 'E:/Music/c.mp3', 'ids': ['c1', 'c2']}])
+        self.assertEqual(result['no_path'], ['cloud-e'])
+        self.assertEqual(result['not_active'], ['gone'])
+
+    def test_guarded_playlist_xml_names_each_listed_path_once(self):
+        from xml.etree import ElementTree
+
+        rows = [{'id': 'a', 'path': 'E:/Music/a b.mp3'}, {'id': 'd', 'path': '/Users/x/d#.mp3'}]
+        root = ElementTree.fromstring(history_plan.playlist_xml('REMOVE guarded (2)', rows))
+        locations = [track.get('Location') for track in root.find('COLLECTION')]
+        self.assertEqual(locations, ['file://localhost/E:/Music/a%20b.mp3', 'file://localhost/Users/x/d%23.mp3'])
+        playlist = root.find('PLAYLISTS/NODE/NODE')
+        self.assertEqual(
+            (playlist.get('Name'), playlist.get('Type'), playlist.get('Entries')), ('REMOVE guarded (2)', '1', '2')
+        )
+        self.assertEqual([track.get('Key') for track in playlist], ['1', '2'])
+
 
 if __name__ == '__main__':
     unittest.main()
