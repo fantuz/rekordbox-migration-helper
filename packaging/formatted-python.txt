@@ -46,3 +46,5 @@ waveform_evidence.py
 test_waveform_tolerance.py
 test_cloud_preview_completeness.py
 test_cloud_stabilization.py
+history_store.py
+test_history_store.py
