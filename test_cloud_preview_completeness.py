@@ -104,3 +104,45 @@ class PreviewCompletenessTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ProblemExampleTests(unittest.TestCase):
+    def test_unverified_rows_are_shown_before_unmapped_ones(self):
+        base = test_cloud_root_paths.CloudRootPathTests(
+            'test_old_windows_and_mac_prefixes_survive_real_http_attach_to_current_native_folder'
+        )
+        base.setUp()
+        self.addCleanup(base.doCleanups)
+        f = base.fixture
+        source = deepcopy(f.before)
+        source['scope_key'] = 'synthetic:problem-examples'
+        unmapped = [
+            {
+                'id': 'elsewhere-' + str(n),
+                'title': 'Elsewhere ' + str(n),
+                'current_path': 'Z:/Elsewhere/' + str(n) + '.mp3',
+            }
+            for n in range(10)
+        ]
+        source['tracks'] = unmapped + source['tracks']
+        saved = f.store.save_snapshot(source, 'Invented problem examples')
+        f.sid = saved['id']
+        f.source = 'snapshot:' + f.sid
+        provider = f.providers['dropbox']
+        seed = deepcopy(provider.entries[0])
+        provider.entries = [row for row in provider.entries if row['id'] != 'id:normal']
+        provider.entries.append(
+            {
+                **seed,
+                'id': 'id:icon',
+                'name': 'Icon\r',
+                'path_display': '/electrobuzz_2026/Icon\r',
+                'path_lower': '/electrobuzz_2026/icon\r',
+            }
+        )
+        value = f.values('dropbox', local_root=str(base.member), recorded_root=base.old, remote_root='')
+        preview = f.poll(f.post('cloud-setup/preview', value))
+        self.assertEqual(preview['unverified'], 1)
+        statuses = [(row['track_id'], row['status']) for row in preview['examples']]
+        self.assertEqual(statuses[0], ('normal', 'unverified'))
+        self.assertEqual(preview['examples'][0]['remote_path'], '/' + base.tail)

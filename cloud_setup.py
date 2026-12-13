@@ -315,7 +315,7 @@ def register(owner):
             paths = {row['remote_path'] for row in destinations if row}
             entries, complete = files.inventory(client, mapping, update, targets=paths)
             counts={name:0 for name in ('matched','unmapped','ambiguous','not_found','unverified')}
-            matched_examples=[];other_examples=[];warnings=[]
+            matched_examples=[];problem_examples=[];other_examples=[];warnings=[]
             total=len(destinations)
             sample_count=min(total,6)
             sample_indices={((2*index+1)*total)//(2*sample_count) for index in range(sample_count)}
@@ -334,7 +334,9 @@ def register(owner):
                 if state=='matched' and type(expected) is int and type(remote_size) is int and expected!=remote_size and len(warnings)<20:
                     warnings.append({'track_id':str(track['id']),'recorded_size':expected,'remote_size':remote_size,
                                      'reason':'Recorded size differs from current cloud metadata.'})
-                examples=matched_examples if state=='matched' else other_examples
+                # Unverified and missing rows explain a refusal, so they are shown before unmapped ones (#271).
+                examples=(matched_examples if state=='matched' else
+                          problem_examples if state in ('unverified','not_found','ambiguous') else other_examples)
                 if len(examples)<8 and (paths or index in sample_indices):
                     recorded=next((track.get(k) for k in audio_paths.FIELDS if track.get(k)),'')
                     examples.append({'track_id':str(track['id']),'title':str(track.get('title') or ''),'recorded_path':recorded,
@@ -348,6 +350,7 @@ def register(owner):
                     recommendation=files.recommend_recorded_root(snapshot['tracks'],mapping)
                 if recommendation==mapping.get('recorded_root'):recommendation=None
             update(98,CloudProgress(name,'Review and attach',item=mapping.get('remote_name') or mapping.get('local_root')))
+            other_examples=problem_examples+other_examples
             examples=matched_examples[:6]
             examples+=other_examples[:8-len(examples)]
             if len(examples)<8:examples+=matched_examples[6:6+8-len(examples)]
