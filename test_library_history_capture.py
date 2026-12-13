@@ -68,6 +68,12 @@ class CaptureHistoryTests(unittest.TestCase):
         self.assertEqual(names, ['master.backup.20261213.db'])
         self.assertTrue(report['history_available'])
 
+    def test_history_json_lists_change_times_of_active_entries(self):
+        _report, output = self.capture()
+        updated = json.loads((output / 'history.json').read_text(encoding='utf-8'))['active_updated']
+        self.assertEqual(sorted(updated), ['keep_raw', 'local'])
+        self.assertTrue(all(value.endswith('+00:00') for value in updated.values()))
+
     def test_size_series_counts_local_and_cloud_per_day(self):
         _report, output = self.capture()
         series = json.loads((output / 'history.json').read_text(encoding='utf-8'))['size_series']

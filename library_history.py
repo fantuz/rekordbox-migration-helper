@@ -418,6 +418,20 @@ def size_series(db, captured_at):
     return {'days': days, 'local': local, 'cloud': cloud}
 
 
+def active_updated(db):
+    """``{entry id: updated_at}`` of active entries, so the journal can time a change exactly."""
+    columns = _columns(db, 'djmdContent')
+    if not {'ID', 'updated_at'} <= columns:
+        return {}
+    where = ' WHERE coalesce(rb_local_deleted,0)=0' if 'rb_local_deleted' in columns else ''
+    result = {}
+    for identity, updated in db.execute('SELECT ID,updated_at FROM djmdContent' + where):
+        moment = parse_time(updated)
+        if moment is not None:
+            result[str(identity)] = moment.isoformat()
+    return result
+
+
 def extract(db, root, scratch, store, captured_at):
     """The history.json document of one capture (see the design, approach A)."""
     import history_store
@@ -458,5 +472,6 @@ def extract(db, root, scratch, store, captured_at):
         'removed': _removed(db, labels),
         'playlists': _playlists(db, labels),
         'size_series': size_series(db, captured_at),
+        'active_updated': active_updated(db),
         'messages': messages,
     }

@@ -54,3 +54,5 @@ test_library_history_labels.py
 test_library_history_capture.py
 history_batches.py
 test_history_batches.py
+history_journal.py
+test_history_journal.py
