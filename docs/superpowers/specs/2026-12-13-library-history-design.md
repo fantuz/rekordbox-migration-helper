@@ -1,6 +1,6 @@
 # Library history: removals, playlist rebuilds and changes over time
 
-Design, 2026-12-13. Status: draft for the owner's approval; capture timing decided by the owner.
+Design, 2026-12-13. Status: approved by the owner on 2026-12-13, with the capture timing and retention below.
 
 ## Intent
 
@@ -44,7 +44,7 @@ Library history makes Workbench answer the same questions on its own, as timelin
 
 - **It claims certainty it doesn't have.** When the evidence doesn't decide, the label is **unknown**, with the reason shown.
 - **It is slow on real libraries.** The reference library has about 25,000 active and 14,000 removed entries, 60 playlists, and five 320 MB closing backups. The view must open in a few seconds, and backups must not be re-read on every capture.
-- **Workbench's own database grows without bound.**
+- **Workbench's own data grows without bound, or fills the disk.**
 - **It shows a removal as a loss when a copy remains.** Each removed entry shows whether another copy of the track is still active.
 
 ## Facts this rests on (measured on rekordbox 7.3.0)
@@ -106,9 +106,17 @@ This rule must reproduce 13 December on the reference library:
 - **Matching captures.** Captures are matched to a library by `djmdProperty.DBID` plus the captured folder path.
 - **Recording changes.** When a new capture of the same library completes, compare it with the previous capture and store one event per changed entry and field, plus playlist events, with the capture time.
 - **Event times.** Events get a time range: between the two capture times. Where the database's own `updated_at` is inside that range, it is used as the event time.
-- **Storage** goes in two new tables in `workbench-sidecar.sqlite3`: `history_captures` and `history_events`.
-  - The size is bounded with a cap in the resource policy. The oldest events are summarized per day when the cap is reached.
-  - Removed entries already covered by A aren't stored twice.
+- **Storage** goes in two new tables in `workbench-sidecar.sqlite3`: `history_captures` and `history_events`. Removed entries already covered by A aren't stored twice.
+
+### Retention and disk space (owner's decision)
+
+- **One year, rolling.** Journal events, capture records and closing-backup facts older than 365 days are deleted. The check runs at start and after each capture. Nothing older is summarized or kept.
+- **Forced clean-up below 20% free space.** At start, before each automatic capture, and hourly while running, Workbench checks the free space on the disk that holds its data folder. Below 20% free, it cleans up its own data in this order until the disk is back at 20% or the list runs out:
+  1. temporary and scratch files, and expired caches (the existing workspace-maintenance rules);
+  2. automatic captures other than the latest one of each library;
+  3. journal events, oldest first.
+- **What it never deletes on its own:** saved snapshots, manual captures and reports that you made. If space is still below 20% after the list above, it stops automatic captures and shows a warning naming the largest of those items, so you can decide.
+- **Every forced clean-up is logged** in the history view: when, why, and how much was freed.
 
 ### When captures happen (owner's decision)
 
@@ -118,7 +126,7 @@ Workbench takes a capture of the configured local library automatically:
 
 The rules:
 - **Watching.** While Workbench runs, it checks the folder's file times about once a minute. It never opens the database to do this.
-- **Waiting for quiet files.** A capture starts only once `master.db` and `master.db-wal` have stopped changing for about 30 seconds.
+- **Waiting for quiet files.** A capture starts only once `master.db` and `master.db-wal` have stopped changing for 5 minutes (owner's choice).
   - At start, if rekordbox is still writing, Workbench skips the start capture and takes the next one when rekordbox closes.
   - A manual capture is still possible at any time, as now.
 - **Disk use.** Each automatic capture replaces the previous automatic capture of the same library, so only the latest one is kept. The journal keeps the differences between them. Manual captures and saved snapshots are left as they are.
@@ -190,11 +198,11 @@ Charts are hand-drawn SVG like the existing insight charts, with no new chart li
 ## Left to the builder
 
 - The batch gap and the tolerance for live receipts, both tuned and tested on a synthetic fixture that reproduces 13 December's pattern without real names.
-- The table layout and how the summarization works when the cap is reached.
+- The table layout, and the exact sizes counted for each clean-up step.
 - The module split. Suggested: `library_history.py` for A and the sessions, `history_journal.py` for B, `history_routes.py` for the routes, and `static/library-history.js` and `.css` for the view.
 - Which journal fields beyond the listed ones are worth recording.
 - The bucket sizes for each zoom level.
 
 ## Open questions for the owner
 
-None open. Capture timing: automatic at start and after rekordbox closes (see "When captures happen").
+None open. Decided: automatic captures at start and after rekordbox closes, after 5 quiet minutes; one-year rolling retention; forced clean-up below 20% free disk space.
