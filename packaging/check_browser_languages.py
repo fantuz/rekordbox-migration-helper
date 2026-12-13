@@ -235,7 +235,9 @@ def main():
                     assert page.locator('img[src="x"]').count()==0
                     assert titles[8] in page.locator('#metadata-table').inner_text()
                     assert page.locator('html').get_attribute('dir')==('rtl' if code=='ar' else 'ltr')
-                    assert messages[code]['tracks'] in page.locator('#snapshot-info').inner_text()
+                    # The track count uses the plural-aware message in each language (#197).
+                    counted=page.evaluate("(n)=>I18n.t('{count} tracks',{count:n})",len(titles))
+                    assert counted and counted in page.locator('#snapshot-info').inner_text(),(code,counted)
                     assert messages[code]['Merge and relocation decisions are not applied.'] in page.locator('#scope-note').inner_text()
                     report['languages'][list(LANGUAGES).index(code)]['offline']='passed'
                     if code=='ar':
