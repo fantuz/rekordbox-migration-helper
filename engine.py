@@ -61,6 +61,20 @@ def asset_key(value):
     return value[i + 1:] if i >= 0 else value
 
 
+# djmdContent.FileType of a Sampler drum capture (.rbsc). It is never a duplicate of an audio track (#267).
+SAMPLER_CAPTURE = 64
+
+
+def native_sampler_slots(db):
+    """Active Sampler slots per ContentID, or None when the library has no slot table (#267)."""
+    columns = {str(row[1]).casefold() for row in db.execute('PRAGMA table_info("djmdSongSampler")')}
+    if "contentid" not in columns:
+        return None
+    active = " WHERE coalesce(rb_local_deleted,0)=0" if "rb_local_deleted" in columns else ""
+    return Counter(str(row[0]) for row in db.execute("SELECT ContentID FROM djmdSongSampler" + active)
+                   if row[0] not in (None, ""))
+
+
 def norm(value):
     return " ".join((value or "").split()).casefold()
 
@@ -199,6 +213,10 @@ class Catalog:
 
     def preferred(self, pair):
         a, b = pair["a"], pair["b"]
+        used_a, used_b = (bool(self.tracks[i].get("sampler_slots")) for i in (a, b))
+        if used_a != used_b:
+            # Retiring an entry that a Sampler slot uses is held, so only it can be the keeper (#267).
+            return (a if used_a else b), "Used by a Sampler slot"
         ca, cb = self.cue_summary(a), self.cue_summary(b)
         if bool(ca["other"]) != bool(cb["other"]):
             return (a if ca["other"] else b), "Contains cues without automatic labels"
@@ -224,6 +242,9 @@ class Catalog:
         donor = pair["b"] if keeper == pair["a"] else pair["a"]
         out = [dict(c) for c in (accumulated["cues"] if accumulated else self.cues[keeper])]
         conflicts = [c for i in (keeper,donor) for c in self.source_cue_conflicts[i] if not (prefer_auto and c["auto"])]
+        if self.tracks[donor].get("sampler_slots"):
+            conflicts.append({"type": "sampler_slot", "track": donor, "slots": self.tracks[donor]["sampler_slots"],
+                              "auto": False})
         changes = []
         for cue in self.cues[donor]:
             slots = [c for c in out if c["Kind"] == cue["Kind"]]
@@ -293,7 +314,8 @@ class Catalog:
             "history":bool(ta.get("last_played") or tb.get("last_played")),
             "both_in_xml":bool(ta["october_xml"] and tb["october_xml"]),
             "input_mismatch":bool(self.source_cue_conflicts[pair["a"]] or self.source_cue_conflicts[pair["b"]]),
-            "recency_differs":bool(ta.get("date_added") and tb.get("date_added")) and ta["date_added"]!=tb["date_added"]}
+            "recency_differs":bool(ta.get("date_added") and tb.get("date_added")) and ta["date_added"]!=tb["date_added"],
+            "sampler_slot":bool(ta.get("sampler_slots") or tb.get("sampler_slots"))}
         return {**pair, "evidence":evidence, "keeper": keeper, "keeper_reason": reason, "category": category,
                 "title": self.tracks[keeper]["title"], "artist": self.tracks[keeper]["artist"],
                 "cue_equal": equal, "rating": self.tracks[keeper]["rating"],
@@ -493,6 +515,7 @@ def _analyze(backup, xml, folder, progress, scratch=None):
             mismatches = sum(int(x["attrs"].get("Size", "0")) != (by_id[i]["FileSize"] or 0) for i, x in xml_tracks.items())
             if mismatches:
                 raise UserMessage("{count} XML file lengths differ from the backup. Select a matching pair.",count=mismatches)
+            sampler_slots = native_sampler_slots(native)
             progress(40, "Fingerprinting saved preview waveforms")
             assets = {}
             dats = analysis_dat_index(infos)
@@ -509,7 +532,7 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                         size_bytes INTEGER,duration_seconds INTEGER,rating INTEGER,comment TEXT,device_id TEXT,service_id INTEGER,
                         current_path TEXT,original_path TEXT,xml_location TEXT,analysis_path TEXT,image_path TEXT,
                         preview_sha256 TEXT,grid_sha256 TEXT,xml_tempo_entries INTEGER,xml_marks_json TEXT,play_count INTEGER,
-                        xml_bpm REAL,grid_bpms_json TEXT);
+                        xml_bpm REAL,grid_bpms_json TEXT,file_type INTEGER,sampler_slots INTEGER);
                     CREATE TABLE source_cue(cue_id TEXT PRIMARY KEY,source_track_id TEXT,source_representation TEXT,cue_json TEXT);
                     CREATE TABLE match_candidate(donor_id TEXT,candidate_id TEXT,evidence_rank INTEGER,
                         PRIMARY KEY(donor_id,candidate_id));
@@ -518,12 +541,13 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                 for r in rows:
                     x = xml_tracks.get(r["ID"])
                     signal, grid = assets.get(asset_key(r["AnalysisDataPath"]), (None, None))
-                    db.execute("INSERT INTO source_track VALUES (" + ",".join("?"*22) + ")", (
+                    db.execute("INSERT INTO source_track VALUES (" + ",".join("?"*24) + ")", (
                         r["ID"],r["Title"] or "",r["artist_name"] or "",bool(x),r["FileSize"],r["Length"],
                         r["Rating"] or 0,r["Commnt"] or "",r["DeviceID"],r["ServiceID"],r["FolderPath"],r["OrgFolderPath"],
                         x["attrs"]["Location"] if x else None,r["AnalysisDataPath"],r["ImagePath"],signal,grid,
                         x["tempo"] if x else None,json.dumps(x["marks"] if x else []),r["DJPlayCount"],
-                        finite(x['attrs'].get('AverageBpm')) if x else None,json.dumps(x['grid_bpms'] if x else [])))
+                        finite(x['attrs'].get('AverageBpm')) if x else None,json.dumps(x['grid_bpms'] if x else []),
+                        r.get("FileType"),None if sampler_slots is None else sampler_slots.get(r["ID"],0)))
                 seen = set()
                 for r in native.execute("SELECT * FROM djmdCue WHERE rb_local_deleted=0"):
                     c = dict(r)
@@ -549,6 +573,8 @@ def _analyze(backup, xml, folder, progress, scratch=None):
     catalog = Catalog(output, {})
     signals = defaultdict(list)
     for t in catalog.tracks.values():
+        if t.get("file_type") == SAMPLER_CAPTURE:
+            continue
         if t["preview_sha256"] and (t["size_bytes"] or 0) > 0 and (t["duration_seconds"] or 0) > 0:
             signals[t["size_bytes"],t["duration_seconds"],t["preview_sha256"]].append(t["track_id"])
     with closing(sqlite3.connect(output)) as db:

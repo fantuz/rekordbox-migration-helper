@@ -157,14 +157,20 @@ class ServiceEvidenceTests(unittest.TestCase):
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
         db.execute('CREATE TABLE djmdContent(ID TEXT,Title TEXT,ServiceID INTEGER,FolderPath TEXT)')
-        db.executemany('INSERT INTO djmdContent VALUES (?,?,?,?)', [
-            ('cloud', 'Invented', 2, '/contents_1/a/b/invented.mp3'),
-            ('local', 'Invented', 0, 'C:/Music/invented.mp3'),
-            ('other', 'Invented', 5, '/elsewhere/invented.mp3')])
+        db.executemany(
+            'INSERT INTO djmdContent VALUES (?,?,?,?)',
+            [
+                ('cloud', 'Invented', 2, '/contents_1/a/b/invented.mp3'),
+                ('local', 'Invented', 0, 'C:/Music/invented.mp3'),
+                ('other', 'Invented', 5, '/elsewhere/invented.mp3'),
+            ],
+        )
         captured = capture_database(db, {'djmdContent': {'ID', 'Title', 'ServiceID', 'FolderPath'}})
         evidence = {track['id']: track['source_evidence'] for track in captured['tracks']}
-        self.assertEqual({key: value['service'] for key, value in evidence.items()},
-                         {'cloud': 'dropbox', 'local': 'local', 'other': None})
+        self.assertEqual(
+            {key: value['service'] for key, value in evidence.items()},
+            {'cloud': 'dropbox', 'local': 'local', 'other': None},
+        )
         self.assertIn('unverified', evidence['other']['basis'])
         self.assertNotIn('unverified', evidence['cloud']['basis'])
         self.assertEqual(evidence['cloud']['service_id'], 2)

@@ -987,6 +987,9 @@ def stage(session,pair_id,choice,group_state=None):
         if keeper in mapping or donor in mapping or donor in results:
             raise ValueError("This sibling already has another keeper. Undo the overlapping decision first.")
         result=cat.merge(pair,keeper,choice.get("prefer_auto",False),choice.get("prefer_rating",False),results.get(keeper))
+        held=next((c for c in result["conflicts"] if c["type"]=="sampler_slot"),None)
+        if held:
+            raise ValueError("A Sampler slot uses track "+held["track"]+". Keep that track, or leave this pair unmerged.")
         if result["conflicts"]:
             raise ValueError("Review the remaining cue or rating conflict before staging this merge")
         choice={**choice,"keeper":keeper}

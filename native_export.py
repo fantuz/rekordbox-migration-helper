@@ -12,7 +12,7 @@ import zipfile
 from xml.etree import ElementTree
 
 from engine import decision_map, position
-from hot_cue_banks import check_bank_merges
+from hot_cue_banks import check_bank_merges, check_sampler_merges
 from metadata_overrides import plan as override_plan,apply_native,change_summary
 
 # Rekordbox indexes rb_local_deleted on its own and stores no planner statistics.
@@ -198,6 +198,7 @@ def export_native(catalog,decisions,relocations,destination,progress):
 
         with db:
             check_bank_merges(db, tables, mapping, results)
+            check_sampler_merges(db, tables, mapping)
             for donor,keeper in mapping.items():
                 keep_uuid=db.execute("SELECT UUID FROM djmdContent WHERE ID=?",(keeper,)).fetchone()[0]
                 # Retire registration/gain rows belonging to discarded source assets.

@@ -41,3 +41,4 @@ cue_colours.py
 test_cue_colours.py
 sync_state.py
 test_sync_state.py
+test_sampler_links.py
