@@ -71,7 +71,7 @@ def check_workspace_ui(browser,page,base,sid,output,offline,watch):
     groups={
         'Sources':['start','investigations','files','journeys','analyzer'],
         'Files':['inventory','file-health','reference','storage','cloud-connect','google-drive','dropbox'],
-        'Insights':['statistics','history','insights','bubbles','intelligence','tonality'],
+        'Insights':['statistics','history','library-history','insights','bubbles','intelligence','tonality'],
         'Enrich':['musicbrainz','onetagger'],
         'Cleanup':['review','collection-cleanup','lab'],
         'Migration':['exports','quick'],

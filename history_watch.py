@@ -92,14 +92,22 @@ class Watcher:
         return Path(newest['source']) if newest else None
 
     def known_key(self, root):
-        wanted = history_store._folder_key(str(root))
+        """The library key of the newest capture of ``root``, comparing resolved folders (macOS /var is /private/var)."""
+
+        def same(value):
+            try:
+                return history_store._folder_key(str(Path(value).resolve()))
+            except (OSError, RuntimeError, ValueError):
+                return history_store._folder_key(str(value))
+
+        wanted = same(root)
         history_store.ensure_tables(self.store)
         with self.store.connection() as db:
             rows = db.execute(
                 'SELECT library_key,folder FROM history_captures WHERE folder IS NOT NULL ORDER BY captured_at DESC'
             ).fetchall()
         for key, folder in rows:
-            if history_store._folder_key(folder) == wanted:
+            if same(folder) == wanted:
                 return key
         return None
 

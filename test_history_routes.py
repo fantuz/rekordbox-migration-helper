@@ -112,14 +112,16 @@ class HistoryRouteTests(unittest.TestCase):
         (other / 'master.db').write_bytes((self.source / 'master.db').read_bytes())
         uncaptured = self.client.post('/api/history/settings', json={'library_folder': str(other)}, headers=self.token)
         self.assertEqual(uncaptured.status_code, 400)
-        self.assertEqual(self.client.get('/api/history/sources').json['folders'], [str(self.source)])
+        # Captures record the resolved folder (on macOS /var is /private/var).
+        (folder,) = self.client.get('/api/history/sources').json['folders']
+        self.assertEqual(Path(folder), self.source.resolve())
         saved = self.client.post(
             '/api/history/settings',
-            json={'auto_capture': False, 'library_folder': str(self.source)},
+            json={'auto_capture': False, 'library_folder': folder},
             headers=self.token,
         )
         self.assertEqual(saved.status_code, 200, saved.json)
-        self.assertEqual(saved.json, {'auto_capture': False, 'library_folder': str(self.source)})
+        self.assertEqual(saved.json, {'auto_capture': False, 'library_folder': folder})
         self.assertEqual(self.client.get('/api/history/settings').json['auto_capture'], False)
         sources = self.client.get('/api/history/sources').json['sources']
         self.assertEqual([row['source'] for row in sources], ['capture:' + REPORT])

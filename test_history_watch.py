@@ -110,6 +110,22 @@ class WatcherTests(unittest.TestCase):
         )
         self.assertGreater(started, closed)
 
+    def test_session_start_found_when_the_folder_is_reached_through_a_link(self):
+        # macOS reaches temporary folders as /var/… while captures record /private/var/….
+        link = self.root / 'linked'
+        link.mkdir()
+        (link / 'parent').symlink_to(self.root, target_is_directory=True)
+        self.store.set_setting('history_library_folder', str(link / 'parent' / 'rekordbox'))
+        watcher = self.watcher()
+        self.at(0, watcher)
+        self.assertEqual(self.at(300, watcher), 'start')
+        key = self.automatic()[0].parent.name
+        self.new_backup(offset=10)
+        self.at(320, watcher)
+        self.touch('master.db', offset=20)
+        self.at(330, watcher)
+        self.assertEqual(len(history_store.sessions(self.store, key)), 1)
+
     def test_no_capture_when_disabled_or_disk_low(self):
         self.store.set_setting('history_auto_capture', False)
         watcher = self.watcher()
