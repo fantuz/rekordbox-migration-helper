@@ -132,6 +132,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Distinguish desktop libraries from USB/device exports; device detection does not imply conversion.
 - Load matching XML and Backup Library ZIP inputs for duplicate review and copy preparation.
 - Check native Hot Cue Bank links before exporting a duplicate merge. Workbench identifies the merge to unstage if a bank uses a retiring track or an affected cue. [Native export checks](docs/EXPORT-VERIFICATION.md#hot-cue-banks-and-duplicate-merges)
+- Keep tracks that Sampler slots use. In Duplicate review such a track is the suggested keeper and cannot be merged away, Sampler drum captures are never offered as duplicates, and Collection cleanup lists **Sampler slot** as a protection. [Sampler slots and duplicate merges](docs/EXPORT-VERIFICATION.md#sampler-slots-and-duplicate-merges)
 - See on **Prepare export** how many staged merges go into keepers with cues that exist only in the collection XML, which a native ZIP cannot include, and unstage those merges in one step. [XML-only cues](docs/EXPORT-VERIFICATION.md#xml-only-cues-and-duplicate-merges)
 
 **Library exploration and preparation**
@@ -142,7 +143,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Keep immutable metadata snapshots in a separate local SQLite store. Saved editions record a timezone-aware creation time, displayed with local date, time of day and zone in snapshot selectors; older date-only evidence stays date-only.
 - Compare snapshots using recorded identity evidence and inspect changes in tags and collection distributions.
 - Open **Library integrity check** in Library journeys to review backup, file reference, duplicate, metadata and export readiness evidence for the selected collection.
-- Check a library from cron or Windows Task Scheduler with a [scheduled health check](docs/HEALTH-CHECK.md). Use the packaged executable’s `health-check` command (the bundled console Python on Windows), or `python health_check.py` from a source checkout. No browser or web server starts. The Quick integrity checklist writes a JSON report and returns an exit status the scheduler can act on.
+- Check a library from cron or Windows Task Scheduler with a [scheduled health check](docs/HEALTH-CHECK.md). Use the packaged executable’s `health-check` command (the bundled console Python on Windows), or `python health_check.py` from a source checkout. No browser or web server starts. The Quick integrity checklist writes a JSON report and returns an exit status the scheduler can act on. With Cloud Library Sync, the report and the Source analyzer also show the last sync and the changes not yet uploaded; the sync credential stored beside them is never read.
 - Bookmark supported Duplicate review and File references filters. Workbench keeps searches and local library details out of the link.
 - Run a bounded SHA-256 comparison of locally accessible audio in a saved duplicate group. Review cue and playlist evidence alongside the saved result.
 - Browse playlists, captured order, repeated entries and missing track metadata.
@@ -202,6 +203,7 @@ The objective is long-term library maintainability: distinguish redundant record
 - Keep duplicate candidates and comparisons in separate scrolling panes, with visible review actions and a keyboard-accessible drawer on narrower screens, for captured databases and XML/ZIP workspaces.
 - Review captured-library duplicates in a wider, denser candidate list with compact comparison cards and Save review above the records; retain full paths, ratings and cue counts.
 - Compare automatic/manual cue labels, saved waveforms, grids, usage and path evidence.
+- Find copies of a recording that were analysed separately: an XML+ZIP workspace also pairs same-titled tracks whose saved waveforms agree within a measured tolerance, with matching length and tempo, and shows **Saved waveforms agree within the tolerance**. [How the tolerance was measured](docs/REKORDBOX-LIBRARY-INTERNALS.md#duplicates-grouping-proof-and-holds)
 - Stage compatible merges, retain unresolved conflicts and undo batch decisions.
 - Work through Duplicate review of an XML+ZIP workspace from the keyboard: **J**/**K** for the next and previous candidate across pages, **M** stage, **S** skip, **U** undo and **G** stage a recording group, with a position counter such as “Candidate 120 of 3,340”. Decisions act only on the comparison on screen. See the [interface guide](docs/INTERFACE.md#keyboard-shortcuts-in-duplicate-review).
 - Filter candidates by tags, duration, cue category, BPM, bitrate, playlist and media availability.

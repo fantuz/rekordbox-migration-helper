@@ -45,3 +45,9 @@ A Hot Cue Bank can refer to a cue by ID, even when the bank entry omits its trac
 If a bank relies on an affected track or cue, Workbench identifies the merge by its donor and keeper track IDs. Unstage that merge in **Duplicate review** to export the rest of the selection. To carry the merge forward, review the linked bank in AlphaTheta Rekordbox, then create a fresh matching backup ZIP and collection XML. An unreadable active bank holds the native merge until Workbench can establish which entries it references.
 
 The check applies to the native ZIP, including a paired XML and ZIP export. A separate XML export remains available. Metadata-only exports and merges with unrelated bank entries continue normally. The independent native reader also compares the active serialized bank records when verifying the generated ZIP.
+
+## Sampler slots and duplicate merges
+
+rekordbox's Sampler plays ordinary collection tracks: each active slot in `djmdSongSampler` names one. A cloud upload adds a second entry for each sampler sound, so duplicate rules often pair a sound with its own copy. In an XML+ZIP workspace, the track a slot uses is the suggested keeper (**Used by a Sampler slot**), and a merge that would retire it is held with the reason "A Sampler slot uses track …". When both copies are used by slots, the pair stays separate. Sampler drum captures (`FileType` 64, `.rbsc`) are never offered as duplicates.
+
+The native ZIP export checks the slots again. If a staged merge would retire a track that an active slot uses, the export stops and names the merge to unstage; a slot on the keeper, or a removed slot, does not stop it. Collection cleanup lists the same link as the protection **Sampler slot**. What rekordbox does with a slot whose track is removed has not been tested, so Workbench never removes one.

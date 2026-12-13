@@ -15,7 +15,7 @@ Open **Cleanup & migration → Collection cleanup** to review a library that has
 | Local file is absent | The file's immediate parent must still exist and be accessible inside the native Music folder on the startup disk. A disconnected parent cannot establish absence. |
 | Identical local audio | A duplicate candidate needs a retained keeper with matching captured catalog metadata and evidence of the same file or identical bytes. Each candidate shows its keeper's ID and path. |
 | Cloud, external or foreign path | Mapped cloud folders, known cloud placeholders, network shares, external disks and paths recorded on another OS are protected. An `E:` drive or `/Volumes/DJ USB` can be inspected later on its original computer. |
-| Preparation or another possible copy | Playlists, cue and Hot Cue Bank links, play history, ratings, analysis, working edits, staged decisions and alternate locations can all protect a reference. Differing captured metadata can distinguish two references to identical audio. |
+| Preparation or another possible copy | Playlists, cue, Hot Cue Bank and Sampler slot links, play history, ratings, analysis, working edits, staged decisions and alternate locations can all protect a reference. Differing captured metadata can distinguish two references to identical audio. |
 | Unknown evidence | Ambiguous track IDs, incomplete relationship coverage, unresolved smart playlist membership and older captures keep the report read-only. Individual tracks with unknown size, conflicting paths or metadata sidecars are held. |
 
 ## Filter a saved report

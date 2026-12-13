@@ -59,7 +59,7 @@ A cloud entry has `ServiceID = 2` here. Three path forms appeared:
 - `lastUpdateCount` (`int_1`): the highest cloud change number received. After a complete sync it equals `max(usn)` across the synced tables.
 - `localUpdateCount` (`int_1`): the local counter. It is at or above every `rb_local_usn`.
 
-**An edit has reached the cloud when its row's `usn` is at or below `lastUpdateCount`.** Check that before you change the library on another computer, and after a clean-up before you call it done. Removals replicate: **Remove from Collection** on one computer removes the entries everywhere, whoever owns them (#254).
+**An edit has reached the cloud when its row's `usn` is at or below `lastUpdateCount`.** Check that before you change the library on another computer, and after a clean-up before you call it done. Since 1.6.0 the Source analyzer and the [health check](HEALTH-CHECK.md) report these counters and the rows not yet uploaded, reading only these three rows. Removals replicate: **Remove from Collection** on one computer removes the entries everywhere, whoever owns them (#254).
 
 ## Moving cues and ratings
 
@@ -100,7 +100,7 @@ The Sampler uses ordinary collection entries:
   - 124 under `Music/PioneerDJ`, each at most 7 seconds long.
 - Drum captures are separate entries of `FileType` 64 (`.rbsc`). None of the six was in a bank.
 
-**Uploading creates duplicates of sampler sounds**: a cloud copy such as `/contents_<DBID>/unknownartist/unknownalbum/noise(2).wav` with the Sampler file as `OrgFolderPath`. Banks point at the local copy or at the cloud copy. A duplicate rule by name, size and length finds these pairs and would remove slots in use: 40 in the first duplicate round, 15 in the second, and 40 local twins in a planned removal of local copies. Hold every entry that `djmdSongSampler` uses, as Workbench already holds Hot Cue Bank links. What rekordbox does with a slot whose entry is removed was not tested.
+**Uploading creates duplicates of sampler sounds**: a cloud copy such as `/contents_<DBID>/unknownartist/unknownalbum/noise(2).wav` with the Sampler file as `OrgFolderPath`. Banks point at the local copy or at the cloud copy. A duplicate rule by name, size and length finds these pairs and would remove slots in use: 40 in the first duplicate round, 15 in the second, and 40 local twins in a planned removal of local copies. Hold every entry that `djmdSongSampler` uses. Since 1.6.0 Workbench does: such an entry is the suggested keeper in Duplicate review and can't be merged away, the native export checks it again, and Collection cleanup lists it as **Sampler slot**. What rekordbox does with a slot whose entry is removed was not tested.
 
 ## Duplicates: grouping, proof and holds
 
@@ -112,7 +112,7 @@ The Sampler uses ordinary collection entries:
 - The mean height difference stayed at or below 1.04 for pairs of the same size and 2.09 for different sizes.
 - BPM differed by up to 1.63.
 
-For contrast, the same entries were paired with each other outside their groups: 4,801 unrelated pairs. Their median difference was 7.36. Only 21 stayed below 2.5, and each of those involved a clip of a few seconds (one-second drum captures, four-second recordings) or two tracks whose lengths differed by minutes. None of the 21 had both entries longer than 30 seconds and lengths within 2 seconds. So use the waveform only together with matching length and BPM, and not for short clips. Workbench's current fingerprint hashes `PWAV` and `PWV2` exactly, so it can only confirm the pairs whose waveform bytes are identical.
+For contrast, the same entries were paired with each other outside their groups: 4,801 unrelated pairs. Their median difference was 7.36. Only 21 stayed below 2.5, and each of those involved a clip of a few seconds (one-second drum captures, four-second recordings) or two tracks whose lengths differed by minutes. None of the 21 had both entries longer than 30 seconds and lengths within 2 seconds. So use the waveform only together with matching length and BPM, and not for short clips. Workbench's exact fingerprint hashes `PWAV` and `PWV2`, so it confirms only the pairs whose waveform bytes are identical. Since 1.6.0 an XML+ZIP workspace also pairs same-titled tracks with these rules: a mean difference of at most 2.5, a lead-in of up to three columns, both tracks at least 30 seconds long and within 2 seconds of each other, and tempos that agree or are half or double.
 
 **Hold an extra** when it:
 
