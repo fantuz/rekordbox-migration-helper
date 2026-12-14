@@ -78,7 +78,8 @@ class PlaybackPreviewTests(TestCase):
         self.assertEqual(response.status_code, 200, response.json)
         self.assertEqual(response.json, {'id': response.json['id'], 'size': len(self.data),
                                         'title': 'Title', 'artist': 'Artist', 'filename': self.path.name, 'cues': [],
-                                        'codec': None, 'media_type': 'audio/wav'})
+                                        'codec': None, 'media_type': 'audio/wav', 'content': 'unknown',
+                                        'content_format': None, 'recorded_length': None})
         self.assertRegex(response.json['id'], r'^[a-f0-9]{48}$')
         self.assertIn('HttpOnly', response.headers['Set-Cookie'])
         self.assertIn('SameSite=Strict', response.headers['Set-Cookie'])
@@ -164,6 +165,21 @@ class PlaybackPreviewTests(TestCase):
                                  (len(data), codec, media_type))
                 stream = self.client.get(f'{ROUTE}/{grant.json["id"]}', buffered=True)
                 self.assertEqual((stream.mimetype, stream.data), (served, data))
+
+    def test_grant_says_what_the_file_holds_and_its_recorded_length(self):
+        # #280: when the browser cannot decode a file, the player names the cause.
+        # An empty file never gets a grant: it is not playable audio (see test_track_playback).
+        cases = (('Wrapped.mp3', b'\x00\x00\x00\x20ftypM4A ' + b'\0' * 64, 'other', 'MP4/AAC'),
+                 ('Real.wav', b'RIFF\x24\x00\x00\x00WAVEfmt ' + b'\0' * 64, 'expected', None))
+        for name, data, content, found in cases:
+            with self.subTest(name):
+                self.use(name, data)
+                grant = self.client.post(ROUTE, json=self.source, headers=self.headers)
+                self.assertEqual(grant.status_code, 200, grant.json)
+                self.assertEqual((grant.json['content'], grant.json['content_format']), (content, found))
+        self.owner.sessions['fixture']['catalog'].tracks['track']['duration'] = 0
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers)
+        self.assertEqual(grant.json['recorded_length'], 0)
 
     def test_first_small_range_does_not_read_a_full_stream_chunk(self):
         url = self.start()
@@ -363,7 +379,8 @@ class PlaybackPreviewTests(TestCase):
             with self.subTest(name):
                 self.use(name, data)
                 grant = self.client.post(ROUTE, json=self.source, headers=self.headers)
-                self.assertEqual(set(grant.json), {'id', 'title', 'artist', 'filename', 'size', 'codec', 'media_type', 'cues'})
+                self.assertEqual(set(grant.json), {'id', 'title', 'artist', 'filename', 'size', 'codec', 'media_type', 'cues',
+                                                   'content', 'content_format', 'recorded_length'})
                 url = f'{ROUTE}/{grant.json["id"]}'
                 self.assertEqual(self.client.get(url + '/decoded').status_code, 404)
                 self.assertEqual(self.client.head(url + '/decoded').status_code, 404)

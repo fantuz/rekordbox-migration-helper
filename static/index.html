@@ -559,6 +559,15 @@
       <button type="button" class="button secondary" id="audition-close" aria-label="Close audio preview" data-i18n-aria="Close audio preview">×</button>
     </div>
     <p id="audition-status" class="audition-status" role="status"></p>
+    <div id="audition-fallback" class="audition-fallback" role="group" aria-label="Other ways to play this file" data-i18n-aria="Other ways to play this file" hidden>
+      <p id="audition-cause" class="audition-cause" hidden></p>
+      <div class="audition-fallback-actions">
+        <button type="button" class="button small" id="audition-fallback-open" data-i18n="Open in default media player">Open in default media player</button>
+        <button type="button" class="button secondary small" id="audition-fallback-reveal" data-i18n="Show in folder">Show in folder</button>
+        <button type="button" class="button secondary small" id="audition-fallback-retry" data-i18n="Retry audio preview" hidden>Retry audio preview</button>
+      </div>
+      <p id="audition-fallback-ffmpeg" class="audition-fallback-note" hidden><span data-i18n="Library Workbench can play this file through FFmpeg if it is installed on this computer.">Library Workbench can play this file through FFmpeg if it is installed on this computer.</span> <button type="button" class="text-button help-link" data-help-doc="track-playback" data-i18n="How to install FFmpeg">How to install FFmpeg</button> <button type="button" class="text-button" id="audition-fallback-check" data-i18n="Check again">Check again</button></p>
+    </div>
   </div>
   <audio id="audition-audio" preload="none" hidden></audio>
 </section>

@@ -77,3 +77,5 @@ provider_cache.py
 test_provider_cache.py
 test_memory_recovery.py
 test_result_cache_capture.py
+test_playback_reveal.py
+test_content_sniff.py
