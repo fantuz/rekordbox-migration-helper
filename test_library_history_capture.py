@@ -98,7 +98,9 @@ class CaptureHistoryTests(unittest.TestCase):
         series = json.loads((output / 'history.json').read_text(encoding='utf-8'))['size_series']
         self.assertEqual(len(series['days']), len(series['local']))
         self.assertEqual(len(series['days']), len(series['cloud']))
-        self.assertEqual(series['days'][-1], '2026-12-13')
+        # The series ends on the capture's own day (UTC), whichever day the test runs.
+        captured = json.loads((output / 'history.json').read_text(encoding='utf-8'))['captured_at']
+        self.assertEqual(series['days'][-1], captured[:10])
         # Active at the end: 'local' and 'keep_raw' (both local); every cloud entry was removed.
         self.assertEqual((series['local'][-1], series['cloud'][-1]), (2, 0))
         # On the first day every fixture entry was active: 7 local and 6 cloud entries.

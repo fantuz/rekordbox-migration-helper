@@ -86,7 +86,8 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 10
         run: |
-          python -m coverage run --branch packaging/run_unit_suite.py -v
+          # #202: an unclosed file, socket or response fails the suite.
+          python -W error::ResourceWarning -m coverage run --branch packaging/run_unit_suite.py -v
           # Publish the figures first, so a run below the floor still shows them.
           python -m coverage json --fail-under=0 -o ci-output/coverage.json
           {
