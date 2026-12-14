@@ -109,11 +109,9 @@ def prune_tasks():
 
 
 def clean_provider_cache():
-    path=DATA/'workbench-sidecar.sqlite3'
-    if path.is_file():
-        with closing(sqlite3.connect(path,timeout=30)) as db:
-            if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='mb_cache'").fetchone():return
-            db.execute('DELETE FROM mb_cache');db.commit();db.execute('VACUUM');db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    # Deletes the cached provider answers in place; never rewrites the whole database (#281).
+    import provider_cache
+    provider_cache.clear(DATA/'workbench-sidecar.sqlite3')
 
 
 def cancel_lab_jobs():

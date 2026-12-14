@@ -73,3 +73,5 @@ test_browser_baseline_docs.py
 cloud_twins.py
 test_cloud_twins.py
 test_cleanup_path_providers.py
+provider_cache.py
+test_provider_cache.py
