@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+## 1.8.0 — 2026-12-14
+
+### Player
+
+- **A way to the file after a decode failure.** When the browser cannot play a file, the bar now shows **Open in default media player**, **Show in folder** (selects the file in File Explorer, Finder or the Linux file manager, and works when no player is set for the format) and, when waiting ran out, **Retry**. Focus moves to the first action. Without FFmpeg, a note links to the FFmpeg instructions and offers **Check again** after installing it, with no restart. (#280)
+- **The cause is named.** The panel says when a file holds another format than its name says, when it does not look like audio, or when rekordbox could not read it either. (#280, #283)
+- **The list remembers.** A track that failed in this session shows the media-player mark, and its Play button opens it in the default media player instead of failing again. (#280)
+
+### Stability and diagnostics
+
+- **Stop and clean up no longer rewrites the working database.** Clearing the MusicBrainz response cache ran `VACUUM`, which rewrote the whole database. On a 4.8 GB data folder each exit took over two minutes. The rows are now deleted in place with secure delete, and nothing happens when the cache is empty. (#281)
+- **Less memory for one snapshot key.** Reading which capture a saved snapshot came from decompressed and parsed the whole snapshot. On a computer short of memory, a File health scan failed with `MemoryError`. Workbench now reads that key from the compressed text, in a few hundred kilobytes. (#282)
+- **Running out of memory is handled.** A request that runs out of memory releases Workbench's caches, answers with a message that says so, and logs the request with the process's memory. (#282, #188)
+- **A more useful log.** Each start logs the version, the memory budget and its source, and the computer's memory. Each automatic Library history capture logs its start, end, duration and track count, and a capture held for low disk space is logged once. (#282)
+
+### Library checks and clean-up
+
+- **Entries rekordbox could not read.** The Source analyzer and the health check count active entries with no file type and no length, which rekordbox never managed to read. The file may be empty, cut short by a failed conversion, or not audio. (#283)
+- **Owners in Duplicate review.** Each copy shows whether it belongs to this computer or another one. This computer's copy is preferred as the keeper. Retiring another computer's copy is held unless you tick **Retire anyway**, because the removal reaches that computer after the next sync. (#254)
+- **Cloud twins in Duplicate review.** A local entry and the cloud entry uploaded from its file are marked as one file, with which entry the deck and an XML import reach. (#263)
+- **Safer relocation.** A destination that is already another library entry is refused, since two entries would share one file. Entries owned by another computer are not relocated. **Audio folders** spots one disk recorded under several drive letters and can map every letter to the same folder. (#256)
+
+### Interface
+
+- **A calmer surface.** Cards, tiles and buttons share one radius and a soft depth, the current page in the sidebar has an accent edge, and every control shows the same focus ring. Reading text is at least 12 px. The media inventory search has a name for screen readers, dialog **Close** buttons look like buttons, and unverified counts step back from the known figures. (#251, #250)
+- **Translations.** Genre family names and the suggested-keeper reasons are now translated, and more server messages have all 12 languages. English uses one style: "rekordbox" mid-sentence, British "colour". Durations use the interface language's units. A sentence built from fragments is now one message, and two messages about limits the code no longer applies are gone. (#196, #197)
+
+### Tests and builds
+
+- **Real FFmpeg on every desktop system.** CI installs FFmpeg on Windows and macOS too, so the decoded-player tests run there, including a file under a path with spaces and non-ASCII characters. (#202)
+- **Coverage.** New tests cover the clean-up routes' refusals. CI measures branch coverage with its own floor, and the line floor rises to 90%. (#252)
+- **A checked Windows runtime.** The Windows build now stops unless the embedded Python matches its publisher's digest or a digest pinned in the build script, and a release refuses a Windows package without that check. (#217)
+
 ## 1.7.0 — 2026-12-13
 
 ### Library history

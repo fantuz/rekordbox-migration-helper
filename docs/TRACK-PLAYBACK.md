@@ -14,6 +14,17 @@ The player shows loading until audio starts, and buffering if playback
 needs more data. If the browser has not read the file's length 10 seconds after it was given the file, and has reported no error, the player stops waiting: with FFmpeg installed it plays the file through FFmpeg, and without FFmpeg the bar says that this browser could not decode the audio, with **Open in default media player**. The 10 seconds start again whenever more of the file arrives, so a slow disk or network folder is not taken for a failure. A file whose first part takes longer, such as one on a network folder that is still waking up, can still end the wait; without FFmpeg the bar then keeps **Retry**, which loads the file again. Workbench starts the waveform after playback begins; see [Which files show a waveform](#which-files-show-a-waveform). Retry an expired preview from the bar. An unsupported format can be
 opened in the default media player. The seek control is available when a waveform is unavailable. Only the active track is read for playback or its waveform.
 
+### When a file does not play
+
+When the browser cannot play a file, the bar keeps a panel of the other ways to reach it, and moves focus to the first one (#280):
+
+- **Open in default media player** opens the file in the player your computer uses for that format, as the bar's own button does.
+- **Show in folder** selects the file in File Explorer, Finder or your Linux file manager. It reads nothing from the file, so it also works when no player is set for the format, and it needs no cloud confirmation.
+- **Retry audio preview** stays when the browser only ran out of waiting time, for example on a network folder that was still waking up.
+- Without FFmpeg, a note says that Workbench can play the file through FFmpeg, links to [Decoding with FFmpeg](#decoding-with-ffmpeg), and offers **Check again** after you install it, with no restart.
+
+The panel also names the cause when Workbench can tell it from the file's first bytes or from rekordbox: the file holds another format than its name says (such as AAC audio in a file ending in `.mp3`), it does not look like audio at all, or rekordbox could not read it either, because rekordbox recorded no length for it (#283). The list remembers a track that failed in this session: its Play button shows the media-player mark and opens the file in your default media player next time. A later successful preview of the track forgets the failure.
+
 ### Which files show a waveform
 
 | File | Without FFmpeg | With FFmpeg installed |

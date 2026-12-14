@@ -14,6 +14,10 @@ status filters show 0. If the music has moved since the library was recorded,
 open **Audio folders** and map the recorded folder to the folder on this
 computer before you choose **Scan local files**.
 
+When the same top-level folders appear under several drive letters, as when one external disk was
+mounted as D:, E: and F: over time, **Audio folders** says so and offers **Map every letter to the
+same folder**, which fills one mapping per letter (#256).
+
 **Local access** and **Cloud presence** answer different questions. Local
 **Yes** means the scan found a nonempty, readable local audio file; **No**
 groups Missing and Inaccessible; **Unknown** means local access has not been
