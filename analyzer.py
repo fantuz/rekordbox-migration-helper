@@ -17,6 +17,7 @@ from platform_paths import database_names
 from report_files import save_json
 from sync_state import cloud_sync_state
 import cloud_twins
+import rekordbox_unreadable
 
 
 COMPATIBILITY=[
@@ -200,7 +201,7 @@ def inspect_database(path,asset_folders):
             fields=','.join(quoted(name) if name in columns[table] else "NULL AS "+quoted(name) for name in wanted)
             return [dict(zip(wanted,row)) for row in db.execute("SELECT "+fields+" FROM "+quoted(table)+" WHERE "+active(table))]
 
-        tracks=rows("djmdContent",["ID","Title","FolderPath","OrgFolderPath","FileSize","Length","Rating","DJPlayCount","Analysed","AnalysisDataPath","ArtistID","AlbumID","DeviceID","ServiceID","BPM","KeyID","created_at"])
+        tracks=rows("djmdContent",["ID","Title","FolderPath","OrgFolderPath","FileSize","Length","FileType","Rating","DJPlayCount","Analysed","AnalysisDataPath","ArtistID","AlbumID","DeviceID","ServiceID","BPM","KeyID","created_at"])
         ids={t["ID"] for t in tracks}
         cues=rows("djmdCue",["ContentID","Comment"])
         cue_groups=defaultdict(list)
@@ -256,6 +257,12 @@ def inspect_database(path,asset_folders):
             result["owning_devices"]=sorted(({"device_id":key or None,"name":device_names.get(key),"tracks":count,"service_tracks":service_count if service else None}
                                              for key,(count,service_count) in devices.items()),key=lambda d:(-d["tracks"],d["device_id"] or ""))
             if len(devices)>1:result["notes"].append("Tracks belong to more than one device (djmdContent.DeviceID). Entries owned by another database or device keep its paths and can look missing here; rekordbox's own XML export only contains the tracks owned by the database it runs on. A cloned computer shares the database and device identity of its source.")
+        if {"FileType","Length"}<=columns["djmdContent"]:
+            unread=rekordbox_unreadable.summary(tracks)
+            if unread["count"]:
+                # Never read by rekordbox (#283): empty, cut short or not audio. The player names this cause too.
+                result["rekordbox_unreadable"]=unread
+                result["notes"].append(str(unread["count"])+" entr"+("y" if unread["count"]==1 else "ies")+" that rekordbox could not read (no file type and no length): the file may be empty, cut short by a failed conversion, or not audio. Check or replace the file, or remove the entry in rekordbox.")
         twins=cloud_twins.summary(tracks)
         if twins["pairs"]:
             # Two entries for one file (#263): the deck opens the local one here; XML import or removal by path reaches the older.

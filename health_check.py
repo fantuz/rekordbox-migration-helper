@@ -47,7 +47,7 @@ OWN_MODULES = frozenset(
     preview_formats report_files report_limits report_pages research_capture resource_policy source_insights stems_formats storage_errors
     storage_sizes stored_json sync_state temporary_files track_playback track_tags user_message waveform_evidence workbench_store
     history_store library_history history_batches history_journal history_maintenance history_watch
-    history_plan history_cloud history_routes cloud_twins
+    history_plan history_cloud history_routes cloud_twins rekordbox_unreadable
     xml_analysis
     '''.split()
 )
@@ -390,6 +390,7 @@ def examine(source, data, include_paths):
         'cloud_sync': database.get('cloud_sync'),
         'cloud_twins': database.get('cloud_twins'),
         'owning_devices': database.get('owning_devices'),
+        'rekordbox_unreadable': database.get('rekordbox_unreadable'),
     }
     return checks, tracks, findings(snapshot, rows, checks) if include_paths else None, storage
 
@@ -460,6 +461,9 @@ def summary(report):
     twins = report.get('cloud_twins')
     if twins:
         lines.append('Cloud twins: ' + number(twins['pairs'], 'pair', 'pairs') + ' (information only)')
+    unread = report.get('rekordbox_unreadable')
+    if unread:
+        lines.append('Not read by rekordbox: ' + number(unread['count'], 'entry', 'entries') + ' (information only)')
     lines.append('FFmpeg for the player: ' + ('found' if report['player']['ffmpeg'] else 'not found'))
     lines.append('Result: ' + '; '.join(result) + '.')
     return '\n'.join(lines)
@@ -517,6 +521,8 @@ def run(options, settled=lambda: None):
         'cloud_sync': statistics['cloud_sync'],
         # Information only: cloud entries uploaded from a file that a local entry still uses (#263).
         'cloud_twins': statistics['cloud_twins'],
+        # Information only: entries rekordbox never read, with FileType 0 and no length (#283).
+        'rekordbox_unreadable': statistics['rekordbox_unreadable'],
         # Information only: entries per owning device (djmdContent.DeviceID). Another device's local paths can look
         # missing here, and rekordbox's own XML export covers only this database's entries (#254).
         'owning_devices': statistics['owning_devices'],

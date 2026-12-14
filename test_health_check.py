@@ -595,6 +595,22 @@ class HealthCheckTests(unittest.TestCase):
         self.assertEqual(self.saved()['cloud_twins']['pairs'], 1)
         self.assertIn('Cloud twins: 1 pair (information only)', out)
 
+    def test_entries_rekordbox_could_not_read_are_reported_as_information(self):
+        # #283: FileType 0 and no length mean rekordbox never read the file.
+        source = library_folder(self.root / 'rekordbox')
+        self.run_check(source)
+        self.assertIsNone(self.saved()['rekordbox_unreadable'])
+        with closing(sqlite3.connect(source / 'master.db')) as db, db:
+            columns = [r[1] for r in db.execute('PRAGMA table_info(djmdContent)')]
+            for name in ('FileType', 'Length'):
+                if name not in columns:
+                    db.execute('ALTER TABLE djmdContent ADD COLUMN ' + name + ' INTEGER')
+            db.execute('UPDATE djmdContent SET FileType=1, Length=300')
+            db.execute('UPDATE djmdContent SET FileType=0, Length=0 WHERE rowid=(SELECT min(rowid) FROM djmdContent)')
+        _code, out, _errors = self.run_check(source)
+        self.assertEqual(self.saved()['rekordbox_unreadable']['count'], 1)
+        self.assertIn('Not read by rekordbox: 1 entry (information only)', out)
+
     def test_owning_devices_are_reported_as_information(self):
         source = library_folder(self.root / 'rekordbox')
         with closing(sqlite3.connect(source / 'master.db')) as db, db:
