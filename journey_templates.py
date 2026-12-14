@@ -13,7 +13,7 @@ TEMPLATES={
         steps=[BACKUP,CAPTURE,SNAPSHOT,step('review','Review optional cleanup','review',optional=True),
                step('draft','Serato interoperability draft','intelligence',target='.serato-entry'),
                step('verify','Check the destination application',doc='serato-bridge')]),
-    'guide-serato-rb':dict(title='Serato → Rekordbox',group='migration',
+    'guide-serato-rb':dict(title='Serato → rekordbox',group='migration',
         note='Serato import is not implemented. This checklist records preparation and checks around a migration performed outside Workbench.',
         steps=[step('backup','Keep a separate backup',doc='predefined-journeys'),
                step('limits','Review migration limits',doc='serato-bridge'),

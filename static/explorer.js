@@ -13,7 +13,8 @@
   const canonical=v=>empty(v)?missing:"v:"+folded(v), label=v=>empty(v)?I18n.t("Unknown / not captured"):String(v);
   const totalDuration=rows=>rows.reduce((s,r)=>s+(r.duration || 0),0);
   function duration(s){if(empty(s))return I18n.t("Unknown");const n=Math.round(s);return Math.floor(n/60)+":"+String(n%60).padStart(2,"0");}
-  function hours(s){return number.format(Math.round(s/3600*10)/10)+" h";}
+  // #197: the hour unit follows the interface language.
+  function hours(s){return new Intl.NumberFormat(I18n.language,{style:"unit",unit:"hour",unitDisplay:"short"}).format(Math.round(s/3600*10)/10);}
   function rating(v){return empty(v)?I18n.t("Unknown"):Number.isInteger(v)&&v>=0&&v<=5?"★".repeat(v)+"☆".repeat(5-v)+(v===0?" · "+I18n.t("Unrated"):""):I18n.t("Unknown");}
   const tracks=data.rows.map(row=>Object.fromEntries(data.columns.map((name,i)=>[name,row[i]])));
   const aggregateOnly=data.preset==='public', included=new Set(data.columns);

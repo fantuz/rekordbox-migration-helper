@@ -304,7 +304,7 @@ function insightEvidence(context){
 function insightCards(stats,bubble=false){
   const cards=bubble?[
     [I18n.t("Tracks in branch"),num(stats.entries),I18n.t("Individual library entries")],[I18n.t("Recorded usage"),num(stats.recorded_plays),num(stats.known_usage)+" "+I18n.t("known counters")],
-    [I18n.t("Full track duration"),num(Math.round(stats.full_track_seconds/360)/10)+' h',I18n.t("Sum of lengths, not time played")],[I18n.t("Unknown usage"),num(stats.unknown_usage),I18n.t("Kept separate from zero")]]:[
+    [I18n.t("Full track duration"),I18n.number(Math.round(stats.full_track_seconds/360)/10,{style:'unit',unit:'hour',unitDisplay:'short'}),I18n.t("Sum of lengths, not time played")],[I18n.t("Unknown usage"),num(stats.unknown_usage),I18n.t("Kept separate from zero")]]:[
     [I18n.t("Tracks in this view"),num(stats.entries),I18n.t("Within the selected perspective")],[I18n.t("Recorded usage"),num(stats.recorded_plays),num(stats.known_usage)+" "+I18n.t("known counters")],
     [I18n.t("No recorded plays"),num(stats.zero_usage),I18n.t("In the selected evidence")],[I18n.t("Unknown usage"),num(stats.unknown_usage),I18n.t("Kept separate from zero")],[I18n.t("With personal stars"),num(stats.rated),I18n.t("Saved ratings above zero")]];
   return cards.map(([title,value,note])=>'<div><span>'+esc(title)+'</span><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></div>').join('');
@@ -542,7 +542,12 @@ function bubbleTextColor(group,mode=$('#bubble-color').value,fill){
   const luminance=values[0]*.2126+values[1]*.7152+values[2]*.0722;
   return (luminance+.05)/.05>=1.05/(luminance+.05)?'#000000':'#ffffff';
 }
-function bubbleWeight(value,metric){return metric==='duration'?(value<3600?num(Math.round(value/60))+' min':num(Math.round(value/360)/10)+' h'):num(value);}
+function bubbleWeight(value,metric){
+  // #197: the unit follows the interface language, e.g. "5 Min." or "1,2 Std." in German.
+  if(metric!=='duration')return num(value);
+  return value<3600?I18n.number(Math.round(value/60),{style:'unit',unit:'minute',unitDisplay:'short'}):
+    I18n.number(Math.round(value/360)/10,{style:'unit',unit:'hour',unitDisplay:'short'});
+}
 let bubbleNodes=[],bubbleButtons=[],bubbleSelection=-1;
 // The inspector has a fixed height, so a part whose text does not fit scrolls on its own.
 // A scrolling part takes a place in the tab order; arrow keys then scroll it.
@@ -767,14 +772,14 @@ function renderBubbleMap(){
   if(r.groups.length>15){const hint=document.createElement('span');hint.className='bubble-scroll-hint';hint.textContent=I18n.t('Scroll for more categories');$('#bubble-group-count').append(hint);}
   bubbleLegend.innerHTML=r.groups.map((g,i)=>'<button type="button" class="bubble-group-button" data-bubble-index="'+i+'" aria-label="'+esc(bubbleActionLabel(g,r))+'" title="'+esc(g.label)+'"><i class="bubble-swatch" style="background:'+bubbleColor(g,mode)+'"></i><span>'+esc(g.label)+'</span><b>'+esc(bubbleWeight(g.value,r.metric))+'</b></button>').join('');
   bubbleButtons=[...bubbleLegend.children];
-  $('#bubble-map-note').textContent=I18n.t("Area:")+" "+I18n.t(r.metric_label)+'. '+I18n.t('Showing')+' '+num(r.groups.length)+" "+I18n.t("of")+" "+num(r.groups_total)+(" "+I18n.t("Categories")+"")+(r.groups_total>60?" "+I18n.t("on this page; use Next groups to see the rest"):'')+'. '+num(r.zero_weight_groups)+" "+I18n.t("categories have zero/unknown weight and remain in the list. Compare circle areas within this page; full track length is not time played.");
+  $('#bubble-map-note').textContent=I18n.t("Area:")+" "+I18n.t(r.metric_label)+'. '+I18n.t('Showing {shown} of {total} categories',{shown:r.groups.length,total:r.groups_total})+(r.groups_total>60?" "+I18n.t("on this page; use Next groups to see the rest"):'')+'. '+num(r.zero_weight_groups)+" "+I18n.t("categories have zero/unknown weight and remain in the list. Compare circle areas within this page; full track length is not time played.");
   if(r.excluded_unknown)$('#bubble-map-note').textContent+=' '+I18n.t('{count} unknown hidden',{count:num(r.excluded_unknown)});
   renderBubbleColorNote(mode);
   if(r.groups.length)bubbleSelected(0);else $('#bubble-selected').replaceChildren();
   scheduleBubbleLabels();
 }
 function renderBubbleColorNote(mode){
-  const notes={group:'Color identifies categories. Exact counts remain in the list.',
+  const notes={group:'Colour identifies categories. Exact counts remain in the list.',
     preparation:'Manual-cue coverage (known entries): blue <25%, cyan 25–74%, green ≥75%. Gray: unknown. Analysis is separate.',
     rating:'Mean saved stars, excluding unrated entries: purple <2; blue 2–3.99; green ≥4. Gray: no ratings.',
     saved:'Saved track colour; gray means no single known colour. Inferred RGB is identified. Cue colours are separate.'};

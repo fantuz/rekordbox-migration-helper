@@ -179,7 +179,7 @@ def _configuration(value):
         raise ValueError('Google Drive uses selected-file synchronization; choose a supported synchronization method.')
     arrangement=value.get('arrangement','own_google' if provider=='google_drive' else 'personal')
     choices=('own_google',) if provider=='google_drive' else ('personal','own_team','cloud_option','professional')
-    if arrangement not in choices:raise ValueError('Choose the account arrangement you use in Rekordbox.')
+    if arrangement not in choices:raise ValueError('Choose the account arrangement you use in rekordbox.')
     desktop=value.get('desktop_mode','unknown')
     if desktop not in ('unknown','not_installed','stream','mirror','online_only','local','selective'):
         raise ValueError('Choose a supported desktop availability setting.')

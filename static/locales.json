@@ -2341,20 +2341,6 @@
       "pt-PT": "Incluir subpastas no inventário de ficheiros (opcional)",
       "pt-BR": "Incluir subpastas no inventário de arquivos (opcional)"
     },
-    "Default: database checks and top-level files only. Recursive inventory stops at 100,000 entries or 30 seconds.": {
-      "de": "Standard: nur Datenbankprüfungen und Dateien der obersten Ebene. Die rekursive Inventur endet bei 100.000 Einträgen oder nach 30 Sekunden.",
-      "fr": "Par défaut : contrôles de la base et fichiers du premier niveau uniquement. L’inventaire récursif s’arrête à 100 000 entrées ou après 30 secondes.",
-      "it": "Predefinito: controlli del database e soli file del primo livello. L’inventario ricorsivo si ferma a 100.000 elementi o dopo 30 secondi.",
-      "es": "Por defecto: comprobaciones de la base y archivos del primer nivel. El inventario recursivo se detiene a las 100.000 entradas o a los 30 segundos.",
-      "el": "Προεπιλογή: έλεγχοι βάσης και μόνο αρχεία ανώτατου επιπέδου. Η αναδρομική απογραφή σταματά στις 100.000 εγγραφές ή στα 30 δευτερόλεπτα.",
-      "pl": "Domyślnie: kontrola bazy i tylko pliki najwyższego poziomu. Rekurencyjny spis kończy się po 100 000 wpisów lub 30 sekundach.",
-      "cs": "Výchozí: kontrola databáze a pouze soubory nejvyšší úrovně. Rekurzivní přehled končí po 100 000 položkách nebo 30 sekundách.",
-      "ru": "По умолчанию: проверка базы и только файлы верхнего уровня. Рекурсивная инвентаризация прекращается после 100 000 записей или 30 секунд.",
-      "ja": "初期設定ではデータベースの確認と最上位のファイルのみを調べます。再帰的な一覧取得は 100,000 件または 30 秒で停止します。",
-      "ar": "افتراضيًا: فحص قاعدة البيانات وملفات المستوى الأعلى فقط. يتوقف الجرد المتكرر عند 100,000 عنصر أو 30 ثانية.",
-      "pt-PT": "Predefinição: apenas verificação da base de dados e ficheiros do primeiro nível. O inventário recursivo para aos 100 000 itens ou 30 segundos.",
-      "pt-BR": "Predefinição: apenas verificação da base de dados e arquivos do primeiro nível. O inventário recursivo para aos 100 000 itens ou 30 segundos."
-    },
     "Analyze read-only snapshot": {
       "de": "Schreibgeschützten Snapshot analysieren",
       "fr": "Analyser l’instantané en lecture seule",
@@ -4359,7 +4345,7 @@
       "pt-PT": "Sufixo de colisão",
       "pt-BR": "Sufixo de colisão"
     },
-    "Color identifies categories. Exact counts remain in the list.": {
+    "Colour identifies categories. Exact counts remain in the list.": {
       "de": "Farben kennzeichnen Kategorien. Genaue Zahlen stehen in der Liste.",
       "fr": "La couleur identifie les catégories. Les chiffres exacts restent dans la liste.",
       "it": "Il colore identifica le categorie. I conteggi esatti restano nell’elenco.",
@@ -4373,7 +4359,7 @@
       "pt-PT": "A cor identifica categorias. As contagens exatas permanecem na lista.",
       "pt-BR": "A cor identifica categorias. As contagens exatas permanecem na lista."
     },
-    "Color represents": {
+    "Colour represents": {
       "de": "Farbe zeigt",
       "fr": "La couleur représente",
       "it": "Il colore rappresenta",
@@ -21904,19 +21890,19 @@
       "pt-PT": "Rekordbox → Serato",
       "pt-BR": "Rekordbox → Serato"
     },
-    "Serato → Rekordbox": {
-      "de": "Serato → Rekordbox",
-      "fr": "Serato → Rekordbox",
-      "it": "Serato → Rekordbox",
-      "es": "Serato → Rekordbox",
-      "el": "Serato → Rekordbox",
-      "pl": "Serato → Rekordbox",
-      "cs": "Serato → Rekordbox",
-      "ru": "Serato → Rekordbox",
-      "ja": "Serato → Rekordbox",
-      "ar": "من Serato إلى Rekordbox",
-      "pt-PT": "Serato → Rekordbox",
-      "pt-BR": "Serato → Rekordbox"
+    "Serato → rekordbox": {
+      "de": "Serato → rekordbox",
+      "fr": "Serato → rekordbox",
+      "it": "Serato → rekordbox",
+      "es": "Serato → rekordbox",
+      "el": "Serato → rekordbox",
+      "pl": "Serato → rekordbox",
+      "cs": "Serato → rekordbox",
+      "ru": "Serato → rekordbox",
+      "ja": "Serato → rekordbox",
+      "ar": "من Serato إلى rekordbox",
+      "pt-PT": "Serato → rekordbox",
+      "pt-BR": "Serato → rekordbox"
     },
     "Migration assistant": {
       "de": "Migrationsassistent",
@@ -25739,19 +25725,19 @@
       "pt-PT": "Utilize esta biblioteca para preparar os metadados atuais localmente.",
       "pt-BR": "Use esta biblioteca para preparar seus metadados atuais localmente."
     },
-    "Load a library or connect a Rekordbox source to start new lookups. Saved batches remain available for review.": {
-      "de": "Eine Bibliothek laden oder eine Rekordbox-Quelle verbinden, um neue Abfragen zu starten. Gespeicherte Stapel bleiben zur Prüfung verfügbar.",
-      "fr": "Chargez une bibliothèque ou connectez une source Rekordbox pour lancer de nouvelles recherches. Les lots enregistrés restent consultables.",
-      "it": "Carica una libreria o collega una sorgente Rekordbox per avviare nuove ricerche. I lotti salvati restano disponibili per la verifica.",
-      "es": "Carga una biblioteca o conecta una fuente de Rekordbox para iniciar nuevas búsquedas. Los lotes guardados siguen disponibles para revisión.",
-      "el": "Φορτώστε βιβλιοθήκη ή συνδέστε πηγή Rekordbox για νέες αναζητήσεις. Οι αποθηκευμένες παρτίδες παραμένουν διαθέσιμες για έλεγχο.",
-      "pl": "Wczytaj bibliotekę lub podłącz źródło Rekordbox, aby rozpocząć nowe wyszukiwanie. Zapisane partie pozostają dostępne do przeglądu.",
-      "cs": "Načtěte knihovnu nebo připojte zdroj Rekordbox pro nové hledání. Uložené dávky zůstávají dostupné ke kontrole.",
-      "ru": "Загрузите библиотеку или подключите источник Rekordbox для новых запросов. Сохранённые пакеты остаются доступны для просмотра.",
-      "ja": "新しい検索にはライブラリを読み込むかRekordboxソースを接続してください。保存済みバッチは引き続き確認できます。",
-      "ar": "حمّل مكتبة أو صِل مصدر Rekordbox لبدء عمليات بحث جديدة. تبقى الدفعات المحفوظة متاحة للمراجعة.",
-      "pt-PT": "Carregue uma biblioteca ou ligue uma origem Rekordbox para iniciar novas pesquisas. Os lotes guardados continuam disponíveis para revisão.",
-      "pt-BR": "Carregue uma biblioteca ou conecte uma fonte do Rekordbox para iniciar novas pesquisas. Os lotes salvos continuam disponíveis para revisão."
+    "Load a library or connect a rekordbox source to start new lookups. Saved batches remain available for review.": {
+      "de": "Eine Bibliothek laden oder eine rekordbox-Quelle verbinden, um neue Abfragen zu starten. Gespeicherte Stapel bleiben zur Prüfung verfügbar.",
+      "fr": "Chargez une bibliothèque ou connectez une source rekordbox pour lancer de nouvelles recherches. Les lots enregistrés restent consultables.",
+      "it": "Carica una libreria o collega una sorgente rekordbox per avviare nuove ricerche. I lotti salvati restano disponibili per la verifica.",
+      "es": "Carga una biblioteca o conecta una fuente de rekordbox para iniciar nuevas búsquedas. Los lotes guardados siguen disponibles para revisión.",
+      "el": "Φορτώστε βιβλιοθήκη ή συνδέστε πηγή rekordbox για νέες αναζητήσεις. Οι αποθηκευμένες παρτίδες παραμένουν διαθέσιμες για έλεγχο.",
+      "pl": "Wczytaj bibliotekę lub podłącz źródło rekordbox, aby rozpocząć nowe wyszukiwanie. Zapisane partie pozostają dostępne do przeglądu.",
+      "cs": "Načtěte knihovnu nebo připojte zdroj rekordbox pro nové hledání. Uložené dávky zůstávají dostupné ke kontrole.",
+      "ru": "Загрузите библиотеку или подключите источник rekordbox для новых запросов. Сохранённые пакеты остаются доступны для просмотра.",
+      "ja": "新しい検索にはライブラリを読み込むかrekordboxソースを接続してください。保存済みバッチは引き続き確認できます。",
+      "ar": "حمّل مكتبة أو صِل مصدر rekordbox لبدء عمليات بحث جديدة. تبقى الدفعات المحفوظة متاحة للمراجعة.",
+      "pt-PT": "Carregue uma biblioteca ou ligue uma origem rekordbox para iniciar novas pesquisas. Os lotes guardados continuam disponíveis para revisão.",
+      "pt-BR": "Carregue uma biblioteca ou conecte uma fonte do rekordbox para iniciar novas pesquisas. Os lotes salvos continuam disponíveis para revisão."
     },
     "Playable tracks only": {
       "de": "Nur abspielbare Titel",
@@ -26312,20 +26298,6 @@
       "ar": "تتطلب البيانات الوصفية الأخرى إلغاء القفل؛ ويمكن تعديل النجوم والألوان مباشرة.",
       "pt-PT": "Outros metadados exigem desbloqueio; estrelas e cores podem ser editadas diretamente.",
       "pt-BR": "Outros metadados exigem desbloqueio; estrelas e cores podem ser editadas diretamente."
-    },
-    "Source scan: maximum 1,000,000 entries or 120 seconds.": {
-      "de": "Quellenscan: maximal 1.000.000 Einträge oder 120 Sekunden.",
-      "fr": "Analyse de la source : 1 000 000 d’entrées ou 120 secondes maximum.",
-      "it": "Scansione sorgente: massimo 1.000.000 voci o 120 secondi.",
-      "es": "Escaneo de origen: máximo 1 000 000 entradas o 120 segundos.",
-      "el": "Σάρωση πηγής: έως 1.000.000 καταχωρίσεις ή 120 δευτερόλεπτα.",
-      "pl": "Skan źródła: maksymalnie 1 000 000 wpisów lub 120 sekund.",
-      "cs": "Sken zdroje: nejvýše 1 000 000 položek nebo 120 sekund.",
-      "ru": "Сканирование источника: не более 1 000 000 записей или 120 секунд.",
-      "ja": "ソースのスキャン：最大100万項目または120秒。",
-      "ar": "مسح المصدر: بحد أقصى ١٬٠٠٠٬٠٠٠ إدخال أو ١٢٠ ثانية.",
-      "pt-PT": "Pesquisa da origem: máximo de 1 000 000 entradas ou 120 segundos.",
-      "pt-BR": "Varredura da origem: até 1.000.000 de entradas ou 120 segundos."
     },
     "Source captured · monitoring is available": {
       "de": "Quelle erfasst · Überwachung verfügbar",
@@ -29813,19 +29785,19 @@
       "pt-PT": "O acesso às fontes é só de leitura. Reveja as alterações antes de criar cópias; restaure cópias de segurança nativas no rekordbox.",
       "pt-BR": "O acesso às fontes é somente leitura. Revise as alterações antes de criar cópias; restaure backups nativos no rekordbox."
     },
-    "Stored inside Workbench; no extra Rekordbox export.": {
-      "de": "In Workbench gespeichert; kein zusätzlicher Rekordbox-Export.",
-      "fr": "Stocké dans Workbench ; aucun export Rekordbox supplémentaire.",
-      "it": "Salvato in Workbench; nessuna esportazione Rekordbox aggiuntiva.",
-      "es": "Se guarda en Workbench; no requiere otra exportación de Rekordbox.",
-      "el": "Αποθηκεύεται στο Workbench· χωρίς πρόσθετη εξαγωγή Rekordbox.",
-      "pl": "Zapis wewnątrz Workbench; bez dodatkowego eksportu z Rekordbox.",
-      "cs": "Uloženo ve Workbench; bez dalšího exportu z Rekordbox.",
-      "ru": "Хранится в Workbench; дополнительный экспорт из Rekordbox не нужен.",
-      "ja": "Workbench 内に保存されます。Rekordbox からの追加エクスポートは不要です。",
-      "ar": "تُحفظ داخل Workbench؛ لا يلزم تصدير إضافي من Rekordbox.",
-      "pt-PT": "Guardado no Workbench; sem exportação adicional do Rekordbox.",
-      "pt-BR": "Salvo no Workbench; sem exportação adicional do Rekordbox."
+    "Stored inside Workbench; no extra rekordbox export.": {
+      "de": "In Workbench gespeichert; kein zusätzlicher rekordbox-Export.",
+      "fr": "Stocké dans Workbench ; aucun export rekordbox supplémentaire.",
+      "it": "Salvato in Workbench; nessuna esportazione rekordbox aggiuntiva.",
+      "es": "Se guarda en Workbench; no requiere otra exportación de rekordbox.",
+      "el": "Αποθηκεύεται στο Workbench· χωρίς πρόσθετη εξαγωγή rekordbox.",
+      "pl": "Zapis wewnątrz Workbench; bez dodatkowego eksportu z rekordbox.",
+      "cs": "Uloženo ve Workbench; bez dalšího exportu z rekordbox.",
+      "ru": "Хранится в Workbench; дополнительный экспорт из rekordbox не нужен.",
+      "ja": "Workbench 内に保存されます。rekordbox からの追加エクスポートは不要です。",
+      "ar": "تُحفظ داخل Workbench؛ لا يلزم تصدير إضافي من rekordbox.",
+      "pt-PT": "Guardado no Workbench; sem exportação adicional do rekordbox.",
+      "pt-BR": "Salvo no Workbench; sem exportação adicional do rekordbox."
     },
     "This workspace is no longer loaded": {
       "de": "Dieser Arbeitsbereich ist nicht mehr geladen",
@@ -31788,19 +31760,19 @@
       "pt-PT": "O ficheiro será guardado nesta localização associada. A aplicação de sincronização poderá processá-lo em seguida.",
       "pt-BR": "O arquivo será salvo neste local associado. Seu aplicativo de sincronização poderá processá-lo em seguida."
     },
-    "These choices describe your Rekordbox setup. Workbench does not change its sync or upload policy.": {
-      "de": "Diese Angaben beschreiben Ihre Rekordbox-Einrichtung. Workbench ändert deren Synchronisierungs- oder Upload-Richtlinien nicht.",
-      "fr": "Ces choix décrivent votre configuration Rekordbox. Workbench ne modifie pas sa politique de synchronisation ou d’envoi.",
-      "it": "Queste scelte descrivono la tua configurazione di Rekordbox. Workbench non ne modifica i criteri di sincronizzazione o caricamento.",
-      "es": "Estas opciones describen tu configuración de Rekordbox. Workbench no cambia su política de sincronización o subida.",
-      "el": "Αυτές οι επιλογές περιγράφουν τη ρύθμιση του Rekordbox σας. Το Workbench δεν αλλάζει την πολιτική συγχρονισμού ή μεταφόρτωσης.",
-      "pl": "Te wybory opisują konfigurację Rekordbox. Workbench nie zmienia jego zasad synchronizacji ani przesyłania.",
-      "cs": "Tyto volby popisují vaše nastavení Rekordbox. Workbench nemění jeho pravidla synchronizace ani nahrávání.",
-      "ru": "Эти параметры описывают вашу настройку Rekordbox. Workbench не изменяет правила синхронизации или загрузки.",
-      "ja": "これらの選択肢は Rekordbox の設定を記録するものです。Workbench は同期やアップロードの方針を変更しません。",
-      "ar": "تصف هذه الخيارات إعداد Rekordbox لديك. ولا يغيّر Workbench سياسة المزامنة أو الرفع الخاصة به.",
-      "pt-PT": "Estas opções descrevem a configuração do Rekordbox. O Workbench não altera a política de sincronização ou carregamento.",
-      "pt-BR": "Estas opções descrevem sua configuração do Rekordbox. O Workbench não altera a política de sincronização ou upload."
+    "These choices describe your rekordbox setup. Workbench does not change its sync or upload policy.": {
+      "de": "Diese Angaben beschreiben Ihre rekordbox-Einrichtung. Workbench ändert deren Synchronisierungs- oder Upload-Richtlinien nicht.",
+      "fr": "Ces choix décrivent votre configuration rekordbox. Workbench ne modifie pas sa politique de synchronisation ou d’envoi.",
+      "it": "Queste scelte descrivono la tua configurazione di rekordbox. Workbench non ne modifica i criteri di sincronizzazione o caricamento.",
+      "es": "Estas opciones describen tu configuración de rekordbox. Workbench no cambia su política de sincronización o subida.",
+      "el": "Αυτές οι επιλογές περιγράφουν τη ρύθμιση του rekordbox σας. Το Workbench δεν αλλάζει την πολιτική συγχρονισμού ή μεταφόρτωσης.",
+      "pl": "Te wybory opisują konfigurację rekordbox. Workbench nie zmienia jego zasad synchronizacji ani przesyłania.",
+      "cs": "Tyto volby popisují vaše nastavení rekordbox. Workbench nemění jeho pravidla synchronizace ani nahrávání.",
+      "ru": "Эти параметры описывают вашу настройку rekordbox. Workbench не изменяет правила синхронизации или загрузки.",
+      "ja": "これらの選択肢は rekordbox の設定を記録するものです。Workbench は同期やアップロードの方針を変更しません。",
+      "ar": "تصف هذه الخيارات إعداد rekordbox لديك. ولا يغيّر Workbench سياسة المزامنة أو الرفع الخاصة به.",
+      "pt-PT": "Estas opções descrevem a configuração do rekordbox. O Workbench não altera a política de sincronização ou carregamento.",
+      "pt-BR": "Estas opções descrevem sua configuração do rekordbox. O Workbench não altera a política de sincronização ou upload."
     },
     "Use a Google desktop OAuth client. Its loopback callback is handled by this application.": {
       "de": "Verwenden Sie einen Google-OAuth-Client für Desktop-Apps. Diese Anwendung verarbeitet dessen Loopback-Rückruf.",
@@ -32572,19 +32544,19 @@
       "ja": "リモートのメタデータがまだ確認されていないため、ダウンロードできません。",
       "ar": "لم يتم تأكيد البيانات الوصفية البعيدة بعد؛ التنزيل غير متاح."
     },
-    "Dropbox metadata listing is incomplete. Only positive path matches are confirmed; choose a narrower Rekordbox folder to complete this check.": {
-      "de": "Die Dropbox-Metadatenauflistung ist unvollständig. Nur gefundene Pfadübereinstimmungen sind bestätigt; zum Abschließen einen engeren Rekordbox-Ordner wählen.",
-      "fr": "La liste des métadonnées Dropbox est incomplète. Seules les correspondances de chemin trouvées sont confirmées ; choisissez un dossier Rekordbox plus ciblé pour terminer ce contrôle.",
-      "it": "L’elenco dei metadati Dropbox è incompleto. Sono confermate solo le corrispondenze di percorso trovate; scegli una cartella Rekordbox più specifica per completare il controllo.",
-      "es": "La lista de metadatos de Dropbox está incompleta. Solo se confirman las coincidencias de ruta encontradas; elige una carpeta Rekordbox más específica para completar la comprobación.",
-      "pt-PT": "A listagem de metadados do Dropbox está incompleta. Apenas as correspondências de caminho encontradas estão confirmadas; escolha uma pasta Rekordbox mais específica para concluir esta verificação.",
-      "pt-BR": "A listagem de metadados do Dropbox está incompleta. Apenas as correspondências de caminho encontradas estão confirmadas; escolha uma pasta Rekordbox mais específica para concluir esta verificação.",
-      "el": "Η καταχώριση μεταδεδομένων του Dropbox είναι ελλιπής. Επιβεβαιώνονται μόνο οι διαδρομές που αντιστοιχίστηκαν επιτυχώς· επιλέξτε έναν πιο συγκεκριμένο φάκελο Rekordbox για να ολοκληρώσετε αυτόν τον έλεγχο.",
-      "pl": "Lista metadanych Dropbox jest niepełna. Potwierdzone są tylko znalezione dopasowania ścieżek; wybierz folder Rekordbox o węższym zakresie, aby ukończyć sprawdzanie.",
-      "cs": "Výpis metadat Dropboxu je neúplný. Potvrzeny jsou pouze nalezené shody cest; pro dokončení kontroly vyberte konkrétnější složku Rekordbox.",
-      "ru": "Список метаданных Dropbox неполон. Подтверждены только найденные совпадения путей; для завершения проверки выберите папку Rekordbox с более узким охватом.",
-      "ja": "Dropbox のメタデータ一覧取得が未完了です。見つかったパスの一致のみ確認済みです。Rekordbox の対象フォルダーを絞り込んで、この確認を完了してください。",
-      "ar": "سرد بيانات Dropbox الوصفية غير مكتمل. لا تُؤكَّد إلا المسارات التي عُثر على تطابق لها؛ اختر مجلد Rekordbox أضيق نطاقًا لإكمال هذا الفحص."
+    "Dropbox metadata listing is incomplete. Only positive path matches are confirmed; choose a narrower rekordbox folder to complete this check.": {
+      "de": "Die Dropbox-Metadatenauflistung ist unvollständig. Nur gefundene Pfadübereinstimmungen sind bestätigt; zum Abschließen einen engeren rekordbox-Ordner wählen.",
+      "fr": "La liste des métadonnées Dropbox est incomplète. Seules les correspondances de chemin trouvées sont confirmées ; choisissez un dossier rekordbox plus ciblé pour terminer ce contrôle.",
+      "it": "L’elenco dei metadati Dropbox è incompleto. Sono confermate solo le corrispondenze di percorso trovate; scegli una cartella rekordbox più specifica per completare il controllo.",
+      "es": "La lista de metadatos de Dropbox está incompleta. Solo se confirman las coincidencias de ruta encontradas; elige una carpeta rekordbox más específica para completar la comprobación.",
+      "pt-PT": "A listagem de metadados do Dropbox está incompleta. Apenas as correspondências de caminho encontradas estão confirmadas; escolha uma pasta rekordbox mais específica para concluir esta verificação.",
+      "pt-BR": "A listagem de metadados do Dropbox está incompleta. Apenas as correspondências de caminho encontradas estão confirmadas; escolha uma pasta rekordbox mais específica para concluir esta verificação.",
+      "el": "Η καταχώριση μεταδεδομένων του Dropbox είναι ελλιπής. Επιβεβαιώνονται μόνο οι διαδρομές που αντιστοιχίστηκαν επιτυχώς· επιλέξτε έναν πιο συγκεκριμένο φάκελο rekordbox για να ολοκληρώσετε αυτόν τον έλεγχο.",
+      "pl": "Lista metadanych Dropbox jest niepełna. Potwierdzone są tylko znalezione dopasowania ścieżek; wybierz folder rekordbox o węższym zakresie, aby ukończyć sprawdzanie.",
+      "cs": "Výpis metadat Dropboxu je neúplný. Potvrzeny jsou pouze nalezené shody cest; pro dokončení kontroly vyberte konkrétnější složku rekordbox.",
+      "ru": "Список метаданных Dropbox неполон. Подтверждены только найденные совпадения путей; для завершения проверки выберите папку rekordbox с более узким охватом.",
+      "ja": "Dropbox のメタデータ一覧取得が未完了です。見つかったパスの一致のみ確認済みです。rekordbox の対象フォルダーを絞り込んで、この確認を完了してください。",
+      "ar": "سرد بيانات Dropbox الوصفية غير مكتمل. لا تُؤكَّد إلا المسارات التي عُثر على تطابق لها؛ اختر مجلد rekordbox أضيق نطاقًا لإكمال هذا الفحص."
     },
     "Path mapping details": {
       "de": "Details zur Pfadzuordnung",
@@ -41337,7 +41309,7 @@
       "pt-PT": "Escolha uma captura de origem guardada existente.",
       "pt-BR": "Escolha uma captura de origem salva existente."
     },
-    "Choose the account arrangement you use in Rekordbox.": {
+    "Choose the account arrangement you use in rekordbox.": {
       "de": "Wählen Sie die Kontoanordnung, die Sie in rekordbox verwenden.",
       "fr": "Choisissez l’organisation de compte que vous utilisez dans rekordbox.",
       "it": "Scegli la configurazione dell’account che usi in rekordbox.",
@@ -42050,6 +42022,20 @@
       "ar": "ينتمي هذا الإدخال إلى مكتبة كمبيوتر آخر. نقله يغيّر المسار الذي يستخدمه ذلك الكمبيوتر بعد المزامنة التالية، لذا انقله على ذلك الكمبيوتر.",
       "pt-PT": "Esta entrada pertence à biblioteca de outro computador. Recolocá-la muda o caminho que esse computador usa após a próxima sincronização; recoloque-a nesse computador.",
       "pt-BR": "Esta entrada pertence à biblioteca de outro computador. Realocá-la muda o caminho que esse computador usa após a próxima sincronização; realoque-a nesse computador."
+    },
+    "Showing {shown} of {total} categories": {
+      "de": "{shown} von {total} Kategorien angezeigt",
+      "fr": "{shown} catégories affichées sur {total}",
+      "it": "Mostrate {shown} categorie su {total}",
+      "es": "Se muestran {shown} de {total} categorías",
+      "el": "Εμφανίζονται {shown} από {total} κατηγορίες",
+      "pl": "Wyświetlono {shown} z {total} kategorii",
+      "cs": "Zobrazeno {shown} z {total} kategorií",
+      "ru": "Показано категорий: {shown} из {total}",
+      "ja": "{total} 件中 {shown} 件のカテゴリーを表示",
+      "ar": "عرض {shown} من {total} فئة",
+      "pt-PT": "A mostrar {shown} de {total} categorias",
+      "pt-BR": "Mostrando {shown} de {total} categorias"
     }
   }
 }
