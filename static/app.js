@@ -536,6 +536,8 @@ function renderDetail() {
   // #254: the copy that would be retired belongs to another computer's library.
   const retiredOther=r.tracks.find(t=>t.track_id!==chosen&&t.owner==="other");
   if (retiredOther) note+=" "+I18n.t("The copy that would be retired belongs to another computer's library. Retiring it removes it there too after the next sync, and this computer's XML cannot reach it.");
+  // #263: one file, two entries: the local one and the cloud entry uploaded from it.
+  if (r.evidence?.cloud_twin) note+=" "+I18n.t("Same file: a local entry and the cloud entry uploaded from it. On this computer the deck opens the local entry; an XML import or a removal by path reaches the older one. Retire a twin by selecting it in rekordbox, not by XML path.");
   if (r.group_note) note+=" "+I18n.t("Group review ·")+" "+r.group_note;
   if (r.grid_differs) note+=" "+I18n.t("The selected keeper's grid will be used.");
   for(const [key,label] of recordedEvidenceLabels()){

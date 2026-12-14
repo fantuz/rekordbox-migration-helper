@@ -42344,6 +42344,20 @@
       "ar": "البحث في جرد الوسائط",
       "pt-PT": "Pesquisar no inventário de multimédia",
       "pt-BR": "Pesquisar no inventário de mídia"
+    },
+    "Same file: a local entry and the cloud entry uploaded from it. On this computer the deck opens the local entry; an XML import or a removal by path reaches the older one. Retire a twin by selecting it in rekordbox, not by XML path.": {
+      "de": "Dieselbe Datei: ein lokaler Eintrag und der daraus hochgeladene Cloud-Eintrag. Auf diesem Computer öffnet das Deck den lokalen Eintrag; ein XML-Import oder eine Entfernung per Pfad trifft den älteren. Gib einen Zwilling auf, indem du ihn in rekordbox auswählst, nicht per XML-Pfad.",
+      "fr": "Même fichier : une entrée locale et l’entrée cloud envoyée depuis celle-ci. Sur cet ordinateur, la platine ouvre l’entrée locale ; une importation XML ou une suppression par chemin atteint la plus ancienne. Retirez un jumeau en le sélectionnant dans rekordbox, pas par chemin XML.",
+      "it": "Stesso file: una voce locale e la voce cloud caricata da essa. Su questo computer il deck apre la voce locale; un’importazione XML o una rimozione per percorso raggiunge la più vecchia. Ritira un gemello selezionandolo in rekordbox, non tramite percorso XML.",
+      "es": "Mismo archivo: una entrada local y la entrada en la nube subida desde ella. En este ordenador el deck abre la entrada local; una importación XML o una eliminación por ruta alcanza la más antigua. Retira un gemelo seleccionándolo en rekordbox, no por ruta XML.",
+      "el": "Ίδιο αρχείο: μια τοπική εγγραφή και η εγγραφή cloud που ανέβηκε από αυτήν. Σε αυτόν τον υπολογιστή το deck ανοίγει την τοπική· μια εισαγωγή XML ή μια αφαίρεση μέσω διαδρομής φτάνει την παλαιότερη. Απόσυρε ένα δίδυμο επιλέγοντάς το στο rekordbox, όχι μέσω διαδρομής XML.",
+      "pl": "Ten sam plik: wpis lokalny i wpis w chmurze przesłany z niego. Na tym komputerze deck otwiera wpis lokalny; import XML lub usunięcie po ścieżce trafia w starszy. Wycofaj bliźniaka, zaznaczając go w rekordbox, nie przez ścieżkę XML.",
+      "cs": "Tentýž soubor: místní záznam a cloudový záznam nahraný z něj. Na tomto počítači deck otevře místní záznam; import XML nebo odebrání podle cesty zasáhne ten starší. Dvojče vyřaďte jeho výběrem v rekordbox, ne přes cestu XML.",
+      "ru": "Один и тот же файл: локальная запись и облачная запись, загруженная из неё. На этом компьютере дека открывает локальную запись; импорт XML или удаление по пути затрагивает более старую. Убирайте двойника, выбрав его в rekordbox, а не по пути XML.",
+      "ja": "同じファイル：ローカルのエントリーと、そこからアップロードしたクラウドのエントリーです。このコンピューターではデッキはローカルを開き、XML 読み込みやパスによる削除は古いほうに作用します。ツインは XML のパスではなく、rekordbox で選択して外してください。",
+      "ar": "الملف نفسه: إدخال محلي وإدخال سحابي رُفع منه. على هذا الكمبيوتر يفتح المشغّل الإدخال المحلي؛ أما استيراد XML أو الإزالة حسب المسار فيصلان إلى الأقدم. استبعد التوأم باختياره في rekordbox، لا عبر مسار XML.",
+      "pt-PT": "O mesmo ficheiro: uma entrada local e a entrada na nuvem enviada a partir dela. Neste computador o deck abre a entrada local; uma importação XML ou uma remoção por caminho atinge a mais antiga. Retire um gémeo selecionando-o no rekordbox, não pelo caminho XML.",
+      "pt-BR": "O mesmo arquivo: uma entrada local e a entrada na nuvem enviada a partir dela. Neste computador o deck abre a entrada local; uma importação XML ou uma remoção por caminho atinge a mais antiga. Retire um gêmeo selecionando-o no rekordbox, não pelo caminho XML."
     }
   }
 }

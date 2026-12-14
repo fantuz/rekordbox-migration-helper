@@ -54,3 +54,23 @@ class OtherOwnerTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CloudTwinPairTests(unittest.TestCase):
+    """#263: a local entry and the cloud entry uploaded from its file are one file, shown as such."""
+
+    def test_a_cloud_twin_pair_is_named_and_explained(self):
+        from engine import Catalog
+
+        catalog = Catalog.__new__(Catalog)
+        local = {'track_id': 'local', 'current_path': 'C:/Users/dj/Music/Song.mp3', 'original_path': None}
+        cloud = {
+            'track_id': 'cloud',
+            'current_path': '/contents_12/abc/Song.mp3',
+            'original_path': 'C:/Users/dj/Music/Song.mp3',
+        }
+        other = {'track_id': 'other', 'current_path': '/contents_12/def/Else.mp3', 'original_path': 'D:/Else.mp3'}
+        catalog.tracks = {'local': local, 'cloud': cloud, 'other': other}
+        self.assertEqual(catalog.cloud_twin({'a': 'cloud', 'b': 'local'}), 'cloud')
+        self.assertEqual(catalog.cloud_twin({'a': 'local', 'b': 'cloud'}), 'cloud')
+        self.assertIsNone(catalog.cloud_twin({'a': 'local', 'b': 'other'}))

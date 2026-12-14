@@ -257,6 +257,16 @@ class Catalog:
             self._own_device = counts.most_common(1)[0][0] if counts else None
         return self._own_device
 
+    def cloud_twin(self, pair):
+        """The cloud member when a pair is a local entry and the cloud entry uploaded from its file (#263), else None."""
+        a, b = (self.tracks[pair["a"]], self.tracks[pair["b"]])
+        for cloud, local in ((a, b), (b, a)):
+            if (str(cloud.get("current_path") or "").startswith("/contents_") and cloud.get("original_path")
+                    and local.get("current_path") and not str(local["current_path"]).startswith("/contents_")
+                    and path_key(cloud["original_path"]) == path_key(local["current_path"])):
+                return cloud["track_id"]
+        return None
+
     def owner(self, track_id):
         """``this``, ``other`` (another computer's or phone's entry) or None when it cannot be told."""
         device = self.tracks[track_id].get("device_id")
@@ -376,6 +386,7 @@ class Catalog:
             "recency_differs":bool(ta.get("date_added") and tb.get("date_added")) and ta["date_added"]!=tb["date_added"],
             "sampler_slot":bool(ta.get("sampler_slots") or tb.get("sampler_slots")),
             "other_owner":"other" in (self.owner(pair["a"]), self.owner(pair["b"])),
+            "cloud_twin":bool(self.cloud_twin(pair)),
             "waveform_close":"~".join(sorted((pair["a"], pair["b"]))) in getattr(self, "waveform", {})}
         return {**pair, "evidence":evidence, "keeper": keeper, "keeper_reason": reason, "category": category,
                 "title": self.tracks[keeper]["title"], "artist": self.tracks[keeper]["artist"],
