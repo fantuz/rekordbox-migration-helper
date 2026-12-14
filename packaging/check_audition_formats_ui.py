@@ -585,7 +585,16 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
                 expect(status).to_have_text(DECODE_MESSAGE)
                 expect(toggle).to_be_disabled()
                 expect(dock.locator('#audition-external')).to_be_enabled()
+                # #280: FFmpeg could not decode it either, so FFmpeg's help is not offered, and the list remembers.
+                expect(dock.locator('#audition-fallback')).to_be_visible()
+                expect(dock.locator('#audition-fallback-ffmpeg')).to_be_hidden()
+                expect(dock.locator('#audition-fallback-retry')).to_be_hidden()
+                expect(page.locator('#dj-tracks [data-play-track="alac"]')).to_have_attribute('data-play-hint', 'failed')
                 page.unroute(refused)
+                # A later successful play forgets the failure; the next check needs a new preview of this track.
+                page.evaluate("id => document.dispatchEvent(new CustomEvent('workbench-audition-played',"
+                              "{detail: {source: {snapshot: id}, trackId: 'alac'}}))", sid)
+                expect(page.locator('#dj-tracks [data-play-track="alac"]')).not_to_have_attribute('data-play-hint', 'failed')
                 decoded['undecodable'] = 'general message'
 
                 phase = 'keep a busy decoder retryable'

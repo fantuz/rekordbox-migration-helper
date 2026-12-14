@@ -141,3 +141,42 @@ def validate_export(catalog, relocations, kind='pair', retired=()):
 def restore_note(target):
     name = {'windows': 'Windows', 'macos': 'macOS'}.get(target, 'target-platform')
     return 'Verify in an isolated ' + name + ' rekordbox library with Cloud Library Sync paused before replacing your working library.'
+
+
+RELOCATION_DUPLICATE = 'That file is already the library entry “{title}”. Two entries would use one file: review them as duplicates instead of relocating.'
+RELOCATION_OTHER_OWNER = "This entry belongs to another computer's library. Relocating it changes the path that computer uses after the next sync, so relocate it on that computer."
+
+
+def _relocation_key(path):
+    # Windows drive and share paths compare without letter case, as Windows does.
+    return path.casefold() if re.match(r'^(?:[A-Za-z]:/|//)', path) else path
+
+
+def relocation_conflict(catalog, identity, uri):
+    """Why a relocation should not be staged, as a UserMessage, or None (#256).
+
+    A target that another active entry already uses would leave two entries on one file: they are
+    duplicates to review, not a relocation. An entry owned by another computer keeps its paths.
+    """
+    from user_message import UserMessage
+
+    owner = getattr(catalog, 'owner', None)
+    if callable(owner) and owner(identity) == 'other':
+        return UserMessage(RELOCATION_OTHER_OWNER)
+    try:
+        target = _relocation_key(decoded_path(uri))
+    except ValueError:
+        return None
+    for other, track in catalog.tracks.items():
+        if other == identity:
+            continue
+        for field in ('current_path', 'xml_location', 'original_path'):
+            value = track.get(field)
+            if not value:
+                continue
+            try:
+                if _relocation_key(decoded_path(value)) == target:
+                    return UserMessage(RELOCATION_DUPLICATE, title=track.get('title') or other)
+            except ValueError:
+                continue
+    return None

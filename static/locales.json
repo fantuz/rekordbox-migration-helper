@@ -41994,6 +41994,62 @@
       "ar": "اختيار ثابت؛ راجع الملف القابل للتشغيل",
       "pt-PT": "Seleção estável; verifique o ficheiro reproduzível",
       "pt-BR": "Seleção estável; verifique o arquivo reproduzível"
+    },
+    "These drive letters look like one disk: {roots}. They share the folders {folders}.": {
+      "de": "Diese Laufwerksbuchstaben sehen nach einem Datenträger aus: {roots}. Sie teilen die Ordner {folders}.",
+      "fr": "Ces lettres de lecteur semblent désigner un seul disque : {roots}. Elles partagent les dossiers {folders}.",
+      "it": "Queste lettere di unità sembrano un unico disco: {roots}. Condividono le cartelle {folders}.",
+      "es": "Estas letras de unidad parecen un mismo disco: {roots}. Comparten las carpetas {folders}.",
+      "el": "Αυτά τα γράμματα μονάδας μοιάζουν με έναν δίσκο: {roots}. Μοιράζονται τους φακέλους {folders}.",
+      "pl": "Te litery dysków wyglądają na jeden dysk: {roots}. Mają wspólne foldery {folders}.",
+      "cs": "Tato písmena jednotek vypadají jako jeden disk: {roots}. Sdílejí složky {folders}.",
+      "ru": "Эти буквы дисков похожи на один диск: {roots}. У них общие папки {folders}.",
+      "ja": "これらのドライブ文字は同じディスクのようです：{roots}。共通のフォルダー：{folders}。",
+      "ar": "تبدو أحرف محركات الأقراص هذه قرصًا واحدًا: {roots}. وتشترك في المجلدات {folders}.",
+      "pt-PT": "Estas letras de unidade parecem ser um só disco: {roots}. Partilham as pastas {folders}.",
+      "pt-BR": "Estas letras de unidade parecem ser um só disco: {roots}. Elas compartilham as pastas {folders}."
+    },
+    "Map every letter to the same folder": {
+      "de": "Jeden Buchstaben demselben Ordner zuordnen",
+      "fr": "Associer chaque lettre au même dossier",
+      "it": "Associa ogni lettera alla stessa cartella",
+      "es": "Asignar todas las letras a la misma carpeta",
+      "el": "Αντιστοίχιση κάθε γράμματος στον ίδιο φάκελο",
+      "pl": "Przypisz każdą literę do tego samego folderu",
+      "cs": "Přiřadit každé písmeno stejné složce",
+      "ru": "Сопоставить все буквы одной папке",
+      "ja": "すべての文字を同じフォルダーに割り当てる",
+      "ar": "اربط كل حرف بالمجلد نفسه",
+      "pt-PT": "Associar todas as letras à mesma pasta",
+      "pt-BR": "Associar todas as letras à mesma pasta"
+    },
+    "That file is already the library entry “{title}”. Two entries would use one file: review them as duplicates instead of relocating.": {
+      "de": "Diese Datei ist bereits der Bibliothekseintrag „{title}“. Zwei Einträge würden eine Datei nutzen: Prüfe sie als Duplikate, statt umzuziehen.",
+      "fr": "Ce fichier est déjà l’entrée de bibliothèque « {title} ». Deux entrées utiliseraient un seul fichier : examinez-les comme doublons au lieu de les déplacer.",
+      "it": "Questo file è già la voce di libreria «{title}». Due voci userebbero un solo file: esaminale come duplicati invece di ricollocarle.",
+      "es": "Ese archivo ya es la entrada de la biblioteca «{title}». Dos entradas usarían un solo archivo: revísalas como duplicados en lugar de reubicarlas.",
+      "el": "Αυτό το αρχείο είναι ήδη η εγγραφή βιβλιοθήκης «{title}». Δύο εγγραφές θα χρησιμοποιούσαν ένα αρχείο: έλεγξέ τες ως διπλότυπα αντί για μετεγκατάσταση.",
+      "pl": "Ten plik jest już wpisem biblioteki „{title}”. Dwa wpisy używałyby jednego pliku: przejrzyj je jako duplikaty zamiast przenosić.",
+      "cs": "Tento soubor už je záznamem knihovny „{title}“. Dva záznamy by používaly jeden soubor: místo přesunu je zkontrolujte jako duplicity.",
+      "ru": "Этот файл уже является записью библиотеки «{title}». Две записи использовали бы один файл: проверьте их как дубликаты вместо перемещения.",
+      "ja": "このファイルはすでにライブラリーのエントリー「{title}」です。2 つのエントリーが 1 つのファイルを使うことになるため、移動ではなく重複として確認してください。",
+      "ar": "هذا الملف هو بالفعل إدخال المكتبة «{title}». سيستخدم إدخالان ملفًا واحدًا: راجعهما كتكرارين بدلًا من نقل الموقع.",
+      "pt-PT": "Esse ficheiro já é a entrada da biblioteca «{title}». Duas entradas usariam um só ficheiro: reveja-as como duplicados em vez de as recolocar.",
+      "pt-BR": "Esse arquivo já é a entrada da biblioteca “{title}”. Duas entradas usariam um só arquivo: revise-as como duplicadas em vez de realocar."
+    },
+    "This entry belongs to another computer's library. Relocating it changes the path that computer uses after the next sync, so relocate it on that computer.": {
+      "de": "Dieser Eintrag gehört zur Bibliothek eines anderen Computers. Ein Umzug ändert nach der nächsten Synchronisierung den Pfad, den jener Computer nutzt; zieh ihn dort um.",
+      "fr": "Cette entrée appartient à la bibliothèque d’un autre ordinateur. La déplacer change le chemin utilisé par cet ordinateur après la prochaine synchronisation ; déplacez-la sur cet ordinateur.",
+      "it": "Questa voce appartiene alla libreria di un altro computer. Ricollocarla cambia il percorso usato da quel computer dopo la prossima sincronizzazione: ricollocala su quel computer.",
+      "es": "Esta entrada pertenece a la biblioteca de otro ordenador. Reubicarla cambia la ruta que usa ese ordenador tras la próxima sincronización; reubícala en ese ordenador.",
+      "el": "Αυτή η εγγραφή ανήκει στη βιβλιοθήκη άλλου υπολογιστή. Η μετεγκατάσταση αλλάζει τη διαδρομή που χρησιμοποιεί εκείνος ο υπολογιστής μετά τον επόμενο συγχρονισμό· κάν’ την από εκείνον.",
+      "pl": "Ten wpis należy do biblioteki innego komputera. Przeniesienie zmieni ścieżkę używaną przez tamten komputer po następnej synchronizacji, więc przenieś go tam.",
+      "cs": "Tento záznam patří do knihovny jiného počítače. Přesun po další synchronizaci změní cestu, kterou tamten počítač používá; přesuňte ho tam.",
+      "ru": "Эта запись принадлежит библиотеке другого компьютера. Перемещение изменит путь, который тот компьютер использует после следующей синхронизации, поэтому перемещайте её там.",
+      "ja": "このエントリーは別のコンピューターのライブラリーのものです。移動すると次の同期後にそのコンピューターが使うパスが変わるため、そのコンピューターで移動してください。",
+      "ar": "ينتمي هذا الإدخال إلى مكتبة كمبيوتر آخر. نقله يغيّر المسار الذي يستخدمه ذلك الكمبيوتر بعد المزامنة التالية، لذا انقله على ذلك الكمبيوتر.",
+      "pt-PT": "Esta entrada pertence à biblioteca de outro computador. Recolocá-la muda o caminho que esse computador usa após a próxima sincronização; recoloque-a nesse computador.",
+      "pt-BR": "Esta entrada pertence à biblioteca de outro computador. Realocá-la muda o caminho que esse computador usa após a próxima sincronização; realoque-a nesse computador."
     }
   }
 }

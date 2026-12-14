@@ -41,6 +41,37 @@ def recorded_roots(tracks, limit=50):
     return roots
 
 
+def drive_aliases(tracks, minimum_shared=2):
+    """Drive letters that look like one disk mounted under different letters over time (#256).
+
+    Two letters are grouped when they share at least ``minimum_shared`` top-level folder names and
+    those names are at least half of the smaller letter's folders. One mapping can then serve them all.
+    """
+    folders,counts={},{}
+    for track in tracks:
+        for key in FIELDS:
+            value=recorded(track.get(key))
+            match=re.match(r'^([A-Za-z]):/([^/]+)/',value or '')
+            if match:
+                root=match.group(1).upper()+':/'
+                folders.setdefault(root,set()).add(match.group(2))
+                counts[root]=counts.get(root,0)+1
+                break
+    roots=sorted(folders);groups=[];placed=set()
+    for index,first in enumerate(roots):
+        if first in placed:continue
+        group=[first];shared=set(folders[first])
+        for second in roots[index+1:]:
+            if second in placed:continue
+            common=folders[first]&folders[second]
+            if len(common)>=minimum_shared and len(common)*2>=min(len(folders[first]),len(folders[second])):
+                group.append(second);shared&=folders[second]
+        if len(group)>1:
+            placed.update(group)
+            groups.append({'roots':group,'shared':sorted(shared)[:10],'entries':sum(counts[root] for root in group)})
+    return groups
+
+
 def recorded(value):
     """Normalize a recorded location as text. A Windows share (//server/share)
     is kept as a prefix to compare and map, never a path to open."""
@@ -285,7 +316,7 @@ def register(owner):
         from discovery import mounted_roots
         mounts=mounted_roots()
         return jsonify(scope=s['scope_key'],mappings=rows,revision=signature(rows),
-                       recorded_roots=recorded_roots(s['tracks']),mounted_roots=mounts,
+                       recorded_roots=recorded_roots(s['tracks']),drive_aliases=drive_aliases(s['tracks']),mounted_roots=mounts,
                        allowed_roots=[str(p) for p in allowed_roots(owner)])
 
     @app.post('/api/audio-paths/preview')

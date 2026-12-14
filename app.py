@@ -1201,7 +1201,9 @@ def relocation():
     if uri and (urlsplit(uri).scheme!="file" or not urlsplit(uri).path):
         raise ValueError("Enter a file URI such as file://localhost/D:/Music/track.mp3")
     if uri:
-        from export_references import validate_relocations
+        from export_references import relocation_conflict,validate_relocations
+        conflict=relocation_conflict(session["catalog"],i,uri)
+        if conflict:raise conflict
         validate_relocations(reference_catalog(session),{i:uri})
         session["relocations"][i]=uri
     else:
