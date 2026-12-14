@@ -215,14 +215,18 @@ td:nth-child(n+4){font-size:12px}
 
 .project-links{display:flex;align-items:center;gap:20px;white-space:nowrap}
 .project-links a{display:inline-flex;align-items:center;min-height:40px}
-@media(max-width:540px){.project-links{gap:12px;font-size:13px}}
-@media(max-width:360px){nav>a{gap:4px}.project-links{gap:9px;font-size:12px}}
+.project-links a{padding-block:0}
+@media(max-width:540px){.project-links{gap:14px;font-size:14px}}
+@media(max-width:440px){
+ body>nav{flex-wrap:wrap;gap:0;padding-top:4px}
+ .project-links{width:100%;justify-content:space-between;gap:6px}
+}
 </style>
 </head>
 <body>
 <nav>
  <a href="../"><svg width="17" height="16" viewBox="0 0 17 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M16 8H2m6-6L2 8l6 6"/></svg> Fantuz</a>
- <span class="project-links"><a href="https://github.com/fantuz/rekordbox-migration-helper">GitHub ↗</a><a href="https://github.com/fantuz/rekordbox-migration-helper/releases/latest">Stable releases ↗</a></span>
+ <span class="project-links"><a href="https://github.com/fantuz/rekordbox-migration-helper">GitHub ↗</a><a href="https://github.com/fantuz/rekordbox-migration-helper/releases/latest">Stable releases ↗</a><a href="https://github.com/fantuz" rel="me" aria-label="Follow me on GitHub">Follow me ↗</a></span>
 </nav>
 <main>
  <section class="hero">
