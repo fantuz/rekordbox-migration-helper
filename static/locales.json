@@ -42316,6 +42316,34 @@
       "ar": "أخرى / غير مصنّف",
       "pt-PT": "Outro / não mapeado",
       "pt-BR": "Outro / não mapeado"
+    },
+    "Not counted in this source": {
+      "de": "In dieser Quelle nicht gezählt",
+      "fr": "Non compté dans cette source",
+      "it": "Non conteggiato in questa fonte",
+      "es": "No contado en esta fuente",
+      "el": "Δεν μετρήθηκε σε αυτή την πηγή",
+      "pl": "Nie policzono w tym źródle",
+      "cs": "V tomto zdroji nezapočteno",
+      "ru": "Не подсчитано в этом источнике",
+      "ja": "このソースでは数えていません",
+      "ar": "غير محسوب في هذا المصدر",
+      "pt-PT": "Não contado nesta fonte",
+      "pt-BR": "Não contado nesta fonte"
+    },
+    "Search the media inventory": {
+      "de": "Medieninventar durchsuchen",
+      "fr": "Rechercher dans l’inventaire des médias",
+      "it": "Cerca nell’inventario dei media",
+      "es": "Buscar en el inventario de medios",
+      "el": "Αναζήτηση στον κατάλογο πολυμέσων",
+      "pl": "Szukaj w spisie mediów",
+      "cs": "Hledat v inventáři médií",
+      "ru": "Поиск по медиатеке",
+      "ja": "メディア一覧を検索",
+      "ar": "البحث في جرد الوسائط",
+      "pt-PT": "Pesquisar no inventário de multimédia",
+      "pt-BR": "Pesquisar no inventário de mídia"
     }
   }
 }

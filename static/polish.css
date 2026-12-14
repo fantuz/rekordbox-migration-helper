@@ -1,0 +1,66 @@
+/* 1.8.0: a calmer, more legible surface on top of the console theme.
+   Loaded last; it changes depth, rhythm and the smallest text, never layout structure (#251). */
+:root{
+  --radius:10px;--radius-small:7px;
+  --shadow-1:0 1px 2px #0004,0 6px 18px #0003;
+  --shadow-2:0 2px 6px #0004,0 14px 34px #0004;
+  --warn:#e0a23a;
+  --focus-ring:0 0 0 2px var(--bg),0 0 0 4px color-mix(in srgb,var(--accent) 85%,white);
+}
+:root[data-theme=light]{
+  --shadow-1:0 1px 2px #0b2a3014,0 6px 18px #0b2a3012;
+  --shadow-2:0 2px 6px #0b2a301c,0 14px 34px #0b2a3018;
+  --warn:#9a5b00;
+}
+
+/* Figures line up in tiles, tables and counters. */
+body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+
+/* Reading text is at least 12 px; eyebrows and badges keep their small caps (#251). */
+footer,.version,.subtle,small,.detail-head p,.detail-head .subtle,.sibling dl,.sibling .title,.sibling .path,.ref-link,
+.legend,.cue-time,.conflict-note,.detail-actions label,.cue-lane label,.empty-state p,.detail-empty p{font-size:12px}
+.sibling .title{font-size:13px;font-weight:600}
+footer{color:var(--muted);border-top-color:var(--line)}
+
+/* Surfaces: one radius, a soft lift, and a border that reads in both themes. */
+.wide-card,.workflow-steps article,.detail-panel,.lab-card,.insight-card{border-radius:var(--radius);box-shadow:var(--shadow-1)}
+.sibling{border-radius:var(--radius-small);transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease}
+.sibling.chosen{box-shadow:0 0 0 1px var(--accent),var(--shadow-1)}
+
+/* Workflow map tiles respond to the pointer and to the keyboard alike. */
+.workflow-node{border-radius:var(--radius);transition:border-color .15s ease,box-shadow .18s ease,transform .18s ease,background-color .15s ease}
+.workflow-node:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));box-shadow:var(--shadow-2);transform:translateY(-1px)}
+
+/* Buttons: rounded like the cards, with a press and one visible focus ring everywhere. */
+.button{border-radius:var(--radius-small);transition:filter .15s ease,box-shadow .15s ease,transform .08s ease,background-color .15s ease}
+.button:not(.secondary):hover{filter:brightness(1.06)}
+.button:active{transform:translateY(1px)}
+.button:focus-visible,.nav:focus-visible,.workflow-node:focus-visible,.track-play:focus-visible,.text-button:focus-visible,
+select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:none;box-shadow:var(--focus-ring)}
+
+/* The current page in the sidebar carries an accent edge, not only a colour. */
+.nav{border-radius:var(--radius-small);transition:background-color .12s ease,color .12s ease}
+.nav[aria-current=page]{box-shadow:inset 3px 0 0 var(--accent)}
+[dir=rtl] .nav[aria-current=page]{box-shadow:inset -3px 0 0 var(--accent)}
+
+/* Notes and empty states read as messages, not as errors. */
+[role=note].callout,.callout{border-radius:var(--radius-small)}
+
+/* Quiet values (unknown, unverified) step back so the known figures lead (#250). */
+.value-unverified,.metric-unverified{color:var(--muted);font-size:.8em;font-weight:500}
+
+/* A dialog's Close looks like the other buttons (#250). */
+.close-dialog{border:1px solid var(--line);border-radius:var(--radius-small);background:var(--panel2);color:var(--text);
+  padding:6px 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.close-dialog:hover{border-color:var(--accent)}
+
+/* Scrollbars that match the theme where the browser allows it. */
+:root{scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent}
+
+@media (prefers-reduced-motion:reduce){
+  .workflow-node,.button,.sibling,.nav{transition:none}
+  .workflow-node:hover,.button:active{transform:none}
+}
+@media (forced-colors:active){
+  .button:focus-visible,.nav:focus-visible,.workflow-node:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid CanvasText}
+}

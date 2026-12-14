@@ -1007,7 +1007,7 @@ async function renderStatistics(reveal) {
     ["missing_media",I18n.t("Missing audio files"),I18n.t("Not established by exports; see Media inventory")],
     ["orphan_media",I18n.t("Confirmed orphaned audio"),I18n.t("Unverified until media inventory")]];
   const visible=labels.filter(([key])=>!preferences.get().hide_unknown||data.counters[key]!==null&&data.counters[key]!==undefined);
-  $("#stats-cards").innerHTML=visible.map(([key,title,note])=>'<article class="stat-card"'+(['dropbox_paths','google_drive_paths'].includes(key)?' data-cloud-provider="'+key.replace('_paths','')+'"':'')+'><span>'+esc(title)+'</span><strong>'+(data.counters[key]===null?I18n.t("Unverified"):num(data.counters[key]))+'</strong><small>'+esc(note)+'</small></article>').join("");
+  $("#stats-cards").innerHTML=visible.map(([key,title,note])=>'<article class="stat-card"'+(['dropbox_paths','google_drive_paths'].includes(key)?' data-cloud-provider="'+key.replace('_paths','')+'"':'')+'><span>'+esc(title)+'</span><strong'+(data.counters[key]===null?' class="value-unverified" title="'+esc(I18n.t("Not counted in this source"))+'"':'')+'>'+(data.counters[key]===null?I18n.t("Unverified"):num(data.counters[key]))+'</strong><small>'+esc(note)+'</small></article>').join("");
   $('#stats-omitted').textContent=[visible.length<labels.length?I18n.t('{count} unverified counters hidden',{count:num(labels.length-visible.length)}):'',preferences.sidecarNote(data)].filter(Boolean).join(' · ');
   for(const [name,id] of [['duration','length-histogram'],['added','added-histogram'],['genre','genre-histogram']])$('#'+id).innerHTML=renderCollectionChart(data.charts[name]);
   renderReleaseYearChart(data.charts.release_year);
