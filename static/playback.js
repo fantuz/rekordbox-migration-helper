@@ -17,6 +17,9 @@ window.TrackPlayback=(()=>{
     '.alac':['audio/mp4; codecs="alac"'],'.wma':['audio/x-ms-wma']
   };
   const HINT='This browser cannot play this file type. Open it in your default media player.';
+  // #280: a track the player could not decode opens in the default media player on its next Play.
+  const FAILED_HINT="Couldn't play in this browser. Opens in your default media player.";
+  const failedInBrowser=new Set();
   const t=key=>I18n.t(key);
   const playIcon='<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">'+
     '<path data-play-icon="playable" fill="currentColor" d="M3 1v10l8-5z"/>'+
@@ -64,19 +67,23 @@ window.TrackPlayback=(()=>{
     return unplayableTypes.get(format);
   }
   // The words of the hint, once in the page and hidden, as the description of every marked button.
-  function hintText(){
-    let node=document.getElementById('track-play-hint');
+  function hintText(id='track-play-hint',message=HINT){
+    let node=document.getElementById(id);
     if(!node){
-      node=document.createElement('span');node.id='track-play-hint';node.hidden=true;
+      node=document.createElement('span');node.id=id;node.hidden=true;
       document.body.append(node);
     }
-    const text=t(HINT);
+    const text=t(message);
     if(node.textContent!==text)node.textContent=text;
     return text;
   }
   // Mark Play for a file this browser cannot play when FFmpeg was not found either. The button keeps
   // its size, so no list moves; its icon, tooltip and screen reader description carry the hint.
   function mark(b){
+    if(b.dataset.available==='true'&&b.dataset.cloudOpen!=='true'&&failedInBrowser.has(buttonKey(b))){
+      b.dataset.playHint='failed';b.setAttribute('aria-describedby','track-play-failed-hint');
+      return hintText('track-play-failed-hint',FAILED_HINT);
+    }
     const show=ffmpeg===false&&b.dataset.available==='true'&&b.dataset.cloudOpen!=='true'&&unplayable(b.dataset.playFormat);
     if(show){
       b.dataset.playHint='media-player';b.setAttribute('aria-describedby','track-play-hint');
@@ -259,7 +266,7 @@ window.TrackPlayback=(()=>{
     const b=event.target.closest('[data-play-track]');if(!b)return;
     event.preventDefault();event.stopImmediatePropagation();if(b.disabled)return;
     const source=scope(b),identity=b.dataset.playTrack;
-    if(b.dataset.available==='true'&&b.dataset.cloudOpen!=='true'){
+    if(b.dataset.available==='true'&&b.dataset.cloudOpen!=='true'&&b.dataset.playHint!=='failed'){
       void TrackAudition.start(source,identity,b,()=>openExternal(source,identity));
       return;
     }
@@ -279,6 +286,14 @@ window.TrackPlayback=(()=>{
         if(b.isConnected&&!restore(b)){queue.add(b);schedule();}
       });
   },true);
+  function remember(event,failed){
+    const id=key(event.detail.source,event.detail.trackId);
+    if(failed)failedInBrowser.add(id);else if(!failedInBrowser.delete(id))return;
+    if(failedInBrowser.size>256)failedInBrowser.delete(failedInBrowser.values().next().value);
+    for(const b of document.querySelectorAll('[data-play-track]'))if(buttonKey(b)===id&&b.dataset.available)playbackLabel(b);
+  }
+  document.addEventListener('workbench-audition-failed',event=>remember(event,true));
+  document.addEventListener('workbench-audition-played',event=>remember(event,false));
   // Prevent a sibling's keyboard handler from selecting a keeper when playing.
   document.addEventListener('keydown',event=>{if(event.target.matches('[data-play-track]'))event.stopPropagation();},true);
   function onReturn(){

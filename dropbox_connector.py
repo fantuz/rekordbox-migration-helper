@@ -156,9 +156,9 @@ def register(owner):
             unsupported=int(getattr(entries,'unsupported_paths',0));coverage=getattr(entries,'coverage',lambda:None)()
             reasons=(coverage or {}).get('incomplete_reasons',[])
             scan_note=('Some Dropbox paths could not be mapped safely. Only positive path matches are confirmed; '
-                       'choose a narrower Rekordbox folder to complete this check.') if unsupported else (
+                       'choose a narrower rekordbox folder to complete this check.') if unsupported else (
                        'Dropbox metadata listing is incomplete. Only positive path matches are confirmed; '
-                       'choose a narrower Rekordbox folder to complete this check.') if not complete else None
+                       'choose a narrower rekordbox folder to complete this check.') if not complete else None
             if not paths:
                 scan_note = 'No recorded track paths map to this Dropbox folder. Use Cloud connections to verify the Dropbox folder and recorded prefix.'
             for track, destination in zip(matching_tracks(snapshot['tracks'], 'Dropbox', progress), destinations):

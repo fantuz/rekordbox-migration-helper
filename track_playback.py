@@ -6,6 +6,7 @@ from itertools import islice
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import stat
@@ -359,6 +360,35 @@ def open_audio(path):
         raise ValueError('Set a default media player for this audio format on this computer') from error
 
 
+def reveal_audio(path):
+    """Select a server-resolved file in the file manager (#280). Never uses a shell, never reads the file."""
+    path=Path(path)
+    try:
+        if sys.platform=='win32':
+            # Explorer takes /select with the path quoted in one argument; Windows names cannot contain quotes.
+            explorer=os.path.join(os.environ.get('SystemRoot','C:\\Windows'),'explorer.exe')
+            subprocess.Popen('"'+explorer+'" /select,"'+str(path)+'"',stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            return
+        if sys.platform=='darwin':
+            subprocess.Popen(['/usr/bin/open','-R',str(path)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            return
+        bus=shutil.which('dbus-send')
+        if bus:
+            # The freedesktop file manager interface selects the item in Files, Dolphin, Nemo and others.
+            shown=subprocess.run([bus,'--session','--print-reply','--dest=org.freedesktop.FileManager1','--type=method_call',
+                                  '/org/freedesktop/FileManager1','org.freedesktop.FileManager1.ShowItems',
+                                  'array:string:'+path.as_uri(),'string:'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,timeout=5)
+            if shown.returncode==0:return
+        child=subprocess.Popen(['xdg-open',str(path.parent)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            if child.wait(timeout=.25):raise ValueError('The file manager could not show this file')
+        except subprocess.TimeoutExpired:
+            Thread(target=child.wait,daemon=True).start()
+    except (OSError,subprocess.SubprocessError) as error:
+        raise ValueError('The file manager could not show this file') from error
+
+
 def require_loopback():
     try:
         peer=ipaddress.ip_address(request.remote_addr or '')
@@ -440,7 +470,7 @@ def register(owner):
         if details['path'] is None or details['playback_cloud']:
             raise ValueError('In-app preview requires locally available audio outside synced folders')
         return preview.create(details['path'],track.get('title'),track.get('artist'),value.get('workspace'),
-                              cues=cue_times(*track_cue_fields(track)))
+                              cues=cue_times(*track_cue_fields(track)),length=track.get('duration'))
 
     @app.get('/api/playback/preview/<identity>')
     def stream_preview(identity):
@@ -531,6 +561,29 @@ def register(owner):
                            title=str(track.get('title') or identity)[:200],cloud_state=details['cloud_state'])
         open_audio(path)
         return jsonify(opened=True,cloud_open_confirmed=confirmed)
+
+    @app.post('/api/playback/reveal')
+    def reveal():
+        # Same track resolution and local-only checks as Open; selecting a file reads none of it, so no cloud consent.
+        value=body();identity=value.get('track_id')
+        if not isinstance(identity,str) or not 1<=len(identity)<=200:raise ValueError('Choose a captured track')
+        saved=Store(owner.DATA/'workbench-sidecar.sqlite3')
+        source,scope=tracks(value,saved,[identity])
+        track=source.get(identity)
+        if track is None:raise ValueError('This track is not in the selected library')
+        from cloud_file_status import provider_context
+        details=inspect_audio_details(track,saved.setting('audio_paths:'+scope,[]),provider_context())
+        path=details['open_candidate']
+        if path is None:raise ValueError('Audio file unavailable at the recorded library paths')
+        reveal_audio(path)
+        return jsonify(revealed=True)
+
+    @app.post('/api/playback/ffmpeg')
+    def recheck_ffmpeg():
+        # Check again after installing FFmpeg, without waiting for the one-minute recheck of a miss (#280).
+        require_loopback()
+        ffmpeg_decoder.reset()
+        return jsonify(found=ffmpeg_decoder.locate() is not None)
 
     from preview_waveform import register_waveform
     register_waveform(app,preview.open_file,preview.open_decoded)

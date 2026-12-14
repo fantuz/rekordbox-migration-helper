@@ -107,7 +107,7 @@ def check_preparation_inventory_ui(browser, base, store, root, output):
         capture = page.evaluate('Journeys.context().source')
         assert capture.startswith('capture:')
         assert scans == []
-        assert 'no extra Rekordbox export' in page.locator('#preparation-dialog').inner_text()
+        assert 'no extra rekordbox export' in page.locator('#preparation-dialog').inner_text()
         page.locator('#preparation-form button[type="submit"]').click()
         page.wait_for_selector('#library-bubbles[data-state="ready"] circle')
         saved = page.evaluate('Journeys.context().snapshot')

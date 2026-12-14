@@ -58,7 +58,8 @@ class HistoryRouteTests(unittest.TestCase):
             counted[point['label']] = counted.get(point['label'], 0) + point['count']
         self.assertEqual(sum(counted.values()), sum(batch['count'] for batch in body['batches']))
         self.assertEqual(body['sessions'][-1]['start_source'], 'startup_file')
-        self.assertEqual(body['size_series']['days'][-1], '2026-12-13')
+        # The series ends on the capture's own day (UTC), whichever day the test runs.
+        self.assertEqual(body['size_series']['days'][-1], body['captured_at'][:10])
         here = self.client.get(
             '/api/history?source=capture:' + REPORT + '&range=all&where=here&kinds=removed_cloud'
         ).json

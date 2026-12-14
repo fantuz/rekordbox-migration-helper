@@ -46,6 +46,26 @@ window.AudioPaths=(()=>{
         if(!info.mappings.length)container.append(row({recorded_root:info.recorded_roots[0]||''}));
         host.querySelector('[data-audio-mounts]').textContent=t('Mounted folders')+': '+(info.mounted_roots.map(r=>r.path).join(' · ')||t('None detected'));
         host.querySelector('[data-audio-roots]').textContent=t('Allowed audio locations')+': '+(info.allowed_roots||[]).join(' · ');
+        // #256: one disk recorded under several drive letters; one local folder can serve every letter.
+        for(const group of info.drive_aliases||[]){
+          const hint=document.createElement('div');hint.className='callout audio-alias';hint.setAttribute('role','note');
+          hint.innerHTML='<p>'+esc(I18n.t('These drive letters look like one disk: {roots}. They share the folders {folders}.',
+            {roots:group.roots.join(', '),folders:group.shared.slice(0,4).join(', ')}))+'</p>';
+          const use=document.createElement('button');use.type='button';use.className='button secondary small';
+          use.textContent=t('Map every letter to the same folder');
+          use.onclick=()=>{
+            const rows=[...container.querySelectorAll('.audio-path-row')];
+            const known=rows.find(r=>group.roots.includes(r.querySelector('[data-audio-recorded]').value.trim())&&r.querySelector('[data-audio-local]').value.trim());
+            const local=known?known.querySelector('[data-audio-local]').value.trim():'';
+            for(const root of group.roots){
+              const existing=rows.find(r=>r.querySelector('[data-audio-recorded]').value.trim()===root);
+              if(existing){if(local&&!existing.querySelector('[data-audio-local]').value.trim())existing.querySelector('[data-audio-local]').value=local;}
+              else container.append(row({recorded_root:root,local_root:local}));
+            }
+            container.querySelector('.audio-path-row:last-child [data-audio-local]')?.focus();
+          };
+          hint.append(use);container.before(hint);
+        }
         host.querySelector('[data-audio-add]').onclick=()=>container.append(row());
         const act=save=>wrap(async event=>{
           const button=event.currentTarget,focused=button===document.activeElement;

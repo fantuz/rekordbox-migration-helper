@@ -203,6 +203,9 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
     page.on('request', lambda request: requests.append((request.method, request.url)))
     page.route('**/api/playback/open', lambda route: (launches.append(route.request.post_data_json),
                                                       route.fulfill(json={'opened': True})))
+    reveals = []
+    page.route('**/api/playback/reveal', lambda route: (reveals.append(route.request.post_data_json),
+                                                        route.fulfill(json={'revealed': True})))
     grant_url = base + '/api/playback/preview'
     phase = 'load collection'
 
@@ -424,9 +427,34 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         expect(toggle).to_have_attribute('data-transport', 'retry')
         expect(dock.locator('#audition-external')).to_be_enabled()
         assert not page.evaluate('document.querySelector("#audition-audio").currentSrc').endswith('/decoded')
+        # #280: the failure itself offers the ways to the file, and focus moves to the first of them.
+        fallback = dock.locator('#audition-fallback')
+        expect(fallback).to_be_visible()
+        expect(dock.locator('#audition-fallback-open')).to_be_focused()
+        expect(dock.locator('#audition-fallback-retry')).to_be_visible()
+        expect(dock.locator('#audition-fallback-ffmpeg')).to_be_visible()
+        expect(dock.locator('#audition-fallback-ffmpeg [data-help-doc="track-playback"]')).to_be_visible()
+        dock.locator('#audition-fallback-reveal').click()
+        page.wait_for_function('document.querySelector("#toast").textContent.includes("file manager")')
+        assert reveals == [{'snapshot': sid, 'track_id': identity}], reveals
+        dock.screenshot(path=str(output / 'audition-fallback-dock.png'))
         dock.locator('#audition-close').click()
         expect(dock).to_be_hidden()
-        return {'outcome': 'named after the wait', **result}
+        expect(fallback).to_be_hidden()
+        # The list remembers the failure: its Play button now opens the file instead of failing again.
+        button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
+        expect(button).to_have_attribute('data-play-hint', 'failed')
+        grants = sum(1 for method, url in requests if method == 'POST' and url == grant_url)
+        opened = len(launches)
+        button.click()
+        for _ in range(100):
+            if len(launches) > opened:
+                break
+            page.wait_for_timeout(50)
+        assert len(launches) == opened + 1 and launches[-1] == {'snapshot': sid, 'track_id': identity}, launches
+        assert sum(1 for method, url in requests if method == 'POST' and url == grant_url) == grants
+        expect(dock).to_be_hidden()
+        return {'outcome': 'named after the wait, with a working fallback', **result}
 
     def check_page_first(identity):
         """With FFmpeg, the page still samples a large MP3 the browser plays itself and does not ask FFmpeg."""
@@ -557,7 +585,16 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
                 expect(status).to_have_text(DECODE_MESSAGE)
                 expect(toggle).to_be_disabled()
                 expect(dock.locator('#audition-external')).to_be_enabled()
+                # #280: FFmpeg could not decode it either, so FFmpeg's help is not offered, and the list remembers.
+                expect(dock.locator('#audition-fallback')).to_be_visible()
+                expect(dock.locator('#audition-fallback-ffmpeg')).to_be_hidden()
+                expect(dock.locator('#audition-fallback-retry')).to_be_hidden()
+                expect(page.locator('#dj-tracks [data-play-track="alac"]')).to_have_attribute('data-play-hint', 'failed')
                 page.unroute(refused)
+                # A later successful play forgets the failure; the next check needs a new preview of this track.
+                page.evaluate("id => document.dispatchEvent(new CustomEvent('workbench-audition-played',"
+                              "{detail: {source: {snapshot: id}, trackId: 'alac'}}))", sid)
+                expect(page.locator('#dj-tracks [data-play-track="alac"]')).not_to_have_attribute('data-play-hint', 'failed')
                 decoded['undecodable'] = 'general message'
 
                 phase = 'keep a busy decoder retryable'
@@ -622,7 +659,8 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         page.wait_for_function('document.querySelector("#toast").textContent.includes("default media player")')
         # A confirmed external launch closes the dock.
         expect(dock).to_be_hidden()
-        assert launches == [{'snapshot': sid, 'track_id': 'wma'}], launches
+        # The list's Play opened the file that failed earlier (#280); the bar opened this one.
+        assert launches == [{'snapshot': sid, 'track_id': 'aiff'}, {'snapshot': sid, 'track_id': 'wma'}], launches
 
         assert all(url.startswith(base) or url.startswith('blob:') for _, url in requests)
         assert not errors, errors

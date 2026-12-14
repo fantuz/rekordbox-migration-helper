@@ -3,12 +3,16 @@ window.TrackAudition=(()=>{
   const dock=document.getElementById('audition-dock');
   const elements=Object.fromEntries(
     ['audio','title','artist','toggle','seek','volume','time','status','waveform','waveform-note','waveform-measuring',
-      'waveform-live','cues','cue-summary','external','close']
+      'waveform-live','cues','cue-summary','external','close','fallback','cause','fallback-open','fallback-reveal',
+      'fallback-retry','fallback-ffmpeg','fallback-check']
       .map(name=>[name,document.getElementById('audition-'+name)])
   );
   const {title,artist,toggle,seek,volume,time,status,waveform,cues,external,close}=elements;
   const cueSummary=elements['cue-summary'],waveformNote=elements['waveform-note'];
   const waveformMeasuring=elements['waveform-measuring'],waveformLive=elements['waveform-live'];
+  const {fallback,cause:causeNote}=elements;
+  const fallbackOpen=elements['fallback-open'],fallbackReveal=elements['fallback-reveal'];
+  const fallbackRetry=elements['fallback-retry'],fallbackFfmpeg=elements['fallback-ffmpeg'],fallbackCheck=elements['fallback-check'];
   const root=document.documentElement;
   const previewPath='/api/playback/preview';
   const t=(key,params)=>I18n.t(key,params);
@@ -45,6 +49,43 @@ window.TrackAudition=(()=>{
     statusKey=key;
     const message=key?t(key):'';
     if(status.textContent!==message)status.textContent=message;
+  }
+
+  // #280: why the browser could not play the file, from what the server read of it.
+  function failureCause(entry){
+    if(entry.recordedLength===0)return ['rekordbox could not read this file either. It may be damaged, incomplete or not audio.'];
+    if(entry.content==='other'){
+      const suffix=(String(entry.filename||'').match(/\.[^.]+$/u)||[''])[0];
+      return ['This file holds {format} audio although its name ends in {suffix}. Rename or replace it.',{format:entry.contentFormat,suffix}];
+    }
+    if(entry.content==='unknown')return ['This file does not look like audio. It may be damaged or incomplete.'];
+    return null;
+  }
+
+  function renderCause(){
+    const reason=active?.fallback?failureCause(active):null;
+    causeNote.hidden=!reason;
+    causeNote.textContent=reason?t(...reason):'';
+  }
+
+  // After a failure every way to the file stays in reach: open it, show it in its folder, retry, or set up FFmpeg.
+  function showFallback(entry){
+    if(active!==entry)return;
+    entry.fallback=true;
+    renderCause();
+    fallbackRetry.hidden=!entry.retryable;
+    fallbackFfmpeg.hidden=entry.decoder;
+    fallback.hidden=false;
+    render();
+    const focus=document.activeElement;
+    if(!focus||focus===document.body||focus===entry.trigger||dock.contains(focus))fallbackOpen.focus({preventScroll:true});
+    // The list remembers the failure, so its Play button opens the file next time (playback.js).
+    document.dispatchEvent(new CustomEvent('workbench-audition-failed',{detail:{source:entry.source,trackId:entry.trackId}}));
+  }
+
+  function hideFallback(){
+    fallback.hidden=true;
+    causeNote.hidden=true;
   }
 
   function clock(seconds){
@@ -296,6 +337,8 @@ window.TrackAudition=(()=>{
     waveform.parentElement.toggleAttribute('data-cues',active.cues.length>0);
     renderCues(active,duration,forceCueLabels);
     external.setAttribute('aria-disabled',String(active.openingExternal));
+    fallbackOpen.setAttribute('aria-disabled',String(active.openingExternal));
+    fallbackOpen.setAttribute('aria-busy',String(active.openingExternal));
     external.setAttribute('aria-busy',String(active.openingExternal));
     updateTime();
   }
@@ -323,6 +366,7 @@ window.TrackAudition=(()=>{
     root.style.removeProperty('--audition-dock-height');
     showStatus('');
     announceWaveform('');
+    hideFallback();
     if(restoreFocus&&heldFocus){
       const target=entry.trigger?.getClientRects().length&&!entry.trigger.disabled
         ?entry.trigger:document.querySelector('.nav[aria-current="page"]');
@@ -415,7 +459,7 @@ window.TrackAudition=(()=>{
       // a network folder that was still waking up.
       entry.retryable=waited;
       showStatus('This browser could not decode the audio. Open it in your default media player.');
-      render();
+      showFallback(entry);
     }
   }
 
@@ -525,6 +569,7 @@ window.TrackAudition=(()=>{
     }
     audio.addEventListener('playing',()=>{
       if(active!==entry||entry.failed)return;
+      if(!entry.hasPlayed)document.dispatchEvent(new CustomEvent('workbench-audition-played',{detail:{source:entry.source,trackId:entry.trackId}}));
       showStatus('');
       render();
       if(!entry.hasPlayed){
@@ -572,6 +617,10 @@ window.TrackAudition=(()=>{
       }));
       entry.url=entry.stream=previewPath+'/'+encodeURIComponent(entry.id);
       entry.decoder=data.decoder==='ffmpeg';
+      entry.filename=typeof data.filename==='string'?data.filename:'';
+      entry.content=typeof data.content==='string'?data.content:'';
+      entry.contentFormat=typeof data.content_format==='string'?data.content_format:'';
+      entry.recordedLength=Number.isFinite(data.recorded_length)?data.recorded_length:null;
       // A file type this browser says it cannot play goes to FFmpeg at once, whatever its format.
       const playable=typeof data.media_type!=='string'||Boolean(audio.canPlayType(data.media_type));
       if(!playable&&entry.decoder){
@@ -582,13 +631,20 @@ window.TrackAudition=(()=>{
       if(unsupported){
         entry.retryable=false;
         fail(entry,unsupported);
+        showFallback(entry);
         return;
       }
       audio.src=entry.url;
       render();
       play(entry);
     }catch(error){
-      fail(entry,grantMessage(error));
+      const message=grantMessage(error);
+      fail(entry,message);
+      // A file in a synced folder or not local to the page can still open in the default player.
+      if(message==='In-app preview requires locally available audio outside synced folders'){
+        entry.retryable=false;
+        showFallback(entry);
+      }
     }
   }
 
@@ -648,7 +704,8 @@ window.TrackAudition=(()=>{
   volume.addEventListener('input',()=>{
     if(active)active.audio.volume=Number(volume.value)/100;
   });
-  external.addEventListener('click',async()=>{
+  external.addEventListener('click',()=>void openFromBar(external));
+  async function openFromBar(button){
     const entry=active;
     if(!entry||entry.openingExternal)return;
     entry.openingExternal=true;
@@ -656,16 +713,47 @@ window.TrackAudition=(()=>{
     try{
       if(await entry.openExternal()&&active===entry)dismiss(true);
     }catch(error){
-      if(active===entry)notify(error,true,external);
+      if(active===entry)notify(error,true,button);
     }finally{
       entry.openingExternal=false;
       if(active===entry)render();
+    }
+  }
+  fallbackOpen.addEventListener('click',()=>void openFromBar(fallbackOpen));
+  fallbackReveal.addEventListener('click',async()=>{
+    const entry=active;
+    if(!entry)return;
+    try{
+      await api('/api/playback/reveal',{method:'POST',feedback:false,body:JSON.stringify({...entry.source,track_id:entry.trackId})});
+      notify(t('Shown in your file manager'));
+    }catch(error){
+      if(active===entry)notify(error,true,fallbackReveal);
+    }
+  });
+  fallbackRetry.addEventListener('click',()=>{
+    const entry=active;
+    if(entry?.failed&&entry.retryable)void start(entry.source,entry.trackId,entry.trigger,entry.openExternal);
+  });
+  fallbackCheck.addEventListener('click',async()=>{
+    const entry=active;
+    if(!entry)return;
+    fallbackCheck.disabled=true;
+    try{
+      const {found}=await api('/api/playback/ffmpeg',{method:'POST',feedback:false,body:'{}'});
+      if(active!==entry)return;
+      if(found)void start(entry.source,entry.trackId,entry.trigger,entry.openExternal);
+      else notify(t('FFmpeg was not found. Install it, then check again.'),true,fallbackCheck);
+    }catch(error){
+      if(active===entry)notify(error,true,fallbackCheck);
+    }finally{
+      fallbackCheck.disabled=false;
     }
   });
   close.addEventListener('click',()=>dismiss(true));
   window.addEventListener('pagehide',()=>dismiss());
   window.addEventListener('workbench-language',()=>{
     showStatus(statusKey);
+    renderCause();
     announceWaveform('');
     render(true);
   });

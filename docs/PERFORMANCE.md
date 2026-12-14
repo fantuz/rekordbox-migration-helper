@@ -80,6 +80,8 @@ Visible play buttons now submit one coalesced availability request as soon as th
 
 ## Memory budget and very large libraries
 
+**When memory runs out.** If a request runs out of memory, Workbench releases what it keeps between requests (shared libraries and the insight, chart, cloud, quality and Library history caches), answers with a message that says so, and logs the request with the process's memory. Each start logs the version, the memory budget and where it came from, the computer's memory and what is free. Reading which capture a saved snapshot came from no longer decompresses and parses the whole snapshot; Workbench reads that one key from the compressed text (#282).
+
 A decoded 100,000-track synthetic library measures about 155 MB (1,550 bytes per track, before cues and tempo markers; the earlier figure of 160 MB was this number rounded up). The estimate Workbench uses is 1,600 bytes per track plus 250 bytes per cue or tempo marker. A parsed recorded path costs about 600 bytes in the path cache and a file-name leaf about 250.
 
 Kept libraries and the two path caches share one memory budget. It is a ceiling for what is kept between requests, not a limit on the whole process.

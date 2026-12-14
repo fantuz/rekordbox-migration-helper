@@ -73,3 +73,16 @@ test_browser_baseline_docs.py
 cloud_twins.py
 test_cloud_twins.py
 test_cleanup_path_providers.py
+provider_cache.py
+test_provider_cache.py
+test_memory_recovery.py
+test_result_cache_capture.py
+test_playback_reveal.py
+test_content_sniff.py
+rekordbox_unreadable.py
+test_rekordbox_unreadable.py
+test_other_owner.py
+test_relocation_checks.py
+packaging/coverage_floor.py
+test_coverage_floor.py
+test_build_windows_runtime.py

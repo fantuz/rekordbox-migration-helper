@@ -440,6 +440,40 @@
   min-block-size:1.35em;
   margin:0;
 }
+/* #280: after a failure, the ways to the file sit in one calm panel under the status line. */
+.audition-fallback {
+  grid-column:1/-1;
+  display:grid;
+  gap:6px;
+  padding:8px 10px;
+  border:1px solid color-mix(in srgb,var(--warn,#c98a1b) 45%,var(--line));
+  border-inline-start-width:3px;
+  border-radius:8px;
+  background:color-mix(in srgb,var(--warn,#c98a1b) 8%,var(--panel));
+}
+.audition-fallback[hidden],.audition-cause[hidden],.audition-fallback-note[hidden] {
+  display:none;
+}
+.audition-cause {
+  margin:0;
+  font-size:13px;
+  line-height:1.4;
+  font-weight:600;
+}
+.audition-fallback-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.audition-fallback-note {
+  margin:0;
+  color:var(--muted);
+  font-size:12px;
+  line-height:1.45;
+}
+#audition-fallback-open[aria-disabled=true] {
+  opacity:.55;
+}
 html[data-audition-open] {
   scroll-padding-block-end:calc(var(--audition-dock-height,72px) + 10px);
 }

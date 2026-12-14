@@ -62,7 +62,7 @@ def build_backup(root, tracks, sampler=()):
                     t['length'],
                     0,
                     '',
-                    None,
+                    t.get('device'),
                     0,
                     'D:/Music/' + t['id'] + '.wav',
                     None,
@@ -100,6 +100,7 @@ def build_backup(root, tracks, sampler=()):
             + t['id']
             + '.wav"/>'
             for t in tracks
+            if t.get('in_xml', True)
         )
         + '</COLLECTION></DJ_PLAYLISTS>',
         encoding='utf-8',

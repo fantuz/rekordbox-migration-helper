@@ -20,6 +20,12 @@ Select a candidate in a saved collection to compare its records, one above
 the other. Each record shows its recorded duration, size, rating, play count,
 cues, tonality, **Keeper score**, **Playlist membership** and **Current path**.
 The **Suggested keeper** badge marks the record with the highest keeper score.
+
+### Entries owned by another computer, and cloud twins
+
+Each copy in the pair inspector shows its **Owner**: **This computer** or **Another computer**. Workbench tells them apart from the supplied XML, which rekordbox exports only for the computer's own entries. When the two copies have different owners, this computer's copy is suggested as the keeper. Retiring the other computer's copy is held: removing a synced entry removes it on its owner too after the next sync, and this computer's XML cannot reach it. Tick **Retire anyway** to stage it deliberately (#254).
+
+A pair made of a local entry and the cloud entry uploaded from its file is marked **Same file**. On this computer the deck opens the local entry, while an XML import or a removal by path reaches the older of the two, so retire a twin by selecting it in rekordbox (#263).
 Keeper suggestions are advisory. On screen the comparison panel scrolls when
 the records do not fit at once.
 

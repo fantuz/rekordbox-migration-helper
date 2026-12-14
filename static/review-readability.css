@@ -144,3 +144,7 @@
   #view-review .policy-control{flex-wrap:wrap;max-width:100%}
   #view-review .policy-control select{max-width:100%}
 }
+/* #254: whose library each copy belongs to. Another computer's copy is marked, not hidden. */
+#view-review .owner-badge{display:inline-block;margin-inline-start:6px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.5;border:1px solid var(--line);color:var(--muted);vertical-align:middle}
+#view-review .owner-badge[data-owner=other]{border-color:color-mix(in srgb,var(--red) 55%,var(--line));color:var(--text);background:color-mix(in srgb,var(--red) 14%,transparent)}
+#view-review .retire-other-owner{color:var(--text)}

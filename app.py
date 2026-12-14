@@ -1,6 +1,5 @@
 """Run with .venv/bin/python app.py. Open http://127.0.0.1:8765."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from copy import copy, deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +14,8 @@ import stored_json
 import mimetypes
 import os
 import secrets
+import resource_policy
+import shared_library
 import sqlite3
 import sys
 
@@ -109,11 +110,9 @@ def prune_tasks():
 
 
 def clean_provider_cache():
-    path=DATA/'workbench-sidecar.sqlite3'
-    if path.is_file():
-        with closing(sqlite3.connect(path,timeout=30)) as db:
-            if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='mb_cache'").fetchone():return
-            db.execute('DELETE FROM mb_cache');db.commit();db.execute('VACUUM');db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    # Deletes the cached provider answers in place; never rewrites the whole database (#281).
+    import provider_cache
+    provider_cache.clear(DATA/'workbench-sidecar.sqlite3')
 
 
 def cancel_lab_jobs():
@@ -410,6 +409,33 @@ def http_error(error):
 def bad(error):
     from user_message import fields
     return jsonify(error=str(error),**fields(error,'error')),400
+
+
+OUT_OF_MEMORY='Library Workbench ran short of memory. It released its caches; try again. Closing other programs helps.'
+
+
+def release_memory():
+    """Drop what is kept in memory between requests; everything dropped is read again when needed (#282)."""
+    import gc
+    shared_library.clear()
+    for name in ('clear_insight_cache','clear_chart_cache','clear_cloud_source_cache','clear_quality_upgrade_cache','clear_history_cache'):
+        callback=globals().get(name)
+        if callback:
+            try:callback()
+            except Exception:pass  # Freeing memory must not raise another error.
+    gc.collect()
+
+
+@app.errorhandler(MemoryError)
+def out_of_memory(error):
+    reference=secrets.token_hex(4)
+    release_memory()
+    try:
+        app.logger.error('Out of memory %s on %s %s; process memory %.0f MiB after releasing caches; %s',reference,request.method,request.path,
+                         resource_policy.process_memory()['rss']/resource_policy.MIB,resource_policy.summary())
+    except Exception:
+        pass  # The reply below still tells the person; the log line is a convenience.
+    return jsonify(error=OUT_OF_MEMORY,error_key=OUT_OF_MEMORY,error_params={},reference=reference),503
 
 
 @app.errorhandler(Exception)
@@ -974,6 +1000,9 @@ def detail(pair_id):
     return jsonify(**value,decision=session["decisions"].get(pair_id))
 
 
+OTHER_OWNER_HOLD="Track {track} belongs to another computer's library. Retiring it removes it there too after the next sync. Choose Retire anyway to stage it, or keep that track."
+
+
 def stage(session,pair_id,choice,group_state=None):
     cat=session["catalog"]
     if pair_id not in cat.pairs:
@@ -1000,6 +1029,12 @@ def stage(session,pair_id,choice,group_state=None):
         held=next((c for c in result["conflicts"] if c["type"]=="sampler_slot"),None)
         if held:
             raise ValueError("A Sampler slot uses track "+held["track"]+". Keep that track, or leave this pair unmerged.")
+        other=next((c for c in result["conflicts"] if c["type"]=="other_owner"),None)
+        if other and not choice.get("retire_other_owner"):
+            # #254: removing a synced entry removes it on the computer that owns it too.
+            from user_message import UserMessage
+            raise UserMessage(OTHER_OWNER_HOLD,track=other["track"])
+        result["conflicts"]=[c for c in result["conflicts"] if c["type"]!="other_owner"]
         if result["conflicts"]:
             raise ValueError("Review the remaining cue or rating conflict before staging this merge")
         choice={**choice,"keeper":keeper}
@@ -1169,7 +1204,9 @@ def relocation():
     if uri and (urlsplit(uri).scheme!="file" or not urlsplit(uri).path):
         raise ValueError("Enter a file URI such as file://localhost/D:/Music/track.mp3")
     if uri:
-        from export_references import validate_relocations
+        from export_references import relocation_conflict,validate_relocations
+        conflict=relocation_conflict(session["catalog"],i,uri)
+        if conflict:raise conflict
         validate_relocations(reference_catalog(session),{i:uri})
         session["relocations"][i]=uri
     else:
@@ -1759,6 +1796,8 @@ def start_history_watcher():
     """Start Library history's automatic captures once the server runs; never at import."""
     global HISTORY_WATCHER
     if HISTORY_WATCHER is None:
+        # One line per start, so the log shows the version and memory next to any later failure (#282).
+        app.logger.info('Library Workbench %s started; %s',application_version(),resource_policy.summary())
         from history_watch import Watcher
         HISTORY_WATCHER=Watcher(sys.modules[__name__]).start()
     return HISTORY_WATCHER

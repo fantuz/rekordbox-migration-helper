@@ -93,3 +93,76 @@ class CleanupRouteTests(unittest.TestCase):
                         {'size_min':'5.5'}):
             response = self.client.get(url, query_string={'source':self.source, **invalid})
             self.assertEqual(response.status_code, 400, response.json)
+
+
+class CleanupRouteRefusalTests(CleanupRouteTests):
+    """#252: the requests the clean-up refuses, which decide what is safe to remove."""
+
+    def scan(self, body):
+        return self.client.post('/api/collection-cleanup/scan', headers=self.token, json=body)
+
+    def test_a_request_without_a_body_or_a_valid_report_is_refused(self):
+        self.assertEqual(
+            self.client.post(
+                '/api/collection-cleanup/scan', headers=self.token, data='[]', content_type='application/json'
+            ).json['error'],
+            'Provide a collection cleanup request.',
+        )
+        base = '/api/collection-cleanup/'
+        for identity in ('short', 'g' * 32, '../' + 'a' * 29):
+            with self.subTest(identity=identity):
+                answer = self.client.get(base + identity, query_string={'source': self.source})
+                self.assertIn(answer.status_code, (400, 404))
+
+    def test_comparing_audio_needs_a_local_music_folder_and_a_saved_snapshot(self):
+        refused = 'Confirm an always-local Music folder and select a saved snapshot to compare audio.'
+        self.assertEqual(self.scan({'source': self.source, 'compare_bytes': 'yes'}).json['error'], refused)
+        self.assertEqual(self.scan({'source': self.source, 'compare_bytes': True}).json['error'], refused)
+        with patch('cleanup_routes.PathInspector.current', return_value=SimpleNamespace(can_apply=False)):
+            answer = self.scan({'source': self.source, 'compare_bytes': True, 'local_only': True})
+        self.assertEqual(answer.json['error'], 'Audio comparison requires the original Windows or macOS computer.')
+
+    def test_a_changed_snapshot_is_not_reviewed(self):
+        identity = self.source[len('snapshot:') :]
+        with self.store.connection() as db:
+            db.execute("UPDATE snapshots SET digest='0' WHERE id=?", (identity,))
+        created = self.scan({'source': self.source})
+        job = self.client.get('/api/tasks/' + created.json['job']).json
+        self.assertEqual(job['status'], 'error', job)
+        self.assertIn('unavailable or has changed', job['message'])
+
+    def test_report_pages_refuse_bad_paging_sorting_and_filters(self):
+        created = self.scan({'source': self.source})
+        report = self.client.get('/api/tasks/' + created.json['job']).json['result']['id']
+        url = '/api/collection-cleanup/' + report
+        for query, message in (
+            ({'offset': 'x'}, 'Choose a valid cleanup report page.'),
+            ({'offset': -1}, 'Choose a valid cleanup report page.'),
+            ({'sort': 'nonsense'}, 'Choose a supported collection sort'),
+            ({'direction': 'sideways'}, 'Choose a supported collection sort'),
+            ({'candidate': 'everything'}, 'Choose a supported cleanup filter.'),
+            ({'q': 'x' * 513}, 'Choose a shorter cleanup filter.'),
+        ):
+            with self.subTest(query=query):
+                answer = self.client.get(url, query_string={'source': self.source, **query})
+                self.assertEqual((answer.status_code, answer.json['error']), (400, message))
+        ordered = self.client.get(url, query_string={'source': self.source, 'sort': 'title', 'direction': 'desc'}).json
+        self.assertEqual([row['id'] for row in ordered['rows']], ['2', '1', '0'])
+
+    def test_selection_needs_a_saved_snapshot_a_host_that_can_apply_and_a_report(self):
+        for path in ('/api/collection-cleanup/preview', '/api/collection-cleanup/apply'):
+            with self.subTest(path=path):
+                answer = self.client.post(path, headers=self.token, json={'source': 'workspace'})
+                self.assertEqual(answer.status_code, 400)
+                with patch('cleanup_routes.PathInspector.current', return_value=SimpleNamespace(can_apply=False)):
+                    refused = self.client.post(
+                        path, headers=self.token, json={'source': self.source, 'report_id': 'a' * 32}
+                    )
+                self.assertEqual(refused.status_code, 403)
+                with patch('cleanup_routes.PathInspector.current', return_value=SimpleNamespace(can_apply=True)):
+                    unknown = self.client.post(
+                        path, headers=self.token, json={'source': self.source, 'report_id': 'nope'}
+                    )
+                self.assertEqual(
+                    (unknown.status_code, unknown.json['error']), (400, 'Choose a saved collection cleanup report.')
+                )

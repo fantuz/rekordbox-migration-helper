@@ -78,7 +78,8 @@ class PlaybackPreviewTests(TestCase):
         self.assertEqual(response.status_code, 200, response.json)
         self.assertEqual(response.json, {'id': response.json['id'], 'size': len(self.data),
                                         'title': 'Title', 'artist': 'Artist', 'filename': self.path.name, 'cues': [],
-                                        'codec': None, 'media_type': 'audio/wav'})
+                                        'codec': None, 'media_type': 'audio/wav', 'content': 'unknown',
+                                        'content_format': None, 'recorded_length': None})
         self.assertRegex(response.json['id'], r'^[a-f0-9]{48}$')
         self.assertIn('HttpOnly', response.headers['Set-Cookie'])
         self.assertIn('SameSite=Strict', response.headers['Set-Cookie'])
@@ -164,6 +165,21 @@ class PlaybackPreviewTests(TestCase):
                                  (len(data), codec, media_type))
                 stream = self.client.get(f'{ROUTE}/{grant.json["id"]}', buffered=True)
                 self.assertEqual((stream.mimetype, stream.data), (served, data))
+
+    def test_grant_says_what_the_file_holds_and_its_recorded_length(self):
+        # #280: when the browser cannot decode a file, the player names the cause.
+        # An empty file never gets a grant: it is not playable audio (see test_track_playback).
+        cases = (('Wrapped.mp3', b'\x00\x00\x00\x20ftypM4A ' + b'\0' * 64, 'other', 'MP4/AAC'),
+                 ('Real.wav', b'RIFF\x24\x00\x00\x00WAVEfmt ' + b'\0' * 64, 'expected', None))
+        for name, data, content, found in cases:
+            with self.subTest(name):
+                self.use(name, data)
+                grant = self.client.post(ROUTE, json=self.source, headers=self.headers)
+                self.assertEqual(grant.status_code, 200, grant.json)
+                self.assertEqual((grant.json['content'], grant.json['content_format']), (content, found))
+        self.owner.sessions['fixture']['catalog'].tracks['track']['duration'] = 0
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers)
+        self.assertEqual(grant.json['recorded_length'], 0)
 
     def test_first_small_range_does_not_read_a_full_stream_chunk(self):
         url = self.start()
@@ -363,7 +379,8 @@ class PlaybackPreviewTests(TestCase):
             with self.subTest(name):
                 self.use(name, data)
                 grant = self.client.post(ROUTE, json=self.source, headers=self.headers)
-                self.assertEqual(set(grant.json), {'id', 'title', 'artist', 'filename', 'size', 'codec', 'media_type', 'cues'})
+                self.assertEqual(set(grant.json), {'id', 'title', 'artist', 'filename', 'size', 'codec', 'media_type', 'cues',
+                                                   'content', 'content_format', 'recorded_length'})
                 url = f'{ROUTE}/{grant.json["id"]}'
                 self.assertEqual(self.client.get(url + '/decoded').status_code, 404)
                 self.assertEqual(self.client.head(url + '/decoded').status_code, 404)
@@ -645,6 +662,20 @@ class FFmpegPreviewTests(TestCase):
         while any(process.poll() is None for process in processes) and time.monotonic() < deadline:
             time.sleep(0.02)
         return all(process.poll() is not None for process in processes)
+
+    def test_a_path_with_spaces_and_non_ascii_characters_is_decoded(self):
+        # #202: Windows passes FFmpeg a path ("file:<path>"), POSIX a descriptor; both must reach the file.
+        folder = self.root / 'Música nueva' / 'Grüße · 日本 🎧'
+        folder.mkdir(parents=True)
+        original = generate(folder / 'Lossless track (live).m4a', 'alac', rate=22050, channels=1)
+        path = self.use('Música nueva/Grüße · 日本 🎧/Lossless track (live).m4a', original)
+        self.assertEqual(path.read_bytes(), original)
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        self.assertEqual((grant['codec'], grant['decoder']), ('alac', 'ffmpeg'))
+        decoded = self.client.get(f'{ROUTE}/{grant["id"]}/decoded', buffered=True)
+        self.assertEqual(decoded.status_code, 200)
+        with wave.open(BytesIO(decoded.data)) as reader:
+            self.assertAlmostEqual(reader.getnframes() / 22050, 3, delta=0.05)
 
     def test_named_codecs_are_decoded_to_exact_wav_with_ranges_seeks_and_a_waveform(self):
         # How far, in sample values, a seek may differ from decoding from the start: none for ALAC, and none for
@@ -1076,18 +1107,22 @@ let waveformReply = async () => ({peaks: []});
 const heads = [];
 const elements = {};
 for (const name of ['dock', 'audio', 'title', 'artist', 'toggle', 'seek', 'volume', 'time', 'status', 'waveform',
-  'waveform-note', 'waveform-measuring', 'waveform-live', 'cues', 'cue-summary', 'external', 'close']) {
+  'waveform-note', 'waveform-measuring', 'waveform-live', 'cues', 'cue-summary', 'external', 'close', 'fallback',
+  'cause', 'fallback-open', 'fallback-reveal', 'fallback-retry', 'fallback-ffmpeg', 'fallback-check']) {
   elements['audition-' + name] = new Element('audition-' + name);
 }
 // As in index.html, the waveform and the notes in its row start hidden.
-for (const name of ['waveform', 'waveform-note', 'waveform-measuring']) elements['audition-' + name].hidden = true;
+for (const name of ['waveform', 'waveform-note', 'waveform-measuring', 'fallback', 'cause', 'fallback-retry',
+  'fallback-ffmpeg']) elements['audition-' + name].hidden = true;
 const root = new Element('root');
 const context = {
   document: {
     getElementById: id => elements[id],
     createElement: tag => tag === 'audio' ? new Audio() : new Element(tag),
     documentElement: root, activeElement: null, addEventListener() {}, querySelector: () => null,
+    dispatchEvent() { return true; },
   },
+  CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
   I18n: {t: key => key, apply() {}},
   Activity: {responseStatus: () => null},
   api: async (path, options = {}) => {
@@ -1177,6 +1212,29 @@ const SCENARIOS = {
     await advance(0);
     assert.equal(status(), DECODE);
     assert.equal(elements['audition-toggle'].disabled, true);
+  },
+  // #280: the failure offers the ways to the file; a recorded length of 0 names rekordbox's own failure.
+  async decode_failure_offers_a_fallback_and_names_the_cause() {
+    const audio = await open('opus', {decoder: undefined, recorded_length: 0, content: 'expected'});
+    assert.equal(elements['audition-fallback'].hidden, true);
+    audio.error = {code: 4};
+    audio.dispatch('error');
+    await advance(0);
+    assert.equal(elements['audition-fallback'].hidden, false);
+    assert.equal(elements['audition-fallback-retry'].hidden, true);
+    assert.equal(elements['audition-fallback-ffmpeg'].hidden, false);
+    assert.equal(elements['audition-cause'].hidden, false);
+    assert.match(elements['audition-cause'].textContent, /^rekordbox could not read this file either/);
+    elements['audition-close'].dispatch('click');
+    assert.equal(elements['audition-fallback'].hidden, true);
+    const other = await open('opus', {decoder: 'ffmpeg', content: 'other', content_format: 'MP4/AAC', filename: 'Song.mp3'});
+    other.error = {code: 4};
+    other.dispatch('error');
+    await advance(0);
+    if (!elements['audition-fallback'].hidden) {
+      assert.match(elements['audition-cause'].textContent, /MP4\/AAC.*\.mp3/);
+      assert.equal(elements['audition-fallback-ffmpeg'].hidden, true);
+    }
   },
   // Pages may wait less; the browser checks do. A wait setTimeout cannot hold is ignored.
   async wait_can_be_shortened() {
@@ -1308,6 +1366,9 @@ class AuditionLoadWatchdogTests(TestCase):
 
     def test_reported_decode_error_without_ffmpeg_cannot_be_retried(self):
         self.run_scenario('reported_decode_error_without_ffmpeg_cannot_be_retried')
+
+    def test_decode_failure_offers_a_fallback_and_names_the_cause(self):
+        self.run_scenario('decode_failure_offers_a_fallback_and_names_the_cause')
 
     def test_wait_can_be_shortened(self):
         self.run_scenario('wait_can_be_shortened')

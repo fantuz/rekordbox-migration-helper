@@ -491,6 +491,8 @@ def bubbles(index,args):
                         **({'source_keys':key_notation.breakdown(group),'source_keys_total':len({t['tonality'] for t in group}),
                             'key_known':item['key'] in key_notation.KEYS,
                             'label_is_message':item['key'] not in key_notation.KEYS} if dimension=='tone' and notation!='source' else {}),
+                        # Family names are catalogue keys: shown translated, kept in English for filters and CSV (#196).
+                        **({'label_is_message':True} if dimension=='family' else {}),
                         'color_hex':group[0]['color_hex'] if len({t['color_hex'] for t in group})==1 and all(t['color_status']=='assigned' for t in group) else None,
                         'color_status':group[0]['color_status'] if len({t['color_status'] for t in group})==1 else 'mixed',
                         'mean_personal_rating':sum(rated)/len(rated) if rated else None,

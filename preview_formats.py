@@ -255,3 +255,70 @@ def inspect(stream, suffix, size):
     except (ArithmeticError, OSError, ValueError, struct.error):
         pass
     return None, None
+
+
+# What the first bytes of a file say it holds (#280). Read only when the browser could not decode a file,
+# so the player can say why: an empty file, another format under this name, or no audio at all.
+_SUFFIX_FAMILIES = {
+    '.mp3': {'mp3', 'id3'},
+    '.flac': {'flac', 'id3'},
+    '.wav': {'wav'},
+    '.wave': {'wav'},
+    '.aif': {'aiff'},
+    '.aiff': {'aiff'},
+    '.aifc': {'aiff'},
+    '.m4a': {'mp4'},
+    '.alac': {'mp4'},
+    '.aac': {'aac', 'id3'},
+    '.ogg': {'ogg'},
+    '.opus': {'ogg'},
+    '.wma': {'asf'},
+}
+_FORMAT_NAMES = {
+    'mp3': 'MP3',
+    'flac': 'FLAC',
+    'wav': 'WAV',
+    'aiff': 'AIFF',
+    'mp4': 'MP4/AAC',
+    'aac': 'AAC',
+    'ogg': 'Ogg',
+    'asf': 'WMA',
+    'avi': 'AVI video',
+    'id3': 'MP3',
+}
+
+
+def _family(head):
+    if head[:3] == b'ID3':
+        return 'id3'
+    if head[:4] == b'fLaC':
+        return 'flac'
+    if head[:4] in (b'RIFF', b'RF64', b'BW64') and head[8:12] == b'WAVE':
+        return 'wav'
+    if head[:4] == b'RIFF' and head[8:12] == b'AVI ':
+        return 'avi'
+    if head[:4] == b'FORM' and head[8:12] in (b'AIFF', b'AIFC'):
+        return 'aiff'
+    if head[4:8] == b'ftyp':
+        return 'mp4'
+    if head[:4] == b'OggS':
+        return 'ogg'
+    if head[:16] == ASF_HEADER:
+        return 'asf'
+    if len(head) >= 2 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0:
+        # An ADTS (AAC) header has layer bits 00; an MPEG audio frame has a layer.
+        return 'aac' if head[1] & 0x06 == 0 else 'mp3'
+    return None
+
+
+def content_check(suffix, head, size):
+    """Return (state, format name): ``expected``, ``other`` with the format found, ``empty`` or ``unknown``."""
+    if not size:
+        return 'empty', None
+    found = _family(bytes(head[:16]))
+    if found is None:
+        return 'unknown', None
+    expected = _SUFFIX_FAMILIES.get(suffix)
+    if expected is None or found in expected:
+        return 'expected', None
+    return 'other', _FORMAT_NAMES[found]

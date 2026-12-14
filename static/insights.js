@@ -158,7 +158,7 @@ async function insightSnapshotOptions(prefix,{restore=true}={}){
   state.options=options;insightLastSnapshot=identity;
   CloudAnalysis.paint($('#'+prefix+'-provider'),options.cloud_counts);
   const family=$('#'+prefix+'-family'),oldFamily=family.value,genre=$('#'+prefix+'-genre'),oldGenre=genre.value;
-  family.innerHTML=("<option value=\"\">"+esc(I18n.t("All families"))+"</option>")+options.families.map(g=>'<option value="'+esc(g.key)+'">'+esc(g.key)+' · '+num(g.tracks)+'</option>').join('');
+  family.innerHTML=("<option value=\"\">"+esc(I18n.t("All families"))+"</option>")+options.families.map(g=>'<option value="'+esc(g.key)+'">'+esc(I18n.t(g.key))+' · '+num(g.tracks)+'</option>').join('');
   if(options.families.some(g=>g.key===oldFamily))family.value=oldFamily;
   genre.innerHTML=("<option value=\"\">"+esc(I18n.t("All saved tags"))+"</option>")+options.genres.map(g=>'<option value="'+esc(JSON.stringify(g))+'">'+esc(g || I18n.t("(blank tag)"))+'</option>').join('');
   if(options.genres.some(g=>JSON.stringify(g)===oldGenre))genre.value=oldGenre;
@@ -174,7 +174,7 @@ async function insightSnapshotOptions(prefix,{restore=true}={}){
   if(!options.history_available)$('#'+prefix+'-basis').value='saved';insightBasisControls(prefix);
   $('#'+prefix+'-snapshot-note').textContent=num(options.entries)+" "+I18n.t("captured entries ·")+" "+(options.snapshot.captured?I18n.t("Snapshot")+" "+date(options.snapshot.captured):I18n.t("Capture date unavailable"))+' · '+(options.reference_date?I18n.t("Rediscovery reference")+" "+options.reference_date:I18n.t("Rediscovery date unavailable"))+' · '+(options.history_available?num(options.history_sessions)+" "+I18n.t("saved sessions"):I18n.t("Native session history unavailable"))+'. '+I18n.t('Source files stay unchanged')+'.';
   if(prefix==='bubble'){
-    $('#bubble-genre-rules').innerHTML='<dl>'+options.genre_rules.families.map(r=>'<dt>'+esc(r.family)+'</dt><dd>'+esc(r.aliases.join(', '))+'</dd>').join('')+'</dl><p class="subtle">'+esc(options.genre_rules.fallback)+'</p>';
+    $('#bubble-genre-rules').innerHTML='<dl>'+options.genre_rules.families.map(r=>'<dt>'+esc(I18n.t(r.family))+'</dt><dd>'+esc(r.aliases.join(', '))+'</dd>').join('')+'</dl><p class="subtle">'+esc(options.genre_rules.fallback)+'</p>';
   }
 }
 async function loadDJInsights(metadataGap){
@@ -304,7 +304,7 @@ function insightEvidence(context){
 function insightCards(stats,bubble=false){
   const cards=bubble?[
     [I18n.t("Tracks in branch"),num(stats.entries),I18n.t("Individual library entries")],[I18n.t("Recorded usage"),num(stats.recorded_plays),num(stats.known_usage)+" "+I18n.t("known counters")],
-    [I18n.t("Full track duration"),num(Math.round(stats.full_track_seconds/360)/10)+' h',I18n.t("Sum of lengths, not time played")],[I18n.t("Unknown usage"),num(stats.unknown_usage),I18n.t("Kept separate from zero")]]:[
+    [I18n.t("Full track duration"),I18n.number(Math.round(stats.full_track_seconds/360)/10,{style:'unit',unit:'hour',unitDisplay:'short'}),I18n.t("Sum of lengths, not time played")],[I18n.t("Unknown usage"),num(stats.unknown_usage),I18n.t("Kept separate from zero")]]:[
     [I18n.t("Tracks in this view"),num(stats.entries),I18n.t("Within the selected perspective")],[I18n.t("Recorded usage"),num(stats.recorded_plays),num(stats.known_usage)+" "+I18n.t("known counters")],
     [I18n.t("No recorded plays"),num(stats.zero_usage),I18n.t("In the selected evidence")],[I18n.t("Unknown usage"),num(stats.unknown_usage),I18n.t("Kept separate from zero")],[I18n.t("With personal stars"),num(stats.rated),I18n.t("Saved ratings above zero")]];
   return cards.map(([title,value,note])=>'<div><span>'+esc(title)+'</span><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></div>').join('');
@@ -326,7 +326,7 @@ function insightTrackTable(rows,basis,separateKey,snapshot){
       <td><div class="track-cell-line">${TrackPlayback.button(snapshot,track.id)}<button class="insight-track-title text-button" data-insight-open="${esc(track.id)}">${esc(track.title || I18n.t('Untitled track'))}</button></div>${MetadataFlags.badges(track)}
         <span class="insight-track-artist"><bdi>${esc(track.artist || I18n.t('Artist unavailable'))}</bdi>${catalogTrackIdentifier(track.catalog_ids)}</span>
         ${showReason?`<small class="insight-reason">${esc(I18n.t(track.reason))}</small>`:''}</td>
-      <td>${esc(track.genre || I18n.t('(blank tag)'))}<span class="insight-track-note">${esc(track.family)}</span></td>
+      <td>${esc(track.genre || I18n.t('(blank tag)'))}<span class="insight-track-note">${esc(I18n.t(track.family))}</span></td>
       <td><span class="insight-play-value">${esc(insightValue(track.plays))}</span></td><td>${InlineRating.render(track.id,track.rating)}</td>
       <td>${esc(I18n.t(preparation[track.preparation]))}<span class="insight-track-note">${esc(insightValue(track.manual_cues))} ${esc(I18n.t('Manual cues'))} · ${esc(I18n.t(analysis))}</span></td>
       <td><div class="insight-track-mix">
@@ -377,7 +377,7 @@ function renderGenreBalance(){
   const r=insightState.dj.result;if(!r)return;const groups=r.genre_balance.slice(),order=$('#dj-balance-order').value;
   if(order==='gap')groups.sort((a,b)=>(b.exploration_gap ?? -Infinity)-(a.exploration_gap ?? -Infinity) || b.entries-a.entries);
   if(order==='collection')groups.sort((a,b)=>b.entries-a.entries);
-  $('#dj-balance').innerHTML=groups.slice(0,10).map(g=>'<button class="balance-row" data-balance-family="'+esc(g.family)+'"><span>'+esc(g.family)+'<b>'+num(g.entries)+'</b></span><div class="balance-rails"><i class="balance-library" style="width:'+Math.min(100,g.library_share || 0)+'%"></i><i class="balance-plays" style="width:'+Math.min(100,g.play_share || 0)+'%"></i></div><small>'+num(g.recorded_plays)+(" "+I18n.t("Recorded usage")+" \u00b7 ")+num(g.known_usage)+(" "+I18n.t("known counters")+" / ")+num(g.entries)+" "+I18n.t("entries")+(order==='gap'?(g.exploration_gap===null?" "+I18n.t("· insufficient play data"):" "+I18n.t("· gap")+" "+g.exploration_gap.toFixed(1)+" "+I18n.t("percentage points")):'')+'</small></button>').join('') || ("<p class=\"subtle\">"+esc(I18n.t("No groups in this scope."))+"</p>");
+  $('#dj-balance').innerHTML=groups.slice(0,10).map(g=>'<button class="balance-row" data-balance-family="'+esc(g.family)+'"><span>'+esc(I18n.t(g.family))+'<b>'+num(g.entries)+'</b></span><div class="balance-rails"><i class="balance-library" style="width:'+Math.min(100,g.library_share || 0)+'%"></i><i class="balance-plays" style="width:'+Math.min(100,g.play_share || 0)+'%"></i></div><small>'+num(g.recorded_plays)+(" "+I18n.t("Recorded usage")+" \u00b7 ")+num(g.known_usage)+(" "+I18n.t("known counters")+" / ")+num(g.entries)+" "+I18n.t("entries")+(order==='gap'?(g.exploration_gap===null?" "+I18n.t("· insufficient play data"):" "+I18n.t("· gap")+" "+g.exploration_gap.toFixed(1)+" "+I18n.t("percentage points")):'')+'</small></button>').join('') || ("<p class=\"subtle\">"+esc(I18n.t("No groups in this scope."))+"</p>");
   $$('[data-balance-family]').forEach(b=>b.onclick=wrap(async()=>{$('#dj-family').value=b.dataset.balanceFamily;$('#dj-genre').value='';await applyInsightFilters('dj');}));
 }
 $$('[data-dj-preset]').forEach(b=>b.onclick=wrap(async event=>{
@@ -542,7 +542,12 @@ function bubbleTextColor(group,mode=$('#bubble-color').value,fill){
   const luminance=values[0]*.2126+values[1]*.7152+values[2]*.0722;
   return (luminance+.05)/.05>=1.05/(luminance+.05)?'#000000':'#ffffff';
 }
-function bubbleWeight(value,metric){return metric==='duration'?(value<3600?num(Math.round(value/60))+' min':num(Math.round(value/360)/10)+' h'):num(value);}
+function bubbleWeight(value,metric){
+  // #197: the unit follows the interface language, e.g. "5 Min." or "1,2 Std." in German.
+  if(metric!=='duration')return num(value);
+  return value<3600?I18n.number(Math.round(value/60),{style:'unit',unit:'minute',unitDisplay:'short'}):
+    I18n.number(Math.round(value/360)/10,{style:'unit',unit:'hour',unitDisplay:'short'});
+}
 let bubbleNodes=[],bubbleButtons=[],bubbleSelection=-1;
 // The inspector has a fixed height, so a part whose text does not fit scrolls on its own.
 // A scrolling part takes a place in the tab order; arrow keys then scroll it.
@@ -767,14 +772,14 @@ function renderBubbleMap(){
   if(r.groups.length>15){const hint=document.createElement('span');hint.className='bubble-scroll-hint';hint.textContent=I18n.t('Scroll for more categories');$('#bubble-group-count').append(hint);}
   bubbleLegend.innerHTML=r.groups.map((g,i)=>'<button type="button" class="bubble-group-button" data-bubble-index="'+i+'" aria-label="'+esc(bubbleActionLabel(g,r))+'" title="'+esc(g.label)+'"><i class="bubble-swatch" style="background:'+bubbleColor(g,mode)+'"></i><span>'+esc(g.label)+'</span><b>'+esc(bubbleWeight(g.value,r.metric))+'</b></button>').join('');
   bubbleButtons=[...bubbleLegend.children];
-  $('#bubble-map-note').textContent=I18n.t("Area:")+" "+I18n.t(r.metric_label)+'. '+I18n.t('Showing')+' '+num(r.groups.length)+" "+I18n.t("of")+" "+num(r.groups_total)+(" "+I18n.t("Categories")+"")+(r.groups_total>60?" "+I18n.t("on this page; use Next groups to see the rest"):'')+'. '+num(r.zero_weight_groups)+" "+I18n.t("categories have zero/unknown weight and remain in the list. Compare circle areas within this page; full track length is not time played.");
+  $('#bubble-map-note').textContent=I18n.t("Area:")+" "+I18n.t(r.metric_label)+'. '+I18n.t('Showing {shown} of {total} categories',{shown:r.groups.length,total:r.groups_total})+(r.groups_total>60?" "+I18n.t("on this page; use Next groups to see the rest"):'')+'. '+num(r.zero_weight_groups)+" "+I18n.t("categories have zero/unknown weight and remain in the list. Compare circle areas within this page; full track length is not time played.");
   if(r.excluded_unknown)$('#bubble-map-note').textContent+=' '+I18n.t('{count} unknown hidden',{count:num(r.excluded_unknown)});
   renderBubbleColorNote(mode);
   if(r.groups.length)bubbleSelected(0);else $('#bubble-selected').replaceChildren();
   scheduleBubbleLabels();
 }
 function renderBubbleColorNote(mode){
-  const notes={group:'Color identifies categories. Exact counts remain in the list.',
+  const notes={group:'Colour identifies categories. Exact counts remain in the list.',
     preparation:'Manual-cue coverage (known entries): blue <25%, cyan 25–74%, green ≥75%. Gray: unknown. Analysis is separate.',
     rating:'Mean saved stars, excluding unrated entries: purple <2; blue 2–3.99; green ≥4. Gray: no ratings.',
     saved:'Saved track colour; gray means no single known colour. Inferred RGB is identified. Cue colours are separate.'};

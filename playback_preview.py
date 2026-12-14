@@ -18,7 +18,7 @@ from werkzeug.wsgi import ClosingIterator, FileWrapper
 
 import ffmpeg_decoder
 from media import cloud_placeholder
-from preview_formats import AIFF_SUFFIXES, ASF_SUFFIXES, CODEC_TYPES, MP4_SUFFIXES, PcmLayout, WavView, inspect
+from preview_formats import AIFF_SUFFIXES, ASF_SUFFIXES, CODEC_TYPES, MP4_SUFFIXES, PcmLayout, WavView, content_check, inspect
 
 
 PREVIEW_TTL = 30 * 60
@@ -134,7 +134,7 @@ class PlaybackPreviews:
         # never leaves the Workbench process.
         return hmac.digest(self.signing_key, identity.encode('ascii'), 'sha256').hex()
 
-    def create(self, path, title, artist, workspace, *, cues=()):
+    def create(self, path, title, artist, workspace, *, cues=(), length=None):
         filename = path.name
         try:
             # The library resolver has already resolved recorded paths, mappings, and cloud roots.
@@ -152,6 +152,9 @@ class PlaybackPreviews:
         suffix, codec, size = path.suffix.lower(), None, info.st_size
         tools = ffmpeg_decoder.locate()
         decoded = ()
+        # The first 16 bytes say what the file holds, which names the cause if the browser cannot decode it (#280).
+        with self.read_grant(grant) as (stream, _, opened):
+            content = content_check(suffix, stream.read(16), opened.st_size)
         if suffix in AIFF_SUFFIXES + MP4_SUFFIXES + ASF_SUFFIXES:
             # Read only container headers, from the same verified handle the stream would use.
             with self.read_grant(grant) as (stream, _, opened):
@@ -178,7 +181,9 @@ class PlaybackPreviews:
         self.stop_views(removed)
         details = dict(id=identity, title=str(title or filename)[:300], artist=str(artist or '')[:300],
                        filename=filename, size=size, codec=codec,
-                       media_type=CODEC_TYPES.get(codec, MEDIA_TYPES[suffix]), cues=list(cues))
+                       media_type=CODEC_TYPES.get(codec, MEDIA_TYPES[suffix]), cues=list(cues),
+                       content=content[0], content_format=content[1],
+                       recorded_length=length if isinstance(length, (int, float)) and not isinstance(length, bool) else None)
         if tools and (not decoded or decoded[0]):
             # Without FFmpeg, the grant is that of 1.3.20.
             details['decoder'] = 'ffmpeg'

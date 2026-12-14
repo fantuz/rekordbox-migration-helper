@@ -351,3 +351,21 @@ class InsightAPITests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class GenreFamilyTranslationTests(unittest.TestCase):
+    """#196: genre family names keep their English key for filters and CSV, and are shown translated."""
+
+    def test_every_family_name_is_in_the_catalogue(self):
+        import json
+        from pathlib import Path
+        import dj_insights
+
+        messages = json.loads((Path(__file__).resolve().parent / 'static' / 'locales.json').read_text(encoding='utf-8'))['messages']
+        names = [name for name, _ in dj_insights.RULES] + ['Mixed families', 'Electronic · unspecific', 'Other / unmapped', 'Unknown genre']
+        self.assertEqual([name for name in names if name not in messages], [])
+
+    def test_family_bubbles_are_marked_for_translation(self):
+        tracks = [{'id': str(n), 'title': 'T' + str(n), 'artist': 'A', 'genre': 'Techno', 'plays': 1, 'duration': 300} for n in range(3)]
+        result = bubbles(InsightIndex({'tracks': tracks, 'id': 's', 'label': 'S'}), {'dimension': 'family'})
+        self.assertTrue(all(group.get('label_is_message') for group in result['groups']), result['groups'])

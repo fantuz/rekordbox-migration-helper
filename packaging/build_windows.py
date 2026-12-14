@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 import zipfile
 from release_tools import build_version,archive_name
@@ -24,6 +25,34 @@ def fetch(url,path):
         with urllib.request.urlopen(url,timeout=90) as response,path.open("wb") as out:
             shutil.copyfileobj(response,out)
     return sha256(path.read_bytes()).hexdigest()
+
+
+# SHA-256 of python.org's embeddable runtime per version, as recorded by a build whose publisher digest
+# matched (1.7.0's manifest for 3.13.17). A pinned digest keeps the build checked when the bundle is missing (#217).
+PINNED_RUNTIMES={"3.13.17":"9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"}
+
+
+def runtime_record(version,url,digest):
+    """The manifest's python record; stops the build unless a publisher or pinned digest matches."""
+    record={"version":version,"url":url,"sha256":digest,"publisher_digest_checked":False,
+            "pinned_digest_checked":False}
+    pinned=PINNED_RUNTIMES.get(version)
+    if pinned is not None:
+        if digest!=pinned:raise RuntimeError("The Python runtime differs from the pinned digest for "+version)
+        record["pinned_digest_checked"]=True
+    # The publisher bundle embeds the release artifact digest. HTTPS and the
+    # digest are checked here; this is not a replacement for Sigstore verification.
+    try:
+        bundle=json.load(urllib.request.urlopen(url+".sigstore",timeout=30))
+        published=bundle["messageSignature"]["messageDigest"]["digest"]
+        if base64.b64decode(published).hex()!=digest:
+            raise RuntimeError("Publisher digest mismatch")
+        record["publisher_digest_checked"]=True
+    except (urllib.error.URLError,KeyError,ValueError,TypeError):
+        pass
+    if not (record["publisher_digest_checked"] or record["pinned_digest_checked"]):
+        raise RuntimeError("The Python runtime digest could not be checked: no publisher bundle and no pinned digest for "+version)
+    return record
 
 
 def unpack(archive,target):
@@ -50,18 +79,8 @@ def main():
     runtime_url="https://www.python.org/ftp/python/"+version+"/"+runtime_zip.name
     runtime_hash=fetch(runtime_url,runtime_zip)
     manifest={"application":"Library Workbench","version":VERSION,"platform":"windows-x86_64",
-              "windows_runtime_test":"pending","python":{"version":version,"url":runtime_url,"sha256":runtime_hash},
+              "windows_runtime_test":"pending","python":runtime_record(version,runtime_url,runtime_hash),
               "dependencies":[]}
-    # The publisher bundle embeds the release artifact digest. HTTPS and the
-    # digest are checked here; this is not a replacement for Sigstore verification.
-    try:
-        bundle=json.load(urllib.request.urlopen(runtime_url+".sigstore",timeout=30))
-        digest=bundle["messageSignature"]["messageDigest"]["digest"]
-        if base64.b64decode(digest).hex()!=runtime_hash:
-            raise ValueError("Publisher digest mismatch")
-        manifest["python"]["publisher_digest_checked"]=True
-    except (urllib.error.HTTPError,KeyError):
-        manifest["python"]["publisher_digest_checked"]=False
     minor=".".join(version.split(".")[:2])
     abi="cp"+"".join(version.split(".")[:2])
     command=[sys.executable,"-m","pip","download","--disable-pip-version-check","--only-binary=:all:",

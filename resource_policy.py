@@ -137,3 +137,101 @@ def describe():
     return {'budget_bytes': budget(memory), 'default_bytes': default_budget(memory), 'ceiling_bytes': ceiling(memory),
             'minimum_gib': MINIMUM_GIB, 'maximum_gib': MAXIMUM_GIB, 'physical_bytes': memory,
             'shares': {name: share(name, memory) for name in SHARES}}
+
+
+def budget_source():
+    """Where the budget comes from: a choice in Settings, the environment, or the default."""
+    with _lock:
+        if _chosen is not None:
+            return 'chosen in Settings'
+    text = os.environ.get(ENVIRONMENT, '')
+    if text.isdigit() and MINIMUM_GIB <= int(text) <= MAXIMUM_GIB:
+        return ENVIRONMENT
+    return 'default'
+
+
+def _windows_process_memory():
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [('cb', wintypes.DWORD), ('faults', wintypes.DWORD), ('peak', ctypes.c_size_t),
+                    ('rss', ctypes.c_size_t), ('a', ctypes.c_size_t), ('b', ctypes.c_size_t),
+                    ('c', ctypes.c_size_t), ('d', ctypes.c_size_t), ('commit', ctypes.c_size_t),
+                    ('peak_commit', ctypes.c_size_t)]
+
+    # A private library object, so these argument types never change ctypes.windll.kernel32 for other code.
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.K32GetProcessMemoryInfo.restype = wintypes.BOOL
+    kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    counters = Counters()
+    counters.cb = ctypes.sizeof(Counters)
+    if not kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        return None
+    return {'rss': int(counters.rss), 'peak': int(counters.peak), 'commit': int(counters.commit)}
+
+
+def _proc_status():
+    values = {}
+    with open('/proc/self/status', encoding='ascii') as status:
+        for line in status:
+            name, _, rest = line.partition(':')
+            if name in ('VmRSS', 'VmHWM'):
+                values[name] = int(rest.split()[0]) * 1024
+    return {'rss': values['VmRSS'], 'peak': max(values.get('VmHWM', 0), values['VmRSS'])}
+
+
+def process_memory():
+    """This process's memory in bytes: ``rss`` (resident now) and ``peak``; read with the standard library (#282)."""
+    try:
+        if sys.platform == 'win32':
+            found = _windows_process_memory()
+            if found:
+                return found
+        elif Path('/proc/self/status').is_file():
+            return _proc_status()
+        import resource
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # macOS reports bytes and offers no resident figure in the standard library; Linux reports KiB.
+        peak = peak if sys.platform == 'darwin' else peak * 1024
+        return {'rss': peak, 'peak': peak}
+    except Exception:  # Diagnostics only: a figure the system will not give must never fail a request.
+        return {'rss': 0, 'peak': 0}
+
+
+def available_memory():
+    """Bytes of memory the system can still give, or None when it does not say."""
+    try:
+        if sys.platform == 'win32':
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong), ('total', ctypes.c_ulonglong),
+                            ('available', ctypes.c_ulonglong), ('page_total', ctypes.c_ulonglong),
+                            ('page_available', ctypes.c_ulonglong), ('virtual_total', ctypes.c_ulonglong),
+                            ('virtual_available', ctypes.c_ulonglong), ('extended', ctypes.c_ulonglong)]
+
+            status = Status()
+            status.length = ctypes.sizeof(Status)
+            return int(status.available) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else None
+        with open('/proc/meminfo', encoding='ascii') as info:
+            for line in info:
+                if line.startswith('MemAvailable:'):
+                    return int(line.split()[1]) * 1024
+    except (AttributeError, OSError, ValueError):
+        pass
+    return None
+
+
+def _gib(value):
+    return 'unknown' if not value else '%.1f GiB' % (value / GIB)
+
+
+def summary():
+    """One log line about memory: the budget and its source, the computer, and what is free now."""
+    return 'memory budget %.1f GiB (%s); computer memory %s; available now %s; this process %s' % (
+        budget() / GIB, budget_source(), _gib(PHYSICAL), _gib(available_memory()),
+        '%.0f MiB' % (process_memory()['rss'] / MIB))

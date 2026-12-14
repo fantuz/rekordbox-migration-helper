@@ -46,11 +46,12 @@ class ReleaseTests(unittest.TestCase):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);self.root=Path(temporary.name)
         self.commit='a'*40;self.version='0.4.0';self.source=b'# synthetic source\n'
 
-    def packages(self,wrong_commit=False,private_source=False,invalid_mac_identity=False):
+    def packages(self,wrong_commit=False,private_source=False,invalid_mac_identity=False,unchecked_runtime=False):
         for platform in ('windows-x64','macos-arm64','macos-x86_64'):
             manifest={'version':self.version,'application_sources':{'app.py':sha256(self.source).hexdigest()}}
             if platform.startswith('windows'):
-                manifest.update(windows_runtime_test='passed',windows_validation={'commit':'b'*40 if wrong_commit else self.commit})
+                manifest.update(windows_runtime_test='passed',windows_validation={'commit':'b'*40 if wrong_commit else self.commit},
+                                python={'version':'3.13.17','publisher_digest_checked':not unchecked_runtime,'pinned_digest_checked':False})
                 path='Library Workbench/BUILD-MANIFEST.json'
             else:
                 manifest.update(macos_runtime_test='passed',commit=self.commit,platform=platform,macos_build='15.7')
@@ -87,6 +88,12 @@ class ReleaseTests(unittest.TestCase):
             if file.name.endswith(('.zip','.tar.gz')):
                 checksum=file.with_suffix('.sha256') if file.suffix=='.zip' else file.with_suffix('.gz.sha256')
                 checksum.write_text(sha256(file.read_bytes()).hexdigest()+'  '+file.name+'\n',encoding='utf-8')
+
+    def test_a_windows_package_whose_runtime_digest_was_not_checked_is_refused(self):
+        # #217: the embedded Python must match its publisher's digest or a digest pinned in the build script.
+        self.packages(unchecked_runtime=True)
+        with self.assertRaisesRegex(ValueError,'Windows runtime digest'):
+            release.verify_assets(self.root,self.version,self.commit)
 
     def test_verified_release_publishes_both_macos_executable_identities(self):
         self.packages()

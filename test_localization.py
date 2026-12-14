@@ -175,7 +175,6 @@ class LocalizationTests(unittest.TestCase):
                   'Results pages','Sort all results','Sort all results by','Details',
                   'Not playable','Playable?','Group by','Other','Bubble sizes reflect included metadata only.',
                   'Monitor source journal changes','Choose a saved source capture to monitor.',
-                  'Source scan: maximum 1,000,000 entries or 120 seconds.',
                   'Keyboard shortcuts','Next candidate','Previous candidate','Candidate {position} of {total}',
                   'Use keyboard shortcuts in Duplicate review',
                   'The shortcuts act on the selected candidate. They are ignored while you type in a field or another dialog is open.',
@@ -252,3 +251,28 @@ class LocalizationTests(unittest.TestCase):
                 for bad in ('bad\0.zip','bad\ud800.zip'):
                     response=client.post('/api/import',json={'zip':bad,'xml':'ok.xml'},headers=headers);self.assertEqual(response.status_code,400)
                 self.assertEqual(client.post('/api/import',json=[],headers=headers).status_code,400)
+
+
+# Catalogue keys that no source file names literally (#197). Some are built at run time; the count must not grow.
+UNREFERENCED_KEYS = 130
+
+
+class EnglishStyleTests(unittest.TestCase):
+    """#197: one style in English: 'rekordbox' except at the start of a sentence, and British 'colour'."""
+
+    def test_english_keys_use_one_brand_casing_and_spelling(self):
+        messages = json.loads((ASSETS / 'locales.json').read_text(encoding='utf-8'))['messages']
+        brand = [key for key in messages if re.search(r'(?<![.!?:]) Rekordbox\b|→ Rekordbox', key)]
+        colour = [key for key in messages if re.search(r'\b[Cc]olor\b', key)]
+        self.assertEqual((brand, colour), ([], []))
+
+    def test_unreferenced_catalogue_keys_do_not_grow(self):
+        import html
+
+        messages = json.loads((ASSETS / 'locales.json').read_text(encoding='utf-8'))['messages']
+        root = ASSETS.parent
+        sources = [*root.glob('*.py'), *ASSETS.glob('*.js'), ASSETS / 'index.html']
+        text = ''.join(path.read_text(encoding='utf-8', errors='ignore') for path in sources if not path.name.startswith('test_'))
+        unused = [key for key in messages if key not in text and html.escape(key, quote=False) not in text
+                  and key.replace('"', '\\"') not in text]
+        self.assertLessEqual(len(unused), UNREFERENCED_KEYS, 'Remove catalogue keys that no code uses any more.')
