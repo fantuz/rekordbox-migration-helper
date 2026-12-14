@@ -35,7 +35,7 @@ run_suite() {
     echo "Passed $name ($browser) in $((SECONDS - started))s"
   else
     echo "Failed $name ($browser), see $name.log" >&2
-    tail -n 40 "$output/$name.log" >&2
+    tail -n 200 "$output/$name.log" >&2
     return 1
   fi
 }
