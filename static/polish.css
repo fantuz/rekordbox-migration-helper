@@ -14,7 +14,7 @@
 }
 
 /* Figures line up in tiles, tables and counters. */
-body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+body{font-variant-numeric:tabular-nums}
 
 /* Reading text is at least 12 px; eyebrows and badges keep their small caps (#251). */
 footer,.version,.subtle,small,.detail-head p,.detail-head .subtle,.sibling dl,.sibling .title,.sibling .path,.ref-link,
@@ -33,9 +33,9 @@ footer{color:var(--muted);border-top-color:var(--line)}
 .workflow-node:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));box-shadow:var(--shadow-2);transform:translateY(-1px)}
 
 /* Buttons: rounded like the cards, with a press and one visible focus ring everywhere. */
-.button{border-radius:var(--radius-small);transition:filter .15s ease,box-shadow .15s ease,transform .08s ease}
+/* Buttons stay still when pressed, as before; only their corners and focus ring change. */
+.button{border-radius:var(--radius-small)}
 .button:not(.secondary):hover{filter:brightness(1.06)}
-.button:active{transform:translateY(1px)}
 .button:focus-visible,.nav:focus-visible,.workflow-node:focus-visible,.track-play:focus-visible,.text-button:focus-visible,
 select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:none;box-shadow:var(--focus-ring)}
 
@@ -59,8 +59,8 @@ select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
 :root{scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent}
 
 @media (prefers-reduced-motion:reduce){
-  .workflow-node,.button,.sibling,.nav{transition:none}
-  .workflow-node:hover,.button:active{transform:none}
+  .workflow-node,.sibling{transition:none}
+  .workflow-node:hover{transform:none}
 }
 @media (forced-colors:active){
   .button:focus-visible,.nav:focus-visible,.workflow-node:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid CanvasText}
