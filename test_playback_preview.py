@@ -1093,18 +1093,22 @@ let waveformReply = async () => ({peaks: []});
 const heads = [];
 const elements = {};
 for (const name of ['dock', 'audio', 'title', 'artist', 'toggle', 'seek', 'volume', 'time', 'status', 'waveform',
-  'waveform-note', 'waveform-measuring', 'waveform-live', 'cues', 'cue-summary', 'external', 'close']) {
+  'waveform-note', 'waveform-measuring', 'waveform-live', 'cues', 'cue-summary', 'external', 'close', 'fallback',
+  'cause', 'fallback-open', 'fallback-reveal', 'fallback-retry', 'fallback-ffmpeg', 'fallback-check']) {
   elements['audition-' + name] = new Element('audition-' + name);
 }
 // As in index.html, the waveform and the notes in its row start hidden.
-for (const name of ['waveform', 'waveform-note', 'waveform-measuring']) elements['audition-' + name].hidden = true;
+for (const name of ['waveform', 'waveform-note', 'waveform-measuring', 'fallback', 'cause', 'fallback-retry',
+  'fallback-ffmpeg']) elements['audition-' + name].hidden = true;
 const root = new Element('root');
 const context = {
   document: {
     getElementById: id => elements[id],
     createElement: tag => tag === 'audio' ? new Audio() : new Element(tag),
     documentElement: root, activeElement: null, addEventListener() {}, querySelector: () => null,
+    dispatchEvent() { return true; },
   },
+  CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
   I18n: {t: key => key, apply() {}},
   Activity: {responseStatus: () => null},
   api: async (path, options = {}) => {
@@ -1194,6 +1198,29 @@ const SCENARIOS = {
     await advance(0);
     assert.equal(status(), DECODE);
     assert.equal(elements['audition-toggle'].disabled, true);
+  },
+  // #280: the failure offers the ways to the file; a recorded length of 0 names rekordbox's own failure.
+  async decode_failure_offers_a_fallback_and_names_the_cause() {
+    const audio = await open('opus', {decoder: undefined, recorded_length: 0, content: 'expected'});
+    assert.equal(elements['audition-fallback'].hidden, true);
+    audio.error = {code: 4};
+    audio.dispatch('error');
+    await advance(0);
+    assert.equal(elements['audition-fallback'].hidden, false);
+    assert.equal(elements['audition-fallback-retry'].hidden, true);
+    assert.equal(elements['audition-fallback-ffmpeg'].hidden, false);
+    assert.equal(elements['audition-cause'].hidden, false);
+    assert.match(elements['audition-cause'].textContent, /^rekordbox could not read this file either/);
+    elements['audition-close'].dispatch('click');
+    assert.equal(elements['audition-fallback'].hidden, true);
+    const other = await open('opus', {decoder: 'ffmpeg', content: 'other', content_format: 'MP4/AAC', filename: 'Song.mp3'});
+    other.error = {code: 4};
+    other.dispatch('error');
+    await advance(0);
+    if (!elements['audition-fallback'].hidden) {
+      assert.match(elements['audition-cause'].textContent, /MP4\/AAC.*\.mp3/);
+      assert.equal(elements['audition-fallback-ffmpeg'].hidden, true);
+    }
   },
   // Pages may wait less; the browser checks do. A wait setTimeout cannot hold is ignored.
   async wait_can_be_shortened() {
@@ -1325,6 +1352,9 @@ class AuditionLoadWatchdogTests(TestCase):
 
     def test_reported_decode_error_without_ffmpeg_cannot_be_retried(self):
         self.run_scenario('reported_decode_error_without_ffmpeg_cannot_be_retried')
+
+    def test_decode_failure_offers_a_fallback_and_names_the_cause(self):
+        self.run_scenario('decode_failure_offers_a_fallback_and_names_the_cause')
 
     def test_wait_can_be_shortened(self):
         self.run_scenario('wait_can_be_shortened')
