@@ -33,7 +33,8 @@ jobs:
   test:
     name: Source checks · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Windows now runs the real-FFmpeg tests too (#202), which took its unit suite past 12 minutes.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +104,7 @@ jobs:
           python packaging/coverage_floor.py ci-output/coverage.json
       - name: Run the unit suite
         if: runner.os != 'Linux'
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: python packaging/run_unit_suite.py -v
       - name: Generate a disposable synthetic Serato fixture
         if: runner.os == 'Linux'
