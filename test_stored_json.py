@@ -290,3 +290,50 @@ class CompressedCaptureTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TopLevelKeyTests(unittest.TestCase):
+    """#282: one short key of a stored snapshot is read without building the whole document."""
+
+    def test_the_value_matches_a_full_parse_in_both_stored_forms(self):
+        text = encoded(library(50))
+        for stored in (stored_json.pack(text), text, json.dumps(library(5), indent=2)):
+            with self.subTest(form=stored[:3]):
+                self.assertEqual(stored_json.top_level_string(stored, 'source_capture'), (True, 'a' * 32))
+
+    def test_an_absent_key_and_a_null_value_read_as_none(self):
+        document = library(3)
+        document.pop('source_capture')
+        self.assertEqual(
+            stored_json.top_level_string(stored_json.pack(encoded(document)), 'source_capture'), (True, None)
+        )
+        document['source_capture'] = None
+        self.assertEqual(
+            stored_json.top_level_string(stored_json.pack(encoded(document)), 'source_capture'), (True, None)
+        )
+
+    def test_a_key_that_also_appears_inside_a_value_is_left_to_a_full_parse(self):
+        document = library(3)
+        document['tracks'][0]['source_capture'] = 'b' * 32
+        self.assertEqual(
+            stored_json.top_level_string(stored_json.pack(encoded(document)), 'source_capture'), (False, None)
+        )
+
+    def test_a_form_from_a_later_release_or_damaged_text_is_reported(self):
+        with self.assertRaises(stored_json.NewerFormat):
+            stored_json.top_level_string('z2:AAAA', 'source_capture')
+        with self.assertRaisesRegex(ValueError, 'damaged'):
+            stored_json.top_level_string('z1:not base64!', 'source_capture')
+
+    def test_reading_one_key_of_a_large_library_holds_far_less_than_the_document(self):
+        import tracemalloc
+
+        text = encoded(library(20000))
+        stored = stored_json.pack(text)
+        tracemalloc.start()
+        try:
+            self.assertEqual(stored_json.top_level_string(stored, 'source_capture'), (True, 'a' * 32))
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, len(text) // 4, (peak, len(text)))

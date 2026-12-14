@@ -41588,6 +41588,20 @@
       "ar": "تغيّرت المجموعة. عاين المجلدات مرة أخرى.",
       "pt-PT": "A coleção mudou. Pré-visualize as pastas novamente.",
       "pt-BR": "A coleção mudou. Visualize as pastas novamente."
+    },
+    "Library Workbench ran short of memory. It released its caches; try again. Closing other programs helps.": {
+      "de": "Library Workbench hatte zu wenig Arbeitsspeicher. Die Zwischenspeicher wurden freigegeben; versuche es erneut. Andere Programme zu schließen hilft.",
+      "fr": "Library Workbench a manqué de mémoire. Ses caches ont été libérés ; réessayez. Fermer d’autres programmes aide.",
+      "it": "Library Workbench ha esaurito la memoria. Ha liberato le sue cache; riprova. Chiudere altri programmi aiuta.",
+      "es": "Library Workbench se quedó sin memoria. Liberó sus cachés; inténtalo de nuevo. Cerrar otros programas ayuda.",
+      "el": "Το Library Workbench έμεινε χωρίς αρκετή μνήμη. Αποδέσμευσε τις κρυφές μνήμες του· δοκίμασε ξανά. Βοηθά να κλείσεις άλλα προγράμματα.",
+      "pl": "Library Workbench zabrakło pamięci. Zwolnił swoje pamięci podręczne; spróbuj ponownie. Pomaga zamknięcie innych programów.",
+      "cs": "Library Workbench došla paměť. Uvolnil své mezipaměti; zkuste to znovu. Pomůže zavřít jiné programy.",
+      "ru": "Library Workbench не хватило памяти. Он освободил свои кэши; попробуйте ещё раз. Поможет закрыть другие программы.",
+      "ja": "Library Workbench のメモリーが不足しました。キャッシュを解放しました。もう一度お試しください。ほかのプログラムを閉じると改善します。",
+      "ar": "نفدت ذاكرة Library Workbench. حرّر ذاكراته المؤقتة؛ حاول مرة أخرى. يساعد إغلاق البرامج الأخرى.",
+      "pt-PT": "O Library Workbench ficou sem memória. Libertou as suas caches; tente novamente. Fechar outros programas ajuda.",
+      "pt-BR": "O Library Workbench ficou sem memória. Liberou seus caches; tente novamente. Fechar outros programas ajuda."
     }
   }
 }

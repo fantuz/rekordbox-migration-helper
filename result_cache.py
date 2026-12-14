@@ -28,8 +28,8 @@ _captures={}
 def snapshot_capture(saved,identity):
     """Return (digest, source capture) of a snapshot, or None.
 
-    Reading one key makes SQLite parse the whole payload, which costs time in
-    proportion to the library on every cached request. The digest is the
+    Reading one key through SQL makes SQLite decode and parse the whole payload, so the
+    key is read from the compressed text instead (#282). The digest is the
     hash of the payload, so the answer for a digest never changes.
     """
     with saved.connection() as db:
@@ -37,7 +37,13 @@ def snapshot_capture(saved,identity):
         if row is None:return None
         key=(str(saved.path),identity,row[0])
         if row[0] and key in _captures:return row[0],_captures[key]
-        row=db.execute("SELECT digest,json_extract(stored_text(payload),'$.source_capture') FROM snapshots WHERE id=?",(identity,)).fetchone()
+        row=db.execute('SELECT digest,payload FROM snapshots WHERE id=?',(identity,)).fetchone()
+        if row is None:return None
+        # #282: streams the stored payload for one short key; the full parse is only a fallback.
+        try:certain,capture=stored_json.top_level_string(row[1],'source_capture')
+        except ValueError:certain,capture=False,None
+        if certain:row=(row[0],capture)
+        else:row=db.execute("SELECT digest,json_extract(stored_text(payload),'$.source_capture') FROM snapshots WHERE id=?",(identity,)).fetchone()
     if row is None:return None
     if row[0]:
         if len(_captures)>=256:_captures.clear()
@@ -124,6 +130,6 @@ def clear(owner,providers=False):
         if providers:db.execute('DELETE FROM mb_cache')
     # Shared decoded libraries are valid by their own marks; clearing frees their memory too.
     shared_library.clear()
-    for name in ('clear_insight_cache','clear_chart_cache','clear_cloud_source_cache','clear_quality_upgrade_cache'):
+    for name in ('clear_insight_cache','clear_chart_cache','clear_cloud_source_cache','clear_quality_upgrade_cache','clear_history_cache'):
         callback=getattr(owner,name,None)
         if callback:callback()

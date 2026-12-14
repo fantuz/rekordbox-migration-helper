@@ -126,6 +126,26 @@ class WatcherTests(unittest.TestCase):
         self.at(330, watcher)
         self.assertEqual(len(history_store.sessions(self.store, key)), 1)
 
+    def test_each_automatic_capture_is_logged_with_its_trigger_duration_and_size(self):
+        # #282: the log says when a capture ran, so a later problem can be placed next to it.
+        watcher = self.watcher()
+        self.at(0, watcher)
+        with self.assertLogs('history_watch', 'INFO') as logged:
+            self.assertEqual(self.at(300, watcher), 'start')
+        text = '\n'.join(logged.output)
+        self.assertRegex(text, r'Automatic Library history capture started \(start\)')
+        self.assertRegex(text, r'Automatic Library history capture finished \(start\) in [0-9.]+ s: [0-9]+ tracks')
+
+    def test_a_capture_held_for_low_disk_space_is_logged_once(self):
+        low = self.watcher(ratio=0.05)
+        self.at(0, low)
+        with self.assertLogs('history_watch', 'INFO') as logged:
+            self.at(400, low)
+            self.at(800, low)
+        held = [line for line in logged.output if 'held' in line]
+        self.assertEqual(len(held), 1, logged.output)
+        self.assertIn('less than 20% free', held[0])
+
     def test_no_capture_when_disabled_or_disk_low(self):
         self.store.set_setting('history_auto_capture', False)
         watcher = self.watcher()

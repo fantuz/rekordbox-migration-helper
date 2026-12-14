@@ -1,6 +1,5 @@
 """Run with .venv/bin/python app.py. Open http://127.0.0.1:8765."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from copy import copy, deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +14,8 @@ import stored_json
 import mimetypes
 import os
 import secrets
+import resource_policy
+import shared_library
 import sqlite3
 import sys
 
@@ -408,6 +409,30 @@ def http_error(error):
 def bad(error):
     from user_message import fields
     return jsonify(error=str(error),**fields(error,'error')),400
+
+
+OUT_OF_MEMORY='Library Workbench ran short of memory. It released its caches; try again. Closing other programs helps.'
+
+
+def release_memory():
+    """Drop what is kept in memory between requests; everything dropped is read again when needed (#282)."""
+    import gc
+    shared_library.clear()
+    for name in ('clear_insight_cache','clear_chart_cache','clear_cloud_source_cache','clear_quality_upgrade_cache','clear_history_cache'):
+        callback=globals().get(name)
+        if callback:
+            try:callback()
+            except Exception:pass  # Freeing memory must not raise another error.
+    gc.collect()
+
+
+@app.errorhandler(MemoryError)
+def out_of_memory(error):
+    reference=secrets.token_hex(4)
+    release_memory()
+    app.logger.error('Out of memory %s on %s %s; process memory %.0f MiB after releasing caches; %s',reference,request.method,request.path,
+                     resource_policy.process_memory()['rss']/resource_policy.MIB,resource_policy.summary())
+    return jsonify(error=OUT_OF_MEMORY,error_key=OUT_OF_MEMORY,error_params={},reference=reference),503
 
 
 @app.errorhandler(Exception)
@@ -1757,6 +1782,8 @@ def start_history_watcher():
     """Start Library history's automatic captures once the server runs; never at import."""
     global HISTORY_WATCHER
     if HISTORY_WATCHER is None:
+        # One line per start, so the log shows the version and memory next to any later failure (#282).
+        app.logger.info('Library Workbench %s started; %s',application_version(),resource_policy.summary())
         from history_watch import Watcher
         HISTORY_WATCHER=Watcher(sys.modules[__name__]).start()
     return HISTORY_WATCHER

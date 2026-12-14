@@ -70,6 +70,13 @@ def register(owner):
             raise ValueError(NO_HISTORY)
         return folder
 
+    def clear_loaded():
+        with guard:
+            loaded.clear()
+
+    # Frees the kept captures when memory runs short or the result caches are cleared (#282).
+    owner.clear_history_cache = clear_loaded
+
     def load(source):
         """history.json, the capture's tracks and its batches, kept for the newest two captures asked for."""
         folder = folder_for(source)

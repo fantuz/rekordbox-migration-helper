@@ -121,3 +121,69 @@ def readable(stored):
         return unpack(stored)
     except NewerFormat:
         return None
+
+
+# Bytes of decompressed text examined at a time when reading one key, and the
+# longest key-and-value span a match may need past its start.
+_CHUNK = 1 << 18
+_SPAN = 1024
+
+
+def _decompressed(stored):
+    """Yield the JSON text of a ``pack`` column as UTF-8 bytes, a bounded piece at a time."""
+    body = stored[len(_PACKED) :]
+    inflater = zlib.decompressobj()
+    step = 4 * (_CHUNK // 4)
+    try:
+        for start in range(0, len(body), step):
+            data = inflater.decompress(base64.b64decode(body[start : start + step], validate=True), _CHUNK)
+            yield data
+            while inflater.unconsumed_tail:
+                yield inflater.decompress(inflater.unconsumed_tail, _CHUNK)
+        yield inflater.flush()
+    except (binascii.Error, zlib.error):
+        raise ValueError(DAMAGED) from None
+
+
+def top_level_string(stored, key):
+    """Read one top-level key of a stored document without building the document (#282).
+
+    Returns ``(True, value)`` with a string or None (None also when the key is absent), or
+    ``(False, None)`` when this quick reading cannot be sure: the key also appears inside
+    another value, or its value is not a short string. The caller then parses the document.
+    """
+    if not isinstance(stored, str):
+        return False, None
+    if stored.startswith(_PACKED):
+        pieces = _decompressed(stored)
+    elif _CODEC.match(stored):
+        raise NewerFormat()
+    elif stored and stored[0] not in _PLAIN_TEXT:
+        raise ValueError(DAMAGED)
+    else:
+        pieces = iter((stored.encode('utf-8'),))
+    pattern = re.compile(rb'"' + re.escape(key.encode('utf-8')) + rb'"\s*:\s*')
+    found, value, tail = 0, None, b''
+    pieces = iter(pieces)
+    piece = next(pieces, None)
+    while piece is not None:
+        following = next(pieces, None)
+        window = tail + piece
+        # A match that starts near the end is read with the next piece, which brings its value.
+        limit = len(window) if following is None else len(window) - _SPAN
+        for match in pattern.finditer(window, 0, max(limit, 0) + _SPAN):
+            if match.start() >= limit:
+                break
+            found += 1
+            if found > 1:
+                return False, None
+            text = window[match.end() : match.start() + _SPAN].decode('utf-8', 'replace')
+            try:
+                value = json.JSONDecoder().raw_decode(text)[0]
+            except ValueError:
+                return False, None
+        tail = window[max(limit, 0) :]
+        piece = following
+    if found and not (value is None or isinstance(value, str)):
+        return False, None
+    return True, value

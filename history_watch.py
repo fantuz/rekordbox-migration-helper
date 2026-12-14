@@ -175,8 +175,10 @@ class Watcher:
         if self._capture_job_running():
             return None
         space = history_maintenance.ensure_space(self.owner, self.store, disk_usage=self.disk_usage)
-        self.space, self.state = space, space['state']
+        previous, (self.space, self.state) = self.state, (space, space['state'])
         if self.state == 'low':
+            if previous != 'low':
+                logger.info('Automatic Library history capture held: the data disk has less than 20% free space')
             return None
         trigger = self.pending
         return trigger if self._capture(root, trigger) else None
@@ -201,6 +203,8 @@ class Watcher:
                 for moment in self.unsaved_starts:
                     history_store.save_session(self.store, known, moment, 'watcher')
                 self.unsaved_starts = []
+            started = time.monotonic()
+            logger.info('Automatic Library history capture started (%s)', trigger)
             # Inside a temporary-files operation, so a shutdown waits for the capture instead of removing its copy.
             with temporary.operation() if temporary is not None else nullcontext():
                 report = analyze_folder(
@@ -230,6 +234,12 @@ class Watcher:
                 if previous != output and previous.is_dir() and not previous.is_symlink():
                     shutil.rmtree(previous, ignore_errors=True)
             history_journal.after_capture(self.owner, output, trigger, automatic=True)
+            logger.info(
+                'Automatic Library history capture finished (%s) in %.1f s: %s tracks',
+                trigger,
+                time.monotonic() - started,
+                ((report.get('database') or {}).get('counters') or {}).get('tracks', '?'),
+            )
             self.pending = None
             return True
         except Exception as error:
