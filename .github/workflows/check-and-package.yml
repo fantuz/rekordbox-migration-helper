@@ -86,7 +86,7 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 10
         run: |
-          python -m coverage run packaging/run_unit_suite.py -v
+          python -m coverage run --branch packaging/run_unit_suite.py -v
           # Publish the figures first, so a run below the floor still shows them.
           python -m coverage json --fail-under=0 -o ci-output/coverage.json
           {
@@ -98,7 +98,8 @@ jobs:
             python -m coverage report --fail-under=0 --sort=cover | sed -n '1,22p;$p'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          python -m coverage report --format=total
+          # #252: the line floor (pyproject.toml) and the branch floor are checked separately.
+          python packaging/coverage_floor.py ci-output/coverage.json
       - name: Run the unit suite
         if: runner.os != 'Linux'
         timeout-minutes: 12

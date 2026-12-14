@@ -11,9 +11,10 @@ omit = [
 ]
 
 [tool.coverage.report]
-# Line coverage of the unit suite on the Linux source check. The floor sits
-# just below the measured value, so it can only be raised.
-fail_under = 89
+# Line coverage of the unit suite on the Linux source check, checked by
+# packaging/coverage_floor.py with the branch floor. The floor sits just
+# below the measured value, so it can only be raised.
+fail_under = 90
 precision = 1
 skip_empty = true
 
