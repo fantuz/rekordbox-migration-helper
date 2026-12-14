@@ -50,10 +50,10 @@ select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
 /* Quiet values (unknown, unverified) step back so the known figures lead (#250). */
 .value-unverified,.metric-unverified{color:var(--muted);font-size:.8em;font-weight:500}
 
-/* A dialog's Close looks like the other buttons (#250). */
-.close-dialog{border:1px solid var(--line);border-radius:var(--radius-small);background:var(--panel2);color:var(--text);
+/* The Prepare library dialog's Close, a word rather than ×, looks like the other buttons (#250). */
+#preparation-dialog .close-dialog{border:1px solid var(--line);border-radius:var(--radius-small);background:var(--panel2);color:var(--text);
   padding:6px 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
-.close-dialog:hover{border-color:var(--accent)}
+#preparation-dialog .close-dialog:hover{border-color:var(--accent)}
 
 /* Scrollbars that match the theme where the browser allows it. */
 :root{scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent}
