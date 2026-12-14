@@ -9,7 +9,7 @@
   <a href="https://github.com/fantuz/rekordbox-migration-helper/releases"><img src="https://img.shields.io/github/downloads/fantuz/rekordbox-migration-helper/total?label=downloads" alt="GitHub release downloads" height="20"></a>
   <br>
   <!-- Release package architectures -->
-  <a href="#start"><img src="https://img.shields.io/badge/Windows-x64-0078d4" alt="Windows x64 portable package" height="20"></a>
+  <a href="#start"><img src="https://img.shields.io/badge/Windows-x64%20setup%20%7C%20ZIP-0078d4" alt="Windows x64 installer and portable ZIP" height="20"></a>
   <a href="#start"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20ARM64%20%7C%20Intel%20x86--64-333333" alt="macOS portable packages for Apple Silicon ARM64 and Intel x86-64" height="20"></a>
   <a href="#start"><img src="https://img.shields.io/badge/Linux-x86--64-6e5719" alt="Linux x86-64 portable package" height="20"></a>
   <br>
@@ -22,13 +22,36 @@
   <!-- Openness, contribution and source details -->
   <a href="LICENSE"><img src="https://img.shields.io/github/license/fantuz/rekordbox-migration-helper" alt="MIT license" height="20"></a>
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/contributions-welcome-2e7d32" alt="Contributions welcome" height="20"></a>
-  <a href="https://github.com/fantuz/rekordbox-migration-helper/stargazers"><img src="https://img.shields.io/github/stars/fantuz/rekordbox-migration-helper?style=flat" alt="GitHub stars" height="20"></a>
+  <a href="https://github.com/fantuz/rekordbox-migration-helper"><img src="https://img.shields.io/github/stars/fantuz/rekordbox-migration-helper?style=flat" alt="GitHub stars" height="20"></a>
   <a href="#start"><img src="https://img.shields.io/badge/Python-3.13%2B-3776ab" alt="Linux source runtime: Python 3.13 or newer" height="20"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/security-private%20reporting-507269" alt="Private vulnerability reporting" height="20"></a>
 </p>
 <!-- project-badges:end -->
 
-A local browser application for understanding a rekordbox library, reviewing duplicates and preparing edited copies. Use it to prepare a move to a new computer or compare a library before and after a version change: inspect references, preparation and history, then verify the target collection. Linux is the primary development platform. Windows, macOS and Linux x86-64 portable applications are built and exercised by CI.
+Library Workbench runs locally in your browser. Review duplicate tracks, check file paths and compare your rekordbox library before and after moving to a new computer or upgrading rekordbox.
+
+<!-- project-downloads:start -->
+<p align="center">
+  <a href="https://github.com/fantuz/rekordbox-migration-helper/releases"><img src="https://img.shields.io/badge/Download-Releases-16794b?style=for-the-badge&amp;logo=github" alt="Download Library Workbench from GitHub Releases" height="28"></a>
+  <br>
+  <a href="https://github.com/fantuz/rekordbox-migration-helper/releases/latest#downloads">Latest downloads</a> · <a href="#start">Installation</a> · <a href="docs/MIGRATION.md">Migration guide</a>
+</p>
+
+| System | Choose this package |
+| --- | --- |
+| Windows x64 | [Setup EXE or portable ZIP](docs/WINDOWS-SETUP.md) |
+| macOS | [Apple Silicon (arm64) or Intel (x86_64) ZIP](docs/MACOS-FIRST-LAUNCH.md) |
+| Linux x86-64 | Portable `linux-x86_64.tar.gz` with Python included |
+
+<!-- project-downloads:end -->
+
+<p align="center">
+  <a href="docs/screenshots/collection-statistics-counters.png"><img src="docs/screenshots/collection-statistics-counters.png" alt="Collection statistics for 401 example tracks, including ratings, cues and playlists" width="28%"></a>
+  <a href="docs/screenshots/tonality-tempo.png"><img src="docs/screenshots/tonality-tempo.png" alt="Tempo histogram and key distribution for the same collection" width="38%"></a>
+  <a href="docs/screenshots/library-bubbles-genres.png"><img src="docs/screenshots/library-bubbles-genres.png" alt="Genre bubbles with the 35 techno tracks selected" width="28%"></a>
+  <br>
+  <em>Collection statistics, tempo and genres in a 401-track sample library.</em> <a href="#interface">More screenshots</a>
+</p>
 
 **DJ insights** adds explainable rotation/discovery views, seeded genre-balanced random picks, a clickable bubble explorer and **Colour cloud**. **Tonality & tempo** inspects saved keys, BPM distributions and duration statistics. The per-track file view opens Comments directly and provides a quick colour palette; both stage local working edits without unlocking other metadata. Everything runs locally over retained snapshots. See the [DJ insights guide](docs/DJ-INSIGHTS.md) for evidence sources, unknown values, grouping rules, colour meanings, privacy and copy-export limits.
 
@@ -260,26 +283,7 @@ Prominent tool cards open **Snapshot comparison**, **Metadata editor** and **Mus
 
 ## Start
 
-<!-- project-downloads:start -->
-<p align="center">
-  <a href="https://github.com/fantuz/rekordbox-migration-helper/releases/latest#downloads"><img src="https://img.shields.io/badge/Download%20now-Windows%20x64%20portable%20ZIP-0078D4?style=for-the-badge" alt="Download now — Windows" height="28"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/fantuz/rekordbox-migration-helper/releases/latest#downloads"><img src="https://img.shields.io/badge/Download%20now-macOS%20Intel%20x86--64-555555?style=for-the-badge" alt="Download now — Mac Intel" height="28"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/fantuz/rekordbox-migration-helper/releases/latest#downloads"><img src="https://img.shields.io/badge/Download%20now-macOS%20Apple%20Silicon%20ARM64-222222?style=for-the-badge" alt="Download now — Mac ARM" height="28"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/fantuz/rekordbox-migration-helper/releases/latest#downloads"><img src="https://img.shields.io/badge/Download%20now-Linux%20x86--64%20portable%20TAR.GZ-2e7d32?style=for-the-badge" alt="Download now — Linux" height="28"></a>
-</p>
-
-<!-- project-downloads:end -->
-
-The buttons open the latest stable release’s **Downloads** section. New releases include an automatically generated platform table; existing downloads are also available under Assets. Choose your platform; older and prerelease builds remain under [Releases](https://github.com/fantuz/rekordbox-migration-helper/releases). See [the changelog](CHANGELOG.md).
+Choose your platform in the [latest release’s Downloads table](https://github.com/fantuz/rekordbox-migration-helper/releases/latest#downloads). Under **Assets**, look for `SHA256SUMS` to verify your download. Linux is the primary development platform. CI builds and tests portable packages for Windows, macOS and Linux x86-64. See [all releases](https://github.com/fantuz/rekordbox-migration-helper/releases) and [the changelog](CHANGELOG.md).
 
 On macOS, the [Homebrew tap](docs/RELEASING.md#macos-bundle-and-homebrew) installs the architecture-specific app from a checksum-pinned release. The tap version and the latest direct download can differ between tap updates.
 
