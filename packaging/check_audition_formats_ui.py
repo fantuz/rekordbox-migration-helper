@@ -659,7 +659,8 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         page.wait_for_function('document.querySelector("#toast").textContent.includes("default media player")')
         # A confirmed external launch closes the dock.
         expect(dock).to_be_hidden()
-        assert launches == [{'snapshot': sid, 'track_id': 'wma'}], launches
+        # The list's Play opened the file that failed earlier (#280); the bar opened this one.
+        assert launches == [{'snapshot': sid, 'track_id': 'aiff'}, {'snapshot': sid, 'track_id': 'wma'}], launches
 
         assert all(url.startswith(base) or url.startswith('blob:') for _, url in requests)
         assert not errors, errors
