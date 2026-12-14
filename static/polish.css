@@ -17,7 +17,9 @@
 body{font-variant-numeric:tabular-nums}
 
 /* Reading text is at least 12 px; eyebrows and badges keep their small caps (#251). */
-footer,.version,.subtle,small,.detail-head p,.detail-head .subtle,.sibling dl,.sibling .title,.sibling .path,.ref-link,
+/* Only the places that were 8 to 10 px: the duplicate review inspector and the footer. A global floor on
+   small and .subtle reflowed the track details dialog so that WebKit kept it open after Discard changes. */
+footer,.version,.detail-head p,.detail-head .subtle,.sibling dl,.sibling .title,.sibling .path,.ref-link,
 .legend,.cue-time,.conflict-note,.detail-actions label,.cue-lane label,.empty-state p,.detail-empty p{font-size:12px}
 .sibling .title{font-size:13px;font-weight:600}
 footer{color:var(--muted);border-top-color:var(--line)}
