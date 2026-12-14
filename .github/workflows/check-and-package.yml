@@ -69,6 +69,17 @@ jobs:
           bash .github/scripts/configure-noble-apt.sh
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install FFmpeg for the decoded player tests (Windows)
+        if: runner.os == 'Windows'
+        # #202: Windows gives FFmpeg a path ("file:<path>") instead of a descriptor; run the real-FFmpeg tests there too.
+        # The package's own executables are used, not Chocolatey's shims, so stopping a decode stops FFmpeg itself.
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          $bin = Get-ChildItem -Path C:\ProgramData\chocolatey\lib\ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $bin) { throw 'FFmpeg was not installed' }
+          "WORKBENCH_FFMPEG=$($bin.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & $bin.FullName -hide_banner -version | Select-Object -First 1
       # The runner prints every thread's stack and fails if one test runs for over two minutes. The step limits stay
       # below the job's, so the source-validation artifact still uploads after a hang.
       - name: Run the unit suite and measure its line coverage
@@ -291,6 +302,12 @@ jobs:
         run: python packaging/check_homebrew_cask.py
       # Install test-only tools after bundling to keep them out of the app's build manifest.
       - run: python -m pip install -r requirements-test.txt
+      - name: Install FFmpeg for the decoded player tests
+        # #202: run the real-FFmpeg tests on macOS too. Installed after bundling, so it never enters the app.
+        timeout-minutes: 10
+        run: |
+          brew install ffmpeg >/dev/null || brew install ffmpeg
+          ffmpeg -hide_banner -version | head -n 1
       - name: Run the unit suite
         timeout-minutes: 15
         run: python packaging/run_unit_suite.py -v

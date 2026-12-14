@@ -663,6 +663,20 @@ class FFmpegPreviewTests(TestCase):
             time.sleep(0.02)
         return all(process.poll() is not None for process in processes)
 
+    def test_a_path_with_spaces_and_non_ascii_characters_is_decoded(self):
+        # #202: Windows passes FFmpeg a path ("file:<path>"), POSIX a descriptor; both must reach the file.
+        folder = self.root / 'Música nueva' / 'Grüße · 日本 🎧'
+        folder.mkdir(parents=True)
+        original = generate(folder / 'Lossless track (live).m4a', 'alac', rate=22050, channels=1)
+        path = self.use('Música nueva/Grüße · 日本 🎧/Lossless track (live).m4a', original)
+        self.assertEqual(path.read_bytes(), original)
+        grant = self.client.post(ROUTE, json=self.source, headers=self.headers).json
+        self.assertEqual((grant['codec'], grant['decoder']), ('alac', 'ffmpeg'))
+        decoded = self.client.get(f'{ROUTE}/{grant["id"]}/decoded', buffered=True)
+        self.assertEqual(decoded.status_code, 200)
+        with wave.open(BytesIO(decoded.data)) as reader:
+            self.assertAlmostEqual(reader.getnframes() / 22050, 3, delta=0.05)
+
     def test_named_codecs_are_decoded_to_exact_wav_with_ranges_seeks_and_a_waveform(self):
         # How far, in sample values, a seek may differ from decoding from the start: none for ALAC, and none for
         # WMA, whose seek starts FFmpeg at the beginning because ASF timestamps land up to 0.1 s away; for IMA
