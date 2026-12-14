@@ -160,10 +160,14 @@ def _windows_process_memory():
                     ('c', ctypes.c_size_t), ('d', ctypes.c_size_t), ('commit', ctypes.c_size_t),
                     ('peak_commit', ctypes.c_size_t)]
 
+    # A private library object, so these argument types never change ctypes.windll.kernel32 for other code.
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.K32GetProcessMemoryInfo.restype = wintypes.BOOL
+    kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
     counters = Counters()
     counters.cb = ctypes.sizeof(Counters)
-    kernel32 = ctypes.windll.kernel32
-    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     if not kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
         return None
     return {'rss': int(counters.rss), 'peak': int(counters.peak), 'commit': int(counters.commit)}
@@ -194,7 +198,7 @@ def process_memory():
         # macOS reports bytes and offers no resident figure in the standard library; Linux reports KiB.
         peak = peak if sys.platform == 'darwin' else peak * 1024
         return {'rss': peak, 'peak': peak}
-    except (AttributeError, OSError, ValueError, KeyError, ImportError):
+    except Exception:  # Diagnostics only: a figure the system will not give must never fail a request.
         return {'rss': 0, 'peak': 0}
 
 

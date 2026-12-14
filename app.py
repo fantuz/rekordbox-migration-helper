@@ -433,7 +433,7 @@ def out_of_memory(error):
     try:
         app.logger.error('Out of memory %s on %s %s; process memory %.0f MiB after releasing caches; %s',reference,request.method,request.path,
                          resource_policy.process_memory()['rss']/resource_policy.MIB,resource_policy.summary())
-    except MemoryError:
+    except Exception:
         pass  # The reply below still tells the person; the log line is a convenience.
     return jsonify(error=OUT_OF_MEMORY,error_key=OUT_OF_MEMORY,error_params={},reference=reference),503
 

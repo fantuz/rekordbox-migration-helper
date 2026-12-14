@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import tempfile
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -35,23 +36,25 @@ class RevealCommandTests(unittest.TestCase):
         self.assertNotIn('shell', launch.call_args.kwargs)
 
     def test_linux_asks_the_file_manager_to_show_the_item_or_opens_its_folder(self):
+        # A path that is absolute on the computer running the test, so it has a file URI there too.
+        path = Path(tempfile.gettempdir()) / 'Música' / 'remix, live.mp3'
         with (
             patch('track_playback.sys.platform', 'linux'),
             patch('track_playback.shutil.which', return_value='/usr/bin/dbus-send'),
             patch('track_playback.subprocess.run') as run,
         ):
             run.return_value.returncode = 0
-            reveal_audio(self.path)
+            reveal_audio(path)
         self.assertIn('org.freedesktop.FileManager1.ShowItems', run.call_args.args[0])
-        self.assertTrue(any(part.startswith('array:string:file:///music/') for part in run.call_args.args[0]))
+        self.assertIn('array:string:' + path.as_uri(), run.call_args.args[0])
         with (
             patch('track_playback.sys.platform', 'linux'),
             patch('track_playback.shutil.which', return_value=None),
             patch('track_playback.subprocess.Popen') as launch,
         ):
             launch.return_value.wait.return_value = 0
-            reveal_audio(self.path)
-        self.assertEqual(launch.call_args.args[0], ['xdg-open', str(self.path.parent)])
+            reveal_audio(path)
+        self.assertEqual(launch.call_args.args[0], ['xdg-open', str(path.parent)])
 
     def test_a_file_manager_that_cannot_start_is_reported(self):
         with (
