@@ -26,12 +26,12 @@
 
 ### Interface
 
-- **A calmer surface.** Cards, tiles and buttons share one radius and a soft depth, the current page in the sidebar has an accent edge, and every control shows the same focus ring. Reading text is at least 12 px. The media inventory search has a name for screen readers, dialog **Close** buttons look like buttons, and unverified counts step back from the known figures. (#251, #250)
+- **A calmer surface.** Cards, tiles and buttons share one radius and a soft depth, the current page in the sidebar has an accent edge, and every control shows the same focus ring. Text in the duplicate review inspector and the footer, which was 8 to 10 px, is now 12 px. The media inventory search has a name for screen readers, dialog **Close** buttons look like buttons, and unverified counts step back from the known figures. (#251, #250)
 - **Translations.** Genre family names and the suggested-keeper reasons are now translated, and more server messages have all 12 languages. English uses one style: "rekordbox" mid-sentence, British "colour". Durations use the interface language's units. A sentence built from fragments is now one message, and two messages about limits the code no longer applies are gone. (#196, #197)
 
 ### Tests and builds
 
-- **Real FFmpeg on every desktop system.** CI installs FFmpeg on Windows and macOS too, so the decoded-player tests run there, including a file under a path with spaces and non-ASCII characters. (#202)
+- **Real FFmpeg on every desktop system.** CI installs FFmpeg on Windows and Apple Silicon macOS too, so the decoded-player tests run there, including a file under a path with spaces and non-ASCII characters. (#202)
 - **Coverage.** New tests cover the clean-up routes' refusals. CI measures branch coverage with its own floor, and the line floor rises to 90%. (#252)
 - **A checked Windows runtime.** The Windows build now stops unless the embedded Python matches its publisher's digest or a digest pinned in the build script, and a release refuses a Windows package without that check. (#217)
 
