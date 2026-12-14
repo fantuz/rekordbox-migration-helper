@@ -81,3 +81,4 @@ test_playback_reveal.py
 test_content_sniff.py
 rekordbox_unreadable.py
 test_rekordbox_unreadable.py
+test_other_owner.py

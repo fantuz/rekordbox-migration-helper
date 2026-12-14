@@ -506,7 +506,7 @@ function renderDetail() {
   const trackCards=r.tracks.map((t,i)=>`
     <article class="sibling ${chosen===t.track_id?"chosen":""}" data-keeper="${esc(t.track_id)}" tabindex="0" role="button" aria-label="${esc(I18n.t("Choose sibling {id}",{id:names[i]}))}">
       <div class="sibling-top">
-        <div>${esc(I18n.t("Sibling"))} ${names[i]}${t.tonality?' '+DisplayPreferences.keyBadge(t.tonality):''}</div>
+        <div>${esc(I18n.t("Sibling"))} ${names[i]}${t.tonality?' '+DisplayPreferences.keyBadge(t.tonality):''}${t.owner?' <span class="owner-badge" data-owner="'+esc(t.owner)+'">'+esc(I18n.t(t.owner==='this'?'This computer':'Another computer'))+'</span>':''}</div>
         <span>${chosen===t.track_id?esc(I18n.t("◉ KEEPER")):"○"}</span>
       </div>
       <div class="title">${TrackPlayback.button('',t.track_id,session.id)}${esc(t.title)}</div>
@@ -520,6 +520,7 @@ function renderDetail() {
         <dt>${esc(I18n.t("Play count"))}</dt><dd>${num(t.play_count)}</dd>
         ${recordedTrackFacts(t)}
         <dt>${esc(I18n.t("Source"))}</dt><dd>${esc(t.october_xml?I18n.t("XML + backup"):I18n.t("Backup"))}</dd>
+        ${t.owner?'<dt>'+esc(I18n.t('Owner'))+'</dt><dd>'+esc(I18n.t(t.owner==='this'?'This computer':'Another computer'))+(t.owner==='other'&&t.device_id?' · <code>'+esc(String(t.device_id).slice(0,12))+'</code>':'')+'</dd>':''}
       </dl>
       <div class="path">${esc(t.xml_location || t.original_path || t.current_path)}</div>
       <button class="ref-link" data-file-detail="${esc(t.track_id)}">${esc(I18n.t("File view / comments"))}</button>
@@ -532,12 +533,15 @@ function renderDetail() {
     autoConflicts.length && !other.length?I18n.t("The conflicting donor slots have automatic labels. The keeper policy can resolve these."):
     other.length?I18n.t("Some cue differences need a choice. Swapping the keeper may preserve the preferred preparation."):I18n.t("These cue sets can be combined without a slot conflict.");
   if (r.conflicts.some(c=>c.type==="sampler_slot")) note=I18n.t("A Sampler slot uses the copy that would be retired. Keep that copy, or leave the pair unmerged.");
+  // #254: the copy that would be retired belongs to another computer's library.
+  const retiredOther=r.tracks.find(t=>t.track_id!==chosen&&t.owner==="other");
+  if (retiredOther) note+=" "+I18n.t("The copy that would be retired belongs to another computer's library. Retiring it removes it there too after the next sync, and this computer's XML cannot reach it.");
   if (r.group_note) note+=" "+I18n.t("Group review ·")+" "+r.group_note;
   if (r.grid_differs) note+=" "+I18n.t("The selected keeper's grid will be used.");
   for(const [key,label] of recordedEvidenceLabels()){
     if(key.endsWith("_differs") && r.evidence?.[key])note+=" "+label+".";
   }
-  $("#detail-panel").innerHTML=("<div class=\"detail-head\"><span class=\"eyebrow\">"+esc(I18n.t("PAIR INSPECTION"))+"</span><h3>")+esc(r.title)+'</h3><p>'+esc(r.artist)+("</p><span class=\"subtle\">"+esc(I18n.t("Suggested keeper ·"))+" ")+esc(r.keeper_reason)+'</span></div><div class="sibling-cards">'+trackCards+("</div><div class=\"cue-comparison\"><h4>"+esc(I18n.t("Saved cue positions"))+"</h4><div class=\"legend\"><span><i></i>"+" "+esc(I18n.t("Automatic labels"))+"</span><span><i class=\"manual\"></i>"+" "+esc(I18n.t("Other cues"))+"</span></div>")+r.tracks.map(lane).join("")+'<div class="cue-time"><span>0:00</span><span>'+Math.floor(Math.max(...r.tracks.map(t=>t.duration_seconds))/60)+(" "+esc("minutes")+"</span></div><div class=\"conflict-note\">")+esc(note)+'</div></div><div class="detail-actions"><label><input type="checkbox" id="accept-auto" '+(r.decision?.prefer_auto?"checked":"")+(">"+" "+esc(I18n.t("Keep selected sibling’s cue when the other cue has an automatic label"))+"</label>")+(ratingConflict?("<label><input type=\"checkbox\" id=\"accept-rating\" "+(r.decision?.prefer_rating?"checked":"")+">"+" "+esc(I18n.t("Keep selected sibling’s rating"))+"</label>"):"")+("<div class=\"action-row\"><button class=\"button\" id=\"stage-pair\">"+esc(I18n.t("Stage merge"))+"</button><button class=\"button secondary\" id=\"skip-pair\">"+esc(I18n.t("Skip"))+"</button>")+(r.decision?("<button class=\"button secondary\" id=\"undo-pair\">"+esc(I18n.t("Undo"))+"</button>"):"")+'</div></div>';
+  $("#detail-panel").innerHTML=("<div class=\"detail-head\"><span class=\"eyebrow\">"+esc(I18n.t("PAIR INSPECTION"))+"</span><h3>")+esc(r.title)+'</h3><p>'+esc(r.artist)+("</p><span class=\"subtle\">"+esc(I18n.t("Suggested keeper ·"))+" ")+esc(I18n.t(r.keeper_reason))+'</span></div><div class="sibling-cards">'+trackCards+("</div><div class=\"cue-comparison\"><h4>"+esc(I18n.t("Saved cue positions"))+"</h4><div class=\"legend\"><span><i></i>"+" "+esc(I18n.t("Automatic labels"))+"</span><span><i class=\"manual\"></i>"+" "+esc(I18n.t("Other cues"))+"</span></div>")+r.tracks.map(lane).join("")+'<div class="cue-time"><span>0:00</span><span>'+Math.floor(Math.max(...r.tracks.map(t=>t.duration_seconds))/60)+(" "+esc("minutes")+"</span></div><div class=\"conflict-note\">")+esc(note)+'</div></div><div class="detail-actions"><label><input type="checkbox" id="accept-auto" '+(r.decision?.prefer_auto?"checked":"")+(">"+" "+esc(I18n.t("Keep selected sibling’s cue when the other cue has an automatic label"))+"</label>")+(ratingConflict?("<label><input type=\"checkbox\" id=\"accept-rating\" "+(r.decision?.prefer_rating?"checked":"")+">"+" "+esc(I18n.t("Keep selected sibling’s rating"))+"</label>"):"")+(retiredOther?("<label class=\"retire-other-owner\"><input type=\"checkbox\" id=\"retire-other-owner\" "+(r.decision?.retire_other_owner?"checked":"")+">"+" "+esc(I18n.t("Retire anyway: I know this removes the entry on the other computer too"))+"</label>"):"")+("<div class=\"action-row\"><button class=\"button\" id=\"stage-pair\">"+esc(I18n.t("Stage merge"))+"</button><button class=\"button secondary\" id=\"skip-pair\">"+esc(I18n.t("Skip"))+"</button>")+(r.decision?("<button class=\"button secondary\" id=\"undo-pair\">"+esc(I18n.t("Undo"))+"</button>"):"")+'</div></div>';
   $$("[data-file-detail]").forEach(button=>{button.onclick=wrap(async event=>{event.stopPropagation();await openWorkspaceTrack(button.dataset.fileDetail);});button.onkeydown=event=>event.stopPropagation();});
   $$("[data-keeper]").forEach(el=>{
     const choose=()=>{chosen=el.dataset.keeper;renderDetail();};
@@ -547,7 +551,8 @@ function renderDetail() {
   $$("[data-ref]").forEach(el=>el.onclick=()=>{const t=r.tracks.find(t=>t.track_id===el.dataset.ref);$("#reference-track").value=t.track_id;$("#reference-uri").value=t.xml_location || "";showView("reference");});
   // A decision belongs to the comparison drawn here: its pair, keeper and options are read when the button is pressed.
   const decide=action=>wrap(()=>{
-    const request={pair:r.id,action,keeper:chosen,prefer_auto:$("#accept-auto")?.checked || false,prefer_rating:$("#accept-rating")?.checked || false};
+    const request={pair:r.id,action,keeper:chosen,prefer_auto:$("#accept-auto")?.checked || false,prefer_rating:$("#accept-rating")?.checked || false,
+      retire_other_owner:$("#retire-other-owner")?.checked || false};
     return reviewDecision(selected===r,()=>saveDecision(request));
   });
   $("#stage-pair").onclick=decide("merge");

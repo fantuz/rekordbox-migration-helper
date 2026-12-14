@@ -997,6 +997,9 @@ def detail(pair_id):
     return jsonify(**value,decision=session["decisions"].get(pair_id))
 
 
+OTHER_OWNER_HOLD="Track {track} belongs to another computer's library. Retiring it removes it there too after the next sync. Choose Retire anyway to stage it, or keep that track."
+
+
 def stage(session,pair_id,choice,group_state=None):
     cat=session["catalog"]
     if pair_id not in cat.pairs:
@@ -1023,6 +1026,12 @@ def stage(session,pair_id,choice,group_state=None):
         held=next((c for c in result["conflicts"] if c["type"]=="sampler_slot"),None)
         if held:
             raise ValueError("A Sampler slot uses track "+held["track"]+". Keep that track, or leave this pair unmerged.")
+        other=next((c for c in result["conflicts"] if c["type"]=="other_owner"),None)
+        if other and not choice.get("retire_other_owner"):
+            # #254: removing a synced entry removes it on the computer that owns it too.
+            from user_message import UserMessage
+            raise UserMessage(OTHER_OWNER_HOLD,track=other["track"])
+        result["conflicts"]=[c for c in result["conflicts"] if c["type"]!="other_owner"]
         if result["conflicts"]:
             raise ValueError("Review the remaining cue or rating conflict before staging this merge")
         choice={**choice,"keeper":keeper}

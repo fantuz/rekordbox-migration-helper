@@ -245,12 +245,35 @@ class Catalog:
         auto = sum(is_auto(c) for c in cues)
         return {"total": len(cues), "auto": auto, "other": len(cues) - auto}
 
+    @property
+    def own_device(self):
+        """The device that owns this computer's entries, or None (#254).
+
+        rekordbox's own XML export holds only the entries owned by the database it runs on, so the
+        device of most entries present in the supplied XML is this computer's.
+        """
+        if not hasattr(self, "_own_device"):
+            counts = Counter(t.get("device_id") for t in self.tracks.values() if t.get("october_xml") and t.get("device_id"))
+            self._own_device = counts.most_common(1)[0][0] if counts else None
+        return self._own_device
+
+    def owner(self, track_id):
+        """``this``, ``other`` (another computer's or phone's entry) or None when it cannot be told."""
+        device = self.tracks[track_id].get("device_id")
+        if not device or not self.own_device:
+            return None
+        return "this" if device == self.own_device else "other"
+
     def preferred(self, pair):
         a, b = pair["a"], pair["b"]
         used_a, used_b = (bool(self.tracks[i].get("sampler_slots")) for i in (a, b))
         if used_a != used_b:
             # Retiring an entry that a Sampler slot uses is held, so only it can be the keeper (#267).
             return (a if used_a else b), "Used by a Sampler slot"
+        owners = (self.owner(a), self.owner(b))
+        if set(owners) == {"this", "other"}:
+            # Removing a synced entry removes it for its owner too, and this computer's XML cannot reach it (#254).
+            return (a if owners[0] == "this" else b), "Owned by this computer's library"
         ca, cb = self.cue_summary(a), self.cue_summary(b)
         if bool(ca["other"]) != bool(cb["other"]):
             return (a if ca["other"] else b), "Contains cues without automatic labels"
@@ -276,6 +299,8 @@ class Catalog:
         donor = pair["b"] if keeper == pair["a"] else pair["a"]
         out = [dict(c) for c in (accumulated["cues"] if accumulated else self.cues[keeper])]
         conflicts = [c for i in (keeper,donor) for c in self.source_cue_conflicts[i] if not (prefer_auto and c["auto"])]
+        if self.owner(donor) == "other":
+            conflicts.append({"type": "other_owner", "track": donor, "device": self.tracks[donor].get("device_id")})
         if self.tracks[donor].get("sampler_slots"):
             conflicts.append({"type": "sampler_slot", "track": donor, "slots": self.tracks[donor]["sampler_slots"],
                               "auto": False})
@@ -350,6 +375,7 @@ class Catalog:
             "input_mismatch":bool(self.source_cue_conflicts[pair["a"]] or self.source_cue_conflicts[pair["b"]]),
             "recency_differs":bool(ta.get("date_added") and tb.get("date_added")) and ta["date_added"]!=tb["date_added"],
             "sampler_slot":bool(ta.get("sampler_slots") or tb.get("sampler_slots")),
+            "other_owner":"other" in (self.owner(pair["a"]), self.owner(pair["b"])),
             "waveform_close":"~".join(sorted((pair["a"], pair["b"]))) in getattr(self, "waveform", {})}
         return {**pair, "evidence":evidence, "keeper": keeper, "keeper_reason": reason, "category": category,
                 "title": self.tracks[keeper]["title"], "artist": self.tracks[keeper]["artist"],
@@ -382,7 +408,8 @@ class Catalog:
     def detail(self, pair_id):
         p = self.pairs[pair_id]
         return {**self.descriptions[pair_id], "tracks": [
-            {**self.tracks[i], "cues": self.cues[i], "cue_summary": self.cue_summary(i)} for i in (p["a"], p["b"])
+            {**self.tracks[i], "cues": self.cues[i], "cue_summary": self.cue_summary(i), "owner": self.owner(i)}
+            for i in (p["a"], p["b"])
         ]}
 
 
