@@ -554,7 +554,7 @@ function renderDetail() {
   // A decision belongs to the comparison drawn here: its pair, keeper and options are read when the button is pressed.
   const decide=action=>wrap(()=>{
     const request={pair:r.id,action,keeper:chosen,prefer_auto:$("#accept-auto")?.checked || false,prefer_rating:$("#accept-rating")?.checked || false,
-      retire_other_owner:$("#retire-other-owner")?.checked || false};
+      ...($("#retire-other-owner")?{retire_other_owner:$("#retire-other-owner").checked}:{})};
     return reviewDecision(selected===r,()=>saveDecision(request));
   });
   $("#stage-pair").onclick=decide("merge");
