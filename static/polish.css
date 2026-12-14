@@ -16,12 +16,6 @@
 /* Figures line up in tiles, tables and counters. */
 body{font-variant-numeric:tabular-nums}
 
-/* Reading text is at least 12 px; eyebrows and badges keep their small caps (#251). */
-footer,.version,.subtle,small,.detail-head p,.detail-head .subtle,.sibling dl,.sibling .title,.sibling .path,.ref-link,
-.legend,.cue-time,.conflict-note,.detail-actions label,.cue-lane label,.empty-state p,.detail-empty p{font-size:12px}
-.sibling .title{font-size:13px;font-weight:600}
-footer{color:var(--muted);border-top-color:var(--line)}
-
 /* Colours never transition: a theme change must apply at once, for people and for contrast checks.
    Surfaces: one radius, a soft lift, and a border that reads in both themes. */
 .wide-card,.workflow-steps article,.detail-panel,.lab-card,.insight-card{border-radius:var(--radius);box-shadow:var(--shadow-1)}
