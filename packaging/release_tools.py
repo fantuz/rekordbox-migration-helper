@@ -243,6 +243,10 @@ def verify_assets(directory, version, commit):
                 manifest=json.loads(archive.read(manifest_names[0]))
                 if name.endswith('-windows-x64.zip'):
                     validate_manifest(manifest, 'windows_runtime_test')
+                    runtime=manifest.get('python') or {}
+                    # #217: the embedded Python matched its publisher's digest or one pinned in build_windows.py.
+                    if not (runtime.get('publisher_digest_checked') is True or runtime.get('pinned_digest_checked') is True):
+                        raise ValueError('Windows runtime digest was not checked against the publisher or a pinned digest')
                 else:
                     validate_manifest(manifest, 'macos_runtime_test')
                     identity = macos_identity(archive, manifest, name, version, commit)

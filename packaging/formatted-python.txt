@@ -85,3 +85,4 @@ test_other_owner.py
 test_relocation_checks.py
 packaging/coverage_floor.py
 test_coverage_floor.py
+test_build_windows_runtime.py
