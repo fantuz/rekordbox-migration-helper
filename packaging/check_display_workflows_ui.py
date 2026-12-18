@@ -187,6 +187,23 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
             assert all(item['weight']>=700 and item['contrast']>=4.5 for item in palette), (theme,palette)
         page.select_option('#theme','light')
         page.locator('#tonal-tracks [data-insight-open="display-0"]').click();page.wait_for_selector('#track-detail-dialog[open]')
+        page.evaluate('''() => {
+            const log = window.__trackLog = [];
+            const t0 = performance.now(), stamp = () => Math.round(performance.now() - t0);
+            const exit = document.querySelector('#track-detail-dismiss'), discard = document.querySelector('#track-detail-discard');
+            const box = node => { const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+            for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'focusin', 'focusout'])
+                document.addEventListener(type, e => {
+                    if (!exit.open) return;
+                    const at = e.clientX !== undefined ? [Math.round(e.clientX), Math.round(e.clientY)] : null;
+                    const hit = at ? document.elementFromPoint(at[0], at[1]) : null;
+                    log.push([stamp(), type, e.target?.id || e.target?.tagName, at, hit?.id || hit?.tagName, box(discard), box(exit),
+                              discard.isConnected, discard === document.querySelector('#track-detail-discard'), document.activeElement?.id,
+                              getComputedStyle(discard).pointerEvents, getComputedStyle(discard).transform, document.documentElement.scrollTop, innerWidth]);
+                }, true);
+            new MutationObserver(records => { if (exit.open) log.push([stamp(), 'mutation', records.map(r => r.type + ':' + (r.target.id || r.target.tagName) + ':' + (r.attributeName || '')).slice(0, 6)]); })
+                .observe(exit, {attributes: true, childList: true, subtree: true, characterData: true});
+        }''')
         expect(page.locator('#track-detail-metadata')).not_to_contain_text('display-0')
         detail_key = page.locator('#track-key-value .musical-key-badge')
         expect(detail_key).to_have_text('1m')
@@ -203,7 +220,11 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         page.locator('#track-detail-dialog .close-dialog').click()
         expect(page.locator('#track-detail-keep')).to_be_focused()
         page.locator('#track-detail-discard').click()
-        page.wait_for_selector('#track-detail-dialog',state='hidden')
+        try:
+            page.wait_for_selector('#track-detail-dialog',state='hidden',timeout=10000)
+        except Exception:
+            print('DIAG log', json.dumps(page.evaluate('window.__trackLog')), flush=True)
+            raise
         navigate('intelligence');page.wait_for_selector('#intelligence-history option[value=demo]',state='attached')
         page.select_option('#intelligence-history','demo');page.locator('#intelligence-session').click()
         page.wait_for_selector('#intelligence-results tbody tr')
