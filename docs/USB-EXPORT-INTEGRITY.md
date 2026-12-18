@@ -86,8 +86,9 @@ optional ANLZ flag, never the executable or its arguments.
   When a folder holds both a DAT and its EXT, Workbench also checks the EXT's
   sub-millisecond beat table (`PQT2`, revisions `0x01000002` and `0x02000002`)
   against the DAT's raw beat records: count, first and last records, checksum
-  and any Set 1.1 bar start. The report counts tables that match, tables that
-  rekordbox cleared after a grid edit, and tables that disagree. A table that
+  and any bar start stored in bytes 48–51 (rekordbox leaves them at zero). The
+  report counts tables that match, tables that rekordbox cleared after a grid
+  edit, and tables that disagree. A table that
   disagrees no longer describes its grid. Only files read within the scan's
   budget are paired.
 - **OneLibrary detected** means `exportLibrary.db` was found by filename. It

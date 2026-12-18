@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Documentation
+
+- **What Set 1.1 does in rekordbox.** Captures in rekordbox 7.3.0 on three tracks, two of them with a populated `0x02000002` table, show that **Set 1.1** moves the beat nearest the playhead onto the playhead, shifts every stored beat by the same whole number of milliseconds and numbers bars from that beat. It empties a populated sub-millisecond table, keeping its revision, even when no beat moves. rekordbox left bytes 48–51 of the table at zero every time, so the 1.9.0 note that rekordbox stores the Set 1.1 beat there is not confirmed. Workbench still reports, checks and keeps a nonzero value in those bytes, which Recordbox and Beatgrid Reconstruction read as a bar start, but files written by rekordbox are not expected to carry one. See [Set 1.1 in rekordbox](docs/FORMATS-AND-STEMS.md#set-11-in-rekordbox).
+
 ## 1.9.0 — 2026-12-18
 
 ### Beat grids
