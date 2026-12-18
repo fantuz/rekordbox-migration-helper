@@ -168,6 +168,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Compare snapshots using recorded identity evidence and inspect changes in tags and collection distributions.
 - Open **Library integrity check** in Library journeys to review backup, file reference, duplicate, metadata and export readiness evidence for the selected collection.
 - Check a library from cron or Windows Task Scheduler with a [scheduled health check](docs/HEALTH-CHECK.md). Use the packaged executable’s `health-check` command (the bundled console Python on Windows), or `python health_check.py` from a source checkout. No browser or web server starts. The Quick integrity checklist writes a JSON report and returns an exit status the scheduler can act on. With Cloud Library Sync, the report and the Source analyzer also show the last sync and the changes not yet uploaded; the sync credential stored beside them is never read.
+- See how two duplicates' saved beat grids differ: within 1 ms, bar 1 on another beat, a constant offset in milliseconds and share of a beat, or half or double tempo, for constant and Dynamic grids. An MP3's start delay is named when it may explain an offset. [Saved beat grids](docs/DUPLICATE-GROUPS.md#when-the-saved-beat-grids-differ)
 - Bookmark supported Duplicate review and File references filters. Workbench keeps searches and local library details out of the link.
 - Run a bounded SHA-256 comparison of locally accessible audio in a saved duplicate group. Review cue and playlist evidence alongside the saved result.
 - Browse playlists, captured order, repeated entries and missing track metadata.
@@ -196,7 +197,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Audit preparation coverage, saved analysis references and STEMS-related evidence.
 - Inspect ANLZ framing, grids and repeated cue groups, player-settings CRCs and classic catalog headers in **Library lab → Formats & STEMS**, with bounded reads and optional SHA-256 fingerprints.
 - Check a Recordbox STEMS folder or backup ZIP for saved speed and quality separations. Filter by model and compare cache filenames with source size, time and MP3 timeline evidence from explicitly selected audio folders. [Checking a STEMS backup](docs/STEMS-WORKFLOWS.md#checking-a-recordbox-stems-backup)
-- In an imported XML and desktop backup ZIP pair, preview moving one track’s entire beat grid 1 ms earlier or later. Download the reviewed analysis files as a separate ZIP. See [Beat-grid nudge](docs/FORMATS-AND-STEMS.md#preview-a-beat-grid-nudge).
+- In an imported XML and desktop backup ZIP pair, preview moving one track’s entire beat grid 1 ms earlier or later. Both known sub-millisecond table revisions and a Set 1.1 bar start are handled as rekordbox does. Download the reviewed analysis files as a separate ZIP. See [Beat-grid nudge](docs/FORMATS-AND-STEMS.md#preview-a-beat-grid-nudge).
 - Compare captured active-loop states, BPM/key/play-count changes, playlist moves and folder/smart/manual conversions. Inspect extended grid fractions and recognized desktop `.3EX` embeddings, including whether an embedding carries a track ID. See the [Recordbox integrity review](docs/RECORDBOX-INTEGRITY-REVIEW.md).
 - Inspect signed PQTZ timing shifts, terminated extended cue comments and recorded PSSI phrases. In **Formats & STEMS → Phrase entries**, see the start beat, mood-specific type and raw fields for up to 64 entries per ANLZ file. Unknown versions remain available as presence evidence.
 - Check **STEMS workflows** for NI-style `.stem.m4a`/`.stem.mp4` containers, RB Stems Plus chunk/manifest completeness, source staleness, declared engine/model profiles and provider-specific source eligibility. Inspect retention expiry and unavailable cache locations separately; see the [STEMS workflow guide](docs/STEMS-WORKFLOWS.md).
@@ -346,7 +347,9 @@ Cloud Library Sync supports **Dropbox and Google Drive**. The cloud music folder
 
 **Exports → USB export integrity** runs the same optional, standalone
 prolink checker as Recordbox. It checks a classic Device Library read-only and
-identifies OneLibrary by filename only. See [setup and report details](docs/USB-EXPORT-INTEGRITY.md).
+identifies OneLibrary by filename only. With analysis checks on, it also counts
+sub-millisecond beat tables that match, were cleared or disagree with their
+grids. See [setup and report details](docs/USB-EXPORT-INTEGRITY.md).
 
 ## Compatibility status
 
