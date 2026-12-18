@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import zipfile
+import zlib
 from tempfile import TemporaryDirectory
 from asset_formats import anlz_sections
 from waveform_evidence import SAMPLER_CAPTURE, preview_heights, tolerant_match
@@ -19,6 +20,7 @@ from cue_colours import confirmed_rgb, palette_index
 from duplicate_evidence import recorded_comparisons
 from migration_readiness import finite
 from native_grid import MAX_FILE_BYTES as MAX_GRID_DAT, grid_timing_digest, xml_grid_beats
+from grid_relation import grid_beats, relate as grid_relation
 
 AUTO_LABELS = {"cue(auto)", "1.1bars"}
 HOT_NUMBERS = dict(zip((1, 2, 3, 5, *range(6, 18)), range(16)))
@@ -90,6 +92,39 @@ def add_waveform_candidates(db, catalog):
                     continue
                 db.execute("INSERT INTO match_candidate VALUES (?,?,2)", (a, b))
                 db.execute("INSERT INTO waveform_match VALUES (?,?,?)", (a, b, difference))
+
+
+def pair_key(a, b):
+    return "~".join(sorted((a, b)))
+
+
+def record_grid_relations(db, backup, dats, catalog):
+    """Store how the differing saved grids of each candidate pair differ (#255, #263).
+
+    Only the analysis files of paired tracks are read again, once each.
+    """
+    wanted = set()
+    for a, b in db.execute("SELECT donor_id,candidate_id FROM match_candidate WHERE evidence_rank<=2"):
+        grids = [catalog.tracks[i]["grid_sha256"] or "" for i in (a, b) if i in catalog.tracks]
+        if len(grids) == 2 and grids[0] != grids[1] and all(g.startswith(GRID_HASH_PREFIX) for g in grids):
+            wanted.add(tuple(sorted((a, b))))
+    if not wanted:
+        return
+    beats = {}
+    with zipfile.ZipFile(backup) as archive:
+        def read(track_id):
+            if track_id not in beats:
+                member = dats.get(asset_key(catalog.tracks[track_id]["analysis_path"]))
+                try:
+                    beats[track_id] = grid_beats(archive.read(member)) \
+                        if member is not None and member.file_size <= MAX_CATALOG_DAT else None
+                except (zipfile.BadZipFile, zlib.error, OSError, EOFError):
+                    beats[track_id] = None
+            return beats[track_id]
+        for a, b in sorted(wanted):
+            relation = grid_relation(read(a), read(b))
+            if relation:
+                db.execute("INSERT INTO grid_relation VALUES (?,?,?)", (a, b, json.dumps(relation)))
 
 
 def native_sampler_slots(db):
@@ -199,6 +234,13 @@ class Catalog:
             try:
                 for r in db.execute("SELECT track_a,track_b,evidence FROM same_cohort_review"):
                     self.add_pair(r[0], r[1], 1 if r[2].startswith("same_path") else 2)
+            except sqlite3.OperationalError:
+                pass
+            self.grid_relations = {}
+            try:
+                # Catalogs saved before grid relations (#263) describe only agreement.
+                for a, b, relation in db.execute("SELECT track_a,track_b,relation FROM grid_relation"):
+                    self.grid_relations[pair_key(a, b)] = json.loads(relation)
             except sqlite3.OperationalError:
                 pass
             self.waveform = {}
@@ -366,6 +408,9 @@ class Catalog:
         grid_a,grid_b=ta["grid_sha256"],tb["grid_sha256"]
         # Older saved catalogs hashed only the raw records and omitted the signed grid shift.
         comparable_grids=all((value or "").startswith(GRID_HASH_PREFIX) for value in (grid_a,grid_b))
+        # How differing grids differ (#255, #263). Older saved catalogs have no relations.
+        relation=getattr(self,"grid_relations",{}).get(pair_key(pair["a"],pair["b"])) if comparable_grids and grid_a!=grid_b else None
+        kind=relation and relation["kind"]
         evidence={
             **recorded_comparisons((ta, tb))['evidence'],
             "preview_agrees":bool(ta["preview_sha256"]) and ta["preview_sha256"]==tb["preview_sha256"],
@@ -377,6 +422,8 @@ class Catalog:
             "manual_present":bool(ca["other"] or cb["other"]),
             "grid_agrees":comparable_grids and grid_a==grid_b,
             "grid_differs":comparable_grids and grid_a!=grid_b,
+            "grid_close":kind=="close","grid_bar_start_differs":kind=="bar_start",
+            "grid_offset":kind=="offset","grid_tempo_octave":kind=="tempo_octave",
             "rated":bool(ta["rating"] or tb["rating"]),
             "rating_conflict":bool(ta["rating"] and tb["rating"]) and ta["rating"]!=tb["rating"],
             "played":bool(ta["play_count"] or tb["play_count"]),
@@ -392,7 +439,7 @@ class Catalog:
                 "title": self.tracks[keeper]["title"], "artist": self.tracks[keeper]["artist"],
                 "cue_equal": equal, "rating": self.tracks[keeper]["rating"],
                 "cue_a": self.cue_summary(pair["a"]), "cue_b": self.cue_summary(pair["b"]),
-                "conflicts": conflicts, "grid_differs": evidence["grid_differs"]}
+                "conflicts": conflicts, "grid_differs": evidence["grid_differs"], "grid_relation": relation}
 
     def refresh_counts(self):
         rows = [self.describe(p) for p in self.pairs.values()]
@@ -611,6 +658,7 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                         xml_bpm REAL,grid_bpms_json TEXT,file_type INTEGER,sampler_slots INTEGER,native_bpm REAL);
                     CREATE TABLE preview_heights(track_id TEXT PRIMARY KEY,heights BLOB);
                     CREATE TABLE waveform_match(track_a TEXT,track_b TEXT,difference REAL,PRIMARY KEY(track_a,track_b));
+                    CREATE TABLE grid_relation(track_a TEXT,track_b TEXT,relation TEXT,PRIMARY KEY(track_a,track_b));
                     CREATE TABLE source_cue(cue_id TEXT PRIMARY KEY,source_track_id TEXT,source_representation TEXT,cue_json TEXT);
                     CREATE TABLE match_candidate(donor_id TEXT,candidate_id TEXT,evidence_rank INTEGER,
                         PRIMARY KEY(donor_id,candidate_id));
@@ -673,6 +721,9 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                         continue
                     db.execute("INSERT INTO match_candidate VALUES (?,?,?)",(a,b,1 if shared else 2))
         add_waveform_candidates(db, catalog)
+        db.commit()
+        progress(90, "Comparing the beat grids of duplicate candidates")
+        record_grid_relations(db, backup, dats, catalog)
         db.commit()
     from file_workflow import pair_signature
     parts = {"contents_xml": contents_xml,

@@ -1010,6 +1010,9 @@ def check_duplicate_review_ui(browser,base,output):
     """Exercise the real UI handlers; intercept every synthetic decision before HTTP."""
     with urllib.request.urlopen(base+'/api/status') as response:status=json.load(response)
     session,pair=review_fixture();decisions=[];group_previews=[];group_stages=[];evidence_queries=[];errors=[];unexpected_mutations=[]
+    # A half-beat grid offset like the one in #263. The note shows its size without a sign.
+    pair.update(grid_differs=True,grid_relation={'kind':'offset','ms':-231,'percent':-50})
+    pair['evidence'].update(grid_differs=True,grid_offset=True)
     third={**deepcopy(pair['tracks'][0]),'track_id':'synthetic-c','title':'Synthetic third sibling'}
     alternate={**deepcopy(pair),'id':'synthetic-alternate','title':'Synthetic alternate comparison',
                'tracks':[deepcopy(pair['tracks'][1]),third],'keeper':'synthetic-c'}
@@ -1105,6 +1108,10 @@ def check_duplicate_review_ui(browser,base,output):
         assert duration.is_checked()
         assert any({'files_found_both','duration_differs'}<=set(query.split(',')) for query in evidence_queries)
         assert 'Recorded durations differ by more than 2 seconds' in page.locator('.conflict-note').inner_text()
+        note=page.locator('.conflict-note').inner_text()
+        assert "One grid sits 231 ms from the other, 50% of a beat. The selected keeper's grid will be used." in note,note
+        offset_filter=page.locator('#evidence-filters label').filter(has=page.locator('[data-evidence="grid_offset"]'))
+        assert 'Saved beat grids are offset by a constant time' in offset_filter.inner_text()
         assert 'USABC2400123' in page.locator('.sibling dl').first.inner_text()
         key_badges=page.locator('.sibling-top .musical-key-badge')
         assert key_badges.all_text_contents()==['Am','Am']

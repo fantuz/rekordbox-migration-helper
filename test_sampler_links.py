@@ -13,7 +13,7 @@ import zipfile
 
 from engine import Catalog, analyze
 from research_capture import capture_private_database
-from test_asset_formats import anlz_file, section
+from test_asset_formats import anlz_file, pqtz_section, section
 
 
 def waveform(heights, tag='PWAV'):
@@ -21,9 +21,9 @@ def waveform(heights, tag='PWAV'):
     return section(tag, struct.pack('>II', len(heights), 0x10000), bytes(heights))
 
 
-def analysis(heights):
+def analysis(heights, grid=()):
     # PWV2 is the 100-column variant; the exact fingerprint hashes both previews.
-    return anlz_file(waveform(heights), waveform(heights[::4], 'PWV2'))
+    return anlz_file(waveform(heights), waveform(heights[::4], 'PWV2'), *([pqtz_section(grid)] if grid else []))
 
 
 def default_heights(seed=0):
@@ -33,7 +33,7 @@ def default_heights(seed=0):
 def build_backup(root, tracks, sampler=()):
     """A synthetic Backup Library ZIP and XML pair; an ordinary SQLite file stands in for SQLCipher.
 
-    ``tracks`` holds dicts with id, title, artist, size, length and optional file_type, bpm and heights.
+    ``tracks`` holds dicts with id, title, artist, size, length and optional file_type, bpm, heights and grid.
     ``sampler`` lists ContentIDs used by Sampler slots.
     """
     root = Path(root)
@@ -86,7 +86,7 @@ def build_backup(root, tracks, sampler=()):
         for t in tracks:
             heights = t.get('heights', default_heights())
             if heights is not None:
-                archive.writestr('PIONEER/USBANLZ/P001/' + t['id'] + '/ANLZ0000.DAT', analysis(heights))
+                archive.writestr('PIONEER/USBANLZ/P001/' + t['id'] + '/ANLZ0000.DAT', analysis(heights, t.get('grid')))
     xml.write_text(
         '<DJ_PLAYLISTS><PRODUCT Version="7.3.0"/><COLLECTION Entries="'
         + str(len(tracks))

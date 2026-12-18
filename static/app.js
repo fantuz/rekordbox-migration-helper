@@ -55,6 +55,10 @@ const evidenceLabels={
   get manual_present(){return I18n.t("Other / manual cues are present");},
   get grid_agrees(){return I18n.t("Saved beat grids agree");},
   get grid_differs(){return I18n.t("Saved beat grids differ");},
+  get grid_close(){return I18n.t("Saved beat grids differ by at most 1 ms");},
+  get grid_bar_start_differs(){return I18n.t("Saved beat grids number the bars from another beat");},
+  get grid_offset(){return I18n.t("Saved beat grids are offset by a constant time");},
+  get grid_tempo_octave(){return I18n.t("Saved beat grids are at half or double tempo");},
   get rated(){return I18n.t("At least one sibling is starred");},
   get rating_conflict(){return I18n.t("Star ratings conflict");},
   get played(){return I18n.t("A saved play count is positive");},
@@ -539,6 +543,12 @@ function renderDetail() {
   // #263: one file, two entries: the local one and the cloud entry uploaded from it.
   if (r.evidence?.cloud_twin) note+=" "+I18n.t("Same file: a local entry and the cloud entry uploaded from it. On this computer the deck opens the local entry; an XML import or a removal by path reaches the older one. Retire a twin by selecting it in rekordbox, not by XML path.");
   if (r.group_note) note+=" "+I18n.t("Group review ·")+" "+r.group_note;
+  // #255, #263: say how the two grids differ before the keeper's grid replaces the other.
+  const relation=r.grid_relation;
+  if (relation?.kind==="close") note+=" "+I18n.t("The two grids place every beat within 1 ms of each other.");
+  if (relation?.kind==="bar_start") note+=" "+I18n.t("The two grids place every beat at the same time but start bar 1 on a different beat.");
+  if (relation?.kind==="offset") note+=" "+I18n.t("One grid sits {ms} ms from the other, {percent}% of a beat.",{ms:Math.abs(relation.ms),percent:Math.abs(relation.percent)});
+  if (relation?.kind==="tempo_octave") note+=" "+I18n.t("One grid runs at half or double the other's tempo.");
   if (r.grid_differs) note+=" "+I18n.t("The selected keeper's grid will be used.");
   for(const [key,label] of recordedEvidenceLabels()){
     if(key.endsWith("_differs") && r.evidence?.[key])note+=" "+label+".";

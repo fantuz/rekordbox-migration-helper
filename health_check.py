@@ -48,7 +48,7 @@ OWN_MODULES = frozenset(
     storage_sizes stored_json sync_state temporary_files track_playback track_tags user_message waveform_evidence workbench_store
     history_store library_history history_batches history_journal history_maintenance history_watch
     history_plan history_cloud history_routes cloud_twins rekordbox_unreadable
-    xml_analysis
+    xml_analysis grid_relation
     '''.split()
 )
 READER = 'The private database copy could not be read with the available database reader'
