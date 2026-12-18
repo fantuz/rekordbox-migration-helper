@@ -3,7 +3,7 @@ import hashlib
 import struct
 import unittest
 
-from native_grid import plan_grid_nudge, xml_grid_beats
+from native_grid import pair_mirror, plan_grid_nudge, xml_grid_beats
 from test_asset_formats import anlz_file, pqtz_section, pssi_section, section
 from test_native_embedding import embedding
 
@@ -21,6 +21,12 @@ MIRROR = section(
     struct.pack('>HHHH', 2, 125, 540, 999),
 )
 CLEARED = section('PQT2', struct.pack('>III', 0, 0x02000002, 0) + bytes(32))
+
+
+def revision(table, number):
+    table = bytearray(table)
+    struct.pack_into('>I', table, 16, number)
+    return bytes(table)
 
 
 class GridNudgeTests(unittest.TestCase):
@@ -73,6 +79,23 @@ class GridNudgeTests(unittest.TestCase):
             with self.subTest(beat=beat, cleared=table is CLEARED), self.assertRaises(ValueError):
                 self.plan(self.files | {'EXT': anlz_file(media(), origin(table, beat))})
 
+    def test_older_table_revision_is_cleared_like_the_desktop_one(self):
+        # rekordbox 7.3.0 capture (#292): one whole-grid shift on a track with a populated 0x01000002
+        # table moved every stored beat, kept the header offset, and emptied the table to its 56-byte
+        # header with the same revision. Nothing else in the DAT or EXT changed.
+        older, cleared = revision(MIRROR, 0x01000002), revision(CLEARED, 0x01000002)
+        files = self.files | {'EXT': anlz_file(media(), older, pssi_section())}
+        changes, facts = self.plan(files)
+        expected = [(bar, bpm, ms + 1) for bar, bpm, ms in RECORDS]
+        self.assertEqual(changes, {'DAT': anlz_file(media(), pqtz_section(expected, shift=5)),
+                                   'EXT': anlz_file(media(), cleared, pssi_section())})
+        self.assertEqual((facts['mirror'], facts['cleared_entries']), ('populated', 4))
+        back, facts = self.plan(files | changes, ms=-1)
+        self.assertEqual((back, facts['mirror']), ({'DAT': self.files['DAT']}, 'cleared'))
+        for table in (revision(MIRROR, 0x03000002), cleared[:24] + b'\0\0\0\1' + cleared[28:]):
+            with self.subTest(table=table[16:20].hex()), self.assertRaises(ValueError):
+                self.plan(self.files | {'EXT': anlz_file(media(), table)})
+
     def test_checks_native_mirror_before_clearing(self):
         for at in (12, 16, 20, 24, 32, 40, 44, 48, 56):
             bad = bytearray(MIRROR)
@@ -113,3 +136,30 @@ class GridNudgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.plan(files, registered_embedding_sha256='0' * 64)
         self.assertIn('DAT', self.plan(files, registered_embedding_sha256=hashlib.sha256(sentinel).hexdigest())[0])
+
+
+class PairMirrorTests(unittest.TestCase):
+    def test_states_fractions_and_bar_start_of_a_dat_and_ext_pair(self):
+        dat = anlz_file(media(), pqtz_section(RECORDS, shift=5))
+        for table, expected in ((MIRROR, ('populated', [2, 125, 540, 999], None)),
+                                (revision(MIRROR, 0x01000002), ('populated', [2, 125, 540, 999], None)),
+                                (CLEARED, ('cleared', None, None))):
+            with self.subTest(table=table[16:20].hex(), length=len(table)):
+                result = pair_mirror(dat, anlz_file(media(), table))
+                self.assertEqual((result['state'], result['fractions'], result['bar_origin_beat']), expected)
+        origin = bytearray(CLEARED)
+        struct.pack_into('>I', origin, 48, 3)
+        self.assertEqual(pair_mirror(dat, anlz_file(media(), bytes(origin)))['bar_origin_beat'], 3)
+        self.assertEqual(pair_mirror(dat, anlz_file(media()))['state'], 'absent')
+        self.assertEqual(pair_mirror(dat, None)['state'], 'absent')
+
+    def test_stale_unknown_and_unreadable_pairs(self):
+        dat = anlz_file(media(), pqtz_section(RECORDS, shift=5))
+        stale = anlz_file(media(), pqtz_section([(b, t, ms + 1) for b, t, ms in RECORDS]))
+        self.assertEqual(pair_mirror(stale, anlz_file(media(), MIRROR))['state'], 'mismatch')
+        self.assertEqual(pair_mirror(dat, anlz_file(media(), revision(MIRROR, 0x03000002)))['state'], 'unsupported')
+        for broken in (b'PMAI', anlz_file(media(), MIRROR)[:-3]):
+            with self.subTest(size=len(broken)):
+                self.assertEqual(pair_mirror(dat, broken)['state'], 'unreadable')
+                self.assertEqual(pair_mirror(broken, anlz_file(media(), MIRROR))['state'], 'unreadable')
+        self.assertEqual(pair_mirror(anlz_file(media()), anlz_file(media(), MIRROR))['state'], 'mismatch')

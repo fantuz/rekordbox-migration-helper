@@ -62,7 +62,7 @@ In an XML+ZIP workspace, candidates come from identical saved preview fingerprin
 
 ### When the saved beat grids differ
 
-A merge keeps the keeper's beat grid. When the two copies' saved grids differ, the import compares them beat by beat where both have beats, for constant and Dynamic grids alike. The pair says how they differ, and each case is also an evidence filter:
+A merge keeps the keeper's beat grid. When the two copies' saved grids differ, the import compares them beat by beat where both have beats, for constant and Dynamic grids alike. Each beat includes its sub-millisecond part when the EXT's table matches the grid, so two grids equal to the millisecond can still be **within 1 ms** rather than agreeing. The pair says how they differ, and each case is also an evidence filter:
 
 | Filter | What the inspector says | Before merging |
 | --- | --- | --- |
@@ -70,6 +70,7 @@ A merge keeps the keeper's beat grid. When the two copies' saved grids differ, t
 | **Saved beat grids number the bars from another beat** | Every beat is at the same time, but bar 1 starts on another beat. Phrase and bar counters differ. | Keep the copy whose bar 1 falls on the musical downbeat. |
 | **Saved beat grids are offset by a constant time** | The size of the offset in milliseconds and as a share of a beat. 50% means the grids sit on each other's off-beats. Every beat may differ from the average offset by 2 ms. | Check both on a deck; the wrong one mixes on the off-beat. Different formats of one recording can also start their audio at slightly different times. |
 | **Saved beat grids are at half or double tempo** | One grid runs at half or double the other's tempo. | Keep the tempo you mix at. |
+| **An MP3's start delay may explain the grid offset** | Only the MP3 copy's grid is later, by 10 to 71 ms. rekordbox times an MP3 from its first frame, so the encoder delay and any header frame come before the music. | Listen: the two copies may line up once played. |
 
 Grids that differ in other ways, such as two Dynamic analyses whose tempo curves disagree, or unrelated tempos, show only **Saved beat grids differ**. A workspace saved by an older version shows these filters only after a fresh import.
 
