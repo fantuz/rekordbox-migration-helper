@@ -187,6 +187,25 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
             assert all(item['weight']>=700 and item['contrast']>=4.5 for item in palette), (theme,palette)
         page.select_option('#theme','light')
         page.locator('#tonal-tracks [data-insight-open="display-0"]').click();page.wait_for_selector('#track-detail-dialog[open]')
+        page.evaluate('''() => {
+            const log = window.__trackLog = [];
+            const t0 = performance.now(), stamp = () => Math.round(performance.now() - t0);
+            const dialog = document.querySelector('#track-detail-dialog'), exit = document.querySelector('#track-detail-dismiss');
+            for (const [node, name] of [[dialog, 'detail'], [exit, 'exit']])
+                for (const type of ['close', 'cancel', 'click', 'pointerdown', 'pointerup'])
+                    node.addEventListener(type, e => log.push([stamp(), name, type, e.target?.id || e.target?.tagName, dialog.open, exit.open]), true);
+            for (const name of ['requestTrackClose', 'confirmTrackExit', 'finishTrackExitChoice', 'closeTrackDetails', 'openTrackDetails']) {
+                const original = window[name];
+                window[name] = function (...args) {
+                    log.push([stamp(), 'call', name, JSON.stringify(args.map(a => typeof a === 'object' && a ? Object.keys(a) : a)), dialog.open, exit.open,
+                              trackDetailState === args[0], !!trackExitChoice]);
+                    const result = original.apply(this, args);
+                    if (result && result.then) result.then(v => log.push([stamp(), 'resolved', name, v, dialog.open, exit.open]));
+                    return result;
+                };
+            }
+            new MutationObserver(() => log.push([stamp(), 'attr', dialog.open, exit.open])).observe(dialog, {attributes: true, attributeFilter: ['open']});
+        }''')
         expect(page.locator('#track-detail-metadata')).not_to_contain_text('display-0')
         detail_key = page.locator('#track-key-value .musical-key-badge')
         expect(detail_key).to_have_text('1m')
@@ -202,7 +221,14 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         # immediate click sometimes left the track dialog open (#292: 3 of 6 CI runs).
         expect(page.locator('#track-detail-keep')).to_be_focused()
         page.locator('#track-detail-discard').click()
-        page.wait_for_selector('#track-detail-dialog',state='hidden')
+        try:
+            page.wait_for_selector('#track-detail-dialog',state='hidden',timeout=10000)
+        except Exception:
+            print('DIAG log', json.dumps(page.evaluate('window.__trackLog')), flush=True)
+            print('DIAG state', page.evaluate('''() => ({state: trackDetailState && trackDetailState.trackId, choice: !!trackExitChoice,
+                busy: trackDetailState && [trackDetailState.saving, trackDetailState.catalogBusy, trackDetailState.unlocking],
+                exitOpen: document.querySelector('#track-detail-dismiss').open, revision: trackDetailRevision})'''), flush=True)
+            raise
         navigate('intelligence');page.wait_for_selector('#intelligence-history option[value=demo]',state='attached')
         page.select_option('#intelligence-history','demo');page.locator('#intelligence-session').click()
         page.wait_for_selector('#intelligence-results tbody tr')
