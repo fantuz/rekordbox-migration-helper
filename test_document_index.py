@@ -51,6 +51,10 @@ class DocumentationIndexTests(unittest.TestCase):
         self.assertEqual(next(row['section'] for row in index if row['id'] == 'releasing'),
                          'maintainer')
 
+        practices = next(row for row in index if row['id'] == 'development-practices')
+        self.assertEqual(practices['section'], 'maintainer')
+        self.assertEqual(practices['file'], 'docs/development-practices.md')
+
         parser = MarkdownIt('js-default')
         for row in index:
             if not row['file'].endswith('.md'):
