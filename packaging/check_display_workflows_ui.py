@@ -197,9 +197,24 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         expect(detail_key).to_have_attribute('data-key-wheel','8')
         expect(page.locator('#track-comment-text')).to_have_value('Unsaved local draft')
         assert not page.locator('#track-detail-unlock').is_checked()
+        probe='''() => ({open: document.querySelector('#track-detail-dialog').open,
+            exitOpen: document.querySelector('#track-detail-dismiss').open,
+            busy: document.querySelector('#track-detail-dismiss').getAttribute('aria-busy'),
+            state: trackDetailState ? {id: trackDetailState.trackId, saving: trackDetailState.saving,
+                   catalogBusy: trackDetailState.catalogBusy, unlocking: trackDetailState.unlocking} : null,
+            choice: !!trackExitChoice, revision: trackDetailRevision,
+            active: document.activeElement?.id || document.activeElement?.tagName,
+            closeButtons: document.querySelectorAll('#track-detail-dialog .close-dialog').length})'''
+        print('DIAG before close', page.evaluate(probe), flush=True)
         page.locator('#track-detail-dialog .close-dialog').click()
+        print('DIAG after close click', page.evaluate(probe), flush=True)
         page.locator('#track-detail-discard').click()
-        page.wait_for_selector('#track-detail-dialog',state='hidden')
+        print('DIAG after discard', page.evaluate(probe), flush=True)
+        try:
+            page.wait_for_selector('#track-detail-dialog',state='hidden',timeout=8000)
+        except Exception:
+            print('DIAG timeout', page.evaluate(probe), flush=True)
+            raise
         navigate('intelligence');page.wait_for_selector('#intelligence-history option[value=demo]',state='attached')
         page.select_option('#intelligence-history','demo');page.locator('#intelligence-session').click()
         page.wait_for_selector('#intelligence-results tbody tr')
