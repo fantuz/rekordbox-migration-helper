@@ -128,10 +128,34 @@ class FormatTests(unittest.TestCase):
         empty = anlz_file(section('PQT2', struct.pack('>III', 0, 0x02000002, 0) + bytes(32)))
         grid = self.inspect('ANLZ0000.EXT', empty)['extended_grid_evidence'][0]
         self.assertEqual((grid['validation'], grid['table_state'], grid['beats']), ('recognized', 'cleared', 0))
-        for at in (12, 20, 24, 32, 44, 48):
+        for at in (12, 20, 24, 32, 44, 52):
             damaged = bytearray(empty)
             damaged[28 + at] = 1
             self.assertEqual(self.inspect('ANLZ0000.EXT', damaged)['validation'], 'corrupt')
+
+    def test_extended_grid_reports_an_explicit_bar_origin(self):
+        # Bytes 48-51 hold the one-based DAT beat of a Set 1.1 bar start, zero for automatic.
+        # rekordbox keeps it in the 56-byte header after a desktop edit clears the table.
+        def origin(raw, beat):
+            raw = bytearray(raw)
+            struct.pack_into('>I', raw, 28 + 48, beat)
+            return bytes(raw)
+        empty = anlz_file(section('PQT2', struct.pack('>III', 0, 0x02000002, 0) + bytes(32)))
+        for raw, beat, state in ((empty, 5, 'cleared'), (pqt2_bytes(revision=0x02000002), 2, 'populated'),
+                                 (pqt2_bytes(), 1, None)):
+            with self.subTest(state=state, beat=beat):
+                result = self.inspect('ANLZ0000.EXT', origin(raw, beat))
+                grid = result['extended_grid_evidence'][0]
+                self.assertEqual((result['validation'], grid['validation'], grid['bar_origin_beat']),
+                                 ('recognized', 'recognized', beat))
+                self.assertEqual(grid.get('table_state'), state)
+        self.assertIsNone(self.inspect('ANLZ0000.EXT', empty)['extended_grid_evidence'][0]['bar_origin_beat'])
+        for revision in (0x01000002, 0x02000002):
+            with self.subTest(revision=revision):
+                beyond = self.inspect('ANLZ0000.EXT', origin(pqt2_bytes(revision=revision), 3))
+                self.assertEqual(beyond['validation'], 'corrupt')
+                self.assertEqual(beyond['extended_grid_evidence'][0]['detail'],
+                                 'PQT2 bar origin is outside its beat table')
 
     def test_recognized_embedding_requires_the_complete_profile(self):
         from test_native_embedding import embedding

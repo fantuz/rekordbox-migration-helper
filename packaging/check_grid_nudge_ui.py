@@ -9,7 +9,7 @@ from test_grid_nudge_fixture import create_grid_fixture, grid_files
 
 
 def check_grid_nudge_ui(browser, base, root, output):
-    fixture = create_grid_fixture(root / 'grid inputs')
+    fixture = create_grid_fixture(root / 'grid inputs', bar_origin=2)
     sources = [fixture[name] for name in ('xml', 'backup', 'master')]
     before = {path: sha256(path.read_bytes()).digest() for path in sources}
     context = browser.new_context(locale='en-US', viewport={'width': 1280, 'height': 900})
@@ -35,6 +35,7 @@ def check_grid_nudge_ui(browser, base, root, output):
         expect(result).to_contain_text('/Music/Night Signal.wav')
         expect(result).to_contain_text('ANLZ0000.DAT')
         expect(result).to_contain_text('ANLZ0000.EXT')
+        expect(result).to_contain_text('Set 1.1 bar start kept at beat 2')
         expect(page.locator('#grid-download')).to_be_enabled()
 
     try:
@@ -66,7 +67,7 @@ def check_grid_nudge_ui(browser, base, root, output):
         assert download.value.suggested_filename == 'analysis-grid-nudge.zip'
         target = output / download.value.suggested_filename
         download.value.save_as(target)
-        expected = grid_files(1, clear_mirror=True)
+        expected = grid_files(1, clear_mirror=True, bar_origin=2)
         with zipfile.ZipFile(target) as archive:
             assert archive.testzip() is None
             assert sorted(archive.namelist()) == sorted(expected)

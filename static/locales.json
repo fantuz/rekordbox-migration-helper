@@ -42358,6 +42358,34 @@
       "ar": "الملف نفسه: إدخال محلي وإدخال سحابي رُفع منه. على هذا الكمبيوتر يفتح المشغّل الإدخال المحلي؛ أما استيراد XML أو الإزالة حسب المسار فيصلان إلى الأقدم. استبعد التوأم باختياره في rekordbox، لا عبر مسار XML.",
       "pt-PT": "O mesmo ficheiro: uma entrada local e a entrada na nuvem enviada a partir dela. Neste computador o deck abre a entrada local; uma importação XML ou uma remoção por caminho atinge a mais antiga. Retire um gémeo selecionando-o no rekordbox, não pelo caminho XML.",
       "pt-BR": "O mesmo arquivo: uma entrada local e a entrada na nuvem enviada a partir dela. Neste computador o deck abre a entrada local; uma importação XML ou uma remoção por caminho atinge a mais antiga. Retire um gêmeo selecionando-o no rekordbox, não pelo caminho XML."
+    },
+    "Set 1.1 bar start kept at beat {beat}": {
+      "de": "Mit „Set 1.1“ gesetzter Taktanfang bleibt bei Beat {beat}",
+      "fr": "Début de mesure défini avec Set 1.1 conservé au temps {beat}",
+      "it": "Inizio battuta impostato con Set 1.1 mantenuto al beat {beat}",
+      "es": "Inicio de compás fijado con Set 1.1 conservado en el pulso {beat}",
+      "el": "Η αρχή μέτρου του Set 1.1 διατηρείται στον χτύπο {beat}",
+      "pl": "Początek taktu ustawiony przez Set 1.1 zachowany na uderzeniu {beat}",
+      "cs": "Začátek taktu nastavený přes Set 1.1 zůstává na době {beat}",
+      "ru": "Начало такта, заданное через Set 1.1, сохранено на доле {beat}",
+      "ja": "Set 1.1 で設定した小節の頭はビート {beat} のまま保持",
+      "ar": "تبقى بداية المازورة المحددة بـ Set 1.1 عند النبضة {beat}",
+      "pt-PT": "Início de compasso definido com Set 1.1 mantido na batida {beat}",
+      "pt-BR": "Início de compasso definido com Set 1.1 mantido na batida {beat}"
+    },
+    "The Set 1.1 bar start in the EXT is outside the DAT beat table": {
+      "de": "Der mit „Set 1.1“ gesetzte Taktanfang in der EXT liegt außerhalb der Beat-Tabelle der DAT",
+      "fr": "Le début de mesure Set 1.1 du fichier EXT est hors de la table des temps du DAT",
+      "it": "L’inizio battuta Set 1.1 nel file EXT è fuori dalla tabella dei beat del DAT",
+      "es": "El inicio de compás Set 1.1 del EXT está fuera de la tabla de pulsos del DAT",
+      "el": "Η αρχή μέτρου Set 1.1 στο EXT βρίσκεται εκτός του πίνακα χτύπων του DAT",
+      "pl": "Początek taktu Set 1.1 w pliku EXT wykracza poza tabelę uderzeń pliku DAT",
+      "cs": "Začátek taktu Set 1.1 v souboru EXT leží mimo tabulku dob souboru DAT",
+      "ru": "Начало такта Set 1.1 в файле EXT выходит за пределы таблицы долей файла DAT",
+      "ja": "EXT の Set 1.1 小節頭が DAT のビート表の範囲外です",
+      "ar": "بداية المازورة Set 1.1 في ملف EXT تقع خارج جدول نبضات ملف DAT",
+      "pt-PT": "O início de compasso Set 1.1 no EXT está fora da tabela de batidas do DAT",
+      "pt-BR": "O início de compasso Set 1.1 no EXT está fora da tabela de batidas do DAT"
     }
   }
 }

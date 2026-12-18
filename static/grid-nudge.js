@@ -57,7 +57,8 @@ window.GridNudge=(()=>{
       '<div class="track-cell-meta">'+trackIdentifier(data.track_id)+'</div>'+
       '<div class="subtle">'+I18n.html('Recorded path')+' · <bdi dir="auto">'+esc(data.media_path)+'</bdi></div>'+table+
       '<p>'+I18n.html('Beats: {count}',{count:data.beats})+' · '+I18n.html('Changed files: {files}',{files:changed})+'</p>'+
-      (data.cleared_entries?'<p>'+I18n.html('Secondary beat entries cleared: {count}',{count:data.cleared_entries})+'</p>':'');
+      (data.cleared_entries?'<p>'+I18n.html('Secondary beat entries cleared: {count}',{count:data.cleared_entries})+'</p>':'')+
+      (data.bar_origin_beat?'<p>'+I18n.html('Set 1.1 bar start kept at beat {beat}',{beat:data.bar_origin_beat})+'</p>':'');
   }
 
   $('#grid-search-form').onsubmit=async event=>{

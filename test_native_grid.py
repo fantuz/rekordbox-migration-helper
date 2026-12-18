@@ -41,7 +41,8 @@ class GridNudgeTests(unittest.TestCase):
         self.assertEqual(changes, {'DAT': anlz_file(media(), pqtz_section(expected, shift=5)),
                                    'EXT': anlz_file(media(), CLEARED, pssi_section())})
         self.assertEqual(facts, dict(beats=4, first_ms=226, last_ms=1686, mirror='populated',
-                                     cleared_entries=4, shift_ms=1, media_path='/Contents/test.wav'))
+                                     cleared_entries=4, shift_ms=1, media_path='/Contents/test.wav',
+                                     bar_origin_beat=None))
         second, facts = self.plan(self.files | changes, ms=-1)
         self.assertEqual(second, {'DAT': self.files['DAT']})
         self.assertEqual(facts['mirror'], 'cleared')
@@ -53,6 +54,24 @@ class GridNudgeTests(unittest.TestCase):
         self.assertEqual(list(xml_grid_beats(changes['DAT'])), [(b, t, ms + 6) for b, t, ms in RECORDS])
         self.assertEqual(list(xml_grid_beats(anlz_file())), [])
         self.assertEqual(list(xml_grid_beats(anlz_file(pqtz_section(entries=())))), [])
+
+    def test_nudge_keeps_an_explicit_bar_origin(self):
+        # rekordbox empties only the anchors, count and checksum and keeps the Set 1.1 beat.
+        def origin(raw, beat):
+            raw = bytearray(raw)
+            struct.pack_into('>I', raw, 48, beat)
+            return bytes(raw)
+        files = self.files | {'EXT': anlz_file(media(), origin(MIRROR, 3), pssi_section())}
+        changes, facts = self.plan(files)
+        kept = anlz_file(media(), origin(CLEARED, 3), pssi_section())
+        self.assertEqual(changes['EXT'], kept)
+        self.assertEqual((facts['mirror'], facts['bar_origin_beat']), ('populated', 3))
+        back, facts = self.plan(files | changes, ms=-1)
+        self.assertEqual(back, {'DAT': self.files['DAT']})
+        self.assertEqual((facts['mirror'], facts['bar_origin_beat']), ('cleared', 3))
+        for table, beat in ((MIRROR, 5), (CLEARED, 5), (CLEARED, 2**31)):
+            with self.subTest(beat=beat, cleared=table is CLEARED), self.assertRaises(ValueError):
+                self.plan(self.files | {'EXT': anlz_file(media(), origin(table, beat))})
 
     def test_checks_native_mirror_before_clearing(self):
         for at in (12, 16, 20, 24, 32, 40, 44, 48, 56):

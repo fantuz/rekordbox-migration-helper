@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Beat grids
+
+- **Set 1.1 bar starts are no longer called corrupt.** rekordbox stores the beat chosen with **Set 1.1** in bytes 48–51 of the EXT extended grid, and keeps it when an edit clears that table. Workbench treated those bytes as reserved, so such a track's EXT counted as corrupt in format reports, USB export checks and backup manifests, and **Shift a beat grid** refused it. Workbench now reports the bar start, rejects one outside the beat table, and keeps it when a nudge clears the table, as rekordbox does. Recordbox (fantuz/recordbox#233) and Beatgrid Reconstruction read the field the same way.
+
 ## 1.8.0 — 2026-12-14
 
 ### Player

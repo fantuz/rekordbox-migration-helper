@@ -104,18 +104,24 @@ def _media_path(data, section):
 
 
 def _check_mirror(ext, section, body, checksum):
-    """Compare the two boundary records and checksum against every raw DAT record."""
+    """Compare the two boundary records and checksum against every raw DAT record.
+
+    Return the table state and the explicit bar origin, a one-based DAT beat or None.
+    """
     start, length = section['offset'], section['bytes']
     if section['header_bytes'] != 56 or struct.unpack_from('>I', ext, start + 16)[0] != DESKTOP_PQT2:
         raise ValueError('Only desktop PQT2 revision 0x02000002 supports this nudge')
-    if length == 56:  # inspect_anlz checked the canonical empty header.
-        return 'cleared'
     count = len(body) // BEAT.size
+    origin = struct.unpack_from('>I', ext, start + 48)[0]
+    if origin > count:
+        raise ValueError('The Set 1.1 bar start in the EXT is outside the DAT beat table')
+    if length == 56:  # inspect_anlz checked the canonical empty header.
+        return 'cleared', origin or None
     expected = struct.pack('>II', count, checksum & 0xffffffff)
     if (length != 56 + 2 * count or ext[start + 24:start + 32] != body[:8]
             or ext[start + 32:start + 40] != body[-8:] or ext[start + 40:start + 48] != expected):
         raise ValueError('Secondary beat table does not match the DAT beat count, boundaries or checksum')
-    return 'populated'
+    return 'populated', origin or None
 
 
 def plan_grid_nudge(files, offset_ms, *, track_id, registered_embedding_sha256=None):
@@ -175,15 +181,16 @@ def plan_grid_nudge(files, offset_ms, *, track_id, registered_embedding_sha256=N
         checksum += beat + bpm100 + ms
         struct.pack_into('>I', changed, section['offset'] + 28 + BEAT.size * index, shifted)
     changes = {'DAT': bytes(changed)}
-    state = 'absent'
+    state, origin = 'absent', None
     mirror = grids.get('EXT')
     if mirror:
         ext = files['EXT']
-        state = _check_mirror(ext, mirror, body, checksum)
+        state, origin = _check_mirror(ext, mirror, body, checksum)
         if state == 'populated':
+            # Like rekordbox, empty the anchors, count and checksum but keep the bar origin.
             start, length = mirror['offset'], mirror['bytes']
             altered = bytearray(ext)
-            altered[start + 24:start + length] = bytes(32)
+            altered[start + 24:start + length] = bytes(24) + ext[start + 48:start + 56]
             struct.pack_into('>I', altered, start + 8, 56)
             struct.pack_into('>I', altered, 8, len(altered))
             changes['EXT'] = bytes(altered)
@@ -191,4 +198,4 @@ def plan_grid_nudge(files, offset_ms, *, track_id, registered_embedding_sha256=N
     last = BEAT.unpack_from(body, len(body) - BEAT.size)[2] + header_shift
     return changes, dict(beats=beats, first_ms=first, last_ms=last, shift_ms=offset_ms,
                          mirror=state, cleared_entries=beats if state == 'populated' else 0,
-                         media_path=media_paths.pop())
+                         media_path=media_paths.pop(), bar_origin_beat=origin)
