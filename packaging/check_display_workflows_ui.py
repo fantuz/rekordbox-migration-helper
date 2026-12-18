@@ -194,12 +194,13 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         page.fill('#track-comment-text','Unsaved local draft')
         page.select_option('#track-key-preferences [data-key-notation]','camelot')
         expect(detail_key).to_have_text('8A')
+        # The notation change also reloads the tonality list behind the dialog. In WebKit a click
+        # during that re-render reached the confirmation dialog instead of its button (#292).
+        page.wait_for_function('insightState.tonal.result?.key_notation==="camelot"')
         expect(detail_key).to_have_attribute('data-key-wheel','8')
         expect(page.locator('#track-comment-text')).to_have_value('Unsaved local draft')
         assert not page.locator('#track-detail-unlock').is_checked()
         page.locator('#track-detail-dialog .close-dialog').click()
-        # Choose only once the confirmation has taken focus, as a person would. In WebKit an
-        # immediate click sometimes left the track dialog open (#292: 3 of 6 CI runs).
         expect(page.locator('#track-detail-keep')).to_be_focused()
         page.locator('#track-detail-discard').click()
         page.wait_for_selector('#track-detail-dialog',state='hidden')
