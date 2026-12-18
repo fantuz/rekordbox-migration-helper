@@ -198,6 +198,9 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         expect(page.locator('#track-comment-text')).to_have_value('Unsaved local draft')
         assert not page.locator('#track-detail-unlock').is_checked()
         page.locator('#track-detail-dialog .close-dialog').click()
+        # Choose only once the confirmation has taken focus, as a person would. In WebKit an
+        # immediate click sometimes left the track dialog open (#292: 3 of 6 CI runs).
+        expect(page.locator('#track-detail-keep')).to_be_focused()
         page.locator('#track-detail-discard').click()
         page.wait_for_selector('#track-detail-dialog',state='hidden')
         navigate('intelligence');page.wait_for_selector('#intelligence-history option[value=demo]',state='attached')
