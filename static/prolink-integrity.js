@@ -101,6 +101,21 @@
       }
       if (cues.scan_limited || cues.files_invalid_or_unreadable || cues.files_not_checked)
         append(result, 'p', I18n.t('The cue scan was incomplete.'));
+      // #292: a DAT and its EXT in one folder; reports saved before 1.9.0 lack these counts.
+      const tables = [
+        ['Beat grids with a matching sub-millisecond table', cues.grid_tables_matching || 0],
+        ['Beat grids with a cleared sub-millisecond table', cues.grid_tables_cleared || 0],
+        ['Beat grids whose sub-millisecond table disagrees', cues.grid_tables_mismatched || 0],
+      ];
+      if (tables.some(([, count]) => count)) {
+        const grids = append(result, 'dl', '');
+        for (const [label, count] of tables) {
+          append(grids, 'dt', I18n.t(label));
+          append(grids, 'dd', num(count));
+        }
+        if (cues.grid_tables_mismatched)
+          append(result, 'p', I18n.t('A sub-millisecond table that disagrees no longer describes its beat grid.'));
+      }
       append(result, 'p', I18n.t('Sidecar cues are not matched to catalog tracks or counted as unique cues.'));
     }
   }

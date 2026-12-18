@@ -59,6 +59,7 @@ const evidenceLabels={
   get grid_bar_start_differs(){return I18n.t("Saved beat grids number the bars from another beat");},
   get grid_offset(){return I18n.t("Saved beat grids are offset by a constant time");},
   get grid_tempo_octave(){return I18n.t("Saved beat grids are at half or double tempo");},
+  get grid_mp3_delay(){return I18n.t("An MP3's start delay may explain the grid offset");},
   get rated(){return I18n.t("At least one sibling is starred");},
   get rating_conflict(){return I18n.t("Star ratings conflict");},
   get played(){return I18n.t("A saved play count is positive");},
@@ -549,6 +550,7 @@ function renderDetail() {
   if (relation?.kind==="bar_start") note+=" "+I18n.t("The two grids place every beat at the same time but start bar 1 on a different beat.");
   if (relation?.kind==="offset") note+=" "+I18n.t("One grid sits {ms} ms from the other, {percent}% of a beat.",{ms:Math.abs(relation.ms),percent:Math.abs(relation.percent)});
   if (relation?.kind==="tempo_octave") note+=" "+I18n.t("One grid runs at half or double the other's tempo.");
+  if (relation?.mp3_delay) note+=" "+I18n.t("Only the MP3 copy's grid is later, by about what an MP3 adds before its audio (10 to 71 ms), so the music itself may line up. Check by ear before choosing.");
   if (r.grid_differs) note+=" "+I18n.t("The selected keeper's grid will be used.");
   for(const [key,label] of recordedEvidenceLabels()){
     if(key.endsWith("_differs") && r.evidence?.[key])note+=" "+label+".";
