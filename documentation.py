@@ -15,7 +15,7 @@ QUICK_START = (
     'track-playback', 'cloud-file-health', 'usb-export-integrity', 'health-check',
 )
 MAINTAINER = frozenset({
-    'contributing', 'delivery-report-2026-11-16', 'pr-52-recovery', 'releasing',
+    'contributing', 'delivery-report-2026-11-16', 'development-practices', 'pr-52-recovery', 'releasing',
     'repository-safeguards', 'repository-security', 'screenshots', 'security-findings',
     'validation-matrix',
 })
