@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 1.9.0 — 2026-12-18
+
+### Beat grids
+
+- **How two copies' beat grids differ.** Duplicate review said only whether the saved grids agreed. The import now compares the grids of each candidate pair beat by beat, constant and Dynamic alike, including the sub-millisecond part when the EXT's table matches the grid, and the pair says whether every beat lies within 1 ms, whether bar 1 starts on another beat, whether one grid is offset by a constant time (in milliseconds and as a share of a beat, such as the half-beat case in #263), or whether one runs at half or double tempo. Each case is an evidence filter. A merge still keeps the keeper's grid, so this tells you which copy to keep (#255, #263). Workspaces saved by an older version need a fresh import.
+- **An MP3's start delay is named.** rekordbox times an MP3 from its first frame, so the encoder delay and any header frame (10 to 71 ms) come before the music. When only the MP3 copy's grid is later by that much, Duplicate review says the music may line up and suggests checking by ear (#278).
+- **Shift a beat grid works on the older table revision.** A rekordbox 7.3.0 capture showed that a grid shift on a track whose EXT has a `0x01000002` sub-millisecond table moves the stored beats and empties the table, keeping its revision, exactly as for `0x02000002`. Workbench now does the same instead of refusing these tracks, 14% of the tables in one rekordbox 7 library.
+- **Set 1.1 bar starts are no longer called corrupt.** rekordbox stores the beat chosen with **Set 1.1** in bytes 48–51 of the EXT extended grid, and keeps it when an edit clears that table. Workbench treated those bytes as reserved, so such a track's EXT counted as corrupt in format reports, USB export checks and backup manifests, and **Shift a beat grid** refused it. Workbench now reports the bar start, rejects one outside the beat table, and keeps it when a nudge clears the table, as rekordbox does. Recordbox (fantuz/recordbox#233) and Beatgrid Reconstruction read the field the same way.
+
+### Interface
+
+- **The unsaved-edits prompt stays still.** Waiting for a choice in **Unsaved track edits** no longer counts as a slow request, so no Loading notice moves into the prompt after 200 ms and shifts its buttons under the pointer.
+
+### USB export checks
+
+- **Sub-millisecond tables are checked against their grids.** When a USB folder holds a DAT and its EXT, the analysis-file check compares the EXT's table with the DAT's beat records and counts tables that match, tables rekordbox cleared after an edit, and tables that disagree.
+
 ## 1.8.0 — 2026-12-14
 
 ### Player

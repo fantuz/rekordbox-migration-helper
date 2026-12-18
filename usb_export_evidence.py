@@ -9,6 +9,7 @@ from time import monotonic
 
 from asset_formats import PROBE_LIMIT, inspect_format
 from cleanup_paths import _open_for_hash
+from native_grid import pair_mirror
 
 # AlphaTheta's 7.3.0 notice and OneLibrary FAQ, checked 2026-12-10.
 # Keep exact model names and the status vocabulary aligned with Recordbox.
@@ -147,7 +148,8 @@ def cue_sidecars(root, *, requested):
     """Inspect USBANLZ independently; never infer which catalog owns a sidecar."""
     result = {'status': 'not_checked', 'scope': 'unlinked_usb_analysis_files',
               'files_with_verified_entries': 0, 'files_without_recognized_entries': 0,
-              'files_invalid_or_unreadable': 0, 'files_not_checked': 0, 'scan_limited': False}
+              'files_invalid_or_unreadable': 0, 'files_not_checked': 0, 'scan_limited': False,
+              'grid_tables_matching': 0, 'grid_tables_cleared': 0, 'grid_tables_mismatched': 0}
     if not requested:
         return result
     # Deliberately use the standard layout only; no search of a desktop library,
@@ -174,6 +176,8 @@ def cue_sidecars(root, *, requested):
     started = monotonic()
     entries = 0
     remaining = MAX_READ
+    # A DAT and its EXT in one folder: is the EXT's sub-millisecond table current (#292)?
+    grid_files = {}
 
     def scan(path, depth):
         nonlocal remaining, entries
@@ -222,6 +226,9 @@ def cue_sidecars(root, *, requested):
                         else:
                             result['scan_limited'] = True
                         continue
+                    suffix = entry.name[-3:].upper()
+                    if suffix in ('DAT', 'EXT'):
+                        grid_files.setdefault(str(child)[:-3].casefold(), {})[suffix] = data
                     probe = inspect_format(entry.name, data, len(data))
                     groups = probe.get('cue_groups', ())
                     if probe['validation'] == 'corrupt':
@@ -241,6 +248,13 @@ def cue_sidecars(root, *, requested):
 
     # Use the export, not the discovered subtree, as the device boundary.
     scan(directory, 0)
+    for pair in grid_files.values():
+        if 'DAT' in pair and 'EXT' in pair:
+            state = pair_mirror(pair['DAT'], pair['EXT'])['state']
+            key = {'populated': 'grid_tables_matching', 'cleared': 'grid_tables_cleared',
+                   'mismatch': 'grid_tables_mismatched'}.get(state)
+            if key:
+                result[key] += 1
     if result['files_with_verified_entries']:
         result['status'] = 'entries_found'
     elif result['scan_limited'] or result['files_invalid_or_unreadable'] or result['files_not_checked']:

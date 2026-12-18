@@ -86,3 +86,5 @@ test_relocation_checks.py
 packaging/coverage_floor.py
 test_coverage_floor.py
 test_build_windows_runtime.py
+grid_relation.py
+test_grid_relation.py

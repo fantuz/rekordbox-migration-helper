@@ -1,7 +1,7 @@
 /* Shared wait feedback. A slow request is not a timeout or proof of failure. */
 window.Activity=(()=>{
   const SHOW_AFTER=200,WAIT_AFTER=1000,LONG_AFTER=30000;
-  const pending=new Map(),viewLoads=new Map(),loadedViews=new WeakSet();let timer=null;
+  const pending=new Map(),viewLoads=new Map(),loadedViews=new WeakSet();let timer=null,paused=0;
   const toast=document.getElementById('toast');
   const overlay=document.getElementById('progress');
   const workspaceHeader=document.querySelector('main > .topbar');
@@ -47,6 +47,8 @@ window.Activity=(()=>{
       banner.hidden=true;
       return;
     }
+    // While an action waits for a person's choice, nothing is loading (#292).
+    if(paused){banner.hidden=true;return;}
     const started=pending.values().next().value;
     const quiet=started===undefined?0:performance.now()-started;
     if(quiet<SHOW_AFTER){banner.hidden=true;return;}
@@ -72,6 +74,15 @@ window.Activity=(()=>{
     return ()=>{
       if(finished)return;finished=true;pending.delete(key);
       trackClock();
+      render();
+    };
+  }
+  // Pause the wait notice while a pending action asks the person to choose. Time counts from resume.
+  function pause(){
+    paused++;render();let resumed=false;
+    return ()=>{
+      if(resumed)return;resumed=true;paused--;
+      const now=performance.now();for(const key of pending.keys())pending.set(key,now);
       render();
     };
   }
@@ -239,5 +250,5 @@ window.Activity=(()=>{
   new MutationObserver(render).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
   window.addEventListener('workbench-language',render);
   const responseStatus=error=>diagnostics.get(error)?.status ?? null;
-  return {begin,loadView,openProgress,finishProgress,failure,responseStatus,notify,leavePage};
+  return {begin,pause,loadView,openProgress,finishProgress,failure,responseStatus,notify,leavePage};
 })();

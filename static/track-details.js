@@ -26,7 +26,7 @@ async function confirmTrackExit(state){
   const status=$('#track-detail-dismiss-status');
   status.textContent='';
   return new Promise(resolve=>{
-    trackExitChoice={state,resolve,focus:document.activeElement};
+    trackExitChoice={state,resolve,focus:document.activeElement,resume:Activity.pause()};
     trackExitDialog.showModal();
     const keep=$('#track-detail-keep');
     keep.focus({preventScroll:true});
@@ -39,6 +39,7 @@ function finishTrackExitChoice(leave){
   const choice=trackExitChoice;
   if(!choice)return;
   trackExitChoice=null;
+  choice.resume();
   trackExitDialog.close();
   if(!leave && choice.focus?.isConnected)choice.focus.focus({preventScroll:true});
   choice.resolve(leave);

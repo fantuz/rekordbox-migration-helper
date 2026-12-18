@@ -175,14 +175,18 @@ def inspect_anlz(data, size, base):
                 revision = struct.unpack_from('>I', data, offset+16)[0]
                 grid['revision'] = revision
                 if revision in (0x01000002, 0x02000002):
-                    n, checksum = struct.unpack_from('>II', data, offset+40)
-                    grid.update(beats=n, stored_checksum=checksum)
+                    n, checksum, origin = struct.unpack_from('>III', data, offset+40)
+                    # One-based DAT beat of an explicit Set 1.1 bar start; zero is automatic numbering.
+                    grid.update(beats=n, stored_checksum=checksum, bar_origin_beat=origin or None)
                     if 56 + n*2 != length:
                         grid.update(validation='corrupt', detail='PQT2 beat count disagrees with section length')
                         return finish('corrupt', 'PQT2 beat count disagrees with section length')
+                    if n and origin > n:
+                        grid.update(validation='corrupt', detail='PQT2 bar origin is outside its beat table')
+                        return finish('corrupt', grid['detail'])
                     if revision == 0x02000002:
-                        reserved = data[offset+12:offset+16] + data[offset+20:offset+24] + data[offset+48:offset+56]
-                        if any(reserved) or (not n and any(data[offset+24:offset+56])):
+                        reserved = data[offset+12:offset+16] + data[offset+20:offset+24] + data[offset+52:offset+56]
+                        if any(reserved) or (not n and any(data[offset+24:offset+48])):
                             grid.update(validation='corrupt', detail='Invalid desktop PQT2 header or empty-table marker')
                             return finish('corrupt', grid['detail'])
                         grid['table_state'] = 'populated' if n else 'cleared'

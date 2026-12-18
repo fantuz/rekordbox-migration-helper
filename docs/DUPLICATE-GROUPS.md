@@ -60,4 +60,18 @@ Pair counts and track counts describe different work. Four fully connected copie
 
 In an XML+ZIP workspace, candidates come from identical saved preview fingerprints, and also from same-titled tracks whose saved waveforms agree within a tolerance: a mean difference of at most 2.5 of 31 per column, both tracks at least 30 seconds long and within 2 seconds of each other, and tempos that agree or are half or double. Such a pair shows **Saved waveforms agree within the tolerance**; it is evidence for review, not proof. A track used by a Sampler slot is kept rather than merged away ([Sampler slots](EXPORT-VERIFICATION.md#sampler-slots-and-duplicate-merges)).
 
+### When the saved beat grids differ
+
+A merge keeps the keeper's beat grid. When the two copies' saved grids differ, the import compares them beat by beat where both have beats, for constant and Dynamic grids alike. Each beat includes its sub-millisecond part when the EXT's table matches the grid, so two grids equal to the millisecond can still be **within 1 ms** rather than agreeing. The pair says how they differ, and each case is also an evidence filter:
+
+| Filter | What the inspector says | Before merging |
+| --- | --- | --- |
+| **Saved beat grids differ by at most 1 ms** | Every beat lies within 1 ms. One copy may be longer, or nudged by 1 ms. | Either grid will do. |
+| **Saved beat grids number the bars from another beat** | Every beat is at the same time, but bar 1 starts on another beat. Phrase and bar counters differ. | Keep the copy whose bar 1 falls on the musical downbeat. |
+| **Saved beat grids are offset by a constant time** | The size of the offset in milliseconds and as a share of a beat. 50% means the grids sit on each other's off-beats. Every beat may differ from the average offset by 2 ms. | Check both on a deck; the wrong one mixes on the off-beat. Different formats of one recording can also start their audio at slightly different times. |
+| **Saved beat grids are at half or double tempo** | One grid runs at half or double the other's tempo. | Keep the tempo you mix at. |
+| **An MP3's start delay may explain the grid offset** | Only the MP3 copy's grid is later, by 10 to 71 ms. rekordbox times an MP3 from its first frame, so the encoder delay and any header frame come before the music. | Listen: the two copies may line up once played. |
+
+Grids that differ in other ways, such as two Dynamic analyses whose tempo curves disagree, or unrelated tempos, show only **Saved beat grids differ**. A workspace saved by an older version shows these filters only after a fresh import.
+
 In a library that uses Cloud Library Sync, two more cautions apply. rekordbox renames uploaded files, so a `(2)` in a cloud path doesn't mark a copy. Sampler slots use ordinary collection entries, and an upload creates a cloud copy of each sampler sound. Both are described, with measured waveform thresholds, in [rekordbox library internals](REKORDBOX-LIBRARY-INTERNALS.md#duplicates-grouping-proof-and-holds).

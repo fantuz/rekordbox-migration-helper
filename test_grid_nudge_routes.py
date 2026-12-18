@@ -68,6 +68,20 @@ class GridNudgeRouteTests(TestCase):
                 download.close()
         self.assertEqual([sha256(p.read_bytes()).digest() for p in inputs], before)
 
+    def test_preview_reports_and_download_keeps_a_set_one_bar_origin(self):
+        self.source = create_grid_fixture(self.master.parent.parent / 'origin inputs', bar_origin=2)
+        shutil.copyfile(self.source['master'], self.master)
+        self.meta.update(xml_path=str(self.source['xml']), zip_path=str(self.source['backup']))
+        self.record_identity()
+        preview = self.post('preview')
+        self.assertEqual(preview.status_code, 200, preview.json)
+        self.assertEqual((preview.json['mirror'], preview.json['bar_origin_beat']), ('populated', 2))
+        download = self.post('download', proof=preview.json['proof'])
+        self.assertEqual(download.status_code, 200)
+        with zipfile.ZipFile(BytesIO(download.data)) as result:
+            self.assertEqual(result.read('ANLZ0000.EXT'), grid_files(1, clear_mirror=True, bar_origin=2)['ANLZ0000.EXT'])
+        download.close()
+
     def test_picker_workspace_search_and_limit(self):
         self.session['catalog'].tracks.update({str(i): {**self.track, 'title': 'Song 🥁'} for i in range(70)})
         self.session['catalog'].tracks['no-analysis'] = {'title': 'Invisible'}

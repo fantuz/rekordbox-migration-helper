@@ -194,10 +194,17 @@ def check_display_workflows_ui(browser,base,store,root,output,opener_log,origina
         page.fill('#track-comment-text','Unsaved local draft')
         page.select_option('#track-key-preferences [data-key-notation]','camelot')
         expect(detail_key).to_have_text('8A')
+        # The notation change also reloads the tonality list behind the dialog; let it finish.
+        page.wait_for_function('insightState.tonal.result?.key_notation==="camelot"')
         expect(detail_key).to_have_attribute('data-key-wheel','8')
         expect(page.locator('#track-comment-text')).to_have_value('Unsaved local draft')
         assert not page.locator('#track-detail-unlock').is_checked()
         page.locator('#track-detail-dialog .close-dialog').click()
+        expect(page.locator('#track-detail-keep')).to_be_focused()
+        # Waiting for a choice is not a slow request: no Loading notice moves into the
+        # prompt and shifts its buttons under the pointer (#292).
+        page.wait_for_timeout(400)
+        expect(page.locator('#track-detail-dismiss #request-activity')).to_have_count(0)
         page.locator('#track-detail-discard').click()
         page.wait_for_selector('#track-detail-dialog',state='hidden')
         navigate('intelligence');page.wait_for_selector('#intelligence-history option[value=demo]',state='attached')

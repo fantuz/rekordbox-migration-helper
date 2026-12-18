@@ -9,17 +9,21 @@ from test_asset_formats import anlz_file, pqtz_section, section
 from test_native_embedding import embedding
 
 
-def grid_files(offset_ms=0, *, clear_mirror=False):
-    """Independent expected bytes for a two-beat DAT and its desktop mirror."""
+def grid_files(offset_ms=0, *, clear_mirror=False, bar_origin=0):
+    """Independent expected bytes for a two-beat DAT and its desktop mirror.
+
+    A nonzero bar_origin is the one-based DAT beat of an explicit Set 1.1 bar start.
+    """
+    origin = struct.pack('>II', bar_origin, 0)
     beats = ((1, 12000, 125 + offset_ms), (2, 12000, 625 + offset_ms))
     media = '/Music/Night Signal.wav\0'.encode('utf-16-be')
     path = section('PPTH', struct.pack('>I', len(media)), media)
     if clear_mirror:
-        mirror = section('PQT2', struct.pack('>III', 0, 0x02000002, 0) + bytes(32))
+        mirror = section('PQT2', struct.pack('>III', 0, 0x02000002, 0) + bytes(24) + origin)
     else:
         ends = b''.join(struct.pack('>HHI', *beat) for beat in beats)
         header = struct.pack('>III', 0, 0x02000002, 0) + ends
-        header += struct.pack('>II', len(beats), sum(map(sum, beats))) + bytes(8)
+        header += struct.pack('>II', len(beats), sum(map(sum, beats))) + origin
         mirror = section('PQT2', header, struct.pack('>HH', 120, 860))
     return {
         'ANLZ0000.DAT': anlz_file(path, pqtz_section(beats)),
@@ -29,14 +33,14 @@ def grid_files(offset_ms=0, *, clear_mirror=False):
     }
 
 
-def create_grid_fixture(root, offset_ms=0):
+def create_grid_fixture(root, offset_ms=0, *, bar_origin=0):
     root.mkdir(parents=True, exist_ok=True)
     backup = root / 'Night Signal.zip'
     xml = root / 'Night Signal.xml'
     master = root / 'master.db'
     prefix = 'PIONEER/USBANLZ/P001/000002BD'
     native_path = '/' + prefix + '/ANLZ0000.DAT'
-    files = grid_files(offset_ms)
+    files = grid_files(offset_ms, bar_origin=bar_origin)
     with closing(mutable_copy(master)) as db:
         db.executescript("""
             CREATE TABLE djmdContent(ID TEXT PRIMARY KEY, Title TEXT, ArtistID TEXT, FileSize INTEGER,
