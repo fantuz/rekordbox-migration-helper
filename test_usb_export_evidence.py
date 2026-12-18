@@ -101,6 +101,22 @@ class CueEvidenceTests(unittest.TestCase):
         self.assertEqual({p: sha256(p.read_bytes()).digest() for p in files}, before)
         self.assertEqual(self.check(False)['status'], 'not_checked')
 
+    def test_beat_grid_tables_are_checked_against_their_dat(self):
+        from test_asset_formats import anlz_file, pqtz_section
+        from test_native_grid import CLEARED, MIRROR, RECORDS, media
+
+        dat = anlz_file(media(), pqtz_section(RECORDS, shift=5))
+        stale = anlz_file(media(), pqtz_section([(b, t, ms + 1) for b, t, ms in RECORDS]))
+        for folder, (first, second) in {'P010': (dat, MIRROR), 'P011': (dat, CLEARED), 'P012': (stale, MIRROR),
+                                        'P013': (dat, None)}.items():
+            self.file(folder + '/ANLZ0000.DAT', first)
+            if second:
+                self.file(folder + '/ANLZ0000.EXT', anlz_file(media(), second))
+        result = self.check()
+        self.assertEqual((result['grid_tables_matching'], result['grid_tables_cleared'], result['grid_tables_mismatched']),
+                         (1, 1, 1))
+        self.assertEqual(self.check(False)['grid_tables_matching'], 0)
+
     def test_missing_direntry_file_identity_is_refreshed_before_read(self):
         cue = self.file('P001/ANLZ0000.EXT', extended_cue_file(b''))
         entries = evidence._entries

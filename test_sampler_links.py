@@ -33,7 +33,8 @@ def default_heights(seed=0):
 def build_backup(root, tracks, sampler=()):
     """A synthetic Backup Library ZIP and XML pair; an ordinary SQLite file stands in for SQLCipher.
 
-    ``tracks`` holds dicts with id, title, artist, size, length and optional file_type, bpm, heights and grid.
+    ``tracks`` holds dicts with id, title, artist, size, length and optional file_type, bpm, heights,
+    grid, ext (EXT bytes) and path.
     ``sampler`` lists ContentIDs used by Sampler slots.
     """
     root = Path(root)
@@ -64,7 +65,7 @@ def build_backup(root, tracks, sampler=()):
                     '',
                     t.get('device'),
                     0,
-                    'D:/Music/' + t['id'] + '.wav',
+                    t.get('path', 'D:/Music/' + t['id'] + '.wav'),
                     None,
                     anlz,
                     '',
@@ -87,6 +88,8 @@ def build_backup(root, tracks, sampler=()):
             heights = t.get('heights', default_heights())
             if heights is not None:
                 archive.writestr('PIONEER/USBANLZ/P001/' + t['id'] + '/ANLZ0000.DAT', analysis(heights, t.get('grid')))
+                if t.get('ext'):
+                    archive.writestr('PIONEER/USBANLZ/P001/' + t['id'] + '/ANLZ0000.EXT', t['ext'])
     xml.write_text(
         '<DJ_PLAYLISTS><PRODUCT Version="7.3.0"/><COLLECTION Entries="'
         + str(len(tracks))

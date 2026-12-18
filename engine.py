@@ -25,6 +25,7 @@ from grid_relation import grid_beats, relate as grid_relation
 AUTO_LABELS = {"cue(auto)", "1.1bars"}
 HOT_NUMBERS = dict(zip((1, 2, 3, 5, *range(6, 18)), range(16)))
 MAX_CATALOG_DAT = 20 * 1024**2
+MP3_DELAY_MS = (10, 71)
 GRID_HASH_PREFIX = "pqtz-timing-v1:"
 # djmdContent.FileType codes with one XML Kind; other codes take the kind of a replaced XML donor of the same file type.
 NATIVE_FILE_KINDS = {1: "MP3 File", 3: "MP4 File", 4: "M4A File", 5: "FLAC File", 11: "WAV File", 12: "AIFF File"}
@@ -98,32 +99,64 @@ def pair_key(a, b):
     return "~".join(sorted((a, b)))
 
 
-def record_grid_relations(db, backup, dats, catalog):
-    """Store how the differing saved grids of each candidate pair differ (#255, #263).
+def mp3_delay(relation, first, second):
+    """True when only one copy is an MP3 and its grid is later by what an MP3 adds to its start.
 
-    Only the analysis files of paired tracks are read again, once each.
+    rekordbox times an MP3 from its first frame: the encoder delay (529 to 1105 samples
+    for LAME) plus any Info/Xing/VBRI header frame (1152 samples). At 32 to 48 kHz that is
+    about 10 to 71 ms, which a lossless copy of the same music does not have (#278).
+    """
+    suffixes = [file_suffix(t.get("current_path") or t.get("original_path") or t.get("xml_location")) for t in (first, second)]
+    if relation.get("kind") != "offset" or suffixes.count("mp3") != 1:
+        return False
+    later = relation["ms"] if suffixes[1] == "mp3" else -relation["ms"]
+    return MP3_DELAY_MS[0] <= later <= MP3_DELAY_MS[1]
+
+
+def record_grid_relations(db, backup, dats, catalog):
+    """Store how the saved grids of each candidate pair differ (#255, #263).
+
+    Each grid includes the sub-millisecond table of its EXT when that table matches the
+    DAT, so grids equal to the millisecond can still differ. Only the analysis files of
+    paired tracks are read again, once each.
     """
     wanted = set()
     for a, b in db.execute("SELECT donor_id,candidate_id FROM match_candidate WHERE evidence_rank<=2"):
         grids = [catalog.tracks[i]["grid_sha256"] or "" for i in (a, b) if i in catalog.tracks]
-        if len(grids) == 2 and grids[0] != grids[1] and all(g.startswith(GRID_HASH_PREFIX) for g in grids):
+        if len(grids) == 2 and all(g.startswith(GRID_HASH_PREFIX) for g in grids):
             wanted.add(tuple(sorted((a, b))))
     if not wanted:
         return
     beats = {}
     with zipfile.ZipFile(backup) as archive:
+        sidecars = {}
+        for member in archive.infolist():
+            key = asset_key(member.filename)
+            if key.endswith(".ext"):
+                sidecars[key] = None if key in sidecars else member
+
         def read(track_id):
             if track_id not in beats:
-                member = dats.get(asset_key(catalog.tracks[track_id]["analysis_path"]))
+                key = asset_key(catalog.tracks[track_id]["analysis_path"])
+                member, sidecar = dats.get(key), sidecars.get(key[:-4] + ".ext")
                 try:
-                    beats[track_id] = grid_beats(archive.read(member)) \
-                        if member is not None and member.file_size <= MAX_CATALOG_DAT else None
+                    if member is None or member.file_size > MAX_CATALOG_DAT:
+                        beats[track_id] = None
+                    else:
+                        ext = archive.read(sidecar) if sidecar is not None and sidecar.file_size <= MAX_CATALOG_DAT else None
+                        beats[track_id] = grid_beats(archive.read(member), ext)
                 except (zipfile.BadZipFile, zlib.error, OSError, EOFError):
                     beats[track_id] = None
             return beats[track_id]
         for a, b in sorted(wanted):
-            relation = grid_relation(read(a), read(b))
+            first, second = read(a), read(b)
+            if catalog.tracks[a]["grid_sha256"] == catalog.tracks[b]["grid_sha256"] and (
+                    first is None or second is None or (len(first[0]) == len(second[0]) and (first[0] == second[0]).all())):
+                continue
+            relation = grid_relation(first, second)
             if relation:
+                if mp3_delay(relation, catalog.tracks[a], catalog.tracks[b]):
+                    relation["mp3_delay"] = True
                 db.execute("INSERT INTO grid_relation VALUES (?,?,?)", (a, b, json.dumps(relation)))
 
 
@@ -409,8 +442,10 @@ class Catalog:
         # Older saved catalogs hashed only the raw records and omitted the signed grid shift.
         comparable_grids=all((value or "").startswith(GRID_HASH_PREFIX) for value in (grid_a,grid_b))
         # How differing grids differ (#255, #263). Older saved catalogs have no relations.
-        relation=getattr(self,"grid_relations",{}).get(pair_key(pair["a"],pair["b"])) if comparable_grids and grid_a!=grid_b else None
+        relation=getattr(self,"grid_relations",{}).get(pair_key(pair["a"],pair["b"])) if comparable_grids else None
         kind=relation and relation["kind"]
+        # Equal to the millisecond, but their sub-millisecond tables differ.
+        differs=comparable_grids and (grid_a!=grid_b or bool(relation))
         evidence={
             **recorded_comparisons((ta, tb))['evidence'],
             "preview_agrees":bool(ta["preview_sha256"]) and ta["preview_sha256"]==tb["preview_sha256"],
@@ -420,10 +455,11 @@ class Catalog:
             "cue_set_agrees":equal,"no_cues_both":ca["total"]==cb["total"]==0,
             "auto_only_both":ca["total"]>0 and cb["total"]>0 and ca["other"]==cb["other"]==0,
             "manual_present":bool(ca["other"] or cb["other"]),
-            "grid_agrees":comparable_grids and grid_a==grid_b,
-            "grid_differs":comparable_grids and grid_a!=grid_b,
+            "grid_agrees":comparable_grids and not differs,
+            "grid_differs":differs,
             "grid_close":kind=="close","grid_bar_start_differs":kind=="bar_start",
             "grid_offset":kind=="offset","grid_tempo_octave":kind=="tempo_octave",
+            "grid_mp3_delay":bool(relation and relation.get("mp3_delay")),
             "rated":bool(ta["rating"] or tb["rating"]),
             "rating_conflict":bool(ta["rating"] and tb["rating"]) and ta["rating"]!=tb["rating"],
             "played":bool(ta["play_count"] or tb["play_count"]),
