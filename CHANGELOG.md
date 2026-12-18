@@ -11,6 +11,10 @@
 - **Shift a beat grid works on the older table revision.** A rekordbox 7.3.0 capture showed that a grid shift on a track whose EXT has a `0x01000002` sub-millisecond table moves the stored beats and empties the table, keeping its revision, exactly as for `0x02000002`. Workbench now does the same instead of refusing these tracks, 14% of the tables in one rekordbox 7 library.
 - **Set 1.1 bar starts are no longer called corrupt.** rekordbox stores the beat chosen with **Set 1.1** in bytes 48–51 of the EXT extended grid, and keeps it when an edit clears that table. Workbench treated those bytes as reserved, so such a track's EXT counted as corrupt in format reports, USB export checks and backup manifests, and **Shift a beat grid** refused it. Workbench now reports the bar start, rejects one outside the beat table, and keeps it when a nudge clears the table, as rekordbox does. Recordbox (fantuz/recordbox#233) and Beatgrid Reconstruction read the field the same way.
 
+### Interface
+
+- **The unsaved-edits prompt stays still.** Waiting for a choice in **Unsaved track edits** no longer counts as a slow request, so no Loading notice moves into the prompt after 200 ms and shifts its buttons under the pointer.
+
 ### USB export checks
 
 - **Sub-millisecond tables are checked against their grids.** When a USB folder holds a DAT and its EXT, the analysis-file check compares the EXT's table with the DAT's beat records and counts tables that match, tables rekordbox cleared after an edit, and tables that disagree.
