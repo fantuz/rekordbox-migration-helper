@@ -2,11 +2,12 @@
 
 import math
 from pathlib import Path
+import struct
 from tempfile import TemporaryDirectory
 import unittest
 
 from grid_relation import grid_beats, relate
-from test_asset_formats import anlz_file, pqtz_section
+from test_asset_formats import anlz_file, pqtz_section, section
 from test_engine import catalog
 from test_sampler_links import build_backup, run_import
 
@@ -38,6 +39,17 @@ class GridBeatsTests(unittest.TestCase):
     def test_effective_times_and_bar_numbers(self):
         times, bars = beats(constant(240, first_beat=3), shift=-7)
         self.assertEqual((times[0], bars[0], bars[1], len(times)), (233, 3, 4, 64))
+
+    def test_a_matching_sub_millisecond_table_refines_each_beat(self):
+        from test_native_grid import MIRROR, RECORDS, media
+
+        dat = anlz_file(media(), pqtz_section(RECORDS, shift=5))
+        ext = anlz_file(media(), MIRROR)
+        times, _ = grid_beats(dat, ext, min_beats=4)
+        self.assertEqual(list(times), [226.002, 716.125, 1196.54, 1686.999])
+        self.assertEqual(list(grid_beats(dat, None, min_beats=4)[0]), [226, 716, 1196, 1686])
+        stale = anlz_file(media(), pqtz_section([(b, t, ms + 1) for b, t, ms in RECORDS], shift=5))
+        self.assertEqual(list(grid_beats(stale, ext, min_beats=4)[0]), [227, 717, 1197, 1687])
 
     def test_short_invalid_and_missing_grids_have_no_beats(self):
         for data in (
@@ -128,7 +140,7 @@ class DuplicateReviewTests(unittest.TestCase):
     def test_agreeing_and_unknown_grids_have_no_relation(self):
         close = {'kind': 'close'}
         for relation, grids in (
-            (close, ('pqtz-timing-v1:a', 'pqtz-timing-v1:a')),
+            (None, ('pqtz-timing-v1:a', 'pqtz-timing-v1:a')),
             (close, ('a' * 64, 'b' * 64)),
             (None, ('pqtz-timing-v1:a', 'pqtz-timing-v1:b')),
         ):
@@ -136,6 +148,46 @@ class DuplicateReviewTests(unittest.TestCase):
                 row = self.describe(relation, grids)
                 self.assertFalse(any(row['evidence'][k] for k in self.KINDS))
                 self.assertIsNone(row['grid_relation'])
+
+    def test_equal_millisecond_grids_with_different_fractions_are_close(self):
+        row = self.describe({'kind': 'close'}, ('pqtz-timing-v1:a', 'pqtz-timing-v1:a'))
+        self.assertEqual(
+            (row['evidence']['grid_agrees'], row['evidence']['grid_differs'], row['evidence']['grid_close']),
+            (False, True, True),
+        )
+        self.assertFalse(self.describe(None, ('pqtz-timing-v1:a', 'pqtz-timing-v1:a'))['evidence']['grid_differs'])
+
+    def test_mp3_delay_has_its_own_evidence(self):
+        row = self.describe({'kind': 'offset', 'ms': 51, 'percent': 11, 'mp3_delay': True})
+        self.assertTrue(row['evidence']['grid_offset'] and row['evidence']['grid_mp3_delay'])
+        self.assertFalse(self.describe({'kind': 'offset', 'ms': 51, 'percent': 11})['evidence']['grid_mp3_delay'])
+
+    def test_import_compares_fractions_and_spots_mp3_delay(self):
+        from test_native_grid import media
+
+        grid = constant(240)
+        body = struct.pack('>HHI', *grid[0]) + struct.pack('>HHI', *grid[-1])
+        header = (
+            struct.pack('>III', 0, 0x02000002, 0) + body + struct.pack('>II', len(grid), sum(map(sum, grid))) + bytes(8)
+        )
+        ext = anlz_file(media(), section('PQT2', header, struct.pack('>H', 600) * len(grid)))
+        with TemporaryDirectory() as tmp:
+            song = {'title': 'Invented Song', 'artist': 'Fixture', 'size': 9000, 'length': 300}
+            other = dict(song, title='Other Song', size=9100)
+            tracks = [
+                dict(song, id='a', grid=grid),
+                dict(song, id='b', grid=grid, ext=ext),
+                dict(other, id='c', grid=grid),
+                dict(other, id='d', grid=shifted(grid, 51), path='D:/Music/d.mp3'),
+                dict(song, title='Third', size=9200, id='e', grid=grid),
+                dict(song, title='Third', size=9200, id='f', grid=shifted(grid, -51), path='D:/Music/f.mp3'),
+            ]
+            backup, xml = build_backup(tmp, tracks)
+            result = run_import(self, backup, xml, Path(tmp) / 'saved')
+        self.assertEqual(result.grid_relations['a~b'], {'kind': 'close'})
+        self.assertTrue(result.descriptions['a~b']['evidence']['grid_close'])
+        self.assertEqual(result.grid_relations['c~d'], {'kind': 'offset', 'ms': 51, 'percent': 11, 'mp3_delay': True})
+        self.assertEqual(result.grid_relations['e~f'], {'kind': 'offset', 'ms': -51, 'percent': -11})
 
     def test_import_records_how_paired_grids_differ(self):
         with TemporaryDirectory() as tmp:

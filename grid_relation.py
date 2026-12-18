@@ -6,7 +6,7 @@ another beat, a constant offset such as half a beat, or half or double tempo. Co
 Dynamic (variable-tempo) grids are compared beat by beat where both have beats.
 """
 
-from native_grid import xml_grid_beats
+from native_grid import pair_mirror, xml_grid_beats
 
 # Beat times are stored in whole milliseconds, so two copies of one grid can differ by 1 ms.
 CLOSE_MS = 1.0
@@ -15,18 +15,25 @@ STEADY_MS = 2.0
 MIN_SHARED_BEATS = 8
 
 
-def grid_beats(data):
-    """Return the effective beat times in milliseconds and bar numbers of a DAT, or None."""
+def grid_beats(data, ext=None, min_beats=MIN_SHARED_BEATS):
+    """Return the effective beat times in milliseconds and bar numbers of a DAT, or None.
+
+    When the EXT's sub-millisecond table matches the DAT, each time includes its fraction.
+    """
     import numpy as np
 
     try:
         records = list(xml_grid_beats(data))
     except ValueError:
         return None
-    if len(records) < MIN_SHARED_BEATS:
+    if len(records) < min_beats:
         return None
     values = np.array(records, dtype=np.int64)
-    return values[:, 2], values[:, 0]
+    times = values[:, 2].astype(float)
+    fractions = pair_mirror(data, ext)['fractions'] if ext is not None else None
+    if fractions is not None and len(fractions) == len(times):
+        times = times + np.array(fractions) / 1000
+    return times, values[:, 0]
 
 
 def relate(a, b):
