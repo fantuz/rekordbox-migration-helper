@@ -23,7 +23,6 @@ class BrowserBaselineDocsTests(unittest.TestCase):
         self.assertIn('## Explore a large collection XML in the browser', text)
         self.assertIn('256 KiB', text)
 
-
     def test_the_documented_browser_matrix_matches_the_workflow(self):
         # The engines CI runs, and the suites it runs in Chromium only, are named in the guide.
         workflow_path = ROOT / '.github' / 'workflows' / 'check-and-package.yml'
@@ -36,7 +35,9 @@ class BrowserBaselineDocsTests(unittest.TestCase):
         self.assertEqual([name.strip() for name in engines.split(',')], ['chromium', 'firefox', 'webkit'])
         self.assertIn('Chromium, Firefox and Playwright WebKit on Linux', text)
         script = script_path.read_text(encoding='utf-8')
-        chromium_only = re.findall(r'if \[\[ \$browser == chromium \]\]; then\n  run_suite \w+ python (packaging/\S+\.py)', script)
+        chromium_only = re.findall(
+            r'if \[\[ \$browser == chromium \]\]; then\n  run_suite \w+ python (packaging/\S+\.py)', script
+        )
         self.assertEqual(chromium_only, ['packaging/check_workflow_integrity.py'])
         for name in chromium_only:
             self.assertIn('`' + name + '`', text)
