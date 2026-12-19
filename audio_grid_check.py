@@ -400,12 +400,13 @@ def check_tracks(tracks, grids, mappings, folder, *, include_synced=False, progr
     tools = tools if tools is not None else ffmpeg_decoder.locate()
     rows = []
     for done, (identity, track) in enumerate(tracks.items()):
-        text = UserText('Checking audio against beat grids: {done} / {total}', done=done, total=total)
         percent = 5 + 85 * done // max(total, 1)
 
-        def check(percent=percent, text=text):
+        def check(percent=percent, done=done):
             if progress:
-                progress(percent, text)
+                progress(
+                    percent, UserText('Checking audio against beat grids: {done} / {total}', done=done, total=total)
+                )
 
         check()
         try:
@@ -415,7 +416,7 @@ def check_tracks(tracks, grids, mappings, folder, *, include_synced=False, progr
         rows.append(
             check_track(identity, track, grid, mappings, tools, folds, include_synced=include_synced, check=check)
         )
-    counts = {key: sum(row['result'] == key for row in rows) for key in RESULTS}
+    counts = {SECTIONS[key]: sum(row['result'] == key for row in rows) for key in RESULTS}
     summary = {
         'tracks_checked': total,
         **counts,

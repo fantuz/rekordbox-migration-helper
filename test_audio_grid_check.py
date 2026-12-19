@@ -250,7 +250,7 @@ class TrackCheckTests(unittest.TestCase):
         self.assertEqual((row['track_id'], row['filename']), ('7', 'Click.wav'))
         self.assertEqual((row['window_start_s'], row['window_seconds']), (30.0, 60.0))
         self.assertEqual(summary['tracks_checked'], 1)
-        self.assertEqual(sum(summary[key] for key in check.RESULTS), 1)
+        self.assertEqual(sum(summary[check.SECTIONS[key]] for key in check.RESULTS), 1)
         self.assertEqual(summary['evidence']['model']['state'], 'ready')
         self.assertTrue(summary['evidence']['ffmpeg_found'])
         self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
@@ -293,7 +293,7 @@ class TrackCheckTests(unittest.TestCase):
                 {'2': self.track('Missing.wav'), '3': self.track(current_path='')}, tools=object()
             )
         self.assertEqual([r['reason'] for r in rows], ['no_file', 'no_file'])
-        self.assertEqual(summary['not_checked'], 2)
+        self.assertEqual(summary['grid_not_checked'], 2)
         opened.assert_not_called()
         decoded.assert_not_called()
 

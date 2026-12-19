@@ -32,7 +32,9 @@ const labSummaryLabels=Object.freeze({
   saved_sessions:'Saved sessions',saved_entries:'Saved entries',track_order_captured:'Track order captured',
   entries:'Entries',distinct_tracks:'Distinct tracks',repeated_entries:'Repeated entries',missing_metadata:'Missing track metadata',
   collection_tracks:'Collection tracks',playlists:'Playlists',captured_sessions:'Captured sessions',
-  outside_playlists:'Tracks outside playlists',history_metadata_missing:'History entries without track metadata'
+  outside_playlists:'Tracks outside playlists',history_metadata_missing:'History entries without track metadata',
+  tracks_checked:'Tracks checked',window_seconds:'Seconds heard per track',grid_matches:'Matches',grid_offset:'Offset',
+  grid_tempo:'Tempo differs',grid_different_audio:'Looks like different audio',grid_not_checked:'Could not check'
 });
 const labSummary=data=>'<div class="lab-summary">'+Object.entries(data || {}).filter(([,v])=>v===null || typeof v!=='object').map(([k,v])=>'<div><span>'+esc(I18n.t(Object.hasOwn(labSummaryLabels,k)?labSummaryLabels[k]:k.replaceAll('_',' ')))+'</span><b>'+esc(v===null?I18n.t("Unknown"):v===true?I18n.t("Yes"):v===false?I18n.t("No"):v)+'</b></div>').join('')+'</div>';
 function labSelect(selector,items,label,empty=I18n.t("Choose a snapshot")) {
@@ -42,6 +44,7 @@ function labSelect(selector,items,label,empty=I18n.t("Choose a snapshot")) {
 async function loadLab() {
   labInfo=await api('/api/lab');
   window.GridNudge?.setWorkspace(labInfo.workspace);
+  window.AudioGrid?.setWorkspace(labInfo.workspace);
   const sources=[...(labInfo.workspace?[{id:'session',get label(){return I18n.t("Loaded XML + ZIP workspace");}},{id:'orphans',get label(){return I18n.t("Unreferenced local tags (scan Media inventory first)");}}]:[]),...labInfo.sources.map(r=>({...r,label:I18n.t("Source capture ·")+" "+snapshotMoment(r.created)+' · '+r.label}))];
   labSelect('#lab-source',sources,r=>r.label,I18n.t("Choose input capture"));
   const label=r=>r.label+' · '+snapshotMoment(r.created);
@@ -66,9 +69,12 @@ async function labSnapshotChanged(clear=true) {
   if(clear){labTrackOffset=0;labEdited=null;$('#lab-edit-form').hidden=true;}
   if(s)await labLoadTracks();
 }
+async function labShowReport(result) {
+  await loadLab();
+  if(result?.id && result.summary){$('#lab-report-select').value=result.id;labReportOffset=0;for(const id of ['section',...labReportFilterFields])$('#lab-report-'+id).value='';await labLoadReport();}
+}
 async function labRun(url,data) {
-  const r=await labPost(url,data),result=await poll(r.job);await loadLab();
-  if(result.id && result.summary){$('#lab-report-select').value=result.id;labReportOffset=0;for(const id of ['section',...labReportFilterFields])$('#lab-report-'+id).value='';await labLoadReport();}
+  const r=await labPost(url,data),result=await poll(r.job);await labShowReport(result);
   return result;
 }
 $$('[data-lab-tab]').forEach(b=>b.onclick=()=>{
@@ -92,11 +98,30 @@ $('#lab-stems').onclick=wrap(()=>labRun('check',{snapshot:labSnapshot(),kind:'st
 $('#lab-compare-form').onsubmit=wrap(async e=>{e.preventDefault();await labRun('compare',{before:$('#lab-before').value,after:$('#lab-after').value,tolerance_ms:$('#lab-tolerance').value});});
 
 function labFindingName(section) {
+  if(section.startsWith('grid_') && Object.hasOwn(labSummaryLabels,section))return I18n.t(labSummaryLabels[section]);
   if(section==='usb_catalog_folder')return I18n.t('USB catalog folder');
   return section==='recordbox_stems_pair'?I18n.t('Speed and quality pair'):section.replaceAll('_',' ');
 }
 
+const labGridReasons=Object.freeze({
+  no_grid:'No saved beat grid in the backup.',no_file:'No readable local audio file at the recorded paths.',
+  not_readable:'The audio file cannot be read.',cloud_placeholder:'Online-only cloud file. It was not downloaded, so it was not checked.',
+  synced_folder:'In a synced cloud folder. Allow reading such files to check it.',no_ffmpeg:'FFmpeg was not found on this computer.',
+  model_unavailable:'The beat tracker model is missing or damaged.',not_decodable:'FFmpeg could not decode this file.',
+  few_beats_heard:'Too few beats heard in this piece.',few_grid_beats:'The saved grid has too few beats in this piece.'
+});
+function labGridDetail(row) {
+  const ms=value=>I18n.number(Math.round(Math.abs(value)));
+  if(row.result==='matches')return I18n.t('Matches: the beats heard follow the saved grid ({offset} ms, {bpm} BPM).',{offset:(row.offset_ms<0?'−':'+')+ms(row.offset_ms),bpm:I18n.number(row.heard_bpm)});
+  if(row.result==='offset')return I18n.t(row.offset_ms>0?'Offset: the saved grid is {offset} ms later than the beats heard.':'Offset: the saved grid is {offset} ms earlier than the beats heard.',{offset:ms(row.offset_ms)})+
+    (row.mp3_delay?' '+I18n.t('Likely the MP3 start delay, which rekordbox counts and FFmpeg skips.'):'');
+  if(row.result==='tempo')return I18n.t('Tempo differs: heard {heard} BPM, the saved grid has {grid} BPM.',{heard:I18n.number(row.heard_bpm),grid:I18n.number(row.grid_bpm)})+
+    (row.octave==='double'?' '+I18n.t('The grid has double the tempo heard.'):row.octave==='half'?' '+I18n.t('The grid has half the tempo heard.'):'');
+  if(row.result==='different')return I18n.t('Looks like different audio: the beats heard do not line up with the saved grid.');
+  return I18n.t('Could not check: {reason}',{reason:Object.hasOwn(labGridReasons,row.reason)?I18n.t(labGridReasons[row.reason]):String(row.reason||'')});
+}
 function labFindingDetail(row) {
+  if(String(row.section||'').startsWith('grid_') && row.result)return labGridDetail(row);
   if(row.section==='usb_catalog_folder'){
     const names=Object.entries(row.catalog_filenames).map(([name,count])=>count>1?name+' × '+num(count):name);
     return I18n.t(row.detail)+' '+names.join(', ');
@@ -275,7 +300,7 @@ async function labLoadReport() {
   $('#lab-report-validation').innerHTML='<option value="">'+esc(I18n.t('All validation states'))+'</option>'+(labReport.validations || []).map(r=>'<option value="'+esc(r.validation)+'">'+esc(I18n.t(({recognized:'Recognized',corrupt:'Corrupt',unsupported:'Unsupported',not_checked:'Not checked'})[r.validation] || r.validation))+' · '+num(r.count)+'</option>').join('');$('#lab-report-validation').value=validation;
   for(const field of labStemsFields){const el=$('#lab-report-'+field);el.innerHTML='<option value="">'+esc(I18n.t(labStemsAll[field]))+'</option>'+(labReport.filter_facets?.[field]||[]).map(row=>'<option value="'+esc(row.value)+'">'+esc(I18n.t(labStemsLabels[field][row.value]||row.value))+' · '+num(row.count)+'</option>').join('');el.value=filters[field];}
   $('#lab-report-download').hidden=false;$('#lab-report-delete').hidden=false;$('#lab-report-download').href='/api/lab/reports/'+encodeURIComponent(id)+'/download?'+new URLSearchParams({section,q,...filters,...CollectionSort.args('lab-report')});
-  $('#lab-report-rows').innerHTML=("<table><thead><tr><th>"+esc(I18n.t("Finding"))+"</th><th>"+esc(I18n.t("Track / group"))+"</th><th>"+esc(I18n.t("Evidence"))+"</th></tr></thead><tbody>")+labReport.rows.map((r,i)=>'<tr><td>'+esc(labFindingName(r.section))+'</td><td>'+((labReport.sources?.length===1&&r.track_id)?TrackPlayback.button(labReport.sources[0],r.track_id):'')+'<strong>'+esc(r.title || r.playlist || r.name || I18n.t("Group"))+'</strong>'+'<br><span class="subtle">'+esc(r.artist || '')+'</span></td><td>'+esc(labFindingDetail(r))+labRecordboxSourceMatch(r)+labPhraseSections(r,i)+'<details data-lab-evidence="'+i+'"><summary>'+esc(I18n.t("Show evidence"))+'</summary></details>'+(r.section==='variant'?'<button class="button secondary" data-lab-normalize="'+i+("\">"+esc(I18n.t("Stage"))+" "+"")+num(r.track_ids.length)+' as “'+esc(r.canonical)+'”</button>':'')+'</td></tr>').join('')+'</tbody></table>';
+  $('#lab-report-rows').innerHTML=("<table><thead><tr><th>"+esc(I18n.t("Finding"))+"</th><th>"+esc(I18n.t("Track / group"))+"</th><th>"+esc(I18n.t("Evidence"))+"</th></tr></thead><tbody>")+labReport.rows.map((r,i)=>'<tr><td>'+esc(labFindingName(r.section))+'</td><td>'+((labReport.sources?.length===1&&r.track_id)?(String(labReport.sources[0]).startsWith('session:')?TrackPlayback.button('',r.track_id,labReport.sources[0].slice(8)):TrackPlayback.button(labReport.sources[0],r.track_id)):'')+'<strong>'+esc(r.title || r.playlist || r.name || I18n.t("Group"))+'</strong>'+'<br><span class="subtle">'+esc(r.artist || '')+'</span></td><td>'+esc(labFindingDetail(r))+labRecordboxSourceMatch(r)+labPhraseSections(r,i)+'<details data-lab-evidence="'+i+'"><summary>'+esc(I18n.t("Show evidence"))+'</summary></details>'+(r.section==='variant'?'<button class="button secondary" data-lab-normalize="'+i+("\">"+esc(I18n.t("Stage"))+" "+"")+num(r.track_ids.length)+' as “'+esc(r.canonical)+'”</button>':'')+'</td></tr>').join('')+'</tbody></table>';
   $$('#lab-report-rows [data-phrase-section]').forEach(el=>el.ontoggle=()=>{
     if(el.open && !el.querySelector('table'))el.insertAdjacentHTML('beforeend',
       labPhraseTable(report.rows[Number(el.dataset.phraseRow)].phrase_structure_evidence[Number(el.dataset.phraseSection)]));
