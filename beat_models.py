@@ -38,6 +38,7 @@ import urllib.request
 import numpy as np
 
 import beat_network
+from user_message import UserMessage
 
 REVISION = '7e3dc1b0cad499792767074d03c38b194b9b0a79'
 SOURCE = 'https://github.com/CPJKU/madmom_models'
@@ -76,7 +77,18 @@ OWNED = ('model7.npz', 'model8.npz', 'LICENSE.txt', 'NOTICE.txt', 'manifest.json
 USER_AGENT = 'LibraryWorkbench'
 
 
-class ModelError(ValueError):
+# Messages are catalogue keys (static/locales.json), so the page shows them in the chosen language.
+DISABLED = 'Downloading the beat tracker model is turned off on this computer.'
+UNREACHABLE = 'The model files could not be downloaded ({reason}). Nothing was stored.'
+WRONG_SIZE = '{file} does not have the pinned size. Nothing was stored.'
+WRONG_HASH = '{file} does not have the pinned SHA-256. Nothing was stored.'
+REFUSED_NAME = '{file} names {name}, which a beat tracker model may not contain. Nothing was stored.'
+WRONG_LAYOUT = '{file} is not a beat tracker model in the expected layout. Nothing was stored.'
+DAMAGED = 'The stored model files are damaged or were changed ({file}). Download them again.'
+NOT_DOWNLOADED = 'The beat tracker model has not been downloaded.'
+
+
+class ModelError(UserMessage):
     """A download or a stored file that cannot be used. The message says why."""
 
 
@@ -123,7 +135,7 @@ def description():
 
 class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise ModelError('The download address answered with a redirect. Nothing was downloaded.')
+        raise ModelError(UNREACHABLE, reason='redirect')
 
 
 def fetch(address, size, timeout=TIMEOUT):
@@ -134,18 +146,18 @@ def fetch(address, size, timeout=TIMEOUT):
         with opener.open(request, timeout=timeout) as response:
             return response.read(size + 1)
     except urllib.error.HTTPError as error:
-        raise ModelError(f'GitHub answered HTTP {error.code}. Nothing was stored.') from None
+        raise ModelError(UNREACHABLE, reason=f'HTTP {error.code}') from None
     except (urllib.error.URLError, OSError) as error:
         reason = getattr(error, 'reason', error)
-        raise ModelError(f'Could not download the model files: {reason}. Nothing was stored.') from None
+        raise ModelError(UNREACHABLE, reason=str(reason)[:200]) from None
 
 
 def verify(spec, data):
     """Refuse a download unless it has the pinned size and SHA-256. Runs before anything parses it."""
     if len(data) != spec.size:
-        raise ModelError(f'{spec.name}: the download does not have the pinned size of {spec.size} bytes.')
+        raise ModelError(WRONG_SIZE, file=spec.name)
     if sha256(data).hexdigest() != spec.sha256:
-        raise ModelError(f'{spec.name}: the download does not have the pinned SHA-256.')
+        raise ModelError(WRONG_HASH, file=spec.name)
 
 
 class _Stub:
@@ -191,6 +203,12 @@ def _numpy_names():
 _NUMPY = _numpy_names()
 
 
+class RefusedName(pickle.UnpicklingError):
+    def __init__(self, name):
+        self.name = name
+        super().__init__(f'{name} is not allowed in a beat tracker model')
+
+
 class RestrictedUnpickler(pickle.Unpickler):
     """Allows only the names madmom's downbeat models use; any other name stops the load."""
 
@@ -200,16 +218,16 @@ class RestrictedUnpickler(pickle.Unpickler):
             return _NUMPY[key]
         if key in _STUBS:
             return _STUBS[key]
-        raise pickle.UnpicklingError(f'{module}.{name} is not allowed in a beat tracker model')
+        raise RefusedName(f'{module}.{name}')
 
 
 def unpickle(spec, data):
     try:
         return RestrictedUnpickler(io.BytesIO(data), encoding='latin1').load()
-    except pickle.UnpicklingError as error:
-        raise ModelError(f'{spec.name}: {error}.') from None
-    except (AttributeError, EOFError, IndexError, KeyError, TypeError, ValueError, MemoryError):
-        raise ModelError(f'{spec.name}: the file could not be read as a model.') from None
+    except RefusedName as error:
+        raise ModelError(REFUSED_NAME, file=spec.name, name=error.name) from None
+    except (pickle.UnpicklingError, AttributeError, EOFError, IndexError, KeyError, TypeError, ValueError, MemoryError):
+        raise ModelError(WRONG_LAYOUT, file=spec.name) from None
 
 
 def convert(spec, net):
@@ -220,7 +238,7 @@ def convert(spec, net):
         bidis = [layer for layer in layers if type(layer).__name__ == 'BidirectionalLayer']
         feeds = [layer for layer in layers if type(layer).__name__ == 'FeedForwardLayer']
         if len(bidis) != 3 or len(feeds) != 1 or len(layers) != 4:
-            raise ModelError(f'{spec.name}: unexpected model layout.')
+            raise ModelError(WRONG_LAYOUT, file=spec.name)
         for layer_index, layer in zip(beat_network.LAYERS, bidis):
             for direction in beat_network.DIRECTIONS:
                 lstm = getattr(layer, 'fwd_layer' if direction == 'forward' else 'bwd_layer')
@@ -243,7 +261,7 @@ def convert(spec, net):
     except ModelError:
         raise
     except (AttributeError, TypeError, ValueError):
-        raise ModelError(f'{spec.name}: unexpected model layout.') from None
+        raise ModelError(WRONG_LAYOUT, file=spec.name) from None
     return out
 
 
@@ -287,13 +305,13 @@ def install(folder, fetch=fetch, progress=None, check=None):
     """Download, verify, convert and store the weights in ``folder``. Call only after consent."""
     folder = Path(folder)
     if not download_allowed():
-        raise DownloadDisabled('Downloading the beat tracker model is turned off on this computer.')
+        raise DownloadDisabled(DISABLED)
     payloads = {}
     for index, spec in enumerate(FILES):
         if check:
             check()
         if progress:
-            progress(10 + 70 * index // len(FILES), spec.name)
+            progress(10 + 70 * index // len(FILES), 'Downloading the beat tracker model')
         data = fetch(url(spec), spec.size)
         verify(spec, data)
         payloads[spec] = data
@@ -301,7 +319,7 @@ def install(folder, fetch=fetch, progress=None, check=None):
     if check:
         check()
     if progress:
-        progress(85, 'Storing the model')
+        progress(85, 'Downloading the beat tracker model')
     folder.parent.mkdir(parents=True, exist_ok=True)
     _remove_partials(folder)
     partial = folder.parent / f'{FOLDER}.partial-{secrets.token_hex(6)}'
@@ -335,18 +353,18 @@ def install(folder, fetch=fetch, progress=None, check=None):
     finally:
         shutil.rmtree(partial, ignore_errors=True)
     if progress:
-        progress(99, 'Checking the stored model')
+        progress(99, 'Downloading the beat tracker model')
     return status(folder)
 
 
 def _manifest(folder):
     path = folder / 'manifest.json'
     if path.is_symlink() or not path.is_file():
-        raise ModelUnavailable('manifest.json is missing.')
+        raise ModelUnavailable(DAMAGED, file='manifest.json')
     try:
         manifest = json.loads(path.read_bytes()[:MAX_STORED_BYTES])
     except (OSError, ValueError):
-        raise ModelUnavailable('manifest.json cannot be read.') from None
+        raise ModelUnavailable(DAMAGED, file='manifest.json') from None
     expected = [{'name': s.name, 'url': url(s), 'bytes': s.size, 'sha256': s.sha256} for s in FILES]
     converted = manifest.get('converted') if isinstance(manifest, dict) else None
     if (
@@ -355,7 +373,7 @@ def _manifest(folder):
         or not isinstance(converted, dict)
         or sorted(converted) != ['model7.npz', 'model8.npz']
     ):
-        raise ModelUnavailable('manifest.json names other files than the pinned ones.')
+        raise ModelUnavailable(DAMAGED, file='manifest.json')
     return manifest
 
 
@@ -363,12 +381,12 @@ def _stored(folder, name, digest):
     path = folder / name
     try:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_STORED_BYTES:
-            raise ModelUnavailable(f'{name} is missing.')
+            raise ModelUnavailable(DAMAGED, file=name)
         data = path.read_bytes()
     except OSError:
-        raise ModelUnavailable(f'{name} cannot be read.') from None
+        raise ModelUnavailable(DAMAGED, file=name) from None
     if sha256(data).hexdigest() != digest:
-        raise ModelUnavailable(f'{name} has changed since it was downloaded.')
+        raise ModelUnavailable(DAMAGED, file=name)
     return data
 
 
@@ -378,13 +396,13 @@ def _weights(name, data):
             weights = {key: stored[key] for key in stored.files}
         beat_network.check_weights(weights)
     except (OSError, ValueError, KeyError) as error:
-        raise ModelUnavailable(f'{name} does not hold the expected arrays.') from error
+        raise ModelUnavailable(DAMAGED, file=name) from error
     return weights
 
 
 def _verified(folder):
     if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
-        raise ModelUnavailable('The model folder is not a folder.')
+        raise ModelUnavailable(DAMAGED, file=FOLDER)
     manifest = _manifest(folder)
     _stored(folder, 'LICENSE.txt', manifest.get('licence_file', {}).get('sha256'))
     folds = [
@@ -402,7 +420,7 @@ def status(folder):
     try:
         manifest, _ = _verified(folder)
     except ModelUnavailable as error:
-        return {'state': 'damaged', 'reason': str(error)}
+        return {'state': 'damaged', 'reason': str(error), 'reason_key': error.key, 'reason_params': error.params}
     return {'state': 'ready', 'downloaded_at': manifest.get('downloaded_at'), 'revision': manifest['revision']}
 
 
@@ -410,7 +428,7 @@ def load(folder):
     """The verified weights of folds 7 and 8. Raises ModelUnavailable for missing or damaged files."""
     folder = Path(folder)
     if status(folder)['state'] == 'missing':
-        raise ModelUnavailable('The beat tracker model has not been downloaded.')
+        raise ModelUnavailable(NOT_DOWNLOADED)
     return _verified(folder)[1]
 
 

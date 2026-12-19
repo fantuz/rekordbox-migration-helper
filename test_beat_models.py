@@ -203,7 +203,7 @@ class ModelStoreTests(unittest.TestCase):
     def test_a_file_of_the_wrong_size_is_refused_before_unpickling(self):
         with patch.object(beat_models.RestrictedUnpickler, 'load', side_effect=AssertionError('unpickled')) as load:
             for bad in (self.payloads[0][:-1], self.payloads[0] + b'\0'):
-                with self.subTest(size=len(bad)), self.assertRaisesRegex(beat_models.ModelError, 'size'):
+                with self.subTest(size=len(bad)), self.assertRaisesRegex(beat_models.ModelError, 'pinned size'):
                     self.install([bad, *self.payloads[1:]])
         load.assert_not_called()
         self.assertFalse(self.folder.exists())
@@ -212,7 +212,7 @@ class ModelStoreTests(unittest.TestCase):
         changed = bytearray(self.payloads[1])
         changed[-3] ^= 1
         with patch.object(beat_models.RestrictedUnpickler, 'load', side_effect=AssertionError('unpickled')) as load:
-            with self.assertRaisesRegex(beat_models.ModelError, 'SHA-256'):
+            with self.assertRaisesRegex(beat_models.ModelError, 'pinned SHA-256'):
                 self.install([self.payloads[0], bytes(changed), self.payloads[2]])
         load.assert_not_called()
         self.assertFalse(self.folder.exists())
@@ -221,7 +221,7 @@ class ModelStoreTests(unittest.TestCase):
         hostile = pickle.dumps({'layers': [Tripwire()]}, protocol=2)
         payloads = [hostile, *self.payloads[1:]]
         with patch.object(beat_models, 'FILES', pins(payloads)):
-            with self.assertRaisesRegex(beat_models.ModelError, 'not allowed'):
+            with self.assertRaisesRegex(beat_models.ModelError, 'getattr, which a beat tracker model may not contain'):
                 self.install(payloads)
         self.assertEqual(TRIPPED, [])
         self.assertFalse(self.folder.exists())
@@ -231,7 +231,7 @@ class ModelStoreTests(unittest.TestCase):
     def test_a_pickle_with_the_wrong_layout_is_refused(self):
         payloads = [pickle.dumps({'layers': []}, protocol=2), *self.payloads[1:]]
         with patch.object(beat_models, 'FILES', pins(payloads)):
-            with self.assertRaisesRegex(beat_models.ModelError, 'layout'):
+            with self.assertRaisesRegex(beat_models.ModelError, 'expected layout'):
                 self.install(payloads)
         self.assertFalse(self.folder.exists())
 
