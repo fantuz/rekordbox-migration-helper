@@ -3,7 +3,9 @@ import hashlib
 import struct
 import unittest
 
-from native_grid import pair_mirror, plan_grid_nudge, xml_grid_beats
+from asset_formats import anlz_sections, inspect_anlz
+from grid_relation import grid_beats
+from native_grid import grid_timing_digest, pair_mirror, plan_grid_nudge, xml_grid_beats
 from test_asset_formats import anlz_file, pqtz_section, pssi_section, section
 from test_native_embedding import embedding
 
@@ -163,3 +165,45 @@ class PairMirrorTests(unittest.TestCase):
                 self.assertEqual(pair_mirror(dat, broken)['state'], 'unreadable')
                 self.assertEqual(pair_mirror(broken, anlz_file(media(), MIRROR))['state'], 'unreadable')
         self.assertEqual(pair_mirror(anlz_file(media()), anlz_file(media(), MIRROR))['state'], 'mismatch')
+
+
+class OneRecordTimesTests(unittest.TestCase):
+    """#278: one fixture read raw, with the PQTZ header shift and with the EXT's fraction, each applied once.
+
+    The first beat is stored at 100 ms with a 999 microsecond fraction. A +414 ms header edit
+    makes it 514 ms (514.999 ms with the fraction); a -166 ms edit makes it -66 ms (-65.001 ms),
+    a beat before the start of the audio that rekordbox keeps (fantuz/recordbox#221).
+    """
+
+    RAW = [(1, 12800, 100), (2, 12800, 569), (3, 12800, 1038), (4, 12800, 1506)]
+    FRACTIONS = (999, 0, 500, 250)
+
+    def files(self, shift):
+        table = section(
+            'PQT2', struct.pack('>III', 0, 0x02000002, 0)
+            + struct.pack('>HHIHHI', *self.RAW[0], *self.RAW[-1])
+            + struct.pack('>II', 4, sum(sum(entry) for entry in self.RAW)) + bytes(8),
+            struct.pack('>HHHH', *self.FRACTIONS),
+        )
+        return anlz_file(media(), pqtz_section(self.RAW, shift=shift)), anlz_file(media(), table)
+
+    def test_the_header_shift_and_the_fraction_are_each_applied_once(self):
+        for shift, effective, precise in ((414, 514, 514.999), (-166, -66, -65.001), (0, 100, 100.999)):
+            with self.subTest(shift=shift):
+                dat, ext = self.files(shift)
+                grid = inspect_anlz(dat, len(dat), {})['beat_grid_evidence'][0]
+                self.assertEqual((grid['raw_first_ms'], grid['header_shift_ms'], grid['effective_first_ms']),
+                                 (100, shift, effective))
+                self.assertEqual([ms for _beat, _bpm, ms in xml_grid_beats(dat)],
+                                 [ms + shift for _beat, _bpm, ms in self.RAW])
+                self.assertEqual(pair_mirror(dat, ext)['state'], 'populated')
+                times, bars = grid_beats(dat, ext, min_beats=4)
+                self.assertAlmostEqual(float(times[0]), precise, places=6)
+                self.assertEqual(list(bars), [1, 2, 3, 4])
+                sections, _state, _detail = anlz_sections(dat, len(dat))
+                self.assertIsNotNone(grid_timing_digest(dat, sections))
+
+    def test_a_beat_before_the_audio_start_is_kept_but_never_nudged_further(self):
+        dat, ext = self.files(-166)
+        with self.assertRaisesRegex(ValueError, 'native timestamp range'):
+            plan_grid_nudge({'DAT': dat, 'EXT': ext}, 1, track_id='22')

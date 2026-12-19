@@ -36,12 +36,26 @@ class KeeperTests(unittest.TestCase):
                     expected.update(struct.pack('>HHQ',beat,bpm,ms))
                 self.assertEqual(analysis_fingerprints(data)[1],GRID_HASH_PREFIX+expected.hexdigest())
 
-    def test_bulk_grid_hash_rejects_invalid_later_batch_and_negative_shift(self):
+    def test_bulk_grid_hash_keeps_beats_before_the_audio_start(self):
+        # #278: a negative header shift can put the first beats before zero; rekordbox keeps them.
+        sequence=[(i%4+1,12000,100+i*444) for i in range(HASH_BLOCK_BEATS+2)]
+        for entries,shift in (([(1,12000,1),(2,12000,445)],-2),(sequence,-1000)):
+            with self.subTest(shift=shift):
+                data=anlz_file(pqtz_section(entries,shift=shift))
+                expected=sha256()
+                for beat,bpm,ms in xml_grid_beats(data):
+                    expected.update(struct.pack('>HHq',beat,bpm,ms))
+                self.assertLess(next(xml_grid_beats(data))[2],0)
+                self.assertEqual(analysis_fingerprints(data)[1],GRID_HASH_PREFIX+expected.hexdigest())
+        # A later grid with the same effective times has the same hash.
+        self.assertEqual(analysis_fingerprints(anlz_file(pqtz_section([(1,12000,1),(2,12000,445)],shift=-2)))[1],
+                         analysis_fingerprints(anlz_file(pqtz_section([(1,12000,0),(2,12000,444)],shift=-1)))[1])
+
+    def test_bulk_grid_hash_rejects_invalid_later_batch(self):
         prefix=[(i%4+1,12000,100+i*444) for i in range(HASH_BLOCK_BEATS)]
         t=prefix[-1][2]
         for entries,shift in ((prefix+[(2,12000,t)],0),(prefix+[(2,12000,t-1)],0),
-                              (prefix+[(2,0,t+444)],0),(prefix+[(5,12000,t+444)],0),
-                              ([(1,12000,1)],-2)):
+                              (prefix+[(2,0,t+444)],0),(prefix+[(5,12000,t+444)],0)):
             data=anlz_file(pqtz_section(entries,shift=shift))
             with self.assertRaises(ValueError):
                 list(xml_grid_beats(data))
@@ -59,7 +73,8 @@ class KeeperTests(unittest.TestCase):
             t.update(title='Track',artist='',preview_sha256=None,current_path=None)
         for first,second,agree,differ in ((plain,shifted,False,True),(shifted,equivalent,True,False),
                                           (legacy,legacy,False,False),(legacy,shifted,False,False),
-                                          (plain,fingerprint(0,-7),False,False)):
+                                          # A beat before the audio start has a hash too (#278).
+                                          (plain,fingerprint(0,-7),False,True)):
             with self.subTest(first=first,second=second):
                 c.tracks["a"]["grid_sha256"]=first
                 c.tracks["b"]["grid_sha256"]=second
