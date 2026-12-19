@@ -25,6 +25,43 @@ BYTES_PER_PATH_ENTRY = 600
 BYTES_PER_LEAF_ENTRY = 250
 MINIMUM_PATH_ENTRIES = 131_072
 
+# The owner's target for the whole server on a laptop (#188), which is also the largest default budget. Limits
+# that depend on library size are derived from it, so they do not depend on the computer a run happens on.
+MEMORY_TARGET = DEFAULT_CEILING_GIB * GIB
+# Peak resident memory of reading one library, per track: the analysis of a collection XML, measured in a fresh
+# process on synthetic XML with two tempo markers and three cues per track. 20,000, 60,000 and 120,000 tracks
+# took 9.6, 9.5 and 10.0 KB per track above the idle process, and 10.5 KB between 60,000 and 120,000.
+# test_memory_target.py measures it again and fails when it moves more than 15% up or 40% down.
+ANALYSIS_PEAK_BYTES_PER_TRACK = 10_500
+# The process before it reads a library: about 45 MiB measured, rounded up.
+PROCESS_BASE_BYTES = 64 * MIB
+# The file-status cache kept this many observations before its size followed the target.
+FILE_STATUS_OBSERVATIONS_FLOOR = 100_000
+
+
+def analysis_peak_bytes(track_count):
+    """The estimated peak memory of the server while it reads a library of ``track_count`` tracks."""
+    return PROCESS_BASE_BYTES + max(0, int(track_count)) * ANALYSIS_PEAK_BYTES_PER_TRACK
+
+
+def supported_tracks(target=MEMORY_TARGET):
+    """The largest library, in steps of 10,000 tracks, whose reading stays within ``target`` bytes."""
+    return max(0, (int(target) - PROCESS_BASE_BYTES) // ANALYSIS_PEAK_BYTES_PER_TRACK) // 10_000 * 10_000
+
+
+# 190,000 tracks at the 2 GiB target.
+SUPPORTED_TRACKS = supported_tracks()
+
+
+def caps(target=MEMORY_TARGET):
+    """The limits derived from ``target``. docs/PERFORMANCE.md lists them, and the limits not derived yet."""
+    tracks = supported_tracks(target)
+    return {
+        'supported_tracks': tracks,
+        # On disk, not in memory: one pass over a supported library fits, so the next pass can reuse it.
+        'file_status_observations': max(FILE_STATUS_OBSERVATIONS_FLOOR, tracks),
+    }
+
 _lock = RLock()
 _chosen = None
 
