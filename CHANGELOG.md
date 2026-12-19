@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Beat grids
+
+- **Check audio against its saved beat grid.** **Library lab → Health & coverage → Check audio against its beat grid** listens to one minute of each track you select in the loaded XML + ZIP workspace and compares the beats it hears with the grid saved in the backup. It reports **Matches**, **Offset** with the measured milliseconds (and a likely MP3 start delay), **Tempo differs** (half or double tempo named), **Looks like different audio**, or **Could not check** with the reason: no grid, no local file, an online-only cloud file, no FFmpeg or no model. Results are a saved evidence report with counts, a result filter and the JSON download; the check runs in the background with Stop, one track at a time, and changes nothing. It needs FFmpeg and a model that Workbench downloads only after you accept its licence: madmom's downbeat networks (folds 7 and 8, about 820 KB, CC BY-NC-SA 4.0, non-commercial use only), checked against pinned SHA-256 digests before they are read, stored in the data folder with their licence, and removable at any time. Workbench does not bundle them. The beat tracker is NumPy code from rekordbox-beatgrid-reconstruction (MIT) and madmom (BSD-3-Clause). One minute is compared, and accuracy on real music has not been measured against rekordbox grids. [Check audio against its beat grid](docs/AUDIO-GRID-CHECK.md)
+
 ## 1.10.0 — 2026-12-19
 
 ### Beat grids

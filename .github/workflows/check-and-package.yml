@@ -24,6 +24,8 @@ permissions:
 
 env:
   LIBRARY_WORKBENCH_VERSION: ${{ inputs.release_version || '' }}
+  # No job downloads the beat tracker model; the audio grid browser check serves synthetic files itself.
+  LIBRARY_WORKBENCH_BEAT_MODEL_DOWNLOAD: '0'
 
 concurrency:
   group: workbench-${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_version || 'development' }}
