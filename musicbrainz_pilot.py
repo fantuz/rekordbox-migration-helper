@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 import urllib.request
 import urllib.error
 from uuid import UUID,uuid4
+from user_message import UserText
 
 from library_checks import normalized
 from matching_evidence import cleanup,disagreements,folded
@@ -415,7 +416,8 @@ def run_batch(store,identity,client,progress):
             if not reused:db.execute('INSERT OR REPLACE INTO mb_results(batch_id,track_id,status,payload) VALUES (?,?,?,?)',(identity,t['id'],result['status'],encoded(result)))
             summary.update(done=n+1,requests=prior_requests+client.requests,cache_hits=prior_hits+client.cache_hits,**totals)
             db.execute('UPDATE mb_batches SET summary=? WHERE id=?',(encoded(summary),identity))
-        progress(100*(n+1)/max(1,len(sample)),f"MusicBrainz {n+1}/{len(sample)} · {client.requests} requests · {client.cache_hits} cached")
+        progress(100*(n+1)/max(1,len(sample)),UserText('MusicBrainz {done} / {total} · {requests} requests · {cached} cached',
+                                                done=n+1,total=len(sample),requests=client.requests,cached=client.cache_hits))
         if consecutive_errors>=5:status='service_paused';summary['message']='Stopped after five consecutive service errors; partial results retained';break
     if status=='complete' and totals['service_errors']:status='complete_with_errors'
     if status=='complete' and totals['skipped_unplayable']:status='complete_with_skips'

@@ -10,6 +10,7 @@ import stat
 from threading import Lock
 from urllib.parse import quote
 from uuid import uuid4
+from user_message import UserText
 
 from flask import jsonify,request,send_file
 from werkzeug.exceptions import Conflict,NotFound
@@ -382,7 +383,7 @@ def register(owner,unlocked):
             output=[];reads=ReadBatch()
             fields=V1_FIELDS if imported and imported['version']==1 else FIELDS
             for n,row in enumerate(manifest['tracks']):
-                progress(95*n/len(manifest['tracks']),'Reading OneTagger tags: '+str(n+1)+' / '+str(len(manifest['tracks'])))
+                progress(95*n/len(manifest['tracks']),UserText('Reading OneTagger tags: {done} / {total}',done=n+1,total=len(manifest['tracks'])))
                 track=tracks[row['track_id']]
                 evidence=imported['rows'][track['id']] if imported else None
                 try:

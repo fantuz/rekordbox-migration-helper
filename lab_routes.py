@@ -30,6 +30,13 @@ from onetagger_catalog_ids import catalog_ids,catalog_ids_for_tracks
 from onetagger_catalog_tags import read_catalog_ids
 from track_identity import beatport_filename_hint,library_id_query
 from track_playback import available_audio
+
+# The progress title of each Library lab check. The page translates these (#196).
+LAB_CHECK_TITLES={'consistency':'Checking metadata consistency','coverage':'Checking collection coverage',
+                  'assets':'Checking analysis files','formats':'Inspecting file formats',
+                  'stems':'Checking STEMS workflows','source_insights':'Inspecting native source insights',
+                  'backup':'Checking backup coverage','readiness':'Checking export readiness',
+                  'tempo':'Reviewing tempo and key'}
 from metadata_overrides import FIELDS,FREE_FIELDS,comparable,baseline,validate
 from track_tags import editable_colour,snapshot_colour_support
 from musicbrainz_pilot import (
@@ -169,9 +176,10 @@ def register(owner):
         if kind=='stems':stems_context(b.get('profile'))
         # One limit for every capped job of this check, read once when the check starts.
         limit=chosen_row_limit(store())
+        title=LAB_CHECK_TITLES.get(kind,'Running a Library lab check')
         def work(progress):
             # Reports every few thousand tracks; each report is a Cancel checkpoint.
-            def checked(done,total):progress(10+int(80*done/max(total,1)),'Checking '+str(kind))
+            def checked(done,total):progress(10+int(80*done/max(total,1)),title)
             if kind=='consistency':summary,rows=metadata_consistency(working,checked)
             elif kind=='coverage':summary,rows=collection_coverage(working,b.get('min_cues',1),b.get('min_manual',0),b.get('require_analysis',True) is True,checked)
             elif kind=='assets':summary,rows=audit_assets(s,b.get('paths') or b.get('path',''),progress,b.get('verify') is True,max_rows=limit)
@@ -187,9 +195,9 @@ def register(owner):
             summary['working_metadata_applied']=working.get('metadata_overrides_applied',0)
             summary['edit_revision']=edit_revision
             # Saving 100,000 findings takes seconds; Cancel is honoured there too.
-            def saving(done,total):progress(90+int(9*done/max(total,1)),'Checking '+str(kind))
+            def saving(done,total):progress(90+int(9*done/max(total,1)),title)
             return store().save_report(kind,[s['id']],summary,rows,saving)
-        return jsonify(job=owner.launch(work,'Checking '+str(kind)))
+        return jsonify(job=owner.launch(work,title))
 
     def local_cleanup_report(saved,identity):
         if not local_request():

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 from uuid import uuid4
+from user_message import UserText
 
 from collection_sources import resolve
 from research_capture import capture_workspace
@@ -104,7 +105,7 @@ def playable_collection(snapshot, include_unavailable, progress, mappings=None, 
     if len(tracks)>250000:raise ValueError('This collection exceeds the local availability scan limit')
     playable=[]
     for offset in range(0,len(tracks),100):
-        progress(90*offset/len(tracks),f'Checking playable audio: {offset:,} / {len(tracks):,}')
+        progress(90*offset/len(tracks),UserText('Checking playable audio: {done} / {total}',done=offset,total=len(tracks)))
         batch=dict(enumerate(tracks[offset:offset+100]))
         if owner is None:
             playable.extend(track for track in batch.values() if inspect_audio(track,mappings)[0]=='playable')

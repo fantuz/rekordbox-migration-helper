@@ -3,7 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
-from user_message import UserMessage
+from user_message import UserMessage, UserText
 from pathlib import Path
 from metadata_overrides import change_summary
 import shutil
@@ -77,7 +77,7 @@ def fingerprint_inputs(metadata, *, content=False, progress=None):
             with path.open('rb') as stream:
                 while chunk:=stream.read(2*1024**2):
                     value.update(chunk)
-                    if progress:progress(5,'Verifying original '+kind.upper()+' content')
+                    if progress:progress(5,UserText('Verifying original {kind} content',kind=kind.upper()))
             after=path.stat()
             if (after.st_size,after.st_mtime_ns,after.st_ino,after.st_dev)!=(stat.st_size,stat.st_mtime_ns,stat.st_ino,stat.st_dev):
                 raise ValueError('An input file changed during content verification. Import the pair again.')
