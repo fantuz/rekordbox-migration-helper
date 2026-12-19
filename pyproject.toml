@@ -14,7 +14,7 @@ omit = [
 # Line coverage of the unit suite on the Linux source check, checked by
 # packaging/coverage_floor.py with the branch floor. The floor sits just
 # below the measured value, so it can only be raised.
-fail_under = 90
+fail_under = 91
 precision = 1
 skip_empty = true
 
