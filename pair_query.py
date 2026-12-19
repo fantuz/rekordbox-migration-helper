@@ -21,7 +21,7 @@ class PairQueryCache:
     def query(self,session,values,build):
         catalog=session['catalog']
         scope={key:value for key,value in values.items() if key not in ('offset','view')}
-        dependencies={'scope':scope,'policy':catalog.policy,
+        dependencies={'scope':scope,'policy':catalog.policy,'cloud_first':getattr(catalog,'cloud_first',True),
                       'decisions':session.get('decisions',{}),
                       'held':session.get('held_pairs',{}),
                       'inventory':(session.get('inventory') or {}).get('matches',{}),

@@ -119,6 +119,35 @@ def input_marks(path, wanted):
     return marks,attributes
 
 
+def input_tempos(path, wanted):
+    """The TEMPO entries and AverageBpm of the wanted input tracks, read by this reader (#255)."""
+    found={}
+    with Path(path).open('rb') as source:
+        for _,element in etree.iterparse(source,events=('end',),resolve_entities=False,no_network=True,huge_tree=True):
+            parent=element.getparent()
+            if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
+                identity=element.get('TrackID')
+                if identity in wanted:
+                    found[identity]=([dict(t.attrib) for t in element.findall('TEMPO')],element.get('AverageBpm'))
+                element.clear()
+                while element.getprevious() is not None:del parent[0]
+            elif element.tag=='COLLECTION':break
+    return found
+
+
+def carried_grids(results):
+    """Keepers whose merge carries a donor's beat grid, with that donor (#255)."""
+    return {keeper:result['grid']['track'] for keeper,result in results.items()
+            if result.get('grid',{}).get('track',keeper)!=keeper}
+
+
+def expected_grid(element,entries,bpm):
+    """Replace the planned track's TEMPO list and BPM with the donor's."""
+    for old in element.findall('TEMPO'):element.remove(old)
+    for index,attrs in enumerate(entries):element.insert(index,etree.Element('TEMPO',attrs))
+    if bpm is not None:element.set('AverageBpm',bpm)
+
+
 def xml_cues(element,result,keeper,marks):
     """Expected marks; colour and type come from the input mark at the same slot and time (#205),
     else a confirmed palette index gives the colour (#231)."""
@@ -400,10 +429,25 @@ class ExportExpectations:
                     if kind in ('xml','pair'):
                         wanted={*mapping,*results,*(str(c.get('ContentID')) for r in results.values() for c in r['cues'])}
                         marks,donors=input_marks(Path(catalog.metadata['xml_path']),wanted)
+                        index=analysis_dat_index(archive.infolist())
+                        carried=carried_grids(results)
+                        tempos=input_tempos(Path(catalog.metadata['xml_path']),set(carried.values())) if carried else {}
+                        grids={}
+                        for keeper,giver in carried.items():
+                            # The donor's own XML TEMPO list, else the grid of its analysis file with its native BPM.
+                            entries,bpm=tempos.get(giver,([],None))
+                            if not entries:
+                                entries=[{'Inizio':f'{ms/1000:.3f}','Bpm':f'{tempo/100:.2f}','Metro':'4/4','Battito':str(beat)}
+                                         for beat,tempo,ms in restored_grid_beats(archive,index,catalog.tracks[giver].get('analysis_path'))]
+                                found=db.execute('SELECT BPM FROM djmdContent WHERE ID=?',(giver,)).fetchone()
+                                bpm=f'{(found[0] or 0)/100:.2f}' if found else None
+                            if not entries:raise ValueError('The beat grid of a donor could not be read from the inputs')
+                            grids[keeper]=(entries,bpm)
                         def transform(identity,element):
                             keeper=mapping.get(identity,identity)
                             if identity in mapping:return None
                             if keeper in results:xml_cues(element,results[keeper],keeper,marks)
+                            if keeper in grids:expected_grid(element,*grids[keeper])
                             if keeper in relocations:element.set('Location',relocations[keeper])
                             xml_edits(element,edits.get(keeper,{}))
                             return keeper,element
@@ -412,7 +456,7 @@ class ExportExpectations:
                         # Missing native keepers and native-only playlist references
                         # are reconstructed from the original database and grids.
                         wanted={mapping.get(i,i) for i in self.xml['source_ids']}|set(self.xml['references'])
-                        index=analysis_dat_index(archive.infolist());track_attributes=native_track_attributes(db)
+                        track_attributes=native_track_attributes(db)
                         for identity in wanted-self.xml['tracks'].keys():
                             if identity not in catalog.tracks:raise ValueError('Independent verification found an unknown playlist reference')
                             cursor=db.execute('''SELECT c.*,a.Name AS Artist,al.Name AS Album,g.Name AS Genre,k.ScaleName AS Tonality
@@ -433,9 +477,11 @@ class ExportExpectations:
                             donor=next((donors[i] for i in donors if mapping.get(i)==identity),None)
                             attrs.update(track_attributes(row,location,donor))
                             element=etree.Element('TRACK',{k:str(v) for k,v in attrs.items()})
-                            for beat,bpm,ms in restored_grid_beats(archive,index,track.get('analysis_path')):
-                                etree.SubElement(element,'TEMPO',Inizio=f'{ms/1000:.3f}',Bpm=f'{bpm/100:.2f}',Metro='4/4',Battito=str(beat))
+                            if identity not in grids:
+                                for beat,bpm,ms in restored_grid_beats(archive,index,track.get('analysis_path')):
+                                    etree.SubElement(element,'TEMPO',Inizio=f'{ms/1000:.3f}',Bpm=f'{bpm/100:.2f}',Metro='4/4',Battito=str(beat))
                             xml_cues(element,results.get(identity,{'cues':catalog.cues[identity],'rating':row['Rating'] or 0}),identity,marks)
+                            if identity in grids:expected_grid(element,*grids[identity])
                             xml_edits(element,edits.get(identity,{}));self.xml['tracks'][identity]=digest(node(element))
         finally:source.unlink(missing_ok=True)
         self.expectation_sha256=digest({'xml':self.xml,'native':self.native})
@@ -526,10 +572,27 @@ def require_native_merge_cues(catalog, results, kind):
     )
 
 
+def require_native_merge_grids(catalog, results, kind):
+    """Reject staged merges that carry a donor's beat grid: the native writer does not write analysis files (#255)."""
+    if kind not in ('pair', 'zip'):
+        return
+    affected = sorted(carried_grids(results))
+    if not affected:
+        return
+    count = len(affected)
+    noun = 'track' if count == 1 else 'tracks'
+    raise ValueError(
+        f"Native backup export cannot carry a donor's beat grid on {count:,} staged keeper {noun} "
+        f"({', '.join(keeper_titles(catalog, affected, 3))}). Choose XML only, or stage these merges "
+        "keeping the keeper's grid."
+    )
+
+
 def freeze(catalog,decisions,relocations,kind,folder):
     from engine import decision_map
     from metadata_overrides import plan
     mapping,results=decision_map(catalog,deepcopy(decisions))
     require_native_merge_cues(catalog, results, kind)
+    require_native_merge_grids(catalog, results, kind)
     return ExportExpectations(catalog,deepcopy(mapping),deepcopy(results),deepcopy(plan(catalog,mapping)),deepcopy(relocations),kind,folder)
 
