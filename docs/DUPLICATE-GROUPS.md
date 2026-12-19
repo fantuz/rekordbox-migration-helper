@@ -26,6 +26,10 @@ The **Suggested keeper** badge marks the record with the highest keeper score.
 Each copy in the pair inspector shows its **Owner**: **This computer** or **Another computer**. Workbench tells them apart from the supplied XML, which rekordbox exports only for the computer's own entries. When the two copies have different owners, this computer's copy is suggested as the keeper. Retiring the other computer's copy is held: removing a synced entry removes it on its owner too after the next sync, and this computer's XML cannot reach it. Tick **Retire anyway** to stage it deliberately (#254).
 
 A pair made of a local entry and the cloud entry uploaded from its file is marked **Same file**. On this computer the deck opens the local entry, while an XML import or a removal by path reaches the older of the two, so retire a twin by selecting it in rekordbox (#263).
+
+When the cloud entry was created first, it is the suggested keeper: every computer sees it, and an XML import of the file's path reaches it, so the local twin's cues and rating can move onto it before you retire the local twin by selecting it. When the local twin was created first the usual rules apply, because an import would reach the local twin instead. Creation times come from the backup's `created_at`; without them no twin is preferred.
+
+More generally, when both copies answer to one path (a local `FolderPath`, or the path a cloud entry was uploaded from) and the copy to be retired was created first, the inspector says that an XML import of that path reaches the copy to be retired. Retire that copy in rekordbox before importing, or keep it instead (#255, #262). The export route through a native ZIP restore is not affected.
 Keeper suggestions are advisory. On screen the comparison panel scrolls when
 the records do not fit at once.
 
@@ -62,7 +66,7 @@ In an XML+ZIP workspace, candidates come from identical saved preview fingerprin
 
 ### When the saved beat grids differ
 
-A merge keeps the keeper's beat grid. When the two copies' saved grids differ, the import compares them beat by beat where both have beats, for constant and Dynamic grids alike. Each beat includes its sub-millisecond part when the EXT's table matches the grid, so two grids equal to the millisecond can still be **within 1 ms** rather than agreeing. The pair says how they differ, and each case is also an evidence filter:
+A merge keeps the keeper's beat grid and copies the other copy's cues by time. When the two copies' saved grids differ, the import compares them beat by beat where both have beats, for constant and Dynamic grids alike. Each beat includes its sub-millisecond part when the EXT's table matches the grid, so two grids equal to the millisecond can still be **within 1 ms** rather than agreeing. The pair says how they differ, and each case is also an evidence filter:
 
 | Filter | What the inspector says | Before merging |
 | --- | --- | --- |
@@ -73,5 +77,7 @@ A merge keeps the keeper's beat grid. When the two copies' saved grids differ, t
 | **An MP3's start delay may explain the grid offset** | Only the MP3 copy's grid is later, by 10 to 71 ms. rekordbox times an MP3 from its first frame, so the encoder delay and any header frame come before the music. | Listen: the two copies may line up once played. |
 
 Grids that differ in other ways, such as two Dynamic analyses whose tempo curves disagree, or unrelated tempos, show only **Saved beat grids differ**. A workspace saved by an older version shows these filters only after a fresh import.
+
+**Cues set on the other grid.** When the copy to be retired gives the keeper cues, and the grids differ by more than 1 ms, the inspector says so: each cue keeps its time, so on the keeper's grid it may fall off the beat, for example half a beat away in the twin pair of #263. The merge is not held, and the cues are not moved. Check them on a deck after the import, or keep the copy whose grid the cues were set on. The pair detail carries the number of such cues for each choice of keeper (`cues_on_other_grid`), and a staged merge records it among its `warnings` (#255, #263).
 
 In a library that uses Cloud Library Sync, two more cautions apply. rekordbox renames uploaded files, so a `(2)` in a cloud path doesn't mark a copy. Sampler slots use ordinary collection entries, and an upload creates a cloud copy of each sampler sound. Both are described, with measured waveform thresholds, in [rekordbox library internals](REKORDBOX-LIBRARY-INTERNALS.md#duplicates-grouping-proof-and-holds).

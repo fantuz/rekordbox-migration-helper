@@ -52,7 +52,7 @@ Workbench never overwrites the running rekordbox library itself. The restore abo
 1. In rekordbox, open **Preferences → Advanced → Database**. In **rekordbox xml**, use **Imported Library** to select **edited-collection.xml**.
 2. If **rekordbox xml** is hidden, enable it under **Preferences → View → Layout → Media Browser**.
 3. Open **rekordbox xml** in the browser tree, then **All Tracks**. Review the tracks before dragging the wanted entries into **Collection**.
-4. To import a playlist, expand its folder in the XML tree and drag it into the main **Playlists** section (or use the available **Import Playlist** command). Menu wording can vary by version.
+4. To import a playlist, expand its folder in the XML tree and drag it into the main **Playlists** section (or use the available **Import Playlist** command). Menu wording can vary by version. Importing a playlist doesn't update tracks already in the collection: to apply merged cues, ratings and grids to existing tracks, select the tracks in the **rekordbox xml** tree and use **Import To Collection** (see below).
 5. Check counts and preparation in the test library before adopting it. The XML file is not an input for **Restore Library**.
 
 ### What the XML import changes in an existing collection

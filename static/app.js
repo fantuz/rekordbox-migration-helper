@@ -552,6 +552,10 @@ function renderDetail() {
   if (relation?.kind==="tempo_octave") note+=" "+I18n.t("One grid runs at half or double the other's tempo.");
   if (relation?.mp3_delay) note+=" "+I18n.t("Only the MP3 copy's grid is later, by about what an MP3 adds before its audio (10 to 71 ms), so the music itself may line up. Check by ear before choosing.");
   if (r.grid_differs) note+=" "+I18n.t("The selected keeper's grid will be used.");
+  // #255, #263: a cue copied by time keeps its time, not its place on the other copy's grid.
+  if (r.cues_on_other_grid?.[chosen]) note+=" "+I18n.t("Cues from the copy to be retired were set on a different beat grid. They keep their times, so they may not sit on the kept copy's beats.");
+  // #255, #262: an XML import of a path both entries answer to updates the one created first.
+  if (r.xml_import_target && r.xml_import_target!==chosen) note+=" "+I18n.t("An XML import of this path reaches the copy to be retired, because rekordbox updates the entry created first. Retire that copy in rekordbox before importing, or keep it instead.");
   for(const [key,label] of recordedEvidenceLabels()){
     if(key.endsWith("_differs") && r.evidence?.[key])note+=" "+label+".";
   }

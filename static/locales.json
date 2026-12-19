@@ -42359,6 +42359,48 @@
       "pt-PT": "O mesmo ficheiro: uma entrada local e a entrada na nuvem enviada a partir dela. Neste computador o deck abre a entrada local; uma importação XML ou uma remoção por caminho atinge a mais antiga. Retire um gémeo selecionando-o no rekordbox, não pelo caminho XML.",
       "pt-BR": "O mesmo arquivo: uma entrada local e a entrada na nuvem enviada a partir dela. Neste computador o deck abre a entrada local; uma importação XML ou uma remoção por caminho atinge a mais antiga. Retire um gêmeo selecionando-o no rekordbox, não pelo caminho XML."
     },
+    "Cloud entry created first, which every computer sees and an XML import reaches": {
+      "de": "Zuerst angelegter Cloud-Eintrag, den jeder Computer sieht und ein XML-Import erreicht",
+      "fr": "Entrée cloud créée en premier, que tous les ordinateurs voient et qu’une importation XML atteint",
+      "it": "Voce cloud creata per prima, che ogni computer vede e che un’importazione XML raggiunge",
+      "es": "Entrada en la nube creada primero, que todos los ordenadores ven y que alcanza una importación XML",
+      "el": "Εγγραφή cloud που δημιουργήθηκε πρώτη, την οποία βλέπει κάθε υπολογιστής και φτάνει μια εισαγωγή XML",
+      "pl": "Wpis w chmurze utworzony jako pierwszy, widoczny na każdym komputerze i osiągalny dla importu XML",
+      "cs": "Cloudový záznam vytvořený jako první, který vidí každý počítač a který import XML zasáhne",
+      "ru": "Облачная запись, созданная первой: её видит каждый компьютер, и в неё попадает импорт XML",
+      "ja": "先に作成されたクラウドのエントリー（すべてのコンピューターに表示され、XML 読み込みが作用します）",
+      "ar": "إدخال سحابي أُنشئ أولًا، تراه كل أجهزة الكمبيوتر ويصل إليه استيراد XML",
+      "pt-PT": "Entrada na nuvem criada primeiro, que todos os computadores veem e que uma importação XML atinge",
+      "pt-BR": "Entrada na nuvem criada primeiro, que todos os computadores veem e que uma importação XML atinge"
+    },
+    "Cues from the copy to be retired were set on a different beat grid. They keep their times, so they may not sit on the kept copy's beats.": {
+      "de": "Die Cues der aufzugebenden Kopie wurden auf einem anderen Beatgrid gesetzt. Sie behalten ihre Zeiten und liegen daher womöglich nicht auf den Beats der behaltenen Kopie.",
+      "fr": "Les repères de la copie à retirer ont été placés sur une autre grille rythmique. Ils gardent leurs temps et peuvent donc ne pas tomber sur les temps de la copie conservée.",
+      "it": "I cue della copia da ritirare sono stati impostati su un’altra beatgrid. Mantengono i loro tempi, quindi potrebbero non cadere sui beat della copia mantenuta.",
+      "es": "Los cues de la copia que se retirará se fijaron sobre otra beatgrid. Conservan sus tiempos, así que puede que no caigan en los beats de la copia conservada.",
+      "el": "Τα cue του αντιγράφου που θα αποσυρθεί ορίστηκαν σε άλλο beatgrid. Κρατούν τους χρόνους τους, οπότε μπορεί να μην πέφτουν στους χτύπους του αντιγράφου που μένει.",
+      "pl": "Cue z kopii do wycofania ustawiono na innej siatce rytmicznej. Zachowują swoje czasy, więc mogą nie trafiać w beaty zachowanej kopii.",
+      "cs": "Cue z kopie k vyřazení byly nastaveny na jiném beatgridu. Zachovají si své časy, takže nemusí sedět na dobách ponechané kopie.",
+      "ru": "Метки копии, которая будет убрана, ставились по другой сетке ритма. Они сохраняют своё время, поэтому могут не совпасть с долями сохраняемой копии.",
+      "ja": "外すコピーのキューは別のビートグリッド上で設定されています。時刻はそのまま保たれるため、残すコピーのビートに合わない場合があります。",
+      "ar": "ضُبطت نقاط الإشارة في النسخة التي ستُستبعد على شبكة إيقاع أخرى. تحتفظ بأوقاتها، لذا قد لا تقع على إيقاعات النسخة المحتفظ بها.",
+      "pt-PT": "Os cues da cópia a retirar foram definidos noutra grelha. Mantêm os seus tempos, por isso podem não ficar sobre os tempos da cópia mantida.",
+      "pt-BR": "Os cues da cópia a ser retirada foram definidos em outra grade. Eles mantêm seus tempos, então podem não cair nas batidas da cópia mantida."
+    },
+    "An XML import of this path reaches the copy to be retired, because rekordbox updates the entry created first. Retire that copy in rekordbox before importing, or keep it instead.": {
+      "de": "Ein XML-Import dieses Pfads trifft die aufzugebende Kopie, weil rekordbox den zuerst angelegten Eintrag aktualisiert. Gib diese Kopie vor dem Import in rekordbox auf, oder behalte sie stattdessen.",
+      "fr": "Une importation XML de ce chemin atteint la copie à retirer, car rekordbox met à jour l’entrée créée en premier. Retirez cette copie dans rekordbox avant l’importation, ou conservez-la à la place.",
+      "it": "Un’importazione XML di questo percorso raggiunge la copia da ritirare, perché rekordbox aggiorna la voce creata per prima. Ritira quella copia in rekordbox prima dell’importazione, oppure mantieni quella.",
+      "es": "Una importación XML de esta ruta alcanza la copia que se retirará, porque rekordbox actualiza la entrada creada primero. Retira esa copia en rekordbox antes de importar, o consérvala en su lugar.",
+      "el": "Μια εισαγωγή XML αυτής της διαδρομής φτάνει το αντίγραφο που θα αποσυρθεί, επειδή το rekordbox ενημερώνει την εγγραφή που δημιουργήθηκε πρώτη. Απόσυρε εκείνο το αντίγραφο στο rekordbox πριν από την εισαγωγή ή κράτησέ το στη θέση του άλλου.",
+      "pl": "Import XML tej ścieżki trafia w kopię do wycofania, bo rekordbox aktualizuje wpis utworzony jako pierwszy. Wycofaj tę kopię w rekordbox przed importem albo zachowaj ją zamiast drugiej.",
+      "cs": "Import XML této cesty zasáhne kopii k vyřazení, protože rekordbox aktualizuje záznam vytvořený jako první. Vyřaďte tu kopii v rekordbox před importem, nebo si místo toho ponechte ji.",
+      "ru": "Импорт XML по этому пути попадёт в копию, которая будет убрана, потому что rekordbox обновляет запись, созданную первой. Уберите эту копию в rekordbox до импорта или оставьте её вместо другой.",
+      "ja": "rekordbox は先に作成されたエントリーを更新するため、このパスの XML 読み込みは外すコピーに作用します。読み込む前に rekordbox でそのコピーを外すか、代わりにそちらを残してください。",
+      "ar": "يصل استيراد XML لهذا المسار إلى النسخة التي ستُستبعد، لأن rekordbox يحدّث الإدخال الذي أُنشئ أولًا. استبعد تلك النسخة في rekordbox قبل الاستيراد، أو احتفظ بها بدلًا من الأخرى.",
+      "pt-PT": "Uma importação XML deste caminho atinge a cópia a retirar, porque o rekordbox atualiza a entrada criada primeiro. Retire essa cópia no rekordbox antes de importar, ou mantenha-a em vez da outra.",
+      "pt-BR": "Uma importação XML deste caminho atinge a cópia a ser retirada, porque o rekordbox atualiza a entrada criada primeiro. Retire essa cópia no rekordbox antes de importar, ou mantenha-a no lugar da outra."
+    },
     "Set 1.1 bar start kept at beat {beat}": {
       "de": "Mit „Set 1.1“ gesetzter Taktanfang bleibt bei Beat {beat}",
       "fr": "Début de mesure défini avec Set 1.1 conservé au temps {beat}",
