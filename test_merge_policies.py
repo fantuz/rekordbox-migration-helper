@@ -130,6 +130,28 @@ class DonorGridTests(unittest.TestCase):
         self.assertEqual(merged['grid'], {'track': 'k', 'reason': 'keeper_cues', 'cues': 1})
         self.assertEqual(merged['warnings'][0]['type'], 'cues_on_other_grid')
 
+    def test_a_keeper_with_only_automatic_cues_takes_the_donors_grid_and_drops_them(self):
+        automatic = [cue('k', kind=0, start=900, label='CUE(Auto)'), cue('k', kind=2, start=1900, label='1.1Bars')]
+        built = catalog(keeper_cues=automatic)
+        merged = built.merge(built.pairs['d1~k'], 'k', carry_grid=True, file_proof=PROOF)
+        self.assertEqual(merged['grid'], {'track': 'd1', 'reason': 'identical_files', 'auto_cues_dropped': 2})
+        self.assertEqual([c['ContentID'] for c in merged['cues']], ['d1'])
+        self.assertIn(
+            {'type': 'auto_cues_dropped', 'rule': 'identical_files', 'track': 'k', 'cues': 2}, merged['decided']
+        )
+        self.assertEqual(merged['warnings'], [])
+        # Without proof nothing is dropped, and the keeper keeps its grid.
+        merged = built.merge(built.pairs['d1~k'], 'k', carry_grid=True)
+        self.assertEqual(len(merged['cues']), 3)
+        self.assertEqual(merged['grid'], {'track': 'k', 'reason': 'no_proof'})
+
+    def test_one_manual_cue_of_the_keeper_keeps_its_grid_and_its_automatic_cues(self):
+        own = [cue('k', kind=0, start=900, label='CUE(Auto)'), cue('k', kind=2, start=1900, label='Break')]
+        built = catalog(keeper_cues=own)
+        merged = built.merge(built.pairs['d1~k'], 'k', carry_grid=True, file_proof=PROOF)
+        self.assertEqual(merged['grid'], {'track': 'k', 'reason': 'keeper_cues', 'cues': 1})
+        self.assertEqual(len(merged['cues']), 3)
+
     def test_a_keeper_cue_the_donor_shares_does_not_hold_the_grid(self):
         shared = cue('k', kind=0, start=900, label='Intro')
         built = catalog(keeper_cues=[shared], first_cues=[{**shared, 'ID': 'd1-copy', 'ContentID': 'd1'}, cue('d1')])
@@ -162,7 +184,7 @@ class DonorGridTests(unittest.TestCase):
         # The newer donor's grid supersedes the first donor's, so only its entry remains.
         self.assertEqual(
             [entry for entry in newest['decided'] if entry['type'] == 'grid'],
-            [{'type': 'grid', 'rule': 'newest_donor', 'track': 'd2'}],
+            [{'type': 'grid', 'rule': 'newest_donor', 'track': 'd2', 'time': 'created'}],
         )
         # The older donor's cue now sits on the newer donor's grid.
         self.assertEqual(newest['warnings'], [{'type': 'cues_on_other_grid', 'cues': 1, 'relation': None}])
@@ -206,7 +228,53 @@ class ConflictRuleTests(unittest.TestCase):
         built, merged = self.staged_pair(cue('d1', start=10000), cue('d2', start=20000), donor_rule='newest')
         self.assertEqual(merged['conflicts'], [])
         self.assertEqual([c['InMsec'] for c in merged['cues']], [20000])
-        self.assertIn({'type': 'cue_slot', 'rule': 'newest_donor', 'kind': 1, 'track': 'd2'}, merged['decided'])
+        self.assertIn(
+            {'type': 'cue_slot', 'rule': 'newest_donor', 'kind': 1, 'track': 'd2', 'time': 'created'}, merged['decided']
+        )
+
+    def test_newest_donor_goes_by_the_last_cue_edit_when_both_donors_record_one(self):
+        # d2 was created later, but d1's cue was edited last.
+        first = {**cue('d1', start=10000), 'updated_at': '2025-03-01 10:00:00.000 +00:00'}
+        second = {**cue('d2', start=20000), 'updated_at': '2024-05-01 10:00:00.000 +00:00'}
+        built, merged = self.staged_pair(first, second, donor_rule='newest')
+        self.assertEqual([c['InMsec'] for c in merged['cues']], [10000])
+        self.assertIn(
+            {'type': 'cue_slot', 'rule': 'newest_donor', 'kind': 1, 'track': 'd1', 'time': 'cue_edit'},
+            merged['decided'],
+        )
+
+    def test_newest_donor_falls_back_to_creation_without_a_cue_edit_time(self):
+        # XML cues carry no edit time, and a value that is no timestamp counts as unknown.
+        first = {**cue('d1', start=10000), 'representation': 'xml'}
+        second = {**cue('d2', start=20000), 'updated_at': 'old'}
+        built, merged = self.staged_pair(first, second, donor_rule='newest')
+        self.assertEqual([c['InMsec'] for c in merged['cues']], [20000])
+        self.assertIn(
+            {'type': 'cue_slot', 'rule': 'newest_donor', 'kind': 1, 'track': 'd2', 'time': 'created'}, merged['decided']
+        )
+        # Only one donor records a cue edit: both are compared by creation.
+        first = {**cue('d1', start=10000), 'updated_at': '2026-01-01 10:00:00.000 +00:00'}
+        built, merged = self.staged_pair(first, cue('d2', start=20000), donor_rule='newest')
+        self.assertEqual([c['InMsec'] for c in merged['cues']], [20000])
+
+    def test_equal_or_unknown_edit_times_stay_held(self):
+        stamp = '2025-03-01 10:00:00.000 +00:00'
+        built, merged = self.staged_pair(
+            {**cue('d1', start=10000), 'updated_at': stamp},
+            {**cue('d2', start=20000), 'updated_at': stamp},
+            donor_rule='newest',
+        )
+        self.assertEqual(merged['conflicts'][0]['type'], 'cue_slot')
+        built = catalog(
+            first_cues=[cue('d1', start=10000)],
+            second_cues=[cue('d2', start=20000)],
+            grids=('g', 'g', 'g'),
+            created=('2022-01-01', 'unknown', None),
+        )
+        result = built.merge(built.pairs['d1~k'], 'k', donor_rule='newest')
+        result['donors'] = ['d1']
+        merged = built.merge(built.pairs['d2~k'], 'k', accumulated=result, donor_rule='newest')
+        self.assertEqual(merged['conflicts'][0]['type'], 'cue_slot')
 
     def test_newest_donor_never_lets_an_automatic_cue_replace_a_manual_one(self):
         built, merged = self.staged_pair(
@@ -237,12 +305,17 @@ class ConflictRuleTests(unittest.TestCase):
         merged = built.merge(built.pairs['d1~k'], 'k', accumulated=result, donor_rule='newest')
         self.assertEqual(merged['conflicts'], [])
         self.assertEqual([c['InMsec'] for c in merged['cues']], [20000])
-        self.assertIn({'type': 'cue_slot', 'rule': 'newest_donor', 'kind': 1, 'track': 'd2'}, merged['decided'])
+        self.assertIn(
+            {'type': 'cue_slot', 'rule': 'newest_donor', 'kind': 1, 'track': 'd2', 'time': 'created'}, merged['decided']
+        )
 
     def test_newest_donor_decides_a_label_between_donors(self):
         built, merged = self.staged_pair(cue('d1', label='Old'), cue('d2', label='New'), donor_rule='newest')
         self.assertEqual([(c['InMsec'], c['Comment']) for c in merged['cues']], [(32000, 'New')])
-        self.assertIn({'type': 'cue_label', 'rule': 'newest_donor', 'kind': 1, 'track': 'd2'}, merged['decided'])
+        self.assertIn(
+            {'type': 'cue_label', 'rule': 'newest_donor', 'kind': 1, 'track': 'd2', 'time': 'created'},
+            merged['decided'],
+        )
 
     def test_the_keepers_own_cue_and_unknown_creation_times_stay_held(self):
         built = catalog(keeper_cues=[cue('k', start=5000)], first_cues=[cue('d1', start=10000)], grids=('g', 'g', 'g'))
@@ -469,6 +542,48 @@ class CarriedGridExportTests(ExportFixture):
             with self.assertRaisesRegex(ValueError, 'exceeds the size limit'):
                 self.prepare('xml', decisions=self.DECISION)
 
+    def keeper_auto_cue(self):
+        self.catalog.cues['a'] = [
+            {'ID': 'cue-a', 'ContentID': 'a', 'Kind': 1, 'InMsec': 1000, 'OutMsec': -1, 'Comment': '1.1Bars'}
+        ]
+
+    def test_a_keeper_with_only_an_automatic_cue_takes_the_grid_without_it(self):
+        self.keeper_auto_cue()
+        result = self.prepare('xml', decisions=self.DECISION)
+        keeper = self.exported(result)
+        self.assertEqual([t.get('Inizio') for t in keeper.findall('TEMPO')], ['0.231', '60.231'])
+        self.assertEqual([m.get('Name') for m in keeper.findall('POSITION_MARK')], ['Label b'])
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+        for kind in ('pair', 'zip'):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "carry a donor's beat grid"):
+                self.prepare(kind, decisions=self.DECISION)
+
+    def test_the_reader_blocks_an_automatic_keeper_cue_kept_beside_a_carried_grid(self):
+        self.keeper_auto_cue()
+
+        def keep_auto(c, d, r, path, p):
+            result = export_xml(c, d, r, path, p)
+            tree = etree.parse(str(path))
+            keeper = tree.find(".//COLLECTION/TRACK[@TrackID='a']")
+            etree.SubElement(keeper, 'POSITION_MARK', Name='1.1Bars', Type='0', Start='1.000', Num='0')
+            tree.write(str(path), encoding='utf-8')
+            return result
+
+        with self.assertRaisesRegex(ValueError, 'Independent XML verification'):
+            self.prepare('xml', decisions=self.DECISION, xml_writer=keep_auto)
+        real = engine.Catalog.merged_grid
+
+        def restore_auto(catalog, pair, keeper, donor, out, *args, **options):
+            before = [dict(c) for c in out]
+            grid, warnings = real(catalog, pair, keeper, donor, out, *args, **options)
+            out[:] = before
+            return grid, warnings
+
+        with patch.object(engine.Catalog, 'merged_grid', restore_auto):
+            with self.assertRaisesRegex(ValueError, 'Independent XML verification'):
+                self.prepare('xml', decisions=self.DECISION)
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+
     def test_the_native_backup_refuses_a_carried_grid(self):
         for kind in ('pair', 'zip'):
             with (
@@ -587,6 +702,27 @@ class TwoDonorExportTests(ExportFixture):
         result = self.prepare('xml', decisions=self.decisions(donor_rule='newest'))
         self.assertEqual(self.keeper_tempo(result), (['0.462'], '126.00'))
         self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+
+    def test_the_last_cue_edit_decides_between_donors_in_the_export(self):
+        # c was created later, but b's cue was edited last.
+        self.catalog.cues['b'][0]['updated_at'] = '2025-06-01 10:00:00.000 +00:00'
+        self.catalog.cues['c'][0]['updated_at'] = '2024-06-01 10:00:00.000 +00:00'
+        decisions = self.decisions(donor_rule='newest')
+        result = self.prepare('xml', decisions=decisions)
+        # b's grid was carried first and c, edited earlier, does not replace it.
+        self.assertEqual(self.keeper_tempo(result), (['0.231'], '127.50'))
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+        shutil.rmtree(result['directory'])
+        # The reader decides by the edit times on its own: a writer that goes by creation is blocked.
+        real = engine.Catalog.merged_grid
+
+        def by_creation(catalog, pair, keeper, donor, *args, **options):
+            grid, warnings = real(catalog, pair, keeper, donor, *args, **options)
+            return ({'track': 'c', 'reason': 'identical_files'}, warnings) if donor == 'c' else (grid, warnings)
+
+        with patch.object(engine.Catalog, 'merged_grid', by_creation):
+            with self.assertRaisesRegex(ValueError, 'Independent XML verification'):
+                self.prepare('xml', decisions=decisions)
 
     def test_the_reader_blocks_the_wrong_donors_grid(self):
         real = engine.Catalog.merged_grid

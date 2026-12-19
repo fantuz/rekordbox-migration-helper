@@ -44809,20 +44809,6 @@
       "pt-PT": "Ganha a avaliação mais alta",
       "pt-BR": "Vence a avaliação mais alta"
     },
-    "When donors disagree, the newest donor wins (cues and beat grid)": {
-      "de": "Bei abweichenden abgebenden Kopien gewinnt die neueste (Cues und Beatgrid)",
-      "fr": "Si les copies donneuses divergent, la plus récente l’emporte (repères et grille rythmique)",
-      "it": "Se le copie donatrici non concordano, vince la più recente (cue e beatgrid)",
-      "es": "Si las copias donantes no coinciden, gana la más reciente (cues y beatgrid)",
-      "el": "Όταν τα αντίγραφα-δότες διαφωνούν, υπερισχύει το νεότερο (cue και beatgrid)",
-      "pl": "Gdy kopie-dawcy się różnią, wygrywa najnowsza (cue i siatka rytmiczna)",
-      "cs": "Když se dárcovské kopie liší, vyhrává nejnovější (cue a beatgrid)",
-      "ru": "Если копии-доноры расходятся, побеждает самая новая (метки и сетка ритма)",
-      "ja": "統合元どうしが食い違う場合、最も新しい統合元を優先（キューとビートグリッド）",
-      "ar": "عند اختلاف النسخ المانحة، تفوز الأحدث (نقاط الإشارة وشبكة الإيقاع)",
-      "pt-PT": "Quando as cópias dadoras divergem, ganha a mais recente (cues e grelha)",
-      "pt-BR": "Quando as cópias doadoras divergem, vence a mais recente (cues e grade)"
-    },
     "Keeping the cloud entry created first is turned off in the review settings, so the usual rules chose this keeper.": {
       "de": "Das Behalten des zuerst angelegten Cloud-Eintrags ist in den Prüfeinstellungen ausgeschaltet, daher haben die üblichen Regeln diesen Eintrag gewählt.",
       "fr": "La conservation de l’entrée cloud créée en premier est désactivée dans les réglages de revue : les règles habituelles ont donc choisi cet exemplaire.",
@@ -45074,6 +45060,90 @@
       "ar": "اختر عمليات الدمج التي تجلب شبكة إيقاع نسخة مانحة",
       "pt-PT": "Escolha as fusões que trazem a grelha de uma cópia dadora",
       "pt-BR": "Escolha as fusões que trazem a grade de uma cópia doadora"
+    },
+    "When donors disagree, the newest donor wins, by last cue edit or else creation date (cues and beat grid)": {
+      "de": "Bei abweichenden abgebenden Kopien gewinnt die neueste, nach letzter Cue-Änderung oder sonst nach Erstellungsdatum (Cues und Beatgrid)",
+      "fr": "Si les copies donneuses divergent, la plus récente l’emporte, selon la dernière modification des repères ou sinon la date de création (repères et grille rythmique)",
+      "it": "Se le copie donatrici non concordano, vince la più recente, per ultima modifica dei cue o altrimenti per data di creazione (cue e beatgrid)",
+      "es": "Si las copias donantes no coinciden, gana la más reciente, por la última edición de cues o, si no, por la fecha de creación (cues y beatgrid)",
+      "el": "Όταν τα αντίγραφα-δότες διαφωνούν, υπερισχύει το νεότερο, κατά την τελευταία αλλαγή cue ή αλλιώς κατά την ημερομηνία δημιουργίας (cue και beatgrid)",
+      "pl": "Gdy kopie-dawcy się różnią, wygrywa najnowsza, według ostatniej zmiany cue lub w przeciwnym razie daty utworzenia (cue i siatka rytmiczna)",
+      "cs": "Když se dárcovské kopie liší, vyhrává nejnovější, podle poslední úpravy cue, jinak podle data vytvoření (cue a beatgrid)",
+      "ru": "Если копии-доноры расходятся, побеждает самая новая: по последнему изменению меток, а иначе по дате создания (метки и сетка ритма)",
+      "ja": "統合元どうしが食い違う場合、最新の統合元を優先（キューの最終編集日時、なければ作成日時で判断。キューとビートグリッド）",
+      "ar": "عند اختلاف النسخ المانحة، تفوز الأحدث، حسب آخر تعديل لنقاط الإشارة أو حسب تاريخ الإنشاء إن لم يتوفر (نقاط الإشارة وشبكة الإيقاع)",
+      "pt-PT": "Quando as cópias dadoras divergem, ganha a mais recente, pela última edição de cues ou, se não houver, pela data de criação (cues e grelha)",
+      "pt-BR": "Quando as cópias doadoras divergem, vence a mais recente, pela última edição de cues ou, se não houver, pela data de criação (cues e grade)"
+    },
+    "The kept copy's automatic cues are replaced by the retired copy's cues, which belong to its grid.": {
+      "de": "Die automatischen Cues der behaltenen Kopie werden durch die Cues der aufzugebenden Kopie ersetzt, die zu deren Beatgrid gehören.",
+      "fr": "Les repères automatiques de la copie conservée sont remplacés par ceux de la copie à retirer, qui appartiennent à sa grille rythmique.",
+      "it": "I cue automatici della copia mantenuta vengono sostituiti dai cue della copia da ritirare, che appartengono alla sua beatgrid.",
+      "es": "Los cues automáticos de la copia conservada se sustituyen por los de la copia que se retirará, que pertenecen a su beatgrid.",
+      "el": "Τα αυτόματα cue του αντιγράφου που κρατιέται αντικαθίστανται από τα cue του αντιγράφου που θα αποσυρθεί, τα οποία ανήκουν στο beatgrid του.",
+      "pl": "Automatyczne cue zachowanej kopii zostają zastąpione cue kopii do wycofania, które należą do jej siatki rytmicznej.",
+      "cs": "Automatické cue ponechané kopie se nahradí cue kopie k vyřazení, které patří k jejímu beatgridu.",
+      "ru": "Автоматические метки сохраняемой копии заменяются метками копии, которая будет убрана: они относятся к её сетке ритма.",
+      "ja": "残すコピーの自動キューは、外すコピーのキュー（そのビートグリッドに合わせたもの）に置き換わります。",
+      "ar": "تُستبدل نقاط الإشارة التلقائية في النسخة المحتفظ بها بنقاط النسخة التي ستُستبعد، وهي تابعة لشبكة إيقاعها.",
+      "pt-PT": "Os cues automáticos da cópia mantida são substituídos pelos cues da cópia a retirar, que pertencem à sua grelha.",
+      "pt-BR": "Os cues automáticos da cópia mantida são substituídos pelos cues da cópia a ser retirada, que pertencem à sua grade."
+    },
+    "In the staged result, {count} automatic cues of the keeper are replaced by the cues of the copy whose grid it takes.": {
+      "de": "Im vorgemerkten Ergebnis werden {count} automatische Cues des behaltenen Eintrags durch die Cues der Kopie ersetzt, deren Beatgrid er übernimmt.",
+      "fr": "Dans le résultat préparé, {count} repères automatiques de l’exemplaire conservé sont remplacés par ceux de la copie dont il prend la grille rythmique.",
+      "it": "Nel risultato preparato, {count} cue automatici della copia mantenuta vengono sostituiti dai cue della copia di cui prende la beatgrid.",
+      "es": "En el resultado preparado, {count} cues automáticos de la copia principal se sustituyen por los de la copia cuya beatgrid toma.",
+      "el": "Στο προετοιμασμένο αποτέλεσμα, {count} αυτόματα cue της κύριας εγγραφής αντικαθίστανται από τα cue του αντιγράφου του οποίου το beatgrid παίρνει.",
+      "pl": "W przygotowanym wyniku {count} automatycznych cue kopii głównej zastąpiono cue kopii, której siatkę rytmiczną przejmuje.",
+      "cs": "V připraveném výsledku se {count} automatických cue hlavní kopie nahradí cue kopie, jejíž beatgrid přebírá.",
+      "ru": "В подготовленном результате {count} автоматических меток основной копии заменяются метками копии, чью сетку ритма она получает.",
+      "ja": "準備済みの結果では、残すトラックの自動キュー {count} 個が、グリッドを受け継ぐコピーのキューに置き換わります。",
+      "ar": "في النتيجة المُجهَّزة، تُستبدل {count} من نقاط الإشارة التلقائية في النسخة الأساسية بنقاط النسخة التي تأخذ شبكة إيقاعها.",
+      "pt-PT": "No resultado preparado, {count} cues automáticos do exemplar principal são substituídos pelos cues da cópia cuja grelha recebe.",
+      "pt-BR": "No resultado preparado, {count} cues automáticos do exemplar principal são substituídos pelos cues da cópia cuja grade ele recebe."
+    },
+    "by last cue edit": {
+      "de": "nach letzter Cue-Änderung",
+      "fr": "selon la dernière modification des repères",
+      "it": "per ultima modifica dei cue",
+      "es": "por la última edición de cues",
+      "el": "κατά την τελευταία αλλαγή cue",
+      "pl": "według ostatniej zmiany cue",
+      "cs": "podle poslední úpravy cue",
+      "ru": "по последнему изменению меток",
+      "ja": "キューの最終編集日時で",
+      "ar": "حسب آخر تعديل لنقاط الإشارة",
+      "pt-PT": "pela última edição de cues",
+      "pt-BR": "pela última edição de cues"
+    },
+    "by creation date": {
+      "de": "nach Erstellungsdatum",
+      "fr": "selon la date de création",
+      "it": "per data di creazione",
+      "es": "por fecha de creación",
+      "el": "κατά την ημερομηνία δημιουργίας",
+      "pl": "według daty utworzenia",
+      "cs": "podle data vytvoření",
+      "ru": "по дате создания",
+      "ja": "作成日時で",
+      "ar": "حسب تاريخ الإنشاء",
+      "pt-PT": "pela data de criação",
+      "pt-BR": "pela data de criação"
+    },
+    "by cue edits and creation dates": {
+      "de": "nach Cue-Änderungen und Erstellungsdaten",
+      "fr": "selon les modifications des repères et les dates de création",
+      "it": "per modifiche dei cue e date di creazione",
+      "es": "por ediciones de cues y fechas de creación",
+      "el": "κατά τις αλλαγές cue και τις ημερομηνίες δημιουργίας",
+      "pl": "według zmian cue i dat utworzenia",
+      "cs": "podle úprav cue a dat vytvoření",
+      "ru": "по изменениям меток и датам создания",
+      "ja": "キューの編集日時と作成日時で",
+      "ar": "حسب تعديلات نقاط الإشارة وتواريخ الإنشاء",
+      "pt-PT": "pelas edições de cues e datas de criação",
+      "pt-BR": "pelas edições de cues e datas de criação"
     }
   }
 }

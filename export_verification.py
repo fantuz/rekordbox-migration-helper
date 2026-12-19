@@ -6,9 +6,11 @@ Bookkeeping timestamps and update counters are excluded from semantic checks.
 from collections import Counter
 from contextlib import closing
 from copy import deepcopy
+from datetime import datetime
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 from urllib.parse import quote
@@ -29,6 +31,8 @@ HOT_NUMBERS=dict(zip((1,2,3,5,*range(6,18)),range(16)))
 PROOF_KINDS=('identical_bytes','same_file')
 GRID_PREFIX='pqtz-timing-v1:'
 MAX_CARRIED_TEMPO=100_000
+AUTO_LABELS={'cue(auto)','1.1bars'}
+RECORDED_TIME=re.compile(r'^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?\s*(Z|[+-]\d{2}:?\d{2})?$')
 CUE_INDEX_RGB={1:('48','90','255'),5:('80','180','255'),9:('0','224','255'),14:('31','163','146'),
                22:('40','226','20'),36:('255','140','0'),42:('230','40','40'),49:('222','68','207'),
                56:('180','50','255'),60:('170','114','255'),62:('100','115','255')}
@@ -148,35 +152,62 @@ def carried_grids(results):
             if result.get('grid',{}).get('track',keeper)!=keeper}
 
 
-def planned_grids(catalog, decisions, results):
-    """Which donor's beat grid each keeper takes, decided by this reader on its own (#255).
+def recorded_time(value):
+    """This reader's reading of a recorded time, such as ``2026-12-18 10:00:00.000 +00:00``, else None."""
+    found=RECORDED_TIME.match(str(value or '').strip())
+    if not found:return None
+    zone=found.group(3) or '+00:00'
+    zone='+00:00' if zone=='Z' else zone if ':' in zone else zone[:3]+':'+zone[3:]
+    try:return datetime.fromisoformat(found.group(1)+'T'+(found.group(2) or '00:00')+zone)
+    except ValueError:return None
 
-    It reads the staged decisions in order, each one's stored proof, the saved grids and creation
-    times recorded at import, and the cue plan, but never the grid the engine's merge chose. A donor
-    gives its grid when it gives the keeper cues, the grids differ by more than 1 ms, its grid box is
-    ticked and its proof is of an accepted kind and still the catalog's current one. The keeper's own
-    cues keep its grid; an earlier donor's cues on another grid keep the current grid unless the
-    newest donor wins and this donor was created later than each of those donors.
-    """
-    current=getattr(catalog,'file_proofs',None)
+
+def _automatic(cue):
+    return (cue.get('Comment') or '').strip().casefold() in AUTO_LABELS
+
+
+def _timing(cue):
+    end=cue.get('OutMsec')
+    return cue['Kind'],cue.get('InMsec'),end if end is not None and end>=0 else -1
+
+
+def _chains(catalog, decisions):
     chains={}
     for pair_id,choice in decisions.items():
         if choice.get('action')!='merge':continue
         pair=catalog.pairs[pair_id];keeper=choice['keeper']
         chains.setdefault(keeper,[]).append((pair_id,pair['b'] if keeper==pair['a'] else pair['a'],choice))
+    return chains
+
+
+def planned_grids(catalog, decisions, results):
+    """Which donor's beat grid each keeper takes, decided by this reader on its own (#255).
+
+    It reads the staged decisions in order, each one's stored proof, the saved grids, cue times and
+    creation times recorded at import, and the cue plan, but never the grid the engine's merge chose.
+    A donor gives its grid when it gives the keeper cues, the grids differ by more than 1 ms, its grid
+    box is ticked and its proof is of an accepted kind and still the catalog's current one. The
+    keeper's own manual cues keep its grid; its automatic cues don't. An earlier donor's cues on
+    another grid keep the current grid unless the newest donor wins and this donor is newer than each
+    of those donors: by the last cue edit when both record one, otherwise by creation time.
+    """
+    current=getattr(catalog,'file_proofs',None)
     def grid_of(identity):
         return catalog.tracks[identity].get('grid_sha256') or ''
     def apart(first,second):
         relation=getattr(catalog,'grid_relations',{}).get('~'.join(sorted((first,second))))
         if not grid_of(first).startswith(GRID_PREFIX) or not grid_of(second).startswith(GRID_PREFIX):return False
         return (grid_of(first)!=grid_of(second) or bool(relation)) and (relation or {}).get('kind')!='close'
-    def created(identity):
-        return str(catalog.tracks[identity].get('created_at') or '')
-    def timing(cue):
-        end=cue.get('OutMsec')
-        return cue['Kind'],cue.get('InMsec'),end if end is not None and end>=0 else -1
+    def last_edit(identity):
+        times=[found for c in catalog.cues.get(identity,()) if c.get('representation')!='xml'
+               for found in (recorded_time(c.get('updated_at')),recorded_time(c.get('created_at'))) if found]
+        return max(times) if times else None
+    def later(first,second):
+        a,b=last_edit(first),last_edit(second)
+        if not (a and b):a,b=(recorded_time(catalog.tracks[i].get('created_at')) for i in (first,second))
+        return bool(a and b and a>b)
     planned={}
-    for keeper,chain in chains.items():
+    for keeper,chain in _chains(catalog,decisions).items():
         final=results.get(keeper,{}).get('cues',[])
         donors={donor for _,donor,_ in chain}
         grid=keeper;earlier=set()
@@ -186,16 +217,33 @@ def planned_grids(catalog, decisions, results):
                     and (current is None or current.get(pair_id)==proof))
             gives=any(str(c.get('ContentID'))==donor for c in final)
             if gives and proven and choice.get('grid','donor')=='donor' and apart(grid,donor):
-                own_times={timing(c) for c in catalog.cues.get(donor,())}
-                others=[c for c in final if str(c.get('ContentID'))!=donor and timing(c) not in own_times]
-                keeper_cues=[c for c in others if str(c.get('ContentID')) not in donors]
+                own_times={_timing(c) for c in catalog.cues.get(donor,())}
+                others=[c for c in final if str(c.get('ContentID'))!=donor and _timing(c) not in own_times]
+                keeper_cues=[c for c in others if str(c.get('ContentID')) not in donors and not _automatic(c)]
                 displaced={str(c['ContentID']) for c in others
                            if str(c.get('ContentID')) in earlier and grid_of(str(c['ContentID']))!=grid_of(donor)}
-                newer=all(created(donor) and created(source) and created(donor)>created(source) for source in displaced)
+                newer=all(later(donor,source) for source in displaced)
                 if not keeper_cues and (not displaced or (choice.get('donor_rule')=='newest' and newer)):
                     grid=donor
             earlier.add(donor)
         if grid!=keeper:planned[keeper]=grid
+    return planned
+
+
+def planned_keeper_cues(catalog, decisions, results, grids):
+    """The cue plan of each keeper that takes a donor's grid, without the keeper's own automatic cues.
+
+    Those cues were placed on the keeper's grid. The donor's grid comes with the donor's cues, so the
+    reader expects them to be gone, unless the donor has a cue at the same slot and time (#255).
+    """
+    planned={}
+    for keeper,chain in _chains(catalog,decisions).items():
+        if keeper not in grids:continue
+        donors={donor for _,donor,_ in chain}
+        times={_timing(c) for c in catalog.cues.get(grids[keeper],())}
+        final=results.get(keeper,{}).get('cues',[])
+        planned[keeper]=[c for c in final if not (str(c.get('ContentID')) not in donors and _automatic(c)
+                                                     and _timing(c) not in times)]
     return planned
 
 
@@ -461,7 +509,7 @@ def native_difference(expected, actual):
 
 
 class ExportExpectations:
-    def __init__(self,catalog,mapping,results,edits,relocations,kind,folder,grids=None):
+    def __init__(self,catalog,mapping,results,edits,relocations,kind,folder,grids=None,keeper_cues=None):
         from engine import analysis_dat_index,open_master,restored_grid_beats
         self.folder=Path(folder);self.xml=None;self.native=None
         self.edits=deepcopy(edits);self.original=Path(catalog.metadata['zip_path'])
@@ -504,10 +552,12 @@ class ExportExpectations:
                                 from user_message import UserMessage
                                 raise UserMessage('The beat grid of track {track} could not be read from the inputs',track=giver)
                             grids[keeper]=(entries,bpm)
+                        # A keeper that takes a donor's grid loses its own automatic cues, as this reader plans it.
+                        expected={keeper:{**results[keeper],'cues':cues} for keeper,cues in (keeper_cues or {}).items() if keeper in results}
                         def transform(identity,element):
                             keeper=mapping.get(identity,identity)
                             if identity in mapping:return None
-                            if keeper in results:xml_cues(element,results[keeper],keeper,marks)
+                            if keeper in results:xml_cues(element,expected.get(keeper,results[keeper]),keeper,marks)
                             if keeper in grids:expected_grid(element,*grids[keeper])
                             if keeper in relocations:element.set('Location',relocations[keeper])
                             xml_edits(element,edits.get(keeper,{}))
@@ -541,7 +591,7 @@ class ExportExpectations:
                             if identity not in grids:
                                 for beat,bpm,ms in restored_grid_beats(archive,index,track.get('analysis_path')):
                                     etree.SubElement(element,'TEMPO',Inizio=f'{ms/1000:.3f}',Bpm=f'{bpm/100:.2f}',Metro='4/4',Battito=str(beat))
-                            xml_cues(element,results.get(identity,{'cues':catalog.cues[identity],'rating':row['Rating'] or 0}),identity,marks)
+                            xml_cues(element,expected.get(identity) or results.get(identity,{'cues':catalog.cues[identity],'rating':row['Rating'] or 0}),identity,marks)
                             if identity in grids:expected_grid(element,*grids[identity])
                             xml_edits(element,edits.get(identity,{}));self.xml['tracks'][identity]=digest(node(element))
         finally:source.unlink(missing_ok=True)
@@ -675,5 +725,7 @@ def freeze(catalog,decisions,relocations,kind,folder):
     require_native_merge_cues(catalog, results, kind)
     grids=planned_grids(catalog, deepcopy(decisions), results)
     require_native_merge_grids(catalog, results, kind, grids)
-    return ExportExpectations(catalog,deepcopy(mapping),deepcopy(results),deepcopy(plan(catalog,mapping)),deepcopy(relocations),kind,folder,grids)
+    keeper_cues=planned_keeper_cues(catalog, deepcopy(decisions), results, grids)
+    return ExportExpectations(catalog,deepcopy(mapping),deepcopy(results),deepcopy(plan(catalog,mapping)),deepcopy(relocations),kind,folder,
+                              grids,deepcopy(keeper_cues))
 
