@@ -44,10 +44,17 @@ that macOS version.
 
 The browser matrix exercises Chromium, Firefox and Playwright WebKit on Linux.
 [Playwright WebKit is not branded Safari](https://playwright.dev/docs/browsers#webkit),
-and browser codec support depends on the operating system. This matrix does
-not certify Safari, AVFoundation, autoplay rules or every media codec. Some
-end-to-end integrity checks are Chromium-only; the test workflow shows which
-suites each engine runs. See [Track playback](TRACK-PLAYBACK.md) for decoder
+and browser codec support depends on the operating system. This matrix
+does not certify Safari, AVFoundation, autoplay rules or every media codec. No
+macOS job runs a browser suite, so the player is not checked with Apple's media
+stack. Each engine runs the interface and language suite (which includes the
+audition, audition formats, waveform and playback hint checks), Dropbox, cloud
+connections, USB integrity, issue fixes, track editor exit and Library history.
+Only Chromium runs `packaging/check_workflow_integrity.py`, which launches
+Chromium itself: saved edits against a stale second tab, restarts, Quick export
+ZIP integrity, and the migration readiness, format insights, STEMS workflows
+and grid nudge checks, including the only blob ZIP download. Firefox and WebKit
+do not run those. (#215) See [Track playback](TRACK-PLAYBACK.md) for decoder
 fallbacks and when to use an external player.
 
 ## Device-format roadmap
