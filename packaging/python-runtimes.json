@@ -1,0 +1,10 @@
+{
+  "about": "The exact CPython each package bundles (#216). build_windows.py, build_linux_python.py and build_macos.py read this file; test_runtime_versions.py keeps the macOS setup-python matrix rows equal to it, and a release refuses a package that measured another version. Windows and macOS Intel stay on 3.13.17, the last 3.13 release with a Windows embeddable zip and a macOS installer; Linux builds 3.13.18 from source. One version on every platform needs a move to a series that still publishes binaries (3.14).",
+  "series": "3.13",
+  "platforms": {
+    "windows-x64": "3.13.17",
+    "macos-arm64": "3.13.17",
+    "macos-x86_64": "3.13.17",
+    "linux-x86_64": "3.13.18"
+  }
+}

@@ -88,3 +88,6 @@ test_coverage_floor.py
 test_build_windows_runtime.py
 grid_relation.py
 test_grid_relation.py
+packaging/audit_release.py
+packaging/runtime_versions.py
+test_runtime_versions.py

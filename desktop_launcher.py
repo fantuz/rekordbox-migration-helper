@@ -155,6 +155,25 @@ def startup_failure_message(error,data):
     return " ".join(parts)
 
 
+def runtime_versions():
+    """The CPython, OpenSSL, SQLite and SQLCipher this process loaded; recorded in each package's manifest (#217)."""
+    import platform
+    import sqlite3
+    import ssl
+    from sqlcipher3 import dbapi2 as cipher
+    connection=cipher.connect(":memory:")
+    try:
+        connection.execute("PRAGMA key='runtime-versions'")
+        cipher_version,=connection.execute("PRAGMA cipher_version").fetchone()
+        provider=connection.execute("PRAGMA cipher_provider_version").fetchone()
+    finally:
+        connection.close()
+    return {"python":platform.python_version(),"implementation":platform.python_implementation(),
+            "architecture":platform.machine(),"openssl":ssl.OPENSSL_VERSION,"sqlite":sqlite3.sqlite_version,
+            "sqlcipher":cipher_version,"sqlcipher_sqlite":cipher.sqlite_version,
+            "sqlcipher_openssl":provider[0] if provider else None}
+
+
 def smoke_test():
     import tempfile
     import lxml.etree
@@ -186,7 +205,8 @@ def smoke_test():
         check=open_master(path.resolve())
         assert check.execute("SELECT value FROM smoke").fetchone()==("ready",)
         check.close()
-    report={"status":"passed","python":sys.version.split()[0],"sqlcipher":"encrypted read/write passed","lxml":lxml.etree.LXML_VERSION,'tls_roots':tls_roots}
+    report={"status":"passed","python":sys.version.split()[0],"sqlcipher":"encrypted read/write passed","lxml":lxml.etree.LXML_VERSION,'tls_roots':tls_roots,
+            "runtime_versions":runtime_versions()}
     if macos_runtime is not None:report['macos_frozen_runtime']=macos_runtime
     print(json.dumps(report))
 

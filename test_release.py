@@ -18,8 +18,9 @@ import zipfile
 
 
 spec=importlib.util.spec_from_file_location('workbench_release_tools',Path(__file__).parent/'packaging/release_tools.py')
-release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
+release=importlib.util.module_from_spec(spec)
 with patch.object(sys,'path',[str(Path(__file__).parent/'packaging'),*sys.path]):
+    spec.loader.exec_module(release)
     from prepare_release import validate_release_target
 RUNNER=Path(__file__).parent/'packaging/run_unit_suite.py'
 
@@ -46,15 +47,26 @@ class ReleaseTests(unittest.TestCase):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);self.root=Path(temporary.name)
         self.commit='a'*40;self.version='0.4.0';self.source=b'# synthetic source\n'
 
-    def packages(self,wrong_commit=False,private_source=False,invalid_mac_identity=False,unchecked_runtime=False):
+    def runtime_versions(self,platform,**changes):
+        # #216, #217: what the packaged smoke test measured inside each package.
+        pins=json.loads((Path(__file__).parent/'packaging/python-runtimes.json').read_text(encoding='utf-8'))['platforms']
+        return {'python':pins[platform],'implementation':'CPython','architecture':'x86_64',
+                'openssl':'OpenSSL 1.1.1k  FIPS 25 Mar 2021' if platform=='linux-x86_64' else 'OpenSSL 3.5.9 29 Sep 2026',
+                'sqlite':'3.50.4','sqlcipher':'4.12.0 community','sqlcipher_sqlite':'3.51.1',
+                'sqlcipher_openssl':'OpenSSL 3.6.0 1 Oct 2025',**changes}
+
+    def packages(self,wrong_commit=False,private_source=False,invalid_mac_identity=False,unchecked_runtime=False,runtime_changes=None):
+        runtime_changes=runtime_changes or {}
         for platform in ('windows-x64','macos-arm64','macos-x86_64'):
             manifest={'version':self.version,'application_sources':{'app.py':sha256(self.source).hexdigest()}}
+            measured={'runtime_versions':self.runtime_versions(platform,**runtime_changes.get(platform,{}))}
             if platform.startswith('windows'):
-                manifest.update(windows_runtime_test='passed',windows_validation={'commit':'b'*40 if wrong_commit else self.commit},
+                manifest.update(windows_runtime_test='passed',windows_validation={'commit':'b'*40 if wrong_commit else self.commit,**measured},
                                 python={'version':'3.13.17','publisher_digest_checked':not unchecked_runtime,'pinned_digest_checked':False})
                 path='Library Workbench/BUILD-MANIFEST.json'
             else:
-                manifest.update(macos_runtime_test='passed',commit=self.commit,platform=platform,macos_build='15.7')
+                manifest.update(macos_runtime_test='passed',commit=self.commit,platform=platform,macos_build='15.7',
+                                runtime_validation=measured)
                 path='Library Workbench.app/Contents/Resources/BUILD-MANIFEST.json'
             file=self.root/('Library-Workbench-'+self.version+'-'+platform+'.zip')
             with zipfile.ZipFile(file,'w') as archive:
@@ -73,7 +85,8 @@ class ReleaseTests(unittest.TestCase):
                     archive.writestr(release.MACOS_IDENTITY_MEMBER, json.dumps(identity))
         file=self.root/('Library-Workbench-'+self.version+'-linux-x86_64.tar.gz')
         manifest={'version':self.version,'platform':'linux-x86_64','linux_runtime_test':'passed',
-                  'commit':self.commit,'application_sources':{'app.py':sha256(self.source).hexdigest()}}
+                  'commit':self.commit,'application_sources':{'app.py':sha256(self.source).hexdigest()},
+                  'runtime_validation':{'runtime_versions':self.runtime_versions('linux-x86_64',**runtime_changes.get('linux-x86_64',{}))}}
         with tarfile.open(file,'w:gz') as archive:
             content=json.dumps(manifest).encode()
             member=tarfile.TarInfo('Library Workbench/BUILD-MANIFEST.json');member.size=len(content)
@@ -94,6 +107,18 @@ class ReleaseTests(unittest.TestCase):
         self.packages(unchecked_runtime=True)
         with self.assertRaisesRegex(ValueError,'Windows runtime digest'):
             release.verify_assets(self.root,self.version,self.commit)
+
+    def test_a_package_without_measured_runtime_versions_or_off_its_pin_is_refused(self):
+        # #216, #217: each package records the CPython and native libraries it loaded, and runs the pinned CPython.
+        for platform,changes,message in (('linux-x86_64',{'sqlite':None},'did not record sqlite'),
+                                         ('macos-arm64',{'python':'3.13.15'},'CPython 3.13.15'),
+                                         ('windows-x64',{'openssl':'OpenSSL 3.0.21 1 Aug 2026'},'3.5 LTS'),
+                                         ('macos-x86_64',{'sqlcipher_sqlite':'3.50.0'},'below the minimum')):
+            with self.subTest(platform=platform):
+                for file in self.root.iterdir():file.unlink()
+                self.packages(runtime_changes={platform:changes})
+                with self.assertRaisesRegex(ValueError,message):
+                    release.verify_assets(self.root,self.version,self.commit)
 
     def test_verified_release_publishes_both_macos_executable_identities(self):
         self.packages()

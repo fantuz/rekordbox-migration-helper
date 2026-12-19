@@ -13,6 +13,7 @@ import sys
 import tempfile
 from release_tools import build_version,archive_name
 from license_inventory import write_license_inventory
+from runtime_versions import pinned_python
 from macho_minos import MINIMUM_MACOS, NUMPY_PLATFORMS, check_bundle, version_text
 from check_macos_launch import (
     APP_NAME, BUNDLE_IDENTIFIER, BUNDLE_NAME, EXECUTABLE, IDENTITY_NAME, check_launch, digest, verify_bundle,
@@ -21,7 +22,7 @@ from check_macos_launch import (
 
 ROOT=Path(__file__).resolve().parents[1]
 VERSION=build_version()
-INTEL_PYTHON = "3.13.17"  # Keep the Intel setup-python matrix row in sync.
+INTEL_PYTHON = pinned_python("macos-x86_64")  # python-runtimes.json; the setup-python matrix row must match.
 INTEL_OPENSSL_35_MIN_PATCH = 9
 
 

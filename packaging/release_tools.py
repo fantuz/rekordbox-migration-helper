@@ -10,6 +10,8 @@ import subprocess
 import tarfile
 import zipfile
 
+from runtime_versions import check_manifest as check_runtime_versions
+
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_BODY_MAX_BYTES = 120_000
 VERSION_PATTERN = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?")
@@ -218,10 +220,12 @@ def verify_assets(directory, version, commit):
     macos_signatures = []
     present={p.name for p in directory.glob("Library-Workbench-*") if p.name.endswith((".zip",".tar.gz"))}
     if present!=set(names):raise ValueError("The release must contain exactly the five expected archives")
-    def validate_manifest(manifest, runtime_key):
+    def validate_manifest(manifest, runtime_key, target):
         built_commit=manifest.get('commit') or manifest.get('windows_validation',{}).get('commit')
         if manifest.get('version')!=version or manifest.get(runtime_key)!='passed' or built_commit!=commit:
             raise ValueError('Package version, commit or runtime validation does not match this release')
+        # #216, #217: the CPython pinned for this package, and native versions measured inside it, above the floors.
+        check_runtime_versions(manifest, target)
         if not manifest.get('application_sources'):raise ValueError('Package has no source digests')
         for source,digest_value in manifest['application_sources'].items():
             if source in sources and sources[source]!=digest_value:raise ValueError('Package source mismatch: '+source)
@@ -242,13 +246,13 @@ def verify_assets(directory, version, commit):
                 if len(manifest_names)!=1:raise ValueError("Missing or ambiguous build manifest")
                 manifest=json.loads(archive.read(manifest_names[0]))
                 if name.endswith('-windows-x64.zip'):
-                    validate_manifest(manifest, 'windows_runtime_test')
+                    validate_manifest(manifest, 'windows_runtime_test', 'windows-x64')
                     runtime=manifest.get('python') or {}
                     # #217: the embedded Python matched its publisher's digest or one pinned in build_windows.py.
                     if not (runtime.get('publisher_digest_checked') is True or runtime.get('pinned_digest_checked') is True):
                         raise ValueError('Windows runtime digest was not checked against the publisher or a pinned digest')
                 else:
-                    validate_manifest(manifest, 'macos_runtime_test')
+                    validate_manifest(manifest, 'macos_runtime_test', 'macos-arm64' if name.endswith('-macos-arm64.zip') else 'macos-x86_64')
                     identity = macos_identity(archive, manifest, name, version, commit)
                     macos_signatures.append(dict(identity, archive=name, archive_sha256=digest))
         elif name.endswith('-linux-x86_64.tar.gz'):
@@ -258,7 +262,7 @@ def verify_assets(directory, version, commit):
                 if len(manifests)!=1 or not manifests[0].isfile():raise ValueError('Missing or ambiguous build manifest')
                 manifest=json.load(archive.extractfile(manifests[0]))
                 if manifest.get('platform')!='linux-x86_64':raise ValueError('Unexpected Linux package platform')
-                validate_manifest(manifest,'linux_runtime_test')
+                validate_manifest(manifest,'linux_runtime_test','linux-x86_64')
         else:
             with tarfile.open(path) as archive:
                 reject_library_payloads(archive.getnames())
