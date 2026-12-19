@@ -113,6 +113,25 @@ class PreparationTests(unittest.TestCase):
             (folder / 'report.json').unlink()
             self.assertEqual(self.client.get('/api/library-preparation', query_string={'source': source}).status_code, 400)
 
+    def test_status_names_the_track_count_it_knows_without_decoding(self):
+        # #250: the Prepare library dialog and the bubble empty state say how big the library is. The
+        # count comes from the loaded workspace or the capture's small report, never from decoding tracks.
+        source, folder = self.capture()
+        report = json.loads((folder / 'report.json').read_text())
+        report['xml'] = {'counters': {'tracks': 3000}}
+        (folder / 'report.json').write_text(json.dumps(report))
+        prepared = self.prepare(source)
+        with patch('library_preparation.resolve', side_effect=AssertionError('Status decoded the library')):
+            workspace = self.client.get('/api/library-preparation',
+                                        query_string={'source': 'workspace', 'workspace': self.session['id']}).json
+            capture = self.client.get('/api/library-preparation', query_string={'source': source}).json
+            snapshot = self.client.get('/api/library-preparation', query_string={'source': 'snapshot:' + prepared['id']}).json
+        self.assertEqual((workspace['tracks'], capture['tracks'], snapshot['tracks']), (1, 3000, None))
+        report['xml'] = None
+        report['database'] = {'counters': {'tracks': 12}}
+        (folder / 'report.json').write_text(json.dumps(report))
+        self.assertEqual(self.client.get('/api/library-preparation', query_string={'source': source}).json['tracks'], 12)
+
     def test_stale_or_malformed_selection_cannot_prepare_another_library(self):
         for body in ({'source': 'workspace'}, {'source': 'workspace', 'workspace': 'c' * 32},
                      {'source': []}, {'source': 'capture:../wrong'}, {'source': 'snapshot:' + 'd' * 32}):

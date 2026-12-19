@@ -40,7 +40,10 @@ def register(owner):
 
     @app.get('/api/library-preparation')
     def library_preparation_status():
-        source, scope, label, _ = selection(request.args, tracks=False)
+        source, scope, label, selected = selection(request.args, tracks=False)
+        # The size the dialog and the bubble empty state mention (#250); never decoded here.
+        catalog = selected.get('catalog') if source == 'workspace' else None
+        count = len(catalog.tracks) if catalog is not None else selected.get('tracks')
         saved = store()
         prepared = ({'id': source[9:], 'label': label} if source.startswith('snapshot:')
                     else latest_snapshot(saved, scope))
@@ -48,7 +51,7 @@ def register(owner):
         with saved.connection() as db:
             row = db.execute('SELECT total,done,checked_at,state FROM file_health_scans WHERE source=?',
                              (scan_source,)).fetchone()
-        return jsonify(source=source, scope=scope, label=label, snapshot=prepared,
+        return jsonify(source=source, scope=scope, label=label, snapshot=prepared, tracks=count,
                        file_health=dict(row) if row else {'state': 'not_started', 'done': 0},
                        scan_source=scan_source, extra_rekordbox_exports=0)
 

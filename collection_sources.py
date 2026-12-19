@@ -44,8 +44,17 @@ def heading(owner, source):
         files = capture_files(owner, source)
         if files:
             report = json.loads(files[1].read_text(encoding='utf-8'))
-            return {'scope_key': source, 'label': capture_label(report)}
+            return {'scope_key': source, 'label': capture_label(report), 'tracks': report_track_count(report)}
     raise ValueError('Choose a loaded workspace or saved collection snapshot')
+
+
+def report_track_count(report):
+    """The track count a capture's report states, from its XML or database counters; None when it states none."""
+    for section in ('xml', 'database'):
+        count = ((report.get(section) or {}).get('counters') or {}).get('tracks')
+        if isinstance(count, int) and not isinstance(count, bool):
+            return count
+    return None
 
 
 def captured_document(owner, source, decode):

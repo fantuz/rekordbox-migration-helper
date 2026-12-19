@@ -7,8 +7,26 @@ window.LibraryPreparation=(()=>{
     if(!selected.source)return null;
     return api('/api/library-preparation?'+new URLSearchParams(selected),{feedback:false});
   }
+  const scanStates={complete:'Audio files: scanned'};
+  const tracks=data=>Number.isInteger(data?.tracks)?I18n.t('{count} tracks',{count:data.tracks}):null;
+  // What the bubble empty state's primary action will do, with the library's name and size (#250).
+  function explainCapture(data){
+    const detail=document.getElementById('bubble-empty-detail');
+    if(!detail)return;
+    if(!data || data.snapshot){I18n.text(detail,'Use the loaded XML/ZIP library, or choose a saved analysis snapshot.');return;}
+    const size=tracks(data);
+    if(size)I18n.text(detail,'Use loaded library saves a metadata snapshot of {name} ({tracks}) inside Workbench, then draws the map. It reads audio files only if you choose to scan them, and changes nothing in rekordbox.',{name:data.label,tracks:size});
+    else I18n.text(detail,'Use loaded library saves a metadata snapshot of {name} inside Workbench, then draws the map. It reads audio files only if you choose to scan them, and changes nothing in rekordbox.',{name:data.label});
+  }
+  // The dialog names both parts of preparation, instead of a bare "Not checked" (#250).
+  function preparationState(data){
+    const scan=data?.file_health;
+    const audio=scanStates[scan?.state] || (scan?.done?'Audio files: partly scanned':'Audio files: not scanned');
+    return I18n.t(data?.snapshot?'Snapshot for insight tools: saved':'Snapshot for insight tools: not saved yet')+' · '+I18n.t(audio);
+  }
   function render(data){
     current=data;
+    explainCapture(data);
     node('source').textContent=data?.label || I18n.t('Load a workspace or save a source snapshot.');
     node('metadata').textContent=I18n.t('Snapshot')+' · '+I18n.t(data?.snapshot?'Ready':'Not checked');
     const scan=data?.file_health;
@@ -26,7 +44,10 @@ window.LibraryPreparation=(()=>{
     dialogSelection={...selected,scope:data.scope,view,afterPreparation};
     node('dialog-source').textContent=data.label;
     node('scan').checked=false;
-    node('dialog-state').textContent=I18n.t(data.snapshot?'Ready':'Not checked');
+    const size=tracks(data);
+    if(size)I18n.text(node('scan-label'),'Also scan the local audio files of {tracks} now. Connect your music drive first; large libraries take longer.',{tracks:size});
+    else I18n.text(node('scan-label'),'Also scan local audio files now. Connect your music drive first; large libraries take longer.');
+    node('dialog-state').textContent=preparationState(data);
     if(!node('dialog').open)node('dialog').showModal();
   }
   async function loaded(source){
