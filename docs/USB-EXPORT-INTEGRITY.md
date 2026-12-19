@@ -70,10 +70,23 @@ optional ANLZ flag, never the executable or its arguments.
 - **Deck format compatibility** matches these exact model names to the catalog
   they require, based on [AlphaTheta’s equipment notice](https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/)
   and [OneLibrary FAQ](https://rekordbox.com/en/support/faq/onelibrary-7/).
+  The original XDJ-1000, which predates that notice, is listed from
+  [Pioneer DJ's announcement](https://www.pioneerdj.com/en/news/2014/xdj-1000/).
   The classic CDJ-3000 is not the CDJ-3000X. Unlisted devices or firmware
   revisions are not qualified. An unreadable classic catalog is not reported
   as ready just because its name exists. Neither check tests USB formatting,
   audio decoding, player firmware, or physical playback.
+
+  Recordbox keeps the same two lists. `test_fixtures/usb-deck-compatibility.json`
+  records each model with its catalog and source, and the SHA-256 of
+  Recordbox's lists at a recorded commit; `test_usb_deck_fixture.py` checks
+  Workbench's lists and report against it offline in CI. To compare with
+  Recordbox itself, run
+  `LIBRARY_WORKBENCH_RECORDBOX_CHECKOUT=/path/to/recordbox python -m unittest test_usb_deck_fixture -v`.
+  When Recordbox's lists change, that test prints the new lists and digest:
+  update the fixture rows with a source for each model, the lists in
+  `usb_export_evidence.py`, this section, and the fixture's commit and digest,
+  in one change (#246).
 - Optional **Validate ANLZ file framing** checks referenced classic analysis
   containers using the helper's budget. Workbench also looks for recognized
   cue entries in standard ANLZ files under `PIONEER/USBANLZ` on the same USB
