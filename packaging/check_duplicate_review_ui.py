@@ -94,9 +94,12 @@ def check_xml_only_merge_notice(browser,base,status,output):
             return
         if path=='/api/pair/synthetic-pair':route.fulfill(json=deepcopy(pair));return
         # #255: a failed read of the carried-grid count hides only its own notice, never the XML-only one.
+        # Only the first read fails; later reads find no merge that carries a grid.
         if path=='/api/merges/carried-grids':
             assert request.method=='GET';carried_reads.append(path)
-            route.fulfill(status=500,json={'error':'Synthetic carried-grid count failure'});return
+            if len(carried_reads)==1:route.fulfill(status=500,json={'error':'Synthetic carried-grid count failure'})
+            else:route.fulfill(json={'count':0,'keepers':0,'titles':[]})
+            return
         if path=='/api/statistics':route.fulfill(json=synthetic_statistics(2));return
         if path=='/api/playback/availability':
             route.fulfill(json={'tracks':{tid:False for tid in request.post_data_json['track_ids']}});return
