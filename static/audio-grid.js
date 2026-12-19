@@ -5,7 +5,7 @@ window.AudioGrid=(()=>{
   const removal=$('#audio-grid-remove-dialog');
   let workspace=null,model=null,rows=[],selected=new Set(),searchRevision=0;
 
-  function kilobytes(value){return I18n.number(Math.round(value/1000));}
+  function kilobytes(value){return I18n.number(Math.max(1,Math.round(value/1000)));}
 
   function showStatus(key,params){
     const target=$('#audio-grid-status');

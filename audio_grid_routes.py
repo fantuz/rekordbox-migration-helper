@@ -166,7 +166,7 @@ def register(owner):
             summary, rows = check.run_workspace_check(
                 metadata, tracks, mappings, folder(), include_synced=include_synced, progress=progress
             )
-            summary['workspace'] = sid
+            summary.setdefault('evidence', {})['workspace'] = sid
 
             def saving(done, total):
                 progress(90 + 9 * done // max(total, 1), TITLE)

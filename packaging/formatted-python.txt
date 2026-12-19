@@ -105,3 +105,4 @@ audio_grid_check.py
 audio_grid_routes.py
 test_audio_grid_check.py
 test_audio_grid_routes.py
+packaging/check_audio_grid_ui.py
