@@ -1118,6 +1118,13 @@ def check_duplicate_review_ui(browser,base,output):
         assert 'Recorded durations differ by more than 2 seconds' in page.locator('.conflict-note').inner_text()
         note=page.locator('.conflict-note').inner_text()
         assert "One grid sits 231 ms from the other, 50% of a beat. The selected keeper's grid will be used." in note,note
+        # #255: when the retired copy's grid comes with its cues, the note says so and nothing else about the grid.
+        page.evaluate("()=>{selected.grid_choice={[chosen]:{track:'synthetic-b',reason:'identical_files'}};renderDetail();}")
+        note=page.locator('.conflict-note').inner_text()
+        assert "the copy to be retired brings its beat grid with its cues" in note,note
+        for other in ("The selected keeper's grid will be used.","The kept copy's beat grid stays"):
+            assert other not in note,note
+        page.evaluate("()=>{delete selected.grid_choice;renderDetail();}")
         offset_filter=page.locator('#evidence-filters label').filter(has=page.locator('[data-evidence="grid_offset"]'))
         assert 'Saved beat grids are offset by a constant time' in offset_filter.inner_text()
         assert 'USABC2400123' in page.locator('.sibling dl').first.inner_text()

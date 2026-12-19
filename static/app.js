@@ -506,6 +506,11 @@ function recordedTrackFacts(track) {
   if(track.isrc)fields.push([I18n.t("ISRC"),track.isrc]);
   return fields.map(([name,value])=>'<dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd>').join("");
 }
+// A cue as the review lists it: hot cue letter or memory cue, its saved name and its time.
+function listCues(cues) {
+  const time=ms=>{const total=Math.max(0,Number(ms)||0);return Math.floor(total/60000)+":"+String(Math.floor(total/1000)%60).padStart(2,"0")+"."+String(total%1000).padStart(3,"0");};
+  return cues.map(c=>(c.slot?I18n.t("Hot cue")+" "+c.slot:I18n.t("Memory cue"))+" · "+(c.name || "—")+" · "+time(c.start)).join("; ");
+}
 function renderDetail() {
   const r=selected;
   if (!r) return;
@@ -557,8 +562,12 @@ function renderDetail() {
   const gridChoice=r.grid_choice?.[chosen];
   const offerGrid=gridChoice?.reason==="identical_files";
   const keepGrid=offerGrid && (r._keepGrid ?? r.decision?.grid==="keeper");
-  if (offerGrid && !keepGrid) note+=" "+I18n.t("The two files are byte-identical, so the copy to be retired brings its beat grid with its cues, and the cues stay on the beats they were set on.");
-  if (offerGrid && !keepGrid && gridChoice.auto_cues_dropped) note+=" "+I18n.t("The kept copy's automatic cues are replaced by the retired copy's cues, which belong to its grid.");
+  if (offerGrid && !keepGrid) {
+    note+=" "+I18n.t("The two files are byte-identical, so the copy to be retired brings its beat grid with its cues, and the cues stay on the beats they were set on.");
+    // Each automatic cue that gives way is named, so a moved 1.1Bars is not lost unseen.
+    if (gridChoice.auto_cues_dropped?.length) note+=" "+I18n.t("The kept copy's automatic cues are replaced by the retired copy's cues, which belong to its grid.")+" "+I18n.t("Automatic cues replaced: {cues}.",{cues:listCues(gridChoice.auto_cues_dropped)});
+    if (gridChoice.auto_cues_kept) note+=" "+I18n.t("{count} automatic cues of the kept copy stay, because the retired copy has no cue of that kind; they may not sit on its beats.",{count:gridChoice.auto_cues_kept});
+  }
   else if (keepGrid) note+=" "+I18n.t("The kept copy's beat grid stays, as chosen.");
   else if (gridChoice?.reason==="no_proof") note+=" "+I18n.t("The kept copy's beat grid stays. Workbench brings the other copy's grid only when Verify local file bytes proves the two files identical.");
   else if (gridChoice?.reason==="keeper_cues") note+=" "+I18n.t("The kept copy's beat grid stays, because its own cues were set on it.");
@@ -581,9 +590,10 @@ function renderDetail() {
   const stagedRules=decidedRules.map(d=>I18n.t(ruleFields[d.type] || d.type)+" · "+I18n.t(ruleNames[d.rule] || d.rule)+(ruleTimes[d.time]?" "+I18n.t(ruleTimes[d.time]):"")+" · "+d.track);
   if (stagedRules.length) note+=" "+I18n.t("Staged result")+": "+stagedRules.join("; ")+".";
   const dropped=(r.staged_result?.decided || []).find(d=>d.type==="auto_cues_dropped");
-  if (dropped) note+=" "+I18n.t("In the staged result, {count} automatic cues of the keeper are replaced by the cues of the copy whose grid it takes.",{count:dropped.cues});
+  if (dropped) note+=" "+I18n.t("In the staged result, {count} automatic cues of the keeper are replaced by the cues of the copy whose grid it takes.",{count:dropped.cues.length})+" "+I18n.t("Automatic cues replaced: {cues}.",{cues:listCues(dropped.cues)});
   for (const warning of r.staged_result?.warnings || []) {
     if (warning.type==="cues_on_other_grid") note+=" "+I18n.t("In the staged result, {count} cues were set on another beat grid and may not sit on the keeper's beats.",{count:warning.cues});
+    else if (warning.type==="keeper_auto_cues_kept") note+=" "+I18n.t("{count} automatic cues of the kept copy stay, because the retired copy has no cue of that kind; they may not sit on its beats.",{count:warning.cues});
     else if (warning.type==="xml_import_reaches_donor" && !(r.xml_import_target && r.xml_import_target!==chosen)) note+=" "+I18n.t("An XML import of this path reaches the copy to be retired, because rekordbox updates the entry created first. Retire that copy in rekordbox before importing, or keep it instead.");
   }
   $("#detail-panel").innerHTML=("<div class=\"detail-head\"><span class=\"eyebrow\">"+esc(I18n.t("PAIR INSPECTION"))+"</span><h3>")+esc(r.title)+'</h3><p>'+esc(r.artist)+("</p><span class=\"subtle\">"+esc(I18n.t("Suggested keeper ·"))+" ")+esc(I18n.t(r.keeper_reason))+'</span></div><div class="sibling-cards">'+trackCards+("</div><div class=\"cue-comparison\"><h4>"+esc(I18n.t("Saved cue positions"))+"</h4><div class=\"legend\"><span><i></i>"+" "+esc(I18n.t("Automatic labels"))+"</span><span><i class=\"manual\"></i>"+" "+esc(I18n.t("Other cues"))+"</span></div>")+r.tracks.map(lane).join("")+'<div class="cue-time"><span>0:00</span><span>'+Math.floor(Math.max(...r.tracks.map(t=>t.duration_seconds))/60)+(" "+esc("minutes")+"</span></div><div class=\"conflict-note\">")+esc(note)+'</div></div><div class="detail-actions"><label><input type="checkbox" id="accept-auto" '+(r.decision?.prefer_auto?"checked":"")+(">"+" "+esc(I18n.t("Keep selected sibling’s cue when the other cue has an automatic label"))+"</label>")+(ratingConflict?("<label><input type=\"checkbox\" id=\"accept-rating\" "+(r.decision?.prefer_rating?"checked":"")+">"+" "+esc(I18n.t("Keep selected sibling’s rating"))+"</label><label><input type=\"checkbox\" id=\"rule-rating\" "+(r.decision?.rating_rule==="highest"?"checked":"")+">"+" "+esc(I18n.t("Highest rating wins"))+"</label>"):"")+"<label><input type=\"checkbox\" id=\"rule-newest\" "+(r.decision?.donor_rule==="newest"?"checked":"")+">"+" "+esc(I18n.t("When donors disagree, the newest donor wins, by last cue edit or else creation date (cues and beat grid)"))+"</label>"+(offerGrid?("<label><input type=\"checkbox\" id=\"carry-grid\" "+(keepGrid?"":"checked")+">"+" "+esc(I18n.t("Bring the beat grid of the copy to be retired with its cues"))+"</label>"):"")+(retiredOther?("<label class=\"retire-other-owner\"><input type=\"checkbox\" id=\"retire-other-owner\" "+(r.decision?.retire_other_owner?"checked":"")+">"+" "+esc(I18n.t("Retire anyway: I know this removes the entry on the other computer too"))+"</label>"):"")+("<div class=\"action-row\"><button class=\"button\" id=\"stage-pair\">"+esc(I18n.t("Stage merge"))+"</button><button class=\"button secondary\" id=\"skip-pair\">"+esc(I18n.t("Skip"))+"</button>")+(r.decision?("<button class=\"button secondary\" id=\"undo-pair\">"+esc(I18n.t("Undo"))+"</button>"):"")+'</div></div>';

@@ -45144,6 +45144,76 @@
       "ar": "حسب تعديلات نقاط الإشارة وتواريخ الإنشاء",
       "pt-PT": "pelas edições de cues e datas de criação",
       "pt-BR": "pelas edições de cues e datas de criação"
+    },
+    "Automatic cues replaced: {cues}.": {
+      "de": "Ersetzte automatische Cues: {cues}.",
+      "fr": "Repères automatiques remplacés : {cues}.",
+      "it": "Cue automatici sostituiti: {cues}.",
+      "es": "Cues automáticos sustituidos: {cues}.",
+      "el": "Αυτόματα cue που αντικαθίστανται: {cues}.",
+      "pl": "Zastąpione automatyczne cue: {cues}.",
+      "cs": "Nahrazené automatické cue: {cues}.",
+      "ru": "Заменённые автоматические метки: {cues}.",
+      "ja": "置き換わる自動キュー：{cues}。",
+      "ar": "نقاط الإشارة التلقائية المستبدلة: {cues}.",
+      "pt-PT": "Cues automáticos substituídos: {cues}.",
+      "pt-BR": "Cues automáticos substituídos: {cues}."
+    },
+    "{count} automatic cues of the kept copy stay, because the retired copy has no cue of that kind; they may not sit on its beats.": {
+      "de": "{count} automatische Cues der behaltenen Kopie bleiben, weil die aufzugebende Kopie keinen Cue dieser Art hat; sie liegen womöglich nicht auf deren Beats.",
+      "fr": "{count} repères automatiques de la copie conservée restent, car la copie à retirer n’a pas de repère de ce type ; ils peuvent ne pas tomber sur ses temps.",
+      "it": "{count} cue automatici della copia mantenuta restano, perché la copia da ritirare non ha cue di quel tipo; potrebbero non cadere sui suoi beat.",
+      "es": "{count} cues automáticos de la copia conservada se quedan, porque la copia que se retirará no tiene un cue de ese tipo; puede que no caigan en sus beats.",
+      "el": "{count} αυτόματα cue του αντιγράφου που κρατιέται μένουν, επειδή το αντίγραφο που θα αποσυρθεί δεν έχει cue αυτού του είδους· μπορεί να μην πέφτουν στους χτύπους του.",
+      "pl": "{count} automatycznych cue zachowanej kopii zostaje, bo kopia do wycofania nie ma cue tego rodzaju; mogą nie trafiać w jej beaty.",
+      "cs": "{count} automatických cue ponechané kopie zůstává, protože kopie k vyřazení nemá cue tohoto druhu; nemusí sedět na jejích dobách.",
+      "ru": "{count} автоматических меток сохраняемой копии остаются, потому что у копии, которая будет убрана, нет метки этого вида; они могут не совпасть с её долями.",
+      "ja": "外すコピーに同じ種類のキューがないため、残すコピーの自動キュー {count} 個はそのまま残ります。そのビートに合わない場合があります。",
+      "ar": "تبقى {count} من نقاط الإشارة التلقائية في النسخة المحتفظ بها، لأن النسخة التي ستُستبعد لا تحتوي على نقطة من هذا النوع؛ وقد لا تقع على إيقاعاتها.",
+      "pt-PT": "{count} cues automáticos da cópia mantida ficam, porque a cópia a retirar não tem nenhum cue desse tipo; podem não ficar sobre os seus tempos.",
+      "pt-BR": "{count} cues automáticos da cópia mantida ficam, porque a cópia a ser retirada não tem nenhum cue desse tipo; podem não cair nas batidas dela."
+    },
+    "The staged merge of track {donor} into track {keeper} still has a held conflict ({conflict}). Review that pair in Duplicate review.": {
+      "de": "Die vorgemerkte Zusammenführung von Titel {donor} in Titel {keeper} hat noch einen offenen Konflikt ({conflict}). Prüfen Sie dieses Paar in der Duplikatprüfung.",
+      "fr": "La fusion préparée du morceau {donor} dans le morceau {keeper} a encore un conflit en attente ({conflict}). Examinez cette paire dans la revue des doublons.",
+      "it": "L’unione preparata del brano {donor} nel brano {keeper} ha ancora un conflitto in sospeso ({conflict}). Controlla quella coppia nella revisione dei duplicati.",
+      "es": "La fusión preparada de la pista {donor} en la pista {keeper} todavía tiene un conflicto pendiente ({conflict}). Revisa ese par en la revisión de duplicados.",
+      "el": "Η προετοιμασμένη συγχώνευση του κομματιού {donor} στο κομμάτι {keeper} έχει ακόμη μια εκκρεμή σύγκρουση ({conflict}). Ελέγξτε αυτό το ζεύγος στον έλεγχο διπλότυπων.",
+      "pl": "Przygotowane scalenie utworu {donor} z utworem {keeper} ma jeszcze wstrzymany konflikt ({conflict}). Sprawdź tę parę w przeglądzie duplikatów.",
+      "cs": "Připravené sloučení skladby {donor} do skladby {keeper} má stále nevyřešený konflikt ({conflict}). Zkontrolujte tento pár v kontrole duplicit.",
+      "ru": "В подготовленном объединении трека {donor} с треком {keeper} остался неразрешённый конфликт ({conflict}). Проверьте эту пару в проверке дубликатов.",
+      "ja": "トラック {donor} をトラック {keeper} に統合する予定に、保留中の競合（{conflict}）が残っています。重複の確認でこのペアを確認してください。",
+      "ar": "لا يزال دمج المقطع {donor} في المقطع {keeper} المُعدّ يتضمن تعارضًا معلقًا ({conflict}). راجع هذا الزوج في مراجعة التكرارات.",
+      "pt-PT": "A fusão preparada da faixa {donor} na faixa {keeper} ainda tem um conflito pendente ({conflict}). Reveja esse par na revisão de duplicados.",
+      "pt-BR": "A fusão preparada da faixa {donor} na faixa {keeper} ainda tem um conflito pendente ({conflict}). Revise esse par na revisão de duplicatas."
+    },
+    "Independent verification failed: the merge plan of track {track} loses a manual cue": {
+      "de": "Unabhängige Prüfung fehlgeschlagen: Der Zusammenführungsplan von Titel {track} verliert einen manuellen Cue",
+      "fr": "Échec de la vérification indépendante : le plan de fusion du morceau {track} perd un repère manuel",
+      "it": "Verifica indipendente non riuscita: il piano di unione del brano {track} perde un cue manuale",
+      "es": "Error en la verificación independiente: el plan de fusión de la pista {track} pierde un cue manual",
+      "el": "Η ανεξάρτητη επαλήθευση απέτυχε: το σχέδιο συγχώνευσης του κομματιού {track} χάνει ένα χειροκίνητο cue",
+      "pl": "Niezależna weryfikacja nie powiodła się: plan scalenia utworu {track} gubi ręczne cue",
+      "cs": "Nezávislé ověření selhalo: plán sloučení skladby {track} ztrácí ruční cue",
+      "ru": "Независимая проверка не пройдена: план объединения трека {track} теряет ручную метку",
+      "ja": "独立した検証に失敗しました：トラック {track} の統合計画で手動キューが失われます",
+      "ar": "فشل التحقق المستقل: خطة دمج المقطع {track} تفقد نقطة إشارة يدوية",
+      "pt-PT": "A verificação independente falhou: o plano de fusão da faixa {track} perde um cue manual",
+      "pt-BR": "A verificação independente falhou: o plano de fusão da faixa {track} perde um cue manual"
+    },
+    "Independent verification failed: the merge plan of track {track} leaves a hot cue slot empty": {
+      "de": "Unabhängige Prüfung fehlgeschlagen: Der Zusammenführungsplan von Titel {track} lässt einen Hot-Cue-Platz leer",
+      "fr": "Échec de la vérification indépendante : le plan de fusion du morceau {track} laisse un emplacement Hot Cue vide",
+      "it": "Verifica indipendente non riuscita: il piano di unione del brano {track} lascia vuoto uno slot Hot Cue",
+      "es": "Error en la verificación independiente: el plan de fusión de la pista {track} deja vacía una ranura Hot Cue",
+      "el": "Η ανεξάρτητη επαλήθευση απέτυχε: το σχέδιο συγχώνευσης του κομματιού {track} αφήνει κενή μια θέση Hot Cue",
+      "pl": "Niezależna weryfikacja nie powiodła się: plan scalenia utworu {track} zostawia pusty slot Hot Cue",
+      "cs": "Nezávislé ověření selhalo: plán sloučení skladby {track} nechává prázdný slot Hot Cue",
+      "ru": "Независимая проверка не пройдена: план объединения трека {track} оставляет пустой слот Hot Cue",
+      "ja": "独立した検証に失敗しました：トラック {track} の統合計画でホットキューの枠が空になります",
+      "ar": "فشل التحقق المستقل: خطة دمج المقطع {track} تترك خانة Hot Cue فارغة",
+      "pt-PT": "A verificação independente falhou: o plano de fusão da faixa {track} deixa uma posição Hot Cue vazia",
+      "pt-BR": "A verificação independente falhou: o plano de fusão da faixa {track} deixa uma posição Hot Cue vazia"
     }
   }
 }

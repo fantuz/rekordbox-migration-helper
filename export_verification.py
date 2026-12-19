@@ -32,7 +32,7 @@ PROOF_KINDS=('identical_bytes','same_file')
 GRID_PREFIX='pqtz-timing-v1:'
 MAX_CARRIED_TEMPO=100_000
 AUTO_LABELS={'cue(auto)','1.1bars'}
-RECORDED_TIME=re.compile(r'^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?\s*(Z|[+-]\d{2}:?\d{2})?$')
+RECORDED_TIME=re.compile(r'^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s*(Z|[+-]\d{2}:?\d{2})$')
 CUE_INDEX_RGB={1:('48','90','255'),5:('80','180','255'),9:('0','224','255'),14:('31','163','146'),
                22:('40','226','20'),36:('255','140','0'),42:('230','40','40'),49:('222','68','207'),
                56:('180','50','255'),60:('170','114','255'),62:('100','115','255')}
@@ -153,12 +153,15 @@ def carried_grids(results):
 
 
 def recorded_time(value):
-    """This reader's reading of a recorded time, such as ``2026-12-18 10:00:00.000 +00:00``, else None."""
+    """This reader's reading of a recorded time, such as ``2026-12-18 10:00:00.000 +00:00``, else None.
+
+    A date alone or a time without a zone is unknown.
+    """
     found=RECORDED_TIME.match(str(value or '').strip())
     if not found:return None
-    zone=found.group(3) or '+00:00'
+    zone=found.group(3)
     zone='+00:00' if zone=='Z' else zone if ':' in zone else zone[:3]+':'+zone[3:]
-    try:return datetime.fromisoformat(found.group(1)+'T'+(found.group(2) or '00:00')+zone)
+    try:return datetime.fromisoformat(found.group(1)+'T'+found.group(2)+zone)
     except ValueError:return None
 
 
@@ -199,8 +202,9 @@ def planned_grids(catalog, decisions, results):
         if not grid_of(first).startswith(GRID_PREFIX) or not grid_of(second).startswith(GRID_PREFIX):return False
         return (grid_of(first)!=grid_of(second) or bool(relation)) and (relation or {}).get('kind')!='close'
     def last_edit(identity):
-        times=[found for c in catalog.cues.get(identity,()) if c.get('representation')!='xml'
-               for found in (recorded_time(c.get('updated_at')),recorded_time(c.get('created_at'))) if found]
+        # Only updated_at of manual native cue rows counts as an edit.
+        times=[found for c in catalog.cues.get(identity,()) if c.get('representation')!='xml' and not _automatic(c)
+               for found in (recorded_time(c.get('updated_at')),) if found]
         return max(times) if times else None
     def later(first,second):
         a,b=last_edit(first),last_edit(second)
@@ -209,7 +213,6 @@ def planned_grids(catalog, decisions, results):
     planned={}
     for keeper,chain in _chains(catalog,decisions).items():
         final=results.get(keeper,{}).get('cues',[])
-        donors={donor for _,donor,_ in chain}
         grid=keeper;earlier=set()
         for pair_id,donor,choice in chain:
             proof=choice.get('file_proof')
@@ -219,7 +222,8 @@ def planned_grids(catalog, decisions, results):
             if gives and proven and choice.get('grid','donor')=='donor' and apart(grid,donor):
                 own_times={_timing(c) for c in catalog.cues.get(donor,())}
                 others=[c for c in final if str(c.get('ContentID'))!=donor and _timing(c) not in own_times]
-                keeper_cues=[c for c in others if str(c.get('ContentID')) not in donors and not _automatic(c)]
+                # The keeper's own manual cues, read from the inputs with this reader's own label rule.
+                keeper_cues=[c for c in catalog.cues.get(keeper,()) if not _automatic(c) and _timing(c) not in own_times]
                 displaced={str(c['ContentID']) for c in others
                            if str(c.get('ContentID')) in earlier and grid_of(str(c['ContentID']))!=grid_of(donor)}
                 newer=all(later(donor,source) for source in displaced)
@@ -233,18 +237,37 @@ def planned_grids(catalog, decisions, results):
 def planned_keeper_cues(catalog, decisions, results, grids):
     """The cue plan of each keeper that takes a donor's grid, without the keeper's own automatic cues.
 
-    Those cues were placed on the keeper's grid. The donor's grid comes with the donor's cues, so the
-    reader expects them to be gone, unless the donor has a cue at the same slot and time (#255).
+    Those cues were placed on the keeper's grid. Each gives way to the donor's cue of the same kind,
+    which comes with the donor's grid, so the reader expects it gone when the donor has a cue of that
+    kind, unless the donor has one at the same slot and time (#255).
     """
     planned={}
     for keeper,chain in _chains(catalog,decisions).items():
         if keeper not in grids:continue
         donors={donor for _,donor,_ in chain}
-        times={_timing(c) for c in catalog.cues.get(grids[keeper],())}
+        given=catalog.cues.get(grids[keeper],())
+        times={_timing(c) for c in given};kinds={c['Kind'] for c in given}
         final=results.get(keeper,{}).get('cues',[])
         planned[keeper]=[c for c in final if not (str(c.get('ContentID')) not in donors and _automatic(c)
-                                                     and _timing(c) not in times)]
+                                                     and _timing(c) not in times and c['Kind'] in kinds)]
     return planned
+
+
+def check_cue_plan(catalog, decisions, results, keeper_cues):
+    """Check each merged keeper's cue plan against the inputs, with this reader's own label rule (#255).
+
+    Every manual cue the keeper had must still be there, at its slot and times, and every hot cue slot
+    that the keeper or one of its donors filled must still be filled.
+    """
+    from user_message import UserMessage
+    for keeper,chain in _chains(catalog,decisions).items():
+        planned=keeper_cues.get(keeper,results.get(keeper,{}).get('cues',[]))
+        times={_timing(c) for c in planned}
+        if any(_timing(c) not in times for c in catalog.cues.get(keeper,()) if not _automatic(c)):
+            raise UserMessage('Independent verification failed: the merge plan of track {track} loses a manual cue',track=keeper)
+        filled={c['Kind'] for identity in (keeper,*(donor for _,donor,_ in chain)) for c in catalog.cues.get(identity,()) if c['Kind']!=0}
+        if filled-{c['Kind'] for c in planned}:
+            raise UserMessage('Independent verification failed: the merge plan of track {track} leaves a hot cue slot empty',track=keeper)
 
 
 def expected_grid(element,entries,bpm):
@@ -726,6 +749,7 @@ def freeze(catalog,decisions,relocations,kind,folder):
     grids=planned_grids(catalog, deepcopy(decisions), results)
     require_native_merge_grids(catalog, results, kind, grids)
     keeper_cues=planned_keeper_cues(catalog, deepcopy(decisions), results, grids)
+    check_cue_plan(catalog, decisions, results, keeper_cues)
     return ExportExpectations(catalog,deepcopy(mapping),deepcopy(results),deepcopy(plan(catalog,mapping)),deepcopy(relocations),kind,folder,
                               grids,deepcopy(keeper_cues))
 

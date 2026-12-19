@@ -40,7 +40,8 @@ def accepted_proof(proof):
     return isinstance(proof, dict) and proof.get("kind") in PROOF_KINDS and isinstance(proof.get("sha256"), str)
 
 
-STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?\s*(Z|[+-]\d{2}:?\d{2})?$")
+# A full time with its zone; a date alone or a time without a zone is unknown, never midnight UTC.
+STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s*(Z|[+-]\d{2}:?\d{2})$")
 
 
 def stamp(value):
@@ -49,10 +50,10 @@ def stamp(value):
     found = STAMP.match(str(value or "").strip())
     if not found:
         return None
-    zone = found.group(3) or "+00:00"
+    zone = found.group(3)
     zone = "+00:00" if zone == "Z" else zone if ":" in zone else zone[:3] + ":" + zone[3:]
     try:
-        return datetime.fromisoformat(found.group(1) + "T" + (found.group(2) or "00:00") + zone)
+        return datetime.fromisoformat(found.group(1) + "T" + found.group(2) + zone)
     except ValueError:
         return None
 
@@ -61,6 +62,29 @@ def time_basis(bases):
     """``cue_edit`` or ``created`` when every comparison used it, else ``mixed``."""
     bases = set(bases)
     return bases.pop() if len(bases) == 1 else "mixed"
+
+
+def cue_slot_name(kind):
+    """The hot cue letter of a cue kind, or None for a memory cue."""
+    number = HOT_NUMBERS.get(kind)
+    return chr(65 + number) if number is not None else None
+
+
+def described_cue(cue):
+    """A cue as the review lists it: kind, hot cue letter, name and times."""
+    start, end = position(cue)
+    return {"kind": cue["Kind"], "slot": cue_slot_name(cue["Kind"]), "name": cue.get("Comment") or "",
+            "start": start, "end": end}
+
+
+def edit_time(cue):
+    """When the user last edited a manual native cue: its ``updated_at``, else None (#255).
+
+    Automatic cues and cues read from the XML have none, and a row's ``created_at`` is no edit.
+    """
+    if cue.get("representation") == "xml" or is_auto(cue):
+        return None
+    return stamp(cue.get("updated_at"))
 
 
 def decide(decided, entry):
@@ -474,30 +498,45 @@ class Catalog:
         return min(a, b), "Stable selection; review the playable file"
 
     def cue_edit(self, identity):
-        """The latest time recorded on an entry's cues, or None (#255).
+        """The latest edit of an entry's manual cues, or None (#255).
 
-        Native cue rows record ``updated_at`` and ``created_at``; cues read from the XML record none.
-        The entry's own ``updated_at`` is not used: rekordbox also changes it for plays and analysis.
+        Only ``updated_at`` of manual native cue rows counts: automatic cues, cues read from the XML and
+        a row's ``created_at`` are no user edit. The entry's own ``updated_at`` is not used either:
+        rekordbox also changes it for plays and analysis.
         """
-        times = [found for c in self.cues.get(identity, ()) if c.get("representation") != "xml"
-                 for found in (stamp(c.get("updated_at")), stamp(c.get("created_at"))) if found]
+        times = [found for c in self.cues.get(identity, ()) if (found := edit_time(c))]
         return max(times) if times else None
 
-    def newer(self, first, second):
-        """Which of two donors is newer, and by what: ``(winner or None, "cue_edit" or "created")`` (#255).
+    def created(self, identity):
+        return stamp(self.tracks.get(identity, {}).get("created_at"))
 
-        The last cue edit decides when both entries record one, otherwise the creation time. An
-        unknown or equal time decides nothing.
-        """
-        edits = [self.cue_edit(i) for i in (first, second)]
-        basis = "cue_edit" if all(edits) else "created"
-        a, b = edits if basis == "cue_edit" else (stamp(self.tracks.get(i, {}).get("created_at")) for i in (first, second))
+    @staticmethod
+    def later(first, second, a, b, basis):
         if not a or not b or a == b:
             return None, basis
         return (first if a > b else second), basis
 
-    def newest_donor(self, keeper, donor, cues):
-        """``(winner, time basis)`` under "newest donor wins", or None when the rule cannot decide (#255).
+    def newer(self, first, second):
+        """Which of two donors' beat grids is newer: ``(winner or None, "cue_edit" or "created")`` (#255).
+
+        The latest edit of each donor's manual cues decides when both record one, otherwise the
+        entries' creation times. An unknown or equal time decides nothing.
+        """
+        edits = [self.cue_edit(i) for i in (first, second)]
+        if all(edits):
+            return self.later(first, second, *edits, "cue_edit")
+        return self.later(first, second, self.created(first), self.created(second), "created")
+
+    def newer_cue(self, donor, cue, source, other):
+        """Which of two donors' competing cues is newer: the cues' own edit times when both are manual
+        and both record one, otherwise the donors' creation times (#255)."""
+        edits = (edit_time(cue), edit_time(other))
+        if all(edits):
+            return self.later(donor, source, *edits, "cue_edit")
+        return self.later(donor, source, self.created(donor), self.created(source), "created")
+
+    def newest_donor(self, keeper, donor, cue, cues):
+        """``(winner, time basis)`` under "newest donor wins" for ``cue`` against ``cues``, else None (#255).
 
         It decides between donors only: a cue of the keeper itself is never overruled, and an unknown
         or equal time leaves the conflict for review.
@@ -505,7 +544,7 @@ class Catalog:
         sources = {str(c.get("ContentID")) for c in cues}
         if not sources or keeper in sources or donor in sources or not sources <= self.tracks.keys():
             return None
-        compared = [self.newer(donor, source) for source in sources]
+        compared = [self.newer_cue(donor, cue, str(c.get("ContentID")), c) for c in cues]
         winners = {winner for winner, _ in compared}
         if winners == {donor}:
             return donor, time_basis(basis for _, basis in compared)
@@ -526,7 +565,7 @@ class Catalog:
             return "manual_over_auto", min(sources), None
         if any(is_auto(c) != is_auto(cue) for c in slots):
             return None
-        found = self.newest_donor(keeper, donor, slots)
+        found = self.newest_donor(keeper, donor, cue, slots)
         return ("newest_donor", *found) if found else None
 
     def grids_differ(self, pair, first, second):
@@ -572,7 +611,7 @@ class Catalog:
                     same.update({k: v for k, v in cue.items() if k in ("Comment", "Color", "ColorTableIndex") and v is not None})
                     changes.append({"type": "cue_label_recovered", "kind": cue["Kind"]})
                 elif a and b and a != b and not is_auto(same) and not is_auto(cue):
-                    found = self.newest_donor(keeper, donor, [same]) if newest else None
+                    found = self.newest_donor(keeper, donor, cue, [same]) if newest else None
                     if found is None:
                         conflicts.append({"type": "cue_label", "kind": cue["Kind"], "keeper": a, "donor": b})
                     else:
@@ -620,13 +659,14 @@ class Catalog:
             elif not prefer_rating:
                 conflicts.append({"type": "rating", "keeper": ka, "donor": db})
         grid, warnings = self.merged_grid(pair, keeper, donor, out, changes, accumulated, decided,
-                                          carry_grid=carry_grid, file_proof=file_proof, newest=newest)
+                                          carry_grid=carry_grid, file_proof=file_proof, newest=newest, conflicts=conflicts)
         if self.xml_import_target(pair) == donor:
             warnings.append({"type": "xml_import_reaches_donor", "track": donor})
         return {"keeper": keeper, "donor": donor, "cues": out, "rating": rating, "rating_from": rating_from,
                 "conflicts": conflicts, "changes": changes, "warnings": warnings, "grid": grid, "decided": decided}
 
-    def merged_grid(self, pair, keeper, donor, out, changes, accumulated, decided, *, carry_grid, file_proof, newest):
+    def merged_grid(self, pair, keeper, donor, out, changes, accumulated, decided, *, carry_grid, file_proof, newest,
+                    conflicts=None):
         """Which saved grid the keeper uses after this merge, why, and the cues that may sit off its beats.
 
         A merge keeps the keeper's grid. A cue copied by time keeps its time, not its place on the
@@ -635,8 +675,9 @@ class Catalog:
         grid comes with its cues, unless another cue of the result was set on a different grid: the
         keeper's own cues always keep its grid, and an earlier donor's cues keep that donor's grid
         unless "newest donor wins" is chosen and this donor is newer. The keeper's automatic cues
-        (1.1Bars, CUE(Auto)) don't hold the grid: when it comes, they are dropped for the donor's cues,
-        which were set on the donor's grid.
+        (1.1Bars, CUE(Auto)) don't hold the grid: when it comes, each one gives way to the donor's cue
+        of the same kind, which was set on the donor's grid, even one the automatic-cue rule retired.
+        One where the donor has no cue of that kind stays, so a merge never empties a hot cue slot.
         """
         grid = {key: value for key, value in ((accumulated or {}).get("grid") or {"track": keeper, "reason": "keeper"}).items()
                 if key in ("track", "reason", "cues", "auto_cues_dropped")}
@@ -674,13 +715,28 @@ class Catalog:
         entry = {"type": "grid", "rule": "identical_files", "track": donor}
         decide(decided, {**entry, "rule": "newest_donor", "time": time_basis(basis for _, basis in compared)} if displaced else entry)
         grid = {"track": donor, "reason": "identical_files"}
-        if own:
-            # The keeper's automatic cues sat on its own grid; the donor's cues come with theirs.
-            for found in own:
-                out.remove(found)
-            decide(decided, {"type": "auto_cues_dropped", "rule": "identical_files", "track": keeper, "cues": len(own)})
-            grid["auto_cues_dropped"] = len(own)
         warnings = [{"type": "cues_on_other_grid", "cues": len(displaced), "relation": None}] if displaced else []
+        given = {c["Kind"] for c in self.cues[donor]}
+        dropped = [c for c in own if c["Kind"] in given]
+        kept = [c for c in own if c["Kind"] not in given]
+        for found in dropped:
+            # The keeper's automatic cue sat on its own grid; the donor's cue of that kind comes with theirs.
+            out.remove(found)
+        for kind in sorted({c["Kind"] for c in dropped if c["Kind"] != 0}):
+            if not any(c["Kind"] == kind for c in out):
+                out.append(dict(next(c for c in self.cues[donor] if c["Kind"] == kind)))
+                if conflicts is not None:
+                    conflicts[:] = [c for c in conflicts if not (c["type"] == "cue_slot" and c["kind"] == kind)]
+                changes[:] = [c for c in changes if not (c["type"] == "older_auto_cue_retired" and c.get("kind") == kind)]
+                changes.append({"type": "donor_cue_on_carried_grid", "kind": kind})
+        if dropped:
+            listed = [described_cue(c) for c in dropped]
+            earlier = next((d["cues"] for d in decided if d["type"] == "auto_cues_dropped"), [])
+            decide(decided, {"type": "auto_cues_dropped", "rule": "identical_files", "track": keeper,
+                             "cues": [*earlier, *listed]})
+            grid["auto_cues_dropped"] = listed
+        if kept:
+            warnings.append({"type": "keeper_auto_cues_kept", "cues": len(kept)})
         return grid, warnings
 
     def describe(self, pair):
@@ -710,7 +766,8 @@ class Catalog:
                 if found:
                     other_grid[side]=found["cues"]
                 if merged["grid"]["reason"]!="keeper":
-                    grid_choice[side]=merged["grid"]
+                    kept=next((w["cues"] for w in merged["warnings"] if w["type"]=="keeper_auto_cues_kept"),0)
+                    grid_choice[side]={**merged["grid"],**({"auto_cues_kept":kept} if kept else {})}
         evidence={
             **recorded_comparisons((ta, tb))['evidence'],
             "preview_agrees":bool(ta["preview_sha256"]) and ta["preview_sha256"]==tb["preview_sha256"],
@@ -1166,7 +1223,10 @@ def decision_map(catalog, decisions):
             raise ValueError("A staged group has conflicting keeper choices")
         result=catalog.merge(pair,keeper,accumulated=results.get(keeper),**merge_options(choice,catalog,pair_id))
         if result["conflicts"]:
-            raise ValueError("A staged group still has cue or rating conflicts")
+            held = result["conflicts"][0]
+            name = cue_slot_name(held.get("kind")) if held.get("type") in ("cue_slot", "cue_label") else None
+            raise UserMessage("The staged merge of track {donor} into track {keeper} still has a held conflict ({conflict}). Review that pair in Duplicate review.",
+                              donor=donor, keeper=keeper, conflict=held["type"] + (" " + name if name else ""))
         previous=results.get(keeper,{}).get("donors",[])
         result["donors"]=[*previous,donor]
         results[keeper]=result
