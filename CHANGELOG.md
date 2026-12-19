@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.11.0 — 2026-12-19
+
 ### Beat grids
 
 - **Byte-identical copies bring their beat grid with their cues.** When Verify local file bytes proves that two copies hold the same audio, a merge that gives the keeper cues now also gives it the retired copy's beat grid and BPM, so the cues stay on the beats they were set on. The proof needs each entry's own file, found by its recorded path: a file found by name and size proves nothing. The proof follows later comparisons: verifying after staging adds it to the staged merge, and different bytes or a new media scan remove it. The XML export writes the donor's own TEMPO list as rekordbox wrote it, or the grid of its analysis file, and the independent check decides on its own which grid each keeper should have and refuses a plan that loses a manual cue or empties a hot cue slot. The keeper's grid stays when the files aren't proven identical, when the keeper has manual cues of its own, or when you untick the box; a keeper's automatic cues such as 1.1Bars give way to the donor's cue of the same kind instead, listed by name and time, and a merge never empties a hot cue slot, and the inspector says which grid will be used and why. A native ZIP can't carry the grid yet and is refused; Prepare export lists these merges and can set them to keep the keeper's grid in one step. Merges staged by earlier versions are unchanged. (#255)
