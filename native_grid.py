@@ -32,9 +32,11 @@ def _pqtz(data, section):
 
 
 def _records(body, header_shift):
+    """Yield the raw records. A negative header shift may put the first beats before zero:
+    rekordbox keeps such beats, so they are valid here (#278). Writers decide what to do with them."""
     previous = -1
     for beat, bpm100, ms in BEAT.iter_unpack(body):
-        if not 1 <= beat <= 4 or not bpm100 or ms <= previous or ms + header_shift < 0:
+        if not 1 <= beat <= 4 or not bpm100 or ms <= previous:
             raise ValueError('PQTZ contains an invalid beat, tempo or timestamp')
         yield beat, bpm100, ms
         previous = ms
@@ -50,7 +52,7 @@ def _dat_pqtz(data, sections):
 
 
 def xml_grid_beats(data):
-    """Yield (beat in bar, hundredths of BPM, effective milliseconds) for XML export."""
+    """Yield (beat in bar, hundredths of BPM, effective milliseconds), which can be negative (#278)."""
     if len(data) > MAX_FILE_BYTES:
         raise ValueError('DAT exceeds the analysis size limit')
     sections, state, detail = anlz_sections(data, len(data))
@@ -65,14 +67,18 @@ HASH_BLOCK_BEATS = 8192
 
 
 def grid_timing_digest(data, sections):
-    """Hash validated effective beats as packed big-endian (u16, u16, u64) records."""
+    """Hash validated effective beats as packed big-endian (u16, u16, i64) records.
+
+    A non-negative time packs to the same bytes as the u64 of earlier versions, so saved hashes
+    still compare; a beat before the start of the audio (#278) now has a hash instead of none.
+    """
     shift, body = _dat_pqtz(data, sections)
     if not body:
         return None
     # Catalog imports scan millions of beats. Keep validation in bounded, contiguous batches.
     import numpy as np
     native = np.dtype([('beat', '>u2'), ('bpm', '>u2'), ('ms', '>u4')])
-    effective = np.dtype([('beat', '>u2'), ('bpm', '>u2'), ('ms', '>u8')])
+    effective = np.dtype([('beat', '>u2'), ('bpm', '>u2'), ('ms', '>i8')])
     records = np.frombuffer(body, dtype=native)
     digest = hashlib.sha256()
     previous = -1
@@ -80,15 +86,12 @@ def grid_timing_digest(data, sections):
         block = records[start:start + HASH_BLOCK_BEATS]
         beats, tempos, times = block['beat'], block['bpm'], block['ms']
         first = int(times[0])
-        if (beats.min() < 1 or beats.max() > 4 or tempos.min() == 0 or first + shift < 0
+        if (beats.min() < 1 or beats.max() > 4 or tempos.min() == 0
                 or first <= previous or (times[1:] <= times[:-1]).any()):
             raise ValueError('PQTZ contains an invalid beat, tempo or timestamp')
         previous = int(times[-1])
         canonical = block.astype(effective)
-        if shift < 0:
-            canonical['ms'] -= -shift
-        elif shift > 0:
-            canonical['ms'] += shift
+        canonical['ms'] += shift
         digest.update(canonical)
     return digest.hexdigest()
 
@@ -216,6 +219,8 @@ def plan_grid_nudge(files, offset_ms, *, track_id, registered_embedding_sha256=N
     checksum = 0
     for index, (beat, bpm100, ms) in enumerate(_records(body, header_shift)):
         shifted = ms + offset_ms
+        # A grid with beats before the start of the audio is not shifted: rekordbox's own handling
+        # of such a grid after a shift has not been captured (#278).
         if not 0 <= shifted <= 0xffffffff or shifted + header_shift < 0:
             raise ValueError('Shift exceeds the native timestamp range')
         checksum += beat + bpm100 + ms

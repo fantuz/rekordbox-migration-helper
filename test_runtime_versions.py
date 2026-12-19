@@ -1,0 +1,287 @@
+"""#216, #217: one pinned CPython per package, and the native versions measured inside each package."""
+
+from contextlib import redirect_stdout
+from hashlib import sha256
+from io import BytesIO, StringIO
+import json
+from pathlib import Path
+import platform
+import sqlite3
+import ssl
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+import re
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+with patch.object(sys, 'path', [str(ROOT / 'packaging'), *sys.path]):
+    import audit_release
+    import build_linux_python
+    import build_macos
+    import build_windows
+    import runtime_versions
+import desktop_launcher
+
+VALID = {
+    'windows-x64': {
+        'python': '3.13.17',
+        'implementation': 'CPython',
+        'architecture': 'AMD64',
+        'openssl': 'OpenSSL 3.5.9 29 Sep 2026',
+        'sqlite': '3.50.4',
+        'sqlcipher': '4.12.0 community',
+        'sqlcipher_sqlite': '3.51.1',
+        'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
+    },
+    'macos-arm64': {
+        'python': '3.13.17',
+        'implementation': 'CPython',
+        'architecture': 'arm64',
+        'openssl': 'OpenSSL 3.5.9 29 Sep 2026',
+        'sqlite': '3.50.4',
+        'sqlcipher': '4.12.0 community',
+        'sqlcipher_sqlite': '3.51.1',
+        'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
+    },
+    'macos-x86_64': {
+        'python': '3.13.17',
+        'implementation': 'CPython',
+        'architecture': 'x86_64',
+        'openssl': 'OpenSSL 3.5.9 29 Sep 2026',
+        'sqlite': '3.50.4',
+        'sqlcipher': '4.12.0 community',
+        'sqlcipher_sqlite': '3.51.1',
+        'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
+    },
+    'linux-x86_64': {
+        'python': '3.13.18',
+        'implementation': 'CPython',
+        'architecture': 'x86_64',
+        'openssl': 'OpenSSL 1.1.1k  FIPS 25 Mar 2021',
+        'sqlite': '3.54.1',
+        'sqlcipher': '4.12.0 community',
+        'sqlcipher_sqlite': '3.51.1',
+        'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
+    },
+}
+
+
+def manifest_for(target, versions):
+    """A manifest shaped like the one each native job writes."""
+    if target == 'windows-x64':
+        return {'platform': 'windows-x86_64', 'windows_validation': {'status': 'passed', 'runtime_versions': versions}}
+    return {'platform': target.replace('-x64', '-x86_64'), 'runtime_validation': {'runtime_versions': versions}}
+
+
+class MeasuredInsidePackageTests(unittest.TestCase):
+    def test_the_smoke_test_reports_the_runtime_it_actually_loaded(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            desktop_launcher.smoke_test()
+        report = json.loads(output.getvalue())
+        measured = report['runtime_versions']
+        from sqlcipher3 import dbapi2 as cipher
+
+        self.assertEqual(measured['python'], platform.python_version())
+        self.assertEqual(measured['implementation'], platform.python_implementation())
+        self.assertEqual(measured['architecture'], platform.machine())
+        self.assertEqual(measured['openssl'], ssl.OPENSSL_VERSION)
+        self.assertEqual(measured['sqlite'], sqlite3.sqlite_version)
+        self.assertEqual(measured['sqlcipher_sqlite'], cipher.sqlite_version)
+        self.assertRegex(measured['sqlcipher'], r'^[0-9]+\.[0-9]+\.[0-9]+')
+        self.assertTrue(measured['sqlcipher_openssl'])
+        # Every field a release requires is recorded. The version floors apply to the
+        # packaged runtimes, not to the Python that runs this source test (CI's Ubuntu
+        # has SQLite 3.45); ReleaseCheckTests covers them with recorded values.
+        for field in runtime_versions.REQUIRED:
+            self.assertTrue(measured[field].strip(), field)
+
+
+class PinnedPythonTests(unittest.TestCase):
+    def setUp(self):
+        self.pins = runtime_versions.python_pins()
+
+    def test_every_package_has_an_exact_version_in_one_series(self):
+        self.assertEqual(set(self.pins['platforms']), set(runtime_versions.PLATFORMS))
+        for target, version in self.pins['platforms'].items():
+            with self.subTest(target=target):
+                self.assertRegex(version, r'^[0-9]+\.[0-9]+\.[0-9]+$')
+                self.assertEqual(version.rsplit('.', 1)[0], self.pins['series'])
+
+    def test_a_pin_file_with_a_missing_platform_or_another_series_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'pins.json'
+            for broken in (
+                {
+                    'series': '3.13',
+                    'platforms': {k: v for k, v in self.pins['platforms'].items() if k != 'macos-arm64'},
+                },
+                {'series': '3.13', 'platforms': {**self.pins['platforms'], 'macos-arm64': '3.14.2'}},
+                {'series': '3.13', 'platforms': {**self.pins['platforms'], 'macos-arm64': '3.13'}},
+            ):
+                path.write_text(json.dumps(broken), encoding='utf-8')
+                with self.subTest(broken=broken), self.assertRaises(ValueError):
+                    runtime_versions.python_pins(path)
+
+    def test_the_build_scripts_read_the_pins(self):
+        platforms = self.pins['platforms']
+        self.assertEqual(build_windows.default_python_version(), platforms['windows-x64'])
+        self.assertEqual(build_linux_python.VERSION, platforms['linux-x86_64'])
+        self.assertIn(build_linux_python.VERSION, build_linux_python.SOURCE_SHA256S)
+        self.assertEqual(build_macos.INTEL_PYTHON, platforms['macos-x86_64'])
+        self.assertIn(platforms['windows-x64'], build_windows.PINNED_RUNTIMES)
+
+    def test_the_macos_matrix_installs_the_pinned_versions(self):
+        path = ROOT / '.github/workflows/check-and-package.yml'
+        if not path.exists():
+            self.skipTest('the source archive does not include the GitHub workflows')
+        workflow = path.read_text(encoding='utf-8')
+        job = workflow[workflow.index('\n  macos-app:\n') :]
+        job = job[: job.index('\n    steps:\n')]
+        # Each matrix row names its architecture, then the exact setup-python version.
+        rows = dict(re.findall(r"\n            arch: (\S+)\n(?:            #.*\n)*            python: '([^']+)'", job))
+        self.assertEqual(
+            rows,
+            {'arm64': self.pins['platforms']['macos-arm64'], 'x86_64': self.pins['platforms']['macos-x86_64']},
+        )
+
+
+class ReleaseCheckTests(unittest.TestCase):
+    def check(self, target, **changes):
+        versions = {**VALID[target], **changes}
+        return runtime_versions.check_manifest(manifest_for(target, versions), target)
+
+    def test_current_packages_pass(self):
+        for target in runtime_versions.PLATFORMS:
+            with self.subTest(target=target):
+                self.assertEqual(self.check(target), VALID[target])
+
+    def test_a_package_without_measured_versions_is_refused(self):
+        for target in runtime_versions.PLATFORMS:
+            manifest = manifest_for(target, VALID[target])
+            for key in ('windows_validation', 'runtime_validation'):
+                manifest.get(key, {}).pop('runtime_versions', None)
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'did not record'):
+                runtime_versions.check_manifest(manifest, target)
+        for field in ('python', 'openssl', 'sqlite', 'sqlcipher_sqlite'):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                self.check('macos-arm64', **{field: None})
+
+    def test_a_python_other_than_the_pin_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'CPython 3.13.15.*pinned 3.13.17'):
+            self.check('macos-arm64', python='3.13.15')
+        with self.assertRaisesRegex(ValueError, 'CPython'):
+            self.check('linux-x86_64', implementation='PyPy')
+
+    def test_sqlite_below_the_floor_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'SQLite 3.50.3'):
+            self.check('windows-x64', sqlite='3.50.3')
+        with self.assertRaisesRegex(ValueError, 'SQLCipher.*SQLite 3.51.0'):
+            self.check('macos-x86_64', sqlcipher_sqlite='3.51.0')
+        self.check('windows-x64', sqlite='3.54.1', sqlcipher_sqlite='3.54.1')
+
+    def test_bundled_openssl_must_be_the_maintained_lts_line(self):
+        # #216: macOS Intel once shipped OpenSSL 3.0.21, past its end of support.
+        for target in ('windows-x64', 'macos-arm64', 'macos-x86_64'):
+            for value in (
+                'OpenSSL 3.0.21 1 Aug 2026',
+                'OpenSSL 3.5.8 25 Aug 2026',
+                'OpenSSL 3.5.9-dev',
+                'LibreSSL 3.3.6',
+            ):
+                with self.subTest(target=target, value=value), self.assertRaisesRegex(ValueError, 'OpenSSL'):
+                    self.check(target, openssl=value)
+            self.check(target, openssl='OpenSSL 3.5.10 1 Dec 2026')
+
+    def test_linux_records_the_distribution_openssl_without_a_floor(self):
+        # The Linux package carries AlmaLinux 8's vendor-patched OpenSSL 1.1.1k (see docs/COMPATIBILITY.md).
+        self.assertEqual(self.check('linux-x86_64')['openssl'], VALID['linux-x86_64']['openssl'])
+
+
+def archive_bytes(target, manifest):
+    data = json.dumps(manifest).encode()
+    buffer = BytesIO()
+    if target == 'linux-x86_64':
+        with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
+            member = tarfile.TarInfo('Library Workbench/BUILD-MANIFEST.json')
+            member.size = len(data)
+            archive.addfile(member, BytesIO(data))
+    else:
+        member = (
+            'Library Workbench.app/Contents/Resources/BUILD-MANIFEST.json'
+            if target.startswith('macos')
+            else 'Library Workbench/BUILD-MANIFEST.json'
+        )
+        with zipfile.ZipFile(buffer, 'w') as archive:
+            archive.writestr(member, data)
+    return buffer.getvalue()
+
+
+class PublishedReleaseAuditTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.assets = self.root / 'assets'
+        self.assets.mkdir()
+        self.output = self.root / 'lists'
+        self.version = '1.10.0'
+
+    def publish(self, versions=True, tamper=None):
+        sums = []
+        for target in runtime_versions.PLATFORMS:
+            manifest = manifest_for(target, VALID[target]) if versions else {'platform': target}
+            manifest['dependencies'] = [
+                {'name': 'Flask', 'version': '3.1.3'},
+                {'name': 'jaraco.classes', 'version': '3.4.0'},
+            ]
+            if target == 'windows-x64':
+                manifest['dependencies'].append({'name': 'pywin32-ctypes', 'version': '0.2.3'})
+            suffix = '.tar.gz' if target == 'linux-x86_64' else '.zip'
+            path = self.assets / f'Library-Workbench-{self.version}-{target}{suffix}'
+            path.write_bytes(archive_bytes(target, manifest))
+            sums.append(f'{sha256(path.read_bytes()).hexdigest()}  {path.name}')
+        (self.assets / 'SHA256SUMS').write_text('\n'.join(sums) + '\n', encoding='utf-8')
+        if tamper:
+            tamper.write_bytes(tamper.read_bytes() + b'\0')
+
+    def test_writes_one_pinned_list_per_platform_and_checks_native_versions(self):
+        self.publish()
+        report = audit_release.audit(self.assets, self.output)
+        self.assertEqual(report['version'], self.version)
+        windows = (self.output / 'windows-x64.txt').read_text(encoding='utf-8').splitlines()
+        self.assertEqual(windows, ['flask==3.1.3', 'jaraco-classes==3.4.0', 'pywin32-ctypes==0.2.3'])
+        self.assertNotIn('pywin32-ctypes==0.2.3', (self.output / 'linux-x86_64.txt').read_text(encoding='utf-8'))
+        self.assertEqual(report['platforms']['macos-arm64']['runtime_versions'], VALID['macos-arm64'])
+
+    def test_a_release_without_measured_versions_is_listed_with_a_warning(self):
+        self.publish(versions=False)
+        report = audit_release.audit(self.assets, self.output)
+        self.assertTrue((self.output / 'linux-x86_64.txt').is_file())
+        self.assertIn('did not record', report['platforms']['linux-x86_64']['warning'])
+
+    def test_an_archive_that_differs_from_the_published_checksum_is_refused(self):
+        self.publish()
+        self.publish(tamper=self.assets / f'Library-Workbench-{self.version}-macos-arm64.zip')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            audit_release.audit(self.assets, self.output)
+
+    def test_a_published_package_below_the_floor_fails_the_audit(self):
+        VALID_BACKUP = VALID['windows-x64']
+        VALID['windows-x64'] = {**VALID_BACKUP, 'sqlite': '3.49.0'}
+        try:
+            self.publish()
+        finally:
+            VALID['windows-x64'] = VALID_BACKUP
+        with self.assertRaisesRegex(ValueError, 'SQLite 3.49.0'):
+            audit_release.audit(self.assets, self.output)
+        # Every list is still written, so the per-platform dependency audits run as well.
+        for target in runtime_versions.PLATFORMS:
+            self.assertTrue((self.output / f'{target}.txt').is_file())
+
+
+if __name__ == '__main__':
+    unittest.main()

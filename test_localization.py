@@ -60,25 +60,60 @@ def javascript_tokens(source):
         tokens.append(token)
     return tokens
 
+# A file-local alias such as `const t=key=>I18n.t(key)` or `label=key=>esc(t(key))` passes its first
+# argument straight to the catalogue, so its literal arguments are message keys too (#196).
+ALIAS_PATTERN=r'([A-Za-z_$][\w$]*)\s*=\s*\(?\s*([A-Za-z_$][\w$]*)\s*(?:,[^()=]*)?\)?\s*=>\s*(?:esc\s*\(\s*)?(?:{callees})\s*\(\s*\2\s*[,)]'
+def translation_aliases(source):
+    found=set()
+    while True:
+        callees='|'.join(['I18n\\s*\\.\\s*t',*map(re.escape,sorted(found))])
+        new={name for name,_ in re.findall(ALIAS_PATTERN.format(callees=callees),source)}-found
+        if not new:return found
+        found|=new
+
 def literal_message_keys(source):
-    tokens=javascript_tokens(source)
-    for i in range(len(tokens)-4):
-        if tokens[i:i+2]!=['I18n','.'] or tokens[i+2] not in ('t','html','text') or tokens[i+3]!='(':continue
-        argument=i+4
-        if tokens[i+2]=='text':
+    """Yield the quoted message keys passed to I18n.t, I18n.html, I18n.text or a file-local alias.
+
+    Besides a lone literal, this reads each branch of a `?:` and each operand of `||` or `??`, so
+    `I18n.t(ok?'Ready':'Failed')` yields both keys. A literal that is compared, concatenated or used as
+    a condition is not a key.
+    """
+    tokens=javascript_tokens(source);aliases=translation_aliases(source)
+    openers={'(':')','[':']','{':'}'}
+    for i in range(len(tokens)-1):
+        direct=tokens[i]=='I18n' and tokens[i+1:i+2]==['.'] and i+3<len(tokens) and tokens[i+2] in ('t','html','text') and tokens[i+3]=='('
+        alias=tokens[i] in aliases and tokens[i+1]=='(' and (i==0 or tokens[i-1] not in ('.','function'))
+        if not (direct or alias):continue
+        argument=i+4 if direct else i+2
+        if direct and tokens[i+2]=='text':
             depth=0
             while argument<len(tokens):
                 token=tokens[argument]
                 if token==',' and depth==0:argument+=1;break
-                if token in ('(','[','{'):depth+=1
+                if token in openers:depth+=1
                 elif token in (')',']','}'):
                     if depth==0:break
                     depth-=1
                 argument+=1
-        if argument<len(tokens) and tokens[argument].startswith(('"',"'")):
-            # Project message keys use ordinary quoted strings; Python also
-            # decodes their \u/\x escapes and escaped line continuations.
-            yield ast.literal_eval(tokens[argument]).replace('\\/','/')
+        # Walk the first argument. Literals count only at its top level or inside grouping parentheses.
+        stack=[];k=argument
+        while k<len(tokens):
+            token=tokens[k]
+            if token in openers:
+                stack.append(token=='(' and (k==argument or tokens[k-1] in ('(','?',':','|','&','!',',')));k+=1;continue
+            if token in (')',']','}'):
+                if not stack:break
+                stack.pop();k+=1;continue
+            if token==',' and not stack:break
+            if token.startswith(('"',"'")) and all(stack):
+                before=tokens[k-1] if k>argument else '('
+                after=tokens[k+1] if k+1<len(tokens) else ')'
+                condition=after=='?' and tokens[k+2:k+3]!=['?']
+                if before in ('(','?',':','|') and after in (')',',',':','|','?') and not condition:
+                    # Project message keys use ordinary quoted strings; Python also
+                    # decodes their \u/\x escapes and escaped line continuations.
+                    yield ast.literal_eval(token).replace('\\/','/')
+            k+=1
 
 
 class LocalizationTests(unittest.TestCase):
@@ -158,6 +193,17 @@ class LocalizationTests(unittest.TestCase):
             parser=Markers();parser.feed((ASSETS/name).read_text(encoding='utf-8'))
             self.assertEqual(parser.unmarked,[],(name,parser.unmarked))
             self.assertEqual([(code,label.strip()) for code,label in parser.language_options],list(LANGUAGES.items()),name)
+
+    def test_literal_key_inventory_reads_branches_operands_and_aliases(self):
+        source=("const t=key=>I18n.t(key),text=key=>esc(t(key)),label=(key,params)=>I18n.t(key,params);"
+                "const mapped=value=>t(names[value]||value);"
+                "I18n.t(ok?'Ready':'Failed');I18n.t(state==='a'?'Shown A':\"Shown B\");I18n.t(note||'Fallback');"
+                "I18n.t(value??'Nullish');I18n.html('Rich {slot0}');I18n.text(node,'Plain');"
+                "t('Alias');text('Escaped alias');label('Alias with {count}',{count:2});mapped('not a key');"
+                "I18n.t('Prefix '+value);I18n.t(choose('inner'));I18n.t({a:'object'}[x]);obj.t('method');")
+        self.assertEqual(sorted(literal_message_keys(source)),
+                         sorted(['Ready','Failed','Shown A','Shown B','Fallback','Nullish','Rich {slot0}','Plain',
+                                 'Alias','Escaped alias','Alias with {count}']))
 
     def test_literal_javascript_messages_exist_in_the_shared_catalogue(self):
         available=set(catalogues(ASSETS)['en'])

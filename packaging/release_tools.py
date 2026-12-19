@@ -10,6 +10,8 @@ import subprocess
 import tarfile
 import zipfile
 
+from runtime_versions import check_manifest as check_runtime_versions
+
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_BODY_MAX_BYTES = 120_000
 VERSION_PATTERN = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?")
@@ -208,6 +210,42 @@ def macos_identity(archive, manifest, name, version, commit):
     return dict(expected, cdhash=identity['cdhash'], executable_sha256=digest)
 
 
+LICENSE_INDEXES = {
+    'windows-x64': 'Library Workbench/licenses/INDEX.json',
+    'macos-arm64': 'Library Workbench.app/Contents/Resources/licenses/INDEX.json',
+    'macos-x86_64': 'Library Workbench.app/Contents/Resources/licenses/INDEX.json',
+    'linux-x86_64': 'Library Workbench/licenses/INDEX.json',
+}
+
+
+def check_license_index(read, names, target, manifest):
+    """#218: the licence index lists the native components and, on Linux and macOS, every recorded
+    distribution, and each text it lists is in the package unchanged."""
+    index_name = LICENSE_INDEXES[target]
+    if index_name not in names:
+        raise ValueError('Package has no licence index: ' + target)
+    index = json.loads(read(index_name))
+    base = index_name.rsplit('/', 1)[0] + '/'
+    native = index.get('native_components') or []
+    if not {'sqlcipher', 'openssl-3'} <= {row.get('component') for row in native}:
+        raise ValueError('The licence index does not list SQLCipher and OpenSSL: ' + target)
+    notices = [notice for row in native for notice in row.get('notices', [])]
+    if target != 'windows-x64':
+        # Windows unpacks whole wheels, so each dist-info carries its own licence files.
+        notices.append(index.get('cpython_license') or {})
+        canonical = lambda name: re.sub(r'[-_.]+', '-', name).lower()
+        listed = {canonical(row['name']): row for row in index.get('distributions', [])}
+        for dependency in manifest.get('dependencies', []):
+            entry = listed.get(canonical(dependency['name']))
+            if not entry or entry.get('version') != dependency['version'] or not entry.get('notices'):
+                raise ValueError(f"No licence text for {dependency['name']} {dependency['version']} in the {target} package")
+            notices.extend(entry['notices'])
+    for notice in notices:
+        member = base + str(notice.get('path'))
+        if member not in names or sha256(read(member)).hexdigest() != notice.get('sha256'):
+            raise ValueError('Licence text missing or changed in the ' + target + ' package: ' + member)
+
+
 def verify_assets(directory, version, commit):
     directory=Path(directory)
     version=normalized_version(version)
@@ -218,10 +256,12 @@ def verify_assets(directory, version, commit):
     macos_signatures = []
     present={p.name for p in directory.glob("Library-Workbench-*") if p.name.endswith((".zip",".tar.gz"))}
     if present!=set(names):raise ValueError("The release must contain exactly the five expected archives")
-    def validate_manifest(manifest, runtime_key):
+    def validate_manifest(manifest, runtime_key, target):
         built_commit=manifest.get('commit') or manifest.get('windows_validation',{}).get('commit')
         if manifest.get('version')!=version or manifest.get(runtime_key)!='passed' or built_commit!=commit:
             raise ValueError('Package version, commit or runtime validation does not match this release')
+        # #216, #217: the CPython pinned for this package, and native versions measured inside it, above the floors.
+        check_runtime_versions(manifest, target)
         if not manifest.get('application_sources'):raise ValueError('Package has no source digests')
         for source,digest_value in manifest['application_sources'].items():
             if source in sources and sources[source]!=digest_value:raise ValueError('Package source mismatch: '+source)
@@ -241,14 +281,16 @@ def verify_assets(directory, version, commit):
                 manifest_names=[n for n in archive.namelist() if n.endswith("/BUILD-MANIFEST.json")]
                 if len(manifest_names)!=1:raise ValueError("Missing or ambiguous build manifest")
                 manifest=json.loads(archive.read(manifest_names[0]))
+                target = 'windows-x64' if name.endswith('-windows-x64.zip') else 'macos-arm64' if name.endswith('-macos-arm64.zip') else 'macos-x86_64'
+                check_license_index(archive.read, set(archive.namelist()), target, manifest)
                 if name.endswith('-windows-x64.zip'):
-                    validate_manifest(manifest, 'windows_runtime_test')
+                    validate_manifest(manifest, 'windows_runtime_test', 'windows-x64')
                     runtime=manifest.get('python') or {}
                     # #217: the embedded Python matched its publisher's digest or one pinned in build_windows.py.
                     if not (runtime.get('publisher_digest_checked') is True or runtime.get('pinned_digest_checked') is True):
                         raise ValueError('Windows runtime digest was not checked against the publisher or a pinned digest')
                 else:
-                    validate_manifest(manifest, 'macos_runtime_test')
+                    validate_manifest(manifest, 'macos_runtime_test', 'macos-arm64' if name.endswith('-macos-arm64.zip') else 'macos-x86_64')
                     identity = macos_identity(archive, manifest, name, version, commit)
                     macos_signatures.append(dict(identity, archive=name, archive_sha256=digest))
         elif name.endswith('-linux-x86_64.tar.gz'):
@@ -258,7 +300,9 @@ def verify_assets(directory, version, commit):
                 if len(manifests)!=1 or not manifests[0].isfile():raise ValueError('Missing or ambiguous build manifest')
                 manifest=json.load(archive.extractfile(manifests[0]))
                 if manifest.get('platform')!='linux-x86_64':raise ValueError('Unexpected Linux package platform')
-                validate_manifest(manifest,'linux_runtime_test')
+                files={m.name for m in archive.getmembers() if m.isfile()}
+                check_license_index(lambda member: archive.extractfile(member).read(), files, 'linux-x86_64', manifest)
+                validate_manifest(manifest,'linux_runtime_test','linux-x86_64')
         else:
             with tarfile.open(path) as archive:
                 reject_library_payloads(archive.getnames())

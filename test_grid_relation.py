@@ -54,10 +54,20 @@ class GridBeatsTests(unittest.TestCase):
     def test_short_invalid_and_missing_grids_have_no_beats(self):
         for data in (
             anlz_file(pqtz_section(constant(240)[:7])),
-            anlz_file(pqtz_section(constant(240), shift=-300)),
+            anlz_file(pqtz_section([(1, 13000, 240), (5, 13000, 702)] * 4)),
             anlz_file(),
         ):
             self.assertIsNone(grid_beats(data))
+
+    def test_beats_before_the_audio_start_are_compared_too(self):
+        # #278: rekordbox keeps beats that a negative header shift puts before zero.
+        times, _ = beats(constant(240), shift=-300)
+        self.assertEqual(times[0], -60)
+        self.assertEqual(relate(beats(constant(240), shift=-300), beats(constant(240), shift=-299)), {'kind': 'close'})
+        self.assertEqual(
+            relate(beats(constant(240), shift=-300), beats(constant(470), shift=-300)),
+            {'kind': 'offset', 'ms': 230, 'percent': 50},
+        )
 
 
 class RelationTests(unittest.TestCase):

@@ -80,6 +80,20 @@ A cloud entry has `ServiceID = 2` here. Three path forms appeared:
 
 **Read cues from `master.db`, not from an XML export.** rekordbox's own export left out automatic cues that the database has, and once added cues it doesn't have (#255).
 
+## Beat-grid times in the analysis files
+
+**A beat's time is truncated, never rounded.** rekordbox places each beat at a whole-number position `pos` on a sample lattice and divides it by the lattice unit, `unit`, which is the sample rate or a quarter of it. The DAT's `PQTZ` and the EXT's `PQT2` table hold one value split in two:
+
+```
+us = pos * 1_000_000 // unit      # microseconds, floor
+PQTZ ms = us // 1000              # whole milliseconds in the DAT
+PQT2 fraction = us % 1000         # the remaining microseconds in the EXT
+```
+
+Rounding instead of truncating matched only about half of the reference beats. This rule comes from [Beatgrid Reconstruction](https://github.com/fantuz/rekordbox-beatgrid-reconstruction) (README and `writer.py` at `f5bd328`), which reproduced every timestamp of its three reference tracks with it. Workbench's 1 ms **Shift a beat grid** changes whole milliseconds only and, like rekordbox, empties the fraction table rather than rewriting it (#278).
+
+**The header shift.** `PQTZ` also carries a signed shift in milliseconds. Workbench and Beatgrid Reconstruction add it to every stored time; the raw records, and the Prolink beat records built from them, keep the stored time (fantuz/recordbox#221). In every grid edit captured in rekordbox 7.3.0, a whole-grid shift or **Set 1.1** kept this shift at 0 and moved the stored times by whole milliseconds instead (fantuz/recordbox#243, 18 December 2026). None of those edits wrote a nonzero shift. A beat stored at 100 ms with a +414 ms shift is read as 514 ms, or 514.999 ms with a matching 999 µs fraction. With a −166 ms shift the same beat lies at −66 ms (−65.001 ms), before the start of the audio. Workbench keeps such a beat when it reads, compares and hashes grids (#278). The XML format documents no negative start time, so when Workbench rebuilds a track's `TEMPO` list from the DAT it leaves those beats out, keeps the beat-in-bar numbers of the rest, and the export report counts them (`grid_beats_omitted`). **Shift a beat grid** still refuses such a grid. Two points have no capture yet: what rekordbox itself does with a beat before zero, and whether it applies a sub-millisecond fraction together with a nonzero shift. Workbench applies both when it compares two grids, like Beatgrid Reconstruction; Recordbox's classic importer uses the fractions only with a zero shift.
+
 ## Removing entries
 
 | Route | Reaches | Watch out for |

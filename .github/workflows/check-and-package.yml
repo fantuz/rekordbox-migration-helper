@@ -255,7 +255,8 @@ jobs:
           - os: macos-15
             retry_os: macos-26
             arch: arm64
-            python: '3.13'
+            # Exact versions from packaging/python-runtimes.json (#216); test_runtime_versions.py keeps them equal.
+            python: '3.13.17'
           - os: macos-15-intel
             retry_os: macos-15-intel
             arch: x86_64

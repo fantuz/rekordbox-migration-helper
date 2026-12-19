@@ -9,8 +9,34 @@ distribution notices in licenses/ (Contents/Resources/licenses/ in the macOS
 app). INDEX.json names each installed distribution/version and lists the copied
 files and their SHA-256 hashes. The inventory includes build-environment
 distributions; an entry does not mean that all of its code is frozen into the
-app. This is not an inventory or a license review of every native component,
-including separately linked or statically linked libraries.
+app.
+
+NATIVE COMPONENTS
+
+Every package also carries licenses/native/ (Contents/Resources/licenses/native/
+in the macOS app; licenses/native/ beside runtime/ on Windows), listed under
+native_components in licenses/INDEX.json. The Linux and macOS builds match each
+bundled shared library to one entry below and stop on a library that matches
+none. Texts are verbatim upstream copies kept in packaging/native-licenses/.
+
+- SQLCipher, built into sqlcipher3-wheels on every platform: BSD-3-Clause.
+- OpenSSL 3, built into sqlcipher3-wheels on every platform and bundled with
+  the Windows and macOS CPython: Apache-2.0.
+- SQLite, in sqlcipher3-wheels and CPython's sqlite3: Public domain.
+- Linux only, taken from the build image: OpenSSL 1.1.1 (OpenSSL OR SSLeay),
+  libffi (MIT), bzip2 (bzip2-1.0.6), XZ Utils' liblzma
+  (Public domain (liblzma)), zlib (Zlib) and the GCC runtime libraries
+  libgcc_s and libstdc++ (GPL-3.0-or-later WITH GCC-exception-3.1).
+- macOS only: ncurses (X11).
+- CPython itself (PSF-2.0) is covered by cpython/LICENSE.txt, or
+  runtime/LICENSE.txt on Windows, which also carries the notices for the
+  libraries the Windows CPython bundles. OpenBLAS and the GCC Fortran runtime
+  bundled by NumPy (BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1)
+  are covered by NumPy's own notices.
+
+Static code inside other Python extension modules, such as libxml2 and libxslt
+in lxml, is covered by that distribution's own notices. This is a record of
+what the packages contain, not a legal review.
 
 Core dependencies include Flask, Werkzeug, lxml, pyrekordbox, TinyTag (MIT), markdown-it-py (MIT), mdurl (MIT), keyring (MIT), SQLAlchemy, NumPy,
 psutil and sqlcipher3-wheels, with their transitive dependencies. Build manifests

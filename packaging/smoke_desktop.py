@@ -59,16 +59,19 @@ def main():
             env["PATH"]=os.pathsep.join([str(Path(os.environ.get("SystemRoot","C:/Windows"))/"System32"),os.environ.get("SystemRoot","C:/Windows")]) if args.application else str(work/'no-external-programs') if args.linux_application else "/usr/bin:/bin:/usr/sbin:/sbin"
         smoke=[str(mac_binary if args.macos_app else linux_binary),"--smoke-test"] if args.macos_app or args.linux_application else [str(runtime),str(app_dir/"desktop_launcher.py"),"--smoke-test"]
         macos_runtime=None
+        # Every package reports the CPython, OpenSSL, SQLite and SQLCipher it loaded; the manifest keeps them (#217).
+        measured=subprocess.run(smoke,cwd=app_dir,env=env,capture_output=True,text=True,encoding='utf-8',timeout=300)
+        print(measured.stdout,end='',flush=True)
+        if measured.returncode:
+            raise RuntimeError(f"Packaged smoke test failed ({measured.returncode}): {measured.stderr}")
+        evidence=json.loads(measured.stdout)
+        if evidence.get('status')!='passed' or not isinstance(evidence.get('runtime_versions'),dict):
+            raise RuntimeError('Packaged smoke test did not report the runtime versions it loaded')
+        runtime_versions=evidence['runtime_versions']
         if args.macos_app:
-            measured=subprocess.run(smoke,cwd=app_dir,env=env,capture_output=True,text=True,encoding='utf-8',timeout=60)
-            if measured.returncode:
-                raise RuntimeError(f"Frozen macOS smoke test failed ({measured.returncode}): {measured.stderr}")
-            evidence=json.loads(measured.stdout)
-            if evidence.get('status')!='passed' or not isinstance(evidence.get('macos_frozen_runtime'),dict):
+            if not isinstance(evidence.get('macos_frozen_runtime'),dict):
                 raise RuntimeError('Frozen macOS smoke test did not report its actual Python and OpenSSL runtime')
             macos_runtime=evidence['macos_frozen_runtime']
-        else:
-            subprocess.run(smoke,cwd=app_dir,env=env,check=True)
         # The Windows GUI shortcut intentionally does not forward arguments or
         # wait for its child. The portable console command uses bundled python.exe.
         headless = smoke[:-1] + ["health-check"]
@@ -260,6 +263,7 @@ def main():
         assert json.loads((data/'cleanup-last.json').read_text())['phase']=='complete'
         checks.update(temporary_file_cleanup='passed',reports_decisions_and_exports_preserved='passed')
         if macos_runtime is not None:checks['macos_frozen_runtime']=macos_runtime
+        checks['runtime_versions']=runtime_versions
         args.report.parent.mkdir(parents=True,exist_ok=True)
         args.report.write_text(json.dumps(checks,indent=2),encoding="utf-8")
         print(json.dumps(checks,indent=2))

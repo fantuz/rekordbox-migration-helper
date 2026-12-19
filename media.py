@@ -5,6 +5,7 @@ from urllib.parse import quote
 import os
 import ntpath
 import stat as stat_constants
+from user_message import UserText
 
 from engine import path_key
 
@@ -46,7 +47,7 @@ def scan(tracks,mappings,progress):
         # Every directory entry counts, so a folder of non-audio files still reaches Cancel checkpoints.
         nonlocal entries
         entries+=1
-        if entries%500==0:progress(10,f"Indexed {len(files):,} media files")
+        if entries%500==0:progress(10,UserText('Indexed {count} media files',count=len(files)))
     for mapping in mappings:
         root=Path(mapping.get("root","")).expanduser().resolve()
         if not root.is_dir():
@@ -108,7 +109,7 @@ def scan(tracks,mappings,progress):
         matches[i]={"status":status,"evidence":evidence if candidates else None,"candidates":candidates[:20],
                     "candidate_count":len(candidates)}
         if n%3000==0:
-            progress(30+int(65*n/max(len(tracks),1)),f"Checked {n:,} / {len(tracks):,} library references")
+            progress(30+int(65*n/max(len(tracks),1)),UserText('Checked {done} / {total} library references',done=n,total=len(tracks)))
     from collections import Counter
     return {"roots":validated,"file_count":len(files),"warnings":warnings[:100],"matches":matches,
             "orphans":[r for r in files if r['path'] not in referenced],

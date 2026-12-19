@@ -26,6 +26,7 @@ AUTO_LABELS = {"cue(auto)", "1.1bars"}
 HOT_NUMBERS = dict(zip((1, 2, 3, 5, *range(6, 18)), range(16)))
 MAX_CATALOG_DAT = 20 * 1024**2
 MP3_DELAY_MS = (10, 71)
+GRID_OMISSION_EXAMPLES = 100
 GRID_HASH_PREFIX = "pqtz-timing-v1:"
 # djmdContent.FileType codes with one XML Kind; other codes take the kind of a replaced XML donor of the same file type.
 NATIVE_FILE_KINDS = {1: "MP3 File", 3: "MP4 File", 4: "M4A File", 5: "FLAC File", 11: "WAV File", 12: "AIFF File"}
@@ -183,7 +184,13 @@ def analysis_dat_index(members):
     return index
 
 
-def restored_grid_beats(archive, index, path):
+def restored_grid_beats(archive, index, path, omitted=None):
+    """Yield the TEMPO beats of a track rebuilt from the backup's DAT.
+
+    rekordbox keeps beats that a negative header shift puts before the start of the audio, but
+    its XML format documents no negative start time. Such beats are left out of the XML; when
+    ``omitted`` is a list, the number left out is appended to it (#278).
+    """
     key = asset_key(path)
     if key not in index:
         return
@@ -192,7 +199,14 @@ def restored_grid_beats(archive, index, path):
         raise ValueError("Multiple analysis DAT files match the restored track")
     if member.file_size > MAX_GRID_DAT:
         raise ValueError("Restored analysis DAT exceeds the size limit")
-    yield from xml_grid_beats(archive.read(member))
+    before = 0
+    for beat in xml_grid_beats(archive.read(member)):
+        if beat[2] < 0:
+            before += 1
+            continue
+        yield beat
+    if omitted is not None and before:
+        omitted.append(before)
 
 
 def analysis_fingerprints(data):
@@ -342,6 +356,37 @@ class Catalog:
                 return cloud["track_id"]
         return None
 
+    def created_first(self, pair):
+        """The member whose row was created first, or None when a creation time is unknown or equal."""
+        a, b = (self.tracks[pair[side]].get("created_at") for side in ("a", "b"))
+        if not a or not b or a == b:
+            return None
+        return pair["a"] if str(a) < str(b) else pair["b"]
+
+    def xml_import_target(self, pair):
+        """The member an XML import of their shared path reaches, or None (#255, #262, #263).
+
+        rekordbox matches an XML Location against FolderPath and against a cloud entry's
+        OrgFolderPath. When several entries match it updates the one created first.
+        """
+        def paths(track):
+            return {path_key(value) for value in (track.get("current_path"), track.get("original_path"))
+                    if value and not str(value).startswith("/contents_")}
+        if not paths(self.tracks[pair["a"]]) & paths(self.tracks[pair["b"]]):
+            return None
+        return self.created_first(pair)
+
+    def grid_comparison(self, pair):
+        """Whether both saved grids can be compared, how they differ (#255, #263) and whether they differ."""
+        ta, tb = self.tracks[pair["a"]], self.tracks[pair["b"]]
+        grid_a, grid_b = ta.get("grid_sha256"), tb.get("grid_sha256")
+        # Older saved catalogs hashed only the raw records and omitted the signed grid shift.
+        comparable = all((value or "").startswith(GRID_HASH_PREFIX) for value in (grid_a, grid_b))
+        # Older saved catalogs have no relations.
+        relation = getattr(self, "grid_relations", {}).get(pair_key(pair["a"], pair["b"])) if comparable else None
+        # Equal to the millisecond, but their sub-millisecond tables differ.
+        return comparable, relation, comparable and (grid_a != grid_b or bool(relation))
+
     def owner(self, track_id):
         """``this``, ``other`` (another computer's or phone's entry) or None when it cannot be told."""
         device = self.tracks[track_id].get("device_id")
@@ -355,6 +400,11 @@ class Catalog:
         if used_a != used_b:
             # Retiring an entry that a Sampler slot uses is held, so only it can be the keeper (#267).
             return (a if used_a else b), "Used by a Sampler slot"
+        twin = self.cloud_twin(pair)
+        if twin and self.created_first(pair) == twin:
+            # Every computer sees the cloud entry, and an XML import of the file's path reaches it
+            # only while it is the older of the two; the local twin is then retired by selection (#263).
+            return twin, "Cloud entry created first, which every computer sees and an XML import reaches"
         owners = (self.owner(a), self.owner(b))
         if set(owners) == {"this", "other"}:
             # Removing a synced entry removes it for its owner too, and this computer's XML cannot reach it (#254).
@@ -424,7 +474,24 @@ class Catalog:
         if ka and db and ka != db and not prefer_rating:
             conflicts.append({"type": "rating", "keeper": ka, "donor": db})
         return {"keeper": keeper, "donor": donor, "cues": out, "rating": ka or db,
-                "conflicts": conflicts, "changes": changes}
+                "conflicts": conflicts, "changes": changes, "warnings": self.merge_warnings(pair, keeper, changes)}
+
+    def merge_warnings(self, pair, keeper, changes):
+        """What a merge can't settle by itself and doesn't hold: the grid under carried cues, the import's target.
+
+        A cue copied by time keeps its time, not its place on the donor's grid, so on a keeper whose
+        grid differs it may sit off the beat (#255, #263). And an XML import of a path the two share
+        updates the entry created first, which may be the copy to retire (#255, #262).
+        """
+        donor = pair["b"] if keeper == pair["a"] else pair["a"]
+        warnings = []
+        carried = sum(change["type"] in ("cue_added", "other_cue_replaces_auto") for change in changes)
+        _comparable, relation, differs = self.grid_comparison(pair)
+        if carried and differs and (relation or {}).get("kind") != "close":
+            warnings.append({"type": "cues_on_other_grid", "cues": carried, "relation": relation})
+        if self.xml_import_target(pair) == donor:
+            warnings.append({"type": "xml_import_reaches_donor", "track": donor})
+        return warnings
 
     def describe(self, pair):
         keeper, reason = self.preferred(pair)
@@ -438,14 +505,16 @@ class Catalog:
         pa={path_key(ta[k]) for k in ("current_path","original_path","xml_location") if ta.get(k)}
         pb={path_key(tb[k]) for k in ("current_path","original_path","xml_location") if tb.get(k)}
         ca,cb=self.cue_summary(pair["a"]),self.cue_summary(pair["b"])
-        grid_a,grid_b=ta["grid_sha256"],tb["grid_sha256"]
-        # Older saved catalogs hashed only the raw records and omitted the signed grid shift.
-        comparable_grids=all((value or "").startswith(GRID_HASH_PREFIX) for value in (grid_a,grid_b))
-        # How differing grids differ (#255, #263). Older saved catalogs have no relations.
-        relation=getattr(self,"grid_relations",{}).get(pair_key(pair["a"],pair["b"])) if comparable_grids else None
+        # How differing grids differ (#255, #263).
+        comparable_grids,relation,differs=self.grid_comparison(pair)
         kind=relation and relation["kind"]
-        # Equal to the millisecond, but their sub-millisecond tables differ.
-        differs=comparable_grids and (grid_a!=grid_b or bool(relation))
+        # Cues each choice of keeper would receive from a copy whose grid differs (#255, #263).
+        other_grid={}
+        if differs and kind!="close":
+            for side in (pair["a"],pair["b"]):
+                found=next((w for w in self.merge(pair,side)["warnings"] if w["type"]=="cues_on_other_grid"),None)
+                if found:
+                    other_grid[side]=found["cues"]
         evidence={
             **recorded_comparisons((ta, tb))['evidence'],
             "preview_agrees":bool(ta["preview_sha256"]) and ta["preview_sha256"]==tb["preview_sha256"],
@@ -475,7 +544,9 @@ class Catalog:
                 "title": self.tracks[keeper]["title"], "artist": self.tracks[keeper]["artist"],
                 "cue_equal": equal, "rating": self.tracks[keeper]["rating"],
                 "cue_a": self.cue_summary(pair["a"]), "cue_b": self.cue_summary(pair["b"]),
-                "conflicts": conflicts, "grid_differs": evidence["grid_differs"], "grid_relation": relation}
+                "conflicts": conflicts, "warnings": plain["warnings"], "grid_differs": evidence["grid_differs"],
+                "grid_relation": relation, "cues_on_other_grid": other_grid,
+                "xml_import_target": self.xml_import_target(pair)}
 
     def refresh_counts(self):
         rows = [self.describe(p) for p in self.pairs.values()]
@@ -786,6 +857,8 @@ def enrich_usage(catalog, backup, working, progress):
         for i, stock, created, play_count, analysed in db.execute("SELECT ID,StockDate,created_at,DJPlayCount,Analysed FROM djmdContent"):
             if i in catalog.tracks:
                 catalog.tracks[i]["date_added"] = stock or created
+                # rekordbox's XML import reaches the entry created first on a shared path (#255, #263).
+                catalog.tracks[i]["created_at"] = created
                 catalog.tracks[i]["play_count"] = play_count or 0
                 catalog.tracks[i]["analysed"] = bool(analysed)
         # Use the date of an actual saved history. Database update time is unrelated.
@@ -975,13 +1048,18 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                 attrs.update(native_track_fields(row,location,donor))
                 element=etree.Element("TRACK",{k:str(v) for k,v in attrs.items()})
                 if row.get('ReleaseYear'):element.set('Year',str(row['ReleaseYear']))
-                for beat,bpm,ms in restored_grid_beats(archive,member_index,t["analysis_path"]):
+                left_out=[]
+                for beat,bpm,ms in restored_grid_beats(archive,member_index,t["analysis_path"],left_out):
                     etree.SubElement(element,"TEMPO",Inizio=f"{ms/1000:.3f}",Bpm=f"{bpm/100:.2f}",Metro="4/4",Battito=str(beat))
+                if left_out:
+                    grid_beats_omitted[i]=left_out[0]
                 apply_cues(element, results.get(i,{"cues":catalog.cues[i],"rating":row["Rating"] or 0}), i)
                 apply_xml(element,field_edits.get(i,{}))
                 return element
 
             colours_omitted=0
+            # Beats before the start of the audio per rebuilt track, which XML cannot hold (#278).
+            grid_beats_omitted={}
             def apply_cues(element,result,keeper):
                 nonlocal colours_omitted
                 element.set("Rating",str(result["rating"]*51))
@@ -1067,4 +1145,6 @@ def export_xml(catalog, decisions, relocations, destination, progress):
             "metadata_fields":sum(len(fields) for i,fields in field_edits.items() if i in result_ids),
             "metadata_tracks_outside_xml":len(field_edits.keys()-result_ids),
             "metadata_changes_by_field":change_summary({i:f for i,f in field_edits.items() if i in result_ids})["by_field"],
-            "relocations":len(relocations),"cue_colours_omitted":colours_omitted,"sha256":digest,"export_target":export_target,"native_backup_status":restore_note(export_target)}
+            "relocations":len(relocations),"cue_colours_omitted":colours_omitted,
+            "grid_beats_omitted":{"beats":sum(grid_beats_omitted.values()),"tracks":sorted(grid_beats_omitted)[:GRID_OMISSION_EXAMPLES]},
+            "sha256":digest,"export_target":export_target,"native_backup_status":restore_note(export_target)}

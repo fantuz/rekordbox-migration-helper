@@ -18,8 +18,9 @@ import zipfile
 
 
 spec=importlib.util.spec_from_file_location('workbench_release_tools',Path(__file__).parent/'packaging/release_tools.py')
-release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
+release=importlib.util.module_from_spec(spec)
 with patch.object(sys,'path',[str(Path(__file__).parent/'packaging'),*sys.path]):
+    spec.loader.exec_module(release)
     from prepare_release import validate_release_target
 RUNNER=Path(__file__).parent/'packaging/run_unit_suite.py'
 
@@ -46,19 +47,53 @@ class ReleaseTests(unittest.TestCase):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);self.root=Path(temporary.name)
         self.commit='a'*40;self.version='0.4.0';self.source=b'# synthetic source\n'
 
-    def packages(self,wrong_commit=False,private_source=False,invalid_mac_identity=False,unchecked_runtime=False):
+    def runtime_versions(self,platform,**changes):
+        # #216, #217: what the packaged smoke test measured inside each package.
+        pins=json.loads((Path(__file__).parent/'packaging/python-runtimes.json').read_text(encoding='utf-8'))['platforms']
+        return {'python':pins[platform],'implementation':'CPython','architecture':'x86_64',
+                'openssl':'OpenSSL 1.1.1k  FIPS 25 Mar 2021' if platform=='linux-x86_64' else 'OpenSSL 3.5.9 29 Sep 2026',
+                'sqlite':'3.50.4','sqlcipher':'4.12.0 community','sqlcipher_sqlite':'3.51.1',
+                'sqlcipher_openssl':'OpenSSL 3.6.0 1 Oct 2025',**changes}
+
+    def licence_files(self,platform,manifest,drop=None):
+        # #218: the licence index and the texts it lists, as license_inventory.py writes them.
+        base={'windows-x64':'Library Workbench/licenses/','linux-x86_64':'Library Workbench/licenses/'}.get(
+            platform,'Library Workbench.app/Contents/Resources/licenses/')
+        texts={'native/sqlcipher/SQLCipher-LICENSE.md':b'SQLCipher notice','native/openssl-3/OpenSSL-3-LICENSE.txt':b'Apache notice'}
+        entry=lambda path:{'path':path,'sha256':sha256(texts[path]).hexdigest()}
+        index={'schema':1,'native_components':[{'component':'sqlcipher','notices':[entry('native/sqlcipher/SQLCipher-LICENSE.md')]},
+                                               {'component':'openssl-3','notices':[entry('native/openssl-3/OpenSSL-3-LICENSE.txt')]}]}
+        if platform!='windows-x64':
+            texts['cpython/LICENSE.txt']=b'PSF notice'
+            index['cpython_license']=entry('cpython/LICENSE.txt')
+            index['distributions']=[]
+            for dependency in manifest.get('dependencies',[]):
+                path='python-packages/'+dependency['name']+'/LICENSE';texts[path]=b'notice for '+dependency['name'].encode()
+                index['distributions'].append({'name':dependency['name'],'version':dependency['version'],'notices':[entry(path)]})
+        files={base+path:data for path,data in texts.items() if path!=drop}
+        if drop!='INDEX.json':files[base+'INDEX.json']=json.dumps(index).encode()
+        return files
+
+    def packages(self,wrong_commit=False,private_source=False,invalid_mac_identity=False,unchecked_runtime=False,runtime_changes=None,
+                 licence_drop=None,dependencies=()):
+        runtime_changes=runtime_changes or {}
         for platform in ('windows-x64','macos-arm64','macos-x86_64'):
             manifest={'version':self.version,'application_sources':{'app.py':sha256(self.source).hexdigest()}}
+            measured={'runtime_versions':self.runtime_versions(platform,**runtime_changes.get(platform,{}))}
             if platform.startswith('windows'):
-                manifest.update(windows_runtime_test='passed',windows_validation={'commit':'b'*40 if wrong_commit else self.commit},
+                manifest.update(windows_runtime_test='passed',windows_validation={'commit':'b'*40 if wrong_commit else self.commit,**measured},
                                 python={'version':'3.13.17','publisher_digest_checked':not unchecked_runtime,'pinned_digest_checked':False})
                 path='Library Workbench/BUILD-MANIFEST.json'
             else:
-                manifest.update(macos_runtime_test='passed',commit=self.commit,platform=platform,macos_build='15.7')
+                manifest.update(macos_runtime_test='passed',commit=self.commit,platform=platform,macos_build='15.7',
+                                runtime_validation=measured)
                 path='Library Workbench.app/Contents/Resources/BUILD-MANIFEST.json'
+            manifest['dependencies']=list(dependencies)
             file=self.root/('Library-Workbench-'+self.version+'-'+platform+'.zip')
             with zipfile.ZipFile(file,'w') as archive:
                 archive.writestr(path,json.dumps(manifest))
+                for member,data in self.licence_files(platform,manifest,(licence_drop or {}).get(platform)).items():
+                    archive.writestr(member,data)
                 if platform.startswith('macos'):
                     executable = (platform + ' synthetic signed executable').encode()
                     identity = {
@@ -73,11 +108,15 @@ class ReleaseTests(unittest.TestCase):
                     archive.writestr(release.MACOS_IDENTITY_MEMBER, json.dumps(identity))
         file=self.root/('Library-Workbench-'+self.version+'-linux-x86_64.tar.gz')
         manifest={'version':self.version,'platform':'linux-x86_64','linux_runtime_test':'passed',
-                  'commit':self.commit,'application_sources':{'app.py':sha256(self.source).hexdigest()}}
+                  'commit':self.commit,'application_sources':{'app.py':sha256(self.source).hexdigest()},
+                  'runtime_validation':{'runtime_versions':self.runtime_versions('linux-x86_64',**runtime_changes.get('linux-x86_64',{}))},
+                  'dependencies':list(dependencies)}
         with tarfile.open(file,'w:gz') as archive:
             content=json.dumps(manifest).encode()
             member=tarfile.TarInfo('Library Workbench/BUILD-MANIFEST.json');member.size=len(content)
             archive.addfile(member,BytesIO(content))
+            for name,data in self.licence_files('linux-x86_64',manifest,(licence_drop or {}).get('linux-x86_64')).items():
+                member=tarfile.TarInfo(name);member.size=len(data);archive.addfile(member,BytesIO(data))
             link=tarfile.TarInfo('Library Workbench/libpython.so');link.type=tarfile.SYMTYPE;link.linkname='_internal/libpython.so'
             archive.addfile(link)
         file=self.root/('Library-Workbench-'+self.version+'-linux-source.tar.gz')
@@ -94,6 +133,30 @@ class ReleaseTests(unittest.TestCase):
         self.packages(unchecked_runtime=True)
         with self.assertRaisesRegex(ValueError,'Windows runtime digest'):
             release.verify_assets(self.root,self.version,self.commit)
+
+    def test_a_package_without_measured_runtime_versions_or_off_its_pin_is_refused(self):
+        # #216, #217: each package records the CPython and native libraries it loaded, and runs the pinned CPython.
+        for platform,changes,message in (('linux-x86_64',{'sqlite':None},'did not record sqlite'),
+                                         ('macos-arm64',{'python':'3.13.15'},'CPython 3.13.15'),
+                                         ('windows-x64',{'openssl':'OpenSSL 3.0.21 1 Aug 2026'},'3.5 LTS'),
+                                         ('macos-x86_64',{'sqlcipher_sqlite':'3.50.0'},'below the minimum')):
+            with self.subTest(platform=platform):
+                for file in self.root.iterdir():file.unlink()
+                self.packages(runtime_changes={platform:changes})
+                with self.assertRaisesRegex(ValueError,message):
+                    release.verify_assets(self.root,self.version,self.commit)
+
+    def test_every_package_carries_the_licence_texts_its_index_lists(self):
+        # #218: native notices on every platform; on Linux and macOS a text for each recorded distribution.
+        self.packages(dependencies=[{'name':'jaraco.classes','version':'3.4.0'}])
+        release.verify_assets(self.root,self.version,self.commit)
+        for platform,drop in (('windows-x64','native/sqlcipher/SQLCipher-LICENSE.md'),('linux-x86_64','cpython/LICENSE.txt'),
+                              ('macos-arm64','python-packages/jaraco.classes/LICENSE'),('macos-x86_64','INDEX.json')):
+            with self.subTest(platform=platform):
+                for file in self.root.iterdir():file.unlink()
+                self.packages(dependencies=[{'name':'jaraco.classes','version':'3.4.0'}],licence_drop={platform:drop})
+                with self.assertRaisesRegex(ValueError,'[Ll]icence'):
+                    release.verify_assets(self.root,self.version,self.commit)
 
     def test_verified_release_publishes_both_macos_executable_identities(self):
         self.packages()

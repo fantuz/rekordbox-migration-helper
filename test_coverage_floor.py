@@ -43,7 +43,11 @@ class CoverageFloorTests(unittest.TestCase):
         self.assertEqual(self.run_with(report(990, 1000, 100, 1000))[0], 1)
 
     def test_the_line_floor_comes_from_pyproject(self):
-        self.assertGreaterEqual(coverage_floor.line_floor(), 89)
+        # Raised to 91 (line) and 82 (branch) at 1.10.0, when the unit suite measured 92.2% and 82.6% on Linux.
+        self.assertGreaterEqual(coverage_floor.line_floor(), 91)
+
+    def test_the_branch_floor_was_raised_with_the_suite(self):
+        self.assertGreaterEqual(coverage_floor.BRANCH_FLOOR, 82)
 
 
 if __name__ == '__main__':

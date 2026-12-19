@@ -11,10 +11,11 @@ from asset_formats import PROBE_LIMIT, inspect_format
 from cleanup_paths import _open_for_hash
 from native_grid import pair_mirror
 
-# AlphaTheta's 7.3.0 notice and OneLibrary FAQ, checked 2026-12-10.
-# Keep exact model names and the status vocabulary aligned with Recordbox.
+# AlphaTheta's 7.3.0 notice and OneLibrary FAQ, checked 2026-12-10; the original XDJ-1000 predates that notice
+# and comes from Pioneer DJ's 2014 announcement. Keep exact model names and the status vocabulary aligned with
+# Recordbox: test_usb_deck_fixture.py checks these lists against test_fixtures/usb-deck-compatibility.json (#246).
 CLASSIC_MODELS = ('CDJ-3000', 'CDJ-2000NXS2', 'CDJ-2000NXS', 'CDJ-2000',
-                  'XDJ-1000MK2', 'XDJ-700', 'XDJ-XZ', 'XDJ-RX3', 'XDJ-RR')
+                  'XDJ-1000MK2', 'XDJ-1000', 'XDJ-700', 'XDJ-XZ', 'XDJ-RX3', 'XDJ-RR')
 ONE_LIBRARY_MODELS = ('CDJ-3000X', 'CDJ-1500X', 'OPUS-QUAD', 'OMNIS-DUO', 'XDJ-AZ', 'XDJ-AN')
 COMPATIBILITY_SOURCE = (
     'https://alphatheta.com/en/information/'

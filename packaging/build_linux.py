@@ -47,7 +47,8 @@ def main():
     command.append(str(ROOT/'desktop_launcher.py'))
     subprocess.run(command, cwd=ROOT, check=True)
     folder=build/'dist/Library Workbench'
-    license_inventory=write_license_inventory(folder/'licenses')
+    # #218: also the licence texts of the bundled native libraries; an uncatalogued one stops the build.
+    license_inventory=write_license_inventory(folder/'licenses', bundle=folder)
     validation=build/'LINUX-BUILD-VALIDATION.json'
     subprocess.run([sys.executable, str(ROOT/'packaging/smoke_desktop.py'),
                     '--linux-application', str(folder), '--report', str(validation)], cwd=ROOT, check=True)

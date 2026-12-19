@@ -1,11 +1,16 @@
 """Planned errors carry catalogue keys, so the page can translate them (#196)."""
+import ast
 import json
 import re
+import tempfile
 import unittest
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
 import app as application
-from user_message import UserMessage, fields
+from test_support import workspace_client
+from user_message import UserMessage, UserText, fields
 
 ROOT = Path(__file__).resolve().parent
 CATALOGUE = json.loads((ROOT / 'static' / 'locales.json').read_text(encoding='utf-8'))['messages']
@@ -15,9 +20,103 @@ SOURCES = [p for p in ROOT.glob('*.py') if not p.name.startswith('test_')]
 UNTRANSLATED_LITERAL_ERRORS = 1018
 LITERAL_ERROR = re.compile(r"raise ValueError\((['\"])((?:(?!\1).)*)\1\)")
 PLACEHOLDER = re.compile(r'\{([a-zA-Z][a-zA-Z0-9_]*)\}')
+# Job titles and progress texts built at run time (an f-string or a concatenation), which the page
+# cannot look up. Lower this number when one becomes a literal or a UserMessage; it must not grow.
+BUILT_PROGRESS_TEXTS = 14
+# Functions that pass a title they received on to launch(); their callers' titles are checked instead.
+TITLE_PASS_THROUGH = {('app.py', 'message'), ('cleanup_routes.py', 'label')}
+MESSAGE_TYPES = ('UserMessage', 'UserText')
+
+
+def job_texts(path):
+    """Yield (line, 'title' or 'progress', text) for each job title and progress text in ``path``.
+
+    ``text`` is None when the text is built at run time. A UserMessage is checked by its own test.
+    A name stands for its value when it is assigned once in the function that uses it or at the top of
+    the module, and is not a parameter of that function or of a function around it.
+    """
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+    def assignments(body):
+        found, pending = {}, list(body)
+        while pending:
+            node = pending.pop()
+            if isinstance(node, functions):
+                continue  # a nested function has its own scope
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                found.setdefault(node.targets[0].id, []).append(node.value)
+            pending.extend(ast.iter_child_nodes(node))
+        return {name: values[0] for name, values in found.items() if len(values) == 1}
+
+    module = assignments(tree.body)
+    # A module function whose every return is a UserMessage builds one; its keys are checked with the others.
+    builders = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+                and (returns := [n.value for n in ast.walk(node) if isinstance(n, ast.Return)])
+                and all(isinstance(value, ast.Call) and getattr(value.func, 'id', None) in MESSAGE_TYPES for value in returns)}
+
+    def texts(node, scopes):
+        def resolve(name):
+            for parameters, values in scopes:
+                if name in parameters:
+                    return None
+                if name in values:
+                    return values[name]
+            return module.get(name)
+
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return [node.value]
+        if isinstance(node, ast.IfExp):
+            return texts(node.body, scopes) + texts(node.orelse, scopes)
+        if isinstance(node, ast.Call) and getattr(node.func, 'id', None) in (*MESSAGE_TYPES, *builders):
+            return []
+        if isinstance(node, ast.Call) and getattr(node.func, 'id', None) == 'CloudProgress' and len(node.args) > 1:
+            return texts(node.args[1], scopes)  # the phase; the page translates it
+        if isinstance(node, ast.Name) and resolve(node.id) is not None:
+            return texts(resolve(node.id), scopes)
+        table = node.value if isinstance(node, ast.Subscript) else node.func.value if (
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'get') else None
+        if isinstance(table, ast.Name) and isinstance(module.get(table.id), ast.Dict):
+            default = texts(node.args[1], scopes) if isinstance(node, ast.Call) and len(node.args) > 1 else []
+            return [text for value in module[table.id].values for text in texts(value, scopes)] + default
+        return [None]
+
+    def visit(node, scopes):
+        if isinstance(node, functions):
+            arguments = node.args
+            parameters = {a.arg for a in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)}
+            parameters |= {a.arg for a in (arguments.vararg, arguments.kwarg) if a}
+            body = node.body if isinstance(node.body, list) else [node.body]
+            scopes = [(parameters, assignments(body)), *scopes]
+        if isinstance(node, ast.Call) and len(node.args) >= 2:
+            name = getattr(node.func, 'id', None) or getattr(node.func, 'attr', None) or ''
+            kind = None
+            if name in ('launch', 'launch_report'):
+                passed = isinstance(node.args[1], ast.Name) and (path.name, node.args[1].id) in TITLE_PASS_THROUGH
+                kind = None if passed else 'title'
+            elif name.lower().endswith('progress') and name != 'CloudProgress' and len(node.args) == 2:
+                kind = 'progress'
+            if kind:
+                for text in texts(node.args[1], scopes):
+                    yield node.lineno, kind, text
+        for child in ast.iter_child_nodes(node):
+            yield from visit(child, scopes)
+
+    yield from visit(tree, [])
 
 
 class UserMessageTests(unittest.TestCase):
+    def test_progress_text_is_a_string_with_a_key(self):
+        text = UserText('Checking local files: {done} / {total}', done=3, total=40)
+        self.assertIsInstance(text, str)
+        self.assertEqual(text, 'Checking local files: 3 / 40')
+        self.assertIn('3 / 40', text)  # code that reads progress text as a string keeps working
+        self.assertEqual(fields(text, 'message'), {'message_key': 'Checking local files: {done} / {total}',
+                                                   'message_params': {'done': 3, 'total': 40}})
+        self.assertEqual(fields('Checking local files', 'message'), {})
+        with self.assertRaises(TypeError):
+            UserText('{count} items')
+
     def test_text_and_fields(self):
         error = UserMessage('{count} XML track IDs are absent from the backup. Select a matching pair.', count=3)
         self.assertEqual(str(error), '3 XML track IDs are absent from the backup. Select a matching pair.')
@@ -37,13 +136,49 @@ class UserMessageTests(unittest.TestCase):
         self.assertEqual((failure['message_key'], failure['message_params']), (error.key, {'kind': 'XML'}))
         self.assertNotIn('message_key', application.job_failure('Import', ValueError('Unknown track')))
 
+    def test_progress_text_with_counts_carries_its_key_only_while_shown(self):
+        # A progress text with counts reaches the page as a key and numbers, so the locked progress
+        # dialog can show it in the chosen language (#196). A later plain text, or the end of the job,
+        # must not leave the old key behind, or the page would show a stale message.
+        class Pool:
+            def submit(self, work):
+                self.work = work
+
+        seen = {}
+        with ExitStack() as stack:
+            for name in ('tasks', 'task_controls', 'pool_jobs'):
+                stack.enter_context(patch.object(application, name, {}))
+            stack.enter_context(patch.object(application.TEMPORARY, 'operation', side_effect=nullcontext))
+            client = workspace_client(application)
+
+            def work(progress):
+                progress(10, UserText('Checking local files: {done} / {total}', done=1200, total=33000))
+                seen['counting'] = client.get('/api/tasks/' + job).json
+                progress(50, 'Checking local file health')
+                seen['plain'] = client.get('/api/tasks/' + job).json
+                progress(60, UserText('Checking local files: {done} / {total}', done=2, total=3))
+                raise ValueError('Unknown track')
+
+            pool = Pool()
+            job = application.launch(work, 'Checking local file health', pool)
+            pool.work()
+            seen['failed'] = client.get('/api/tasks/' + job).json
+        counting = seen['counting']
+        self.assertEqual(counting['message'], 'Checking local files: 1200 / 33000')
+        self.assertEqual((counting['message_key'], counting['message_params']),
+                         ('Checking local files: {done} / {total}', {'done': 1200, 'total': 33000}))
+        self.assertEqual(seen['plain']['message'], 'Checking local file health')
+        self.assertNotIn('message_key', seen['plain'])
+        self.assertEqual((seen['failed']['status'], seen['failed']['message']), ('error', 'Unknown track'))
+        self.assertNotIn('message_key', seen['failed'])
+
     def test_every_user_message_key_is_translated_with_matching_placeholders(self):
         problems = []
         for path in SOURCES:
             source = path.read_text(encoding='utf-8')
             names = set(re.findall(r"^([A-Z_]+)\s*=\s*(['\"])(.*)\2\s*$", source, re.M))
             constants = {name: text for name, _, text in names}
-            for match in re.finditer(r"UserMessage\(\s*(?:(['\"])((?:(?!\1).)*)\1|([A-Z_]+))", source):
+            for match in re.finditer(r"User(?:Message|Text)\(\s*(?:(['\"])((?:(?!\1).)*)\1|([A-Z_]+))", source):
                 key = match.group(2) if match.group(2) is not None else constants.get(match.group(3))
                 if key is None:
                     continue
@@ -65,6 +200,41 @@ class UserMessageTests(unittest.TestCase):
             missing += [m.group(2) for m in re.finditer(r"'basis':\s*(['\"])((?:(?!\1).)*)\1", source)
                         if m.group(2) not in CATALOGUE]
         self.assertEqual(missing, [])
+
+    def test_job_titles_and_progress_text_are_translated(self):
+        # The locked progress dialog shows a job's title, then each progress text (#196). Every literal
+        # one needs a catalogue entry; a text built at run time is counted, and the count must not grow.
+        missing, built = [], []
+        for path in SOURCES:
+            for line, kind, text in job_texts(path):
+                if text is None:
+                    built.append((path.name, line, kind))
+                elif text not in CATALOGUE:
+                    missing.append((path.name, line, text))
+        self.assertEqual(missing, [], 'Add these job titles and progress texts to static/locales.json.')
+        self.assertLessEqual(len(built), BUILT_PROGRESS_TEXTS,
+                             'Use a literal or a UserMessage for a new job title or progress text.')
+
+    def test_job_text_scanner_reads_branches_constants_and_tables(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'sample.py'
+            path.write_text("TITLE = 'Checking A'\nTITLES = {'b': 'Checking B'}\n"
+                            "def route(kind, applying, owner, n):\n"
+                            "    owner.launch(work, TITLE)\n"
+                            "    launch(work, 'Checking C' if applying else 'Checking D')\n"
+                            "    launch(work, TITLES[kind])\n"
+                            "    title = TITLES.get(kind, 'Checking H')\n"
+                            "    launch(work, title)\n"
+                            "    def work(progress):\n"
+                            "        progress(10, 'Reading E')\n"
+                            "        progress(20, f'Reading {n}')\n"
+                            "        progress(30, UserText('Reading {count}', count=n))\n"
+                            "        report_progress(40, 'Reading F' if n else UserMessage('Reading G'))\n",
+                            encoding='utf-8')
+            found = sorted(((kind, text) for _, kind, text in job_texts(path)), key=lambda item: (item[0], item[1] or ''))
+        self.assertEqual(found, [('progress', None), ('progress', 'Reading E'), ('progress', 'Reading F'),
+                                 ('title', 'Checking A'), ('title', 'Checking B'), ('title', 'Checking B'),
+                                 ('title', 'Checking C'), ('title', 'Checking D'), ('title', 'Checking H')])
 
     def test_untranslated_literal_errors_do_not_grow(self):
         untranslated = sum(1 for path in SOURCES

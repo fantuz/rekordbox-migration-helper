@@ -5,6 +5,7 @@ import re
 import sys
 import time
 from itertools import islice
+from user_message import UserText
 
 from platform_paths import discover_sources,location_hints,database_names
 from media import cloud_placeholder
@@ -188,7 +189,7 @@ def scan_roots(roots,progress,kind='both',depth=8,max_directories=12000,max_entr
             assets[key]={'path':key,'origin':'Bounded search of a user-selected folder','kind':asset_kind}
         # Once a USBANLZ tree is found, list its root rather than thousands of per-track folders.
         if remaining and not (folder.name.casefold()=='usbanlz' and not dbs):stack.extend((p,remaining-1) for p in sorted(children,reverse=True))
-        if directories%50==0:progress(min(95,100*directories/max_directories),'Searching folder names and file metadata: '+str(directories)+' folders')
+        if directories%50==0:progress(min(95,100*directories/max_directories),UserText('Searching folder names and file metadata: {count} folders',count=directories))
         if limited:warnings.append('Entry/time budget reached; results are partial.');break
     return {'libraries':list(libraries.values()),'analysis_paths':list(assets.values()),'roots':[str(r) for r in selected],
             'directories_visited':directories,'entries_seen':entries,'seconds':round(clock()-start,3),'depth':depth,'partial':limited or bool(warnings),

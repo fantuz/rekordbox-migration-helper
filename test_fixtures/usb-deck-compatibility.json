@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "about": "Which player models read the classic Device Library and which read OneLibrary, as Library Workbench and Recordbox both list them (#246). A row is a documented catalog format, not firmware, codec, volume format or physical playback. A model that is not listed gets no compatibility claim.",
+  "checked": "2026-12-19",
+  "rows": [
+    {"model": "CDJ-2000", "catalog": "classic", "source": "https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/"},
+    {"model": "CDJ-2000NXS", "catalog": "classic", "source": "https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/"},
+    {"model": "CDJ-2000NXS2", "catalog": "classic", "source": "https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/"},
+    {"model": "CDJ-3000", "catalog": "classic", "source": "https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/",
+     "firmware": "Device Library with firmware 3.22, which excludes OneLibrary (https://www.pioneerdj.com/en/news/2026/cdj-3000-firmware-update-322/). Firmware 3.30 was withdrawn (https://www.pioneerdj.com/en/news/2026/cdj-3000-firmware-ver330-important-notice/); a unit still on 3.30 prioritizes OneLibrary. That exception is history, not a recommendation to install 3.30. The CDJ-3000X is a different model."},
+    {"model": "XDJ-1000", "catalog": "classic", "source": "https://www.pioneerdj.com/en/news/2014/xdj-1000/",
+     "note": "The original model predates the 7.3.0 notice; Pioneer DJ's announcement lists rekordbox USB export."},
+    {"model": "XDJ-1000MK2", "catalog": "classic", "source": "https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/"},
+    {"model": "XDJ-700", "catalog": "classic", "source": "https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/"},
+    {"model": "XDJ-RR", "catalog": "classic", "source": "https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/"},
+    {"model": "XDJ-RX3", "catalog": "classic", "source": "https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/"},
+    {"model": "XDJ-XZ", "catalog": "classic", "source": "https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/"},
+    {"model": "CDJ-1500X", "catalog": "one_library", "source": "https://rekordbox.com/en/support/faq/onelibrary-7/"},
+    {"model": "CDJ-3000X", "catalog": "one_library", "source": "https://rekordbox.com/en/support/faq/onelibrary-7/"},
+    {"model": "OMNIS-DUO", "catalog": "one_library", "source": "https://rekordbox.com/en/support/faq/onelibrary-7/"},
+    {"model": "OPUS-QUAD", "catalog": "one_library", "source": "https://rekordbox.com/en/support/faq/onelibrary-7/"},
+    {"model": "XDJ-AN", "catalog": "one_library", "source": "https://rekordbox.com/en/support/faq/onelibrary-7/"},
+    {"model": "XDJ-AZ", "catalog": "one_library", "source": "https://rekordbox.com/en/support/faq/onelibrary-7/"}
+  ],
+  "recordbox": {
+    "repository": "https://github.com/fantuz/recordbox",
+    "file": "app/src/export/usb_readiness.rs",
+    "lists": ["CLASSIC_MODELS", "ONE_LIBRARY_MODELS"],
+    "checked_at_commit": "e8e7963c5c7b4854c44e657d6c7bfac7dde3ffcf",
+    "last_changed_by_commit": "75345c6bc572cc3b80c850fd76acb53fedfc35ff",
+    "digest": "a5a71bb4202e4b3b1c7967a0f2496d0a65bbfefab367bb3661cdb4845d119c37",
+    "digest_of": "SHA-256 of the compact JSON object {\"classic\": [...], \"one_library\": [...]} with keys and model names sorted, separators ',' and ':'"
+  }
+}

@@ -8,6 +8,7 @@ import os
 import stat
 import time
 import zipfile
+from user_message import UserText
 
 from analyzer import analysis_folder
 from discovery import ANALYSIS
@@ -66,7 +67,7 @@ def audit_assets(snapshot,source,progress,verify=False,max_hash_bytes=256*1024**
         for root in roots:
             if exceeded():partial=True;warnings.append('Inventory budget reached; selected scopes were only partially inspected.');break
             scope=str(root);scopes.append({'path':scope,'kind':'ZIP' if root.is_file() else 'folder'})
-            progress(5,'Inventorying selected analysis scope: '+root.name)
+            progress(5,UserText('Inventorying selected analysis scope: {folder}',folder=root.name))
             if root.is_file():
                 if root.suffix.lower()!='.zip':raise ValueError('Choose analysis folders or native backup ZIPs')
                 stamp=asset_stamp(root,inspect)
@@ -116,7 +117,7 @@ def audit_assets(snapshot,source,progress,verify=False,max_hash_bytes=256*1024**
                         stem_evidence(str(path),stamp['size'],str(path),record,scope)
                         if not (reference or ANALYSIS.fullmatch(name)):continue
                         add(scope,str(path.parent),reference,record,str(path))
-                    if directories%250==0:progress(15,'Indexed '+str(len(folders))+' analysis locations')
+                    if directories%250==0:progress(15,UserText('Indexed {count} analysis locations',count=len(folders)))
                     if partial:break
             if partial:warnings.append('Inventory budget reached; results are partial. Choose narrower paths.');break
         if not allow_empty and not folders and not stem_files and not inspection_records:raise ValueError('No analysis, STEMS, player-settings or device-catalog candidate assets were found in these selected scopes')

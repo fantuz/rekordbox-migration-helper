@@ -11,9 +11,14 @@ import subprocess
 import tarfile
 import urllib.request
 
-VERSION='3.13.18'
+from runtime_versions import pinned_python
+
+# The version comes from python-runtimes.json (#216); add the official source checksum here when it changes.
+SOURCE_SHA256S={'3.13.18':'abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68'}
+VERSION=pinned_python('linux-x86_64')
 SOURCE_URL='https://www.python.org/ftp/python/'+VERSION+'/Python-'+VERSION+'.tar.xz'
-SOURCE_SHA256='abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68'
+if VERSION not in SOURCE_SHA256S:raise RuntimeError('No source checksum recorded for CPython '+VERSION)
+SOURCE_SHA256=SOURCE_SHA256S[VERSION]
 PREFIX=Path('/opt/workbench-python')
 
 
