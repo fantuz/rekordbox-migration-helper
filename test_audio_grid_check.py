@@ -166,6 +166,89 @@ def backup_with_grid(path, beats_ms, analysis='PIONEER/USBANLZ/P001/0000A1B2/ANL
     return '/' + analysis
 
 
+def create_audio_grid_fixture(root, tracks=None):
+    """A synthetic encrypted backup ZIP and collection XML whose tracks point at click tracks in ``root/Music``.
+
+    Each entry of ``tracks`` is (ID, title, audio tempo or None for no file, saved grid tempo, grid start in s).
+    """
+    from contextlib import closing
+    from hashlib import md5
+    from urllib.parse import quote
+
+    from native_export import mutable_copy
+
+    tracks = tracks or (
+        ('801', 'On The Grid', 120.0, 120.0, 0.25),
+        ('802', 'Shifted Grid', 120.0, 120.0, 0.31),
+        ('803', 'Other Tempo', 126.0, 120.0, 0.25),
+        ('804', 'Missing File', None, 120.0, 0.25),
+    )
+    root.mkdir(parents=True, exist_ok=True)
+    music = root / 'Music'
+    music.mkdir(exist_ok=True)
+    backup, xml, master = root / 'Synthetic backup.zip', root / 'Synthetic collection.xml', root / 'master.db'
+    files, rows = {}, []
+    for index, (identity, title, audio_bpm, grid_bpm, first) in enumerate(tracks):
+        path = music / (title + '.wav')
+        if audio_bpm:
+            click_track(path, bpm=audio_bpm)
+        prefix = 'PIONEER/USBANLZ/P001/%08X' % (0x800 + index)
+        beats = [
+            ((n % 4) + 1, int(grid_bpm * 100), int(round(ms))) for n, ms in enumerate(grid(grid_bpm, first, 100.0))
+        ]
+        files[prefix + '/ANLZ0000.DAT'] = anlz_file(pqtz_section(beats))
+        rows.append((identity, title, str(path), '/' + prefix + '/ANLZ0000.DAT', int(grid_bpm * 100)))
+    with closing(mutable_copy(master)) as db:
+        db.executescript("""
+            CREATE TABLE djmdContent(ID TEXT PRIMARY KEY, Title TEXT, ArtistID TEXT, FileSize INTEGER,
+                Length INTEGER, Rating INTEGER, Commnt TEXT, DeviceID TEXT, ServiceID INTEGER,
+                FolderPath TEXT, OrgFolderPath TEXT, AnalysisDataPath TEXT, ImagePath TEXT,
+                DJPlayCount INTEGER, rb_local_deleted INTEGER, StockDate TEXT, created_at TEXT,
+                Analysed INTEGER, BitRate INTEGER, SampleRate INTEGER, BitDepth INTEGER, BPM INTEGER,
+                ReleaseYear INTEGER, AlbumID TEXT, ComposerID TEXT, GenreID TEXT, LabelID TEXT);
+            CREATE TABLE djmdArtist(ID TEXT, Name TEXT);
+            INSERT INTO djmdArtist VALUES ('fixture-artist', 'Synthetic Artist');
+            CREATE TABLE djmdAlbum(ID TEXT, Name TEXT);
+            CREATE TABLE djmdGenre(ID TEXT, Name TEXT);
+            CREATE TABLE djmdLabel(ID TEXT, Name TEXT);
+            CREATE TABLE djmdCue(ID TEXT, ContentID TEXT, rb_local_deleted INTEGER);
+            CREATE TABLE contentCue(ContentID TEXT, Cues TEXT, rb_local_deleted INTEGER);
+            CREATE TABLE contentFile(ContentID TEXT, Path TEXT, Size INTEGER, Hash TEXT, rb_local_deleted INTEGER);
+            CREATE TABLE djmdPlaylist(ID TEXT, Name TEXT, Attribute INTEGER, rb_local_deleted INTEGER);
+            CREATE TABLE djmdSongPlaylist(ContentID TEXT, PlaylistID TEXT, rb_local_deleted INTEGER);
+            CREATE TABLE djmdHistory(ID TEXT, DateCreated TEXT, rb_local_deleted INTEGER);
+            CREATE TABLE djmdSongHistory(ContentID TEXT, HistoryID TEXT, rb_local_deleted INTEGER);
+        """)
+        for identity, title, path, analysis, bpm in rows:
+            db.execute(
+                """INSERT INTO djmdContent (ID, Title, ArtistID, FileSize, Length, FolderPath, AnalysisDataPath, BPM,
+                   rb_local_deleted) VALUES (?, ?, 'fixture-artist', 1024, 100, ?, ?, ?, 0)""",
+                (identity, title, path, analysis, bpm),
+            )
+            data = files[analysis[1:]]
+            db.execute(
+                'INSERT INTO contentFile VALUES (?, ?, ?, ?, 0)',
+                (identity, analysis, len(data), md5(data, usedforsecurity=False).hexdigest()),
+            )
+        db.commit()
+    with zipfile.ZipFile(backup, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.write(master, 'master.db')
+        archive.writestr('contents.xml', '<ROOT><VALUE name="CONTENT_NUM" val="%d"/></ROOT>' % len(rows))
+        for name, data in files.items():
+            archive.writestr(name, data)
+    entries = ''.join(
+        '<TRACK TrackID="%s" Name="%s" Artist="Synthetic Artist" Size="1024" TotalTime="100" AverageBpm="%.2f" '
+        'Location="file://localhost%s"/>' % (identity, title, bpm / 100, quote(path))
+        for identity, title, path, analysis, bpm in rows
+    )
+    xml.write_text(
+        '<DJ_PLAYLISTS><PRODUCT Version="7.2.0"/><COLLECTION Entries="%d">%s</COLLECTION></DJ_PLAYLISTS>'
+        % (len(rows), entries),
+        encoding='utf-8',
+    )
+    return dict(xml=xml, backup=backup, master=master, music=music, ids=[row[0] for row in rows])
+
+
 class GridReaderTests(unittest.TestCase):
     def test_reads_the_saved_grid_of_a_track_from_the_backup(self):
         with TemporaryDirectory() as folder:
