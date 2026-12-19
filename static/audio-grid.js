@@ -52,7 +52,8 @@ window.AudioGrid=(()=>{
       list.replaceChildren();$('#audio-grid-query').value='';showStatus('');
     }
     render();
-    refresh().catch(notifyError);
+    // Shown in the card, not as an alert: the lab still opens when this check is unavailable.
+    refresh().catch(error=>{$('#audio-grid-model').textContent=error?.message||String(error);});
   }
 
   function renderRows(hasMore){
