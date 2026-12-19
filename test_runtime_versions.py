@@ -93,8 +93,11 @@ class MeasuredInsidePackageTests(unittest.TestCase):
         self.assertEqual(measured['sqlcipher_sqlite'], cipher.sqlite_version)
         self.assertRegex(measured['sqlcipher'], r'^[0-9]+\.[0-9]+\.[0-9]+')
         self.assertTrue(measured['sqlcipher_openssl'])
-        # The recorded values pass the same checks a release applies.
-        runtime_versions.require_measurement(measured, 'smoke test')
+        # Every field a release requires is recorded. The version floors apply to the
+        # packaged runtimes, not to the Python that runs this source test (CI's Ubuntu
+        # has SQLite 3.45); ReleaseCheckTests covers them with recorded values.
+        for field in runtime_versions.REQUIRED:
+            self.assertTrue(measured[field].strip(), field)
 
 
 class PinnedPythonTests(unittest.TestCase):

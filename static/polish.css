@@ -24,13 +24,14 @@ footer,.version,.detail-head p,.detail-head .subtle,.sibling dl,.sibling .title,
 .sibling .title{font-size:13px;font-weight:600}
 footer{color:var(--muted);border-top-color:var(--line)}
 /* Shared text floor (#251). */
-.header-actions .button,.header-actions #open-sessions,.header-actions label,.header-actions select,.theme-control,
-.collection-navigation .context-current,.header-information-text #session-cleanup-note,
+.header-information-text #session-cleanup-note,
 .header-information-text .header-information-scope,.sidebar .sidebar-bottom,.sidebar-bottom p,.sidebar .nav b,
 .sidebar-size,.sidebar-size select,main .button.small:not(dialog *),main .text-button:not(dialog *),.readonly-badge,
 .dataset-bar{font-size:12px}
-/* The text shown on every page, in the toolbar and the sidebar, and the small buttons in pages reach 12 px too.
-   Uppercase group captions and eyebrows keep their small caps; dialogs keep their sizes, for the reason above. */
+/* The text shown on every page in the sidebar and the header notes, and the small buttons in pages reach 12 px too.
+   The toolbar's buttons and selects keep their size: at 12 px the toolbar no longer fits one row at 1920 px, which
+   the header check requires. Uppercase group captions and eyebrows keep their small caps; dialogs keep their sizes,
+   for the reason above. */
 /* In-page text people read that was 10 to 11 px: form captions, folder rows, notes, the compatibility matrix,
    output-file guide and legends (#251). Table column headings of Duplicate review keep their size for now. */
 .backup-notice p,.backup-notice small,.cloud-providers,.cloud-providers i,.cloud-banner p,.cloud-banner a,.cloud-source-note,
@@ -43,8 +44,7 @@ footer{color:var(--muted);border-top-color:var(--line)}
 
 /* The two provider connectors sit under Cloud connections, so the Files group reads as four places, not seven
    (#251). Each stays its own button, in the same order, for the pointer and the keyboard. */
-.sidebar .nav.nav-sub{margin-inline-start:12px;width:calc(100% - 12px);padding-inline-start:10px;
-  border-inline-start:1px solid var(--line);border-start-start-radius:0;border-end-start-radius:0}
+.sidebar .nav.nav-sub{margin-inline-start:12px;width:calc(100% - 12px);padding-inline-start:10px}
 
 /* Colours never transition: a theme change must apply at once, for people and for contrast checks.
    Surfaces: one radius, a soft lift, and a border that reads in both themes. */
