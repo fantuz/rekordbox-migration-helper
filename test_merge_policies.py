@@ -384,6 +384,18 @@ class WorkspaceSettingTests(unittest.TestCase):
         stage(self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'rating_rule': 'highest'})
         self.assertNotIn('file_proof', self.session['decisions']['d1~k'])
 
+    def test_a_byte_comparison_updates_the_grid_the_inspector_names(self):
+        catalog = self.session['catalog']
+        self.assertEqual(catalog.descriptions['d1~k']['grid_choice']['k'], {'track': 'k', 'reason': 'no_proof'})
+        self.session['media_verifications']['d1~k'] = {'same_file_bytes': True, 'sha256': {'x': PROOF}}
+        application.refresh_file_proofs(self.session, ['d1~k'])
+        self.assertEqual(catalog.file_proofs, {'d1~k': PROOF})
+        self.assertEqual(catalog.descriptions['d1~k']['grid_choice']['k'], {'track': 'd1', 'reason': 'identical_files'})
+        # A new media scan clears the comparisons, and with them the proof.
+        self.session['media_verifications'] = {}
+        application.refresh_file_proofs(self.session, ['d1~k'])
+        self.assertEqual(catalog.descriptions['d1~k']['grid_choice']['k'], {'track': 'k', 'reason': 'no_proof'})
+
     def test_staging_rejects_unknown_or_competing_rules(self):
         for choice in (
             {'rating_rule': 'loudest'},
