@@ -1925,6 +1925,8 @@ from key_notation import register as register_key_notation
 register_key_notation(app)
 from history_routes import register as register_history_routes
 register_history_routes(sys.modules[__name__])
+from audio_grid_routes import register as register_audio_grid
+register_audio_grid(sys.modules[__name__])
 
 
 HISTORY_WATCHER=None
