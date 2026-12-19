@@ -71,7 +71,7 @@ def check_xml_only_merge_notice(browser,base,status,output):
     messages=catalogues(Path(__file__).resolve().parents[1]/'static')
     session,pair=review_fixture();session['staged']=3;pair['decision']={'action':'merge','keeper':'synthetic-a'}
     titles=[pair['title'],'Second keeper <img src=x onerror="window.duplicateMetadataExecuted=1">']
-    found={'count':2,'keepers':2,'titles':titles};reads=[];undone=[];errors=[];unexpected_mutations=[];resumed=[];holding=[];parked=[]
+    found={'count':2,'keepers':2,'titles':titles};reads=[];carried_reads=[];undone=[];errors=[];unexpected_mutations=[];resumed=[];holding=[];parked=[]
     saved={'synthetic-workspace-b':['Keeper in workspace B'],'synthetic-workspace-c':[]}
     context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en');localStorage.setItem('library-workbench.sidebar-size.v1','standard')")
@@ -93,6 +93,13 @@ def check_xml_only_merge_notice(browser,base,status,output):
             else:answers[path](route)
             return
         if path=='/api/pair/synthetic-pair':route.fulfill(json=deepcopy(pair));return
+        # #255: a failed read of the carried-grid count hides only its own notice, never the XML-only one.
+        # Only the first read fails; later reads find no merge that carries a grid.
+        if path=='/api/merges/carried-grids':
+            assert request.method=='GET';carried_reads.append(path)
+            if len(carried_reads)==1:route.fulfill(status=500,json={'error':'Synthetic carried-grid count failure'})
+            else:route.fulfill(json={'count':0,'keepers':0,'titles':[]})
+            return
         if path=='/api/statistics':route.fulfill(json=synthetic_statistics(2));return
         if path=='/api/playback/availability':
             route.fulfill(json={'tracks':{tid:False for tid in request.post_data_json['track_ids']}});return
@@ -121,6 +128,7 @@ def check_xml_only_merge_notice(browser,base,status,output):
         # The count is read on Prepare export only: when it opens, and with a workspace refresh while it is shown.
         assert notice.is_hidden() and not reads,reads
         page.locator('.nav[data-view="exports"]').click();notice.wait_for(state='visible')
+        assert carried_reads and page.locator('#carried-grid-merges').is_hidden(),carried_reads
         assert page.locator('#nav-staged').inner_text()=='3'
         assert page.locator('#xml-only-merges-count').inner_text()=='Staged merges with XML-only cues: 2'
         assert 'A native backup cannot include such a cue' in notice.inner_text()
@@ -1110,6 +1118,13 @@ def check_duplicate_review_ui(browser,base,output):
         assert 'Recorded durations differ by more than 2 seconds' in page.locator('.conflict-note').inner_text()
         note=page.locator('.conflict-note').inner_text()
         assert "One grid sits 231 ms from the other, 50% of a beat. The selected keeper's grid will be used." in note,note
+        # #255: when the retired copy's grid comes with its cues, the note says so and nothing else about the grid.
+        page.evaluate("()=>{selected.grid_choice={[chosen]:{track:'synthetic-b',reason:'identical_files'}};renderDetail();}")
+        note=page.locator('.conflict-note').inner_text()
+        assert "the copy to be retired brings its beat grid with its cues" in note,note
+        for other in ("The selected keeper's grid will be used.","The kept copy's beat grid stays"):
+            assert other not in note,note
+        page.evaluate("()=>{delete selected.grid_choice;renderDetail();}")
         offset_filter=page.locator('#evidence-filters label').filter(has=page.locator('[data-evidence="grid_offset"]'))
         assert 'Saved beat grids are offset by a constant time' in offset_filter.inner_text()
         assert 'USABC2400123' in page.locator('.sibling dl').first.inner_text()

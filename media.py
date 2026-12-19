@@ -117,15 +117,23 @@ def scan(tracks,mappings,progress):
             "note":"Not found means absent from these scanned roots. Other drives and cloud sources may still contain the audio."}
 
 
+def path_matched(match):
+    """True when the entry's one candidate was found by its recorded path and size, not by name (#255)."""
+    candidate=(match.get("candidates") or [{}])[0]
+    listed=candidate.get("evidence")
+    return "mapped_path_and_size" in (listed if isinstance(listed,list) else [match.get("evidence")])
+
+
 def verify_pair(catalog,inventory,pair_id,progress):
     if pair_id not in catalog.pairs:
         raise ValueError("Unknown duplicate pair")
-    records=[]
+    records=[];by_path=[]
     for i in (catalog.pairs[pair_id]["a"],catalog.pairs[pair_id]["b"]):
         match=inventory.get("matches",{}).get(i,{})
         if match.get("status")!="found" or len(match.get("candidates",[]))!=1:
             raise ValueError("Both siblings need one local candidate before content verification")
         records.append(match["candidates"][0])
+        by_path.append(path_matched(match))
     from audio_hash_io import MAX_AUDIO_READ, local_file_state, read_local_digest
 
     files = {}
@@ -164,5 +172,12 @@ def verify_pair(catalog,inventory,pair_id,progress):
         raise
     except OSError:
         raise ValueError("A media file became unavailable or changed during hashing. Scan the root again.") from None
-    return {"pair_id":pair_id,"same_file_bytes":len(set(hashes.values()))==1,
+    same=len(set(hashes.values()))==1
+    # A proof that the two entries' audio is identical needs each entry's own file, found by its recorded
+    # path: a file found by name and size may not be that entry's file. One file found by path for both
+    # entries is literally the same file (#255).
+    kind=None
+    if same and all(by_path):
+        kind="same_file" if len(files)==1 else "identical_bytes"
+    return {"pair_id":pair_id,"same_file_bytes":same,"proof_kind":kind,
             "paths":[r["path"] for r in records],"sha256":hashes}

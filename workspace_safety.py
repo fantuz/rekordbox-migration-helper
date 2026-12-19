@@ -12,7 +12,7 @@ class WorkspaceConflict(Conflict):
 
 
 FIELDS = ('decisions', 'relocations', 'policy', 'backup_acknowledged', 'name',
-          'held_pairs', 'batches', 'media_verifications', 'export_target')
+          'held_pairs', 'batches', 'media_verifications', 'export_target', 'cloud_first_keeper')
 
 
 def revision(session, data=None, edit_revision=None):

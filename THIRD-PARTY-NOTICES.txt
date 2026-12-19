@@ -34,6 +34,33 @@ none. Texts are verbatim upstream copies kept in packaging/native-licenses/.
   bundled by NumPy (BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1)
   are covered by NumPy's own notices.
 
+VENDORED SOURCE CODE
+
+The optional check of audio against saved beat grids uses a downbeat tracker
+written in NumPy and copied into Library Workbench. Every package carries the
+verbatim licence texts under licenses/vendored/ (listed as vendored_sources in
+licenses/INDEX.json); the repository keeps them in packaging/vendored-licenses/.
+
+- beat_features.py, beat_network.py and beat_hmm.py, and the model pins and
+  restricted unpickler of beat_models.py, come from
+  fantuz/rekordbox-beatgrid-reconstruction at commit
+  6d179fcfdd0f3fd9fe04f78cca8f2c28102d5bdb: MIT, Copyright (c) 2026 Jens
+  Berlips.
+- beat_hmm.py ports madmom's DBNDownBeatTrackingProcessor, and
+  beat_features.py ports madmom's LogarithmicFilterbank (madmom at commit
+  27f032e8947204902c675e5e341a3faf5dc86dae): BSD-3-Clause, Copyright (c)
+  2012-2014 Department of Computational Perception, Johannes Kepler
+  University, Linz, Austria and Austrian Research Institute for Artificial
+  Intelligence (OFAI), Vienna, Austria. Only source code is ported.
+
+The trained weights of that tracker are not included in Library Workbench or
+in its packages. They are madmom's public downbeat models (folds 7 and 8 of
+CPJKU/madmom_models at revision 7e3dc1b0cad499792767074d03c38b194b9b0a79),
+licensed CC BY-NC-SA 4.0 (non-commercial use only, share-alike). Workbench
+downloads them only when you confirm their licence in Library lab, stores them
+in its data folder with that licence file, and removes them on request. See
+docs/AUDIO-GRID-CHECK.md and https://creativecommons.org/licenses/by-nc-sa/4.0/.
+
 Static code inside other Python extension modules, such as libxml2 and libxslt
 in lxml, is covered by that distribution's own notices. This is a record of
 what the packages contain, not a legal review.

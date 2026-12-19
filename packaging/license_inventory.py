@@ -18,6 +18,7 @@ REQUIRED_PYTHON_NOTICES = frozenset({
     "sqlcipher3-wheels", "tinytag",
 })
 NATIVE_LICENSES = Path(__file__).resolve().with_name("native-licenses")
+VENDORED_LICENSES = Path(__file__).resolve().with_name("vendored-licenses")
 SHARED_LIBRARY = re.compile(r"\.(?:so(?:\.[0-9]+)*|dylib|dll)\Z")
 PYTHON_EXTENSION = re.compile(r"\.(?:cpython-[0-9]+[^/]*|abi3)\.so\Z")
 NOTICE_NAME = re.compile(r"(?:authors|copying|copyright|licen[cs]es?|notices?)(?:$|[._-])", re.I)
@@ -129,6 +130,16 @@ def copy_native_notices(destination, names, copy):
     return entries
 
 
+def copy_vendored_notices(copy):
+    """The licence texts of source code copied from other projects; every package includes that code."""
+    catalogue = json.loads((VENDORED_LICENSES / "sources.json").read_text(encoding="utf-8"))
+    return [{"source": key, "name": source["name"], "license": source["license"], "origin": source["origin"],
+             "modules": source["modules"],
+             "notices": [copy(PurePosixPath("vendored", key, name), (VENDORED_LICENSES / name).read_bytes())
+                         for name in source["files"]]}
+            for key, source in sorted(catalogue["sources"].items())]
+
+
 def bundle_files(bundle):
     return [path.relative_to(bundle).as_posix() for path in Path(bundle).rglob("*") if path.is_file() or path.is_symlink()]
 
@@ -146,8 +157,10 @@ def copier(destination):
 def write_native_inventory(destination, names=()):
     """For the Windows package, whose CPython carries its own LICENSE.txt: copy only the native notices."""
     destination.mkdir(parents=True, exist_ok=False)
-    entries = copy_native_notices(destination, names, copier(destination))
-    report = {"schema": 1, "scope": "Native components no Python distribution's notices cover", "native_components": entries}
+    copy = copier(destination)
+    entries = copy_native_notices(destination, names, copy)
+    report = {"schema": 1, "scope": "Native components no Python distribution's notices cover, and vendored source code",
+              "native_components": entries, "vendored_sources": copy_vendored_notices(copy)}
     (destination / "INDEX.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return entries
 
@@ -192,6 +205,7 @@ def write_license_inventory(destination, *, distributions=None, python_license=N
                  " listed under native_components (#218)",
         "cpython_license": copy(PurePosixPath("cpython/LICENSE.txt"), runtime_text),
         "native_components": native,
+        "vendored_sources": copy_vendored_notices(copy),
         "distributions": [],
     }
     for name, (original_name, version, files) in sorted(packages.items()):

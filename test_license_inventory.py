@@ -261,5 +261,67 @@ class NativeNoticeTests(unittest.TestCase):
                     self.assertTrue((license_inventory.NATIVE_LICENSES / name).read_bytes().strip())
                 self.assertIn(component["license"], notices)
 
+class VendoredSourceTests(unittest.TestCase):
+    """Code copied from other projects carries its licence into every package and into the notices file."""
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.destination = Path(temporary.name) / "licenses"
+        self.catalogue = json.loads((license_inventory.VENDORED_LICENSES / "sources.json").read_bytes())
+
+    def test_both_inventories_copy_the_vendored_texts_verbatim(self):
+        entries = license_inventory.write_native_inventory(self.destination)
+        index = json.loads((self.destination / "INDEX.json").read_bytes())
+        self.assertEqual(index["native_components"], entries)
+        rows = {row["source"]: row for row in index["vendored_sources"]}
+        self.assertEqual(set(rows), {"rekordbox-beatgrid-reconstruction", "madmom"})
+        self.assertEqual(rows["madmom"]["license"], "BSD-3-Clause")
+        self.assertEqual(rows["rekordbox-beatgrid-reconstruction"]["license"], "MIT")
+        for row in rows.values():
+            for notice in row["notices"]:
+                exact = (license_inventory.VENDORED_LICENSES / Path(notice["path"]).name).read_bytes()
+                self.assertTrue(notice["path"].startswith("vendored/" + row["source"] + "/"))
+                self.assertEqual((self.destination / notice["path"]).read_bytes(), exact)
+                self.assertEqual(notice["sha256"], sha256(exact).hexdigest())
+        work = self.destination.parent / "full"
+        runtime = work / "LICENSE.txt"
+        work.mkdir()
+        runtime.write_bytes(b"CPython notice")
+        license_inventory.write_license_inventory(work / "licenses", python_license=runtime, distributions=[],
+                                                  required=set(), bundle=None)
+        index = json.loads((work / "licenses/INDEX.json").read_bytes())
+        self.assertEqual({row["source"] for row in index["vendored_sources"]}, set(rows))
+
+    def test_the_texts_name_their_copyright_holders(self):
+        folder = license_inventory.VENDORED_LICENSES
+        self.assertIn("Copyright (c) 2026 Jens Berlips", (folder / "rekordbox-beatgrid-reconstruction-LICENSE.txt").read_text())
+        madmom = (folder / "madmom-LICENSE.txt").read_text()
+        self.assertIn("Johannes Kepler University", madmom)
+        self.assertIn("Redistribution and use in source and binary forms", madmom)
+
+    def test_each_vendored_module_names_its_source_and_the_notices_file_names_each_licence(self):
+        root = Path(__file__).resolve().parent
+        notices = (root / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+        for key, source in self.catalogue["sources"].items():
+            with self.subTest(source=key):
+                commit = source["origin"].rsplit("/", 1)[-1]
+                self.assertRegex(commit, r"^[0-9a-f]{40}$")
+                self.assertIn(source["license"], notices)
+                self.assertIn(commit, notices)
+                for module in source["modules"]:
+                    header = (root / module).read_text(encoding="utf-8")[:2500]
+                    self.assertIn(key if key != "madmom" else "madmom", header, module)
+                for name in source["files"]:
+                    self.assertTrue((license_inventory.VENDORED_LICENSES / name).read_bytes().strip())
+        self.assertIn("6d179fcfdd0f3fd9fe04f78cca8f2c28102d5bdb", (root / "beat_hmm.py").read_text()[:1000])
+
+    def test_no_model_data_is_in_the_source_tree(self):
+        root = Path(__file__).resolve().parent
+        found = [p.name for p in root.rglob("*") if p.suffix in (".pkl", ".npz", ".npy", ".h5")
+                 and ".git" not in p.parts and ".data" not in p.parts and ".build" not in p.parts]
+        self.assertEqual(found, [])
+
+
 if __name__ == "__main__":
     unittest.main()

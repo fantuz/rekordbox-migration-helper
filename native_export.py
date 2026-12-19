@@ -153,6 +153,9 @@ def rewrite_archive(source_path, destination, replacements, progress):
 
 def export_native(catalog,decisions,relocations,destination,progress):
     mapping,results=decision_map(catalog,decisions)
+    from export_verification import require_native_merge_grids
+    # This writer changes master.db only; it cannot put a donor's grid in the keeper's analysis files (#255).
+    require_native_merge_grids(catalog,results,'zip')
     from export_references import validate_export,restore_note
     export_target=validate_export(catalog,relocations,'zip',mapping)
     field_edits=override_plan(catalog,mapping)

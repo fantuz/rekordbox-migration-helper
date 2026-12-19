@@ -58,5 +58,7 @@ run_suite issue_fixes python packaging/check_issue_fixes_ui.py --browser "$brows
 run_suite track_editor python packaging/check_track_editor_exit_ui.py --browser "$browser" || failed=1
 run_suite library_history python packaging/check_library_history_ui.py --browser "$browser" \
   --output "$output/library-history" || failed=1
+run_suite audio_grid python packaging/check_audio_grid_ui.py --browser "$browser" \
+  --output "$output/audio-grid" || failed=1
 wait "$interface_pid" || failed=1
 exit "$failed"

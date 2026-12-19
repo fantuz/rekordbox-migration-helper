@@ -1,0 +1,19 @@
+{
+  "about": "Source code copied into Library Workbench from other projects. Texts are verbatim upstream copies: the LICENSE of fantuz/rekordbox-beatgrid-reconstruction at 6d179fcfdd0f3fd9fe04f78cca8f2c28102d5bdb and the LICENSE of CPJKU/madmom at 27f032e8947204902c675e5e341a3faf5dc86dae. Only madmom source code is ported; no madmom model data is included in Library Workbench. license_inventory.py copies these texts into each package.",
+  "sources": {
+    "rekordbox-beatgrid-reconstruction": {
+      "name": "rekordbox-beatgrid-reconstruction: the downbeat tracker in beat_features.py, beat_network.py and beat_hmm.py, and the model pins and unpickler in beat_models.py",
+      "license": "MIT",
+      "origin": "https://github.com/fantuz/rekordbox-beatgrid-reconstruction/tree/6d179fcfdd0f3fd9fe04f78cca8f2c28102d5bdb",
+      "modules": ["beat_features.py", "beat_network.py", "beat_hmm.py", "beat_models.py"],
+      "files": ["rekordbox-beatgrid-reconstruction-LICENSE.txt"]
+    },
+    "madmom": {
+      "name": "madmom: the DBN downbeat decoder ported in beat_hmm.py and the logarithmic filterbank ported in beat_features.py (source code only)",
+      "license": "BSD-3-Clause",
+      "origin": "https://github.com/CPJKU/madmom/tree/27f032e8947204902c675e5e341a3faf5dc86dae",
+      "modules": ["beat_hmm.py", "beat_features.py"],
+      "files": ["madmom-LICENSE.txt"]
+    }
+  }
+}
