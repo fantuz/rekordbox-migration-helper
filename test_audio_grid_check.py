@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import tracemalloc
 import unittest
 from unittest.mock import patch
@@ -21,6 +22,8 @@ from test_beat_models import LICENCE_TEXT, Downloads, madmom_pickle, pins
 from test_beat_tracker import synthetic_weights
 
 TOOLS = ffmpeg_decoder.locate()
+# For tests whose FFmpeg process is replaced: the arguments are built, nothing runs.
+STAND_IN_TOOLS = SimpleNamespace(ffmpeg='ffmpeg', ffprobe='ffprobe', descriptors=True)
 REAL_MODEL = os.environ.get('LIBRARY_WORKBENCH_TEST_BEAT_MODEL')
 REAL_FILES = beat_models.FILES
 
@@ -30,11 +33,16 @@ def grid(bpm=120.0, first=0.25, seconds=200.0):
     return np.arange(first, seconds, 60.0 / bpm) * 1000.0
 
 
-def heard(bpm=120.0, first=0.25, start=30.0, end=90.0, jitter_ms=4.0, seed=1):
-    """Beats a tracker would hear in the window, with a little timing noise."""
+def heard(bpm=120.0, first=0.25, start=30.0, end=90.0, jitter_ms=4.0, seed=1, lead_ms=None, frames=False):
+    """Beats the tracker would hear in the window: early by its measured lead, with a little timing noise.
+
+    ``frames`` rounds them to the tracker's 10 ms clock.
+    """
+    lead_ms = check.TRACKER_LEAD_MS if lead_ms is None else lead_ms
     times = np.arange(first, end + 1, 60.0 / bpm)
-    times = times[(times >= start) & (times <= end)]
-    return times + np.random.default_rng(seed).uniform(-jitter_ms, jitter_ms, len(times)) / 1000.0
+    times = times[(times >= start) & (times <= end)] - lead_ms / 1000.0
+    times = times + np.random.default_rng(seed).uniform(-jitter_ms, jitter_ms, len(times)) / 1000.0
+    return np.round(times * 100) / 100 if frames else times
 
 
 class CompareTests(unittest.TestCase):
@@ -56,11 +64,26 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(self.compare(beats, grid())['result'], 'matches')
 
     def test_offsets_up_to_the_tolerance_match(self):
-        for shift in (-check.MATCH_MS + 3, check.MATCH_MS - 3):
+        for shift in (-check.MATCH_MS + 2, check.MATCH_MS - 2):
             with self.subTest(shift=shift):
                 result = self.compare(heard(jitter_ms=0) - shift / 1000, grid())
                 self.assertEqual(result['result'], 'matches')
                 self.assertAlmostEqual(result['offset_ms'], shift, delta=1)
+
+    def test_the_tracker_lead_is_compensated_symmetrically(self):
+        # Beats heard exactly at the attack would read as a grid that is late by the lead.
+        self.assertGreater(check.TRACKER_LEAD_MS, 5)
+        for shift in (-check.MATCH_MS - 3, -check.MATCH_MS + 2, 0, check.MATCH_MS - 2, check.MATCH_MS + 3):
+            with self.subTest(shift=shift):
+                result = self.compare(heard(jitter_ms=0) - shift / 1000, grid())
+                self.assertEqual(result['result'], 'matches' if abs(shift) < check.MATCH_MS else 'offset')
+                self.assertAlmostEqual(result['offset_ms'], shift, delta=1)
+                self.assertAlmostEqual(result['raw_offset_ms'], shift + check.TRACKER_LEAD_MS, delta=1)
+        # The same distance early or late is judged the same way.
+        late = self.compare(heard(jitter_ms=0) - 0.015, grid())
+        early = self.compare(heard(jitter_ms=0) + 0.015, grid())
+        self.assertEqual((late['result'], early['result']), ('offset', 'offset'))
+        self.assertAlmostEqual(late['offset_ms'], -early['offset_ms'], delta=1)
 
     def test_a_constant_offset_is_measured_with_its_direction(self):
         # The grid is 40 ms later than the beats heard.
@@ -79,7 +102,8 @@ class CompareTests(unittest.TestCase):
         # Earlier, outside the range or another format: no note.
         self.assertFalse(self.compare(heard() + 0.051, grid(), suffix='.mp3')['mp3_delay'])
         self.assertFalse(self.compare(heard() - 0.150, grid(), suffix='.mp3')['mp3_delay'])
-        self.assertTrue(self.compare(heard() - 0.085, grid(), suffix='.mp3')['mp3_delay'])
+        self.assertTrue(self.compare(heard() - 0.078, grid(), suffix='.mp3')['mp3_delay'])
+        self.assertFalse(self.compare(heard() - 0.095, grid(), suffix='.mp3')['mp3_delay'])
         self.assertFalse(self.compare(heard() - 0.051, grid(), suffix='.wav')['mp3_delay'])
 
     def test_half_and_double_tempo(self):
@@ -88,6 +112,38 @@ class CompareTests(unittest.TestCase):
         self.assertAlmostEqual(result['heard_bpm'], 60, delta=0.5)
         result = self.compare(heard(bpm=240.0), grid())
         self.assertEqual((result['result'], result['octave']), ('tempo', 'half'))
+
+    def test_small_tempo_errors_are_tempo_differs_before_any_offset(self):
+        # Audio at these tempos against a 128.00 grid drifts by 90 to 200 ms within the minute.
+        for bpm in (128.19, 128.30, 128.45):
+            with self.subTest(bpm=bpm):
+                result = self.compare(heard(bpm=bpm, jitter_ms=0, frames=True), grid(bpm=128.0))
+                self.assertEqual(result['result'], 'tempo', result)
+                self.assertAlmostEqual(result['heard_bpm'], bpm, delta=0.03)
+                self.assertEqual(result['grid_bpm'], 128.0)
+                self.assertGreater(result['drift_ms'], check.MATCH_MS)
+                self.assertIsNone(result['offset_ms'])
+        # 0.15% is about 90 ms over a minute.
+        result = self.compare(heard(bpm=120.0 * 1.0015), grid())
+        self.assertEqual(result['result'], 'tempo', result)
+        self.assertAlmostEqual(result['drift_ms'], 90, delta=8)
+        # 0.01% drifts by 6 ms: within the tolerance, so the grid matches.
+        result = self.compare(heard(bpm=120.0 * 1.0001, jitter_ms=0), grid())
+        self.assertEqual(result['result'], 'matches', result)
+        self.assertLess(result['drift_ms'], check.MATCH_MS)
+
+    def test_grids_outside_the_trackers_range_are_checked_at_double_or_half_tempo(self):
+        result = self.compare(heard(bpm=130.0), grid(bpm=65.0))
+        self.assertEqual((result['result'], result['checked_at']), ('matches', 'double'), result)
+        self.assertEqual(result['grid_bpm'], 65.0)
+        self.assertIn('double the saved tempo', check.detail(result))
+        result = self.compare(heard(bpm=95.0), grid(bpm=190.0))
+        self.assertEqual((result['result'], result['checked_at']), ('matches', 'half'), result)
+        self.assertIn('half the saved tempo', check.detail(result))
+        # Inside the range nothing is folded, and a folded grid can still be off.
+        self.assertIsNone(self.compare(heard(), grid())['checked_at'])
+        self.assertEqual(self.compare(heard(bpm=130.0) - 0.04, grid(bpm=65.0))['result'], 'offset')
+        self.assertEqual(self.compare(heard(bpm=136.0), grid(bpm=65.0))['result'], 'tempo')
 
     def test_another_tempo(self):
         result = self.compare(heard(bpm=126.0), grid())
@@ -341,7 +397,9 @@ class TrackCheckTests(unittest.TestCase):
     @unittest.skipUnless(TOOLS, 'FFmpeg is not installed')
     def test_decoded_timing_and_comparison_agree_end_to_end(self):
         click_track(self.music / 'Click.wav')
-        oracle = patch('audio_grid_check.heard_beats', lambda samples, folds, check=None: onsets(samples))
+        # A stand-in tracker that hears each click as early as the real one does.
+        lead = check.TRACKER_LEAD_MS / 1000
+        oracle = patch('audio_grid_check.heard_beats', lambda samples, folds, check=None: onsets(samples) - lead)
         with oracle:
             cases = {'matches': grid(), 'offset': grid(first=0.29), 'tempo': grid(bpm=126.0)}
             for expected, saved in cases.items():
@@ -360,9 +418,113 @@ class TrackCheckTests(unittest.TestCase):
             if beat_models.status(folder)['state'] != 'ready':
                 self.skipTest('the downloaded weights are not ready')
             click_track(self.music / 'Click.wav')
-            (row,) = check.check_tracks({'7': self.track()}, lambda track: grid(), [], folder)[1]
-        self.assertEqual(row['result'], 'matches', row)
-        self.assertLess(abs(row['offset_ms']), check.MATCH_MS)
+            click_track(self.music / 'Faster.wav', bpm=128.19)
+
+            def result(saved, name='Click.wav'):
+                (row,) = check.check_tracks({'7': self.track(name)}, lambda track: saved, [], folder)[1]
+                return row
+
+            correct = result(grid())
+            late, early = result(grid(first=0.265)), result(grid(first=0.22))
+            faster = result(grid(bpm=128.0), 'Faster.wav')
+        self.assertEqual(correct['result'], 'matches', correct)
+        self.assertLess(abs(correct['offset_ms']), check.MATCH_MS)
+        self.assertEqual((late['result'], early['result']), ('offset', 'offset'), (late, early))
+        self.assertAlmostEqual(late['offset_ms'], 15, delta=4)
+        self.assertAlmostEqual(early['offset_ms'], -30, delta=4)
+        self.assertEqual(faster['result'], 'tempo', faster)
+
+    def test_a_file_that_became_a_placeholder_before_reading_is_not_opened(self):
+        path = click_track(self.music / 'Click.wav')
+        with (
+            patch('playback_preview.local_regular_file', return_value=False),
+            patch('media.cloud_placeholder', return_value=True),
+            patch('playback_preview.open_without_recalling', side_effect=AssertionError('opened')) as opened,
+        ):
+            with self.assertRaises(check.Unchecked) as stopped:
+                check.read_window(path, object(), 100.0)
+        self.assertEqual(stopped.exception.reason, 'cloud_placeholder')
+        opened.assert_not_called()
+
+    def test_a_file_that_became_a_placeholder_once_open_is_not_decoded(self):
+        path = click_track(self.music / 'Click.wav')
+        states = iter([True, False])
+        with (
+            patch('playback_preview.local_regular_file', side_effect=lambda info: next(states)),
+            patch('media.cloud_placeholder', return_value=True),
+            patch('ffmpeg_decoder.Pipe', side_effect=AssertionError('decoded')) as decoded,
+        ):
+            with self.assertRaises(check.Unchecked) as stopped:
+                check.read_window(path, object(), 100.0)
+        self.assertEqual(stopped.exception.reason, 'cloud_placeholder')
+        decoded.assert_not_called()
+
+    def test_a_file_replaced_before_it_is_opened_is_not_decoded(self):
+        import playback_preview
+
+        path = click_track(self.music / 'Click.wav')
+        replacement = click_track(self.music / 'Other.wav', bpm=126.0, seconds=90.0)
+        original = playback_preview.open_without_recalling
+
+        def swap_then_open(target):
+            os.replace(replacement, target)
+            return original(target)
+
+        with (
+            patch('playback_preview.open_without_recalling', side_effect=swap_then_open),
+            patch('ffmpeg_decoder.Pipe', side_effect=AssertionError('decoded')) as decoded,
+        ):
+            with self.assertRaises(check.Unchecked) as stopped:
+                check.read_window(path, object(), 100.0)
+        self.assertEqual(stopped.exception.reason, 'no_file')
+        decoded.assert_not_called()
+
+    def test_a_decode_that_ffmpeg_ends_with_an_error_is_not_analysed(self):
+        path = click_track(self.music / 'Click.wav')
+
+        class Partial:
+            def __init__(self, command, keep):
+                self.process = type('Process', (), {'wait': lambda self, timeout=None: 1, 'returncode': 1})()
+
+            def read(self, count, deadline=None, *, wanted=None):
+                return b'\0\1' * (count // 4)
+
+            def close(self):
+                pass
+
+        with patch('ffmpeg_decoder.Pipe', Partial), patch('audio_grid_check.heard_beats', side_effect=AssertionError):
+            with self.assertRaises(check.Unchecked) as stopped:
+                check.read_window(path, STAND_IN_TOOLS, 100.0)
+        self.assertEqual(stopped.exception.reason, 'not_decodable')
+
+    def test_stop_also_ends_a_decode_that_is_running(self):
+        path = click_track(self.music / 'Click.wav')
+        closed = []
+
+        class Slow:
+            def __init__(self, command, keep):
+                self.process = type('Process', (), {'wait': lambda self, timeout=None: -15, 'returncode': -15})()
+
+            def read(self, count, deadline=None, *, wanted=None):
+                while wanted is None or wanted():
+                    pass
+                return b''
+
+            def close(self):
+                closed.append(True)
+
+        calls = []
+
+        def progress(percent, text):
+            calls.append(text)
+            if len(calls) > 2:
+                raise OperationCancelled('stopped')
+
+        local = {'path': path, 'cloud_state': 'local', 'status': 'playable', 'playback_cloud': False}
+        with patch('ffmpeg_decoder.Pipe', Slow), patch('track_playback.inspect_audio_details', return_value=local):
+            with self.assertRaises(OperationCancelled):
+                self.run_check({'7': self.track()}, tools=STAND_IN_TOOLS, progress=progress)
+        self.assertEqual(closed, [True])
 
     def test_placeholders_and_missing_files_are_not_opened(self):
         placeholder = {'path': None, 'cloud_state': 'online_only', 'status': 'unverified', 'playback_cloud': True}

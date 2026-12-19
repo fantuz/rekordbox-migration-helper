@@ -67,6 +67,22 @@ def check_audio_grid_ui(browser, base, root, output, downloads, model_folder, fi
         expect(page.locator('#audio-grid-form')).to_be_visible()
         expect(page.locator('#audio-grid-run')).to_be_disabled()
 
+        # A status request that fails is shown in the card, which still offers Download and Remove.
+        def failing(route):
+            route.fulfill(status=500, json={'error': 'Synthetic status failure'})
+
+        page.route('**/api/audio-grid/model', failing)
+        page.locator('.nav[data-view="start"]').click()
+        open_checks()
+        expect(page.locator('#audio-grid-model')).to_contain_text('Synthetic status failure')
+        expect(page.locator('#audio-grid-download')).to_be_enabled()
+        expect(page.locator('#audio-grid-remove')).to_be_visible()
+        page.unroute('**/api/audio-grid/model', failing)
+        page.locator('.nav[data-view="start"]').click()
+        open_checks()
+        expect(page.locator('#audio-grid-model')).to_contain_text('not downloaded')
+        expect(page.locator('#audio-grid-remove')).to_be_hidden()
+
         # The dialog names the files, the source and the licence before anything is downloaded.
         page.locator('#audio-grid-download').click()
         dialog = page.locator('#audio-grid-consent')
@@ -179,6 +195,7 @@ def check_audio_grid_ui(browser, base, root, output, downloads, model_folder, fi
             'translated': True,
             'model_removed': True,
             'sources_unchanged': True,
+            'failed_status_recovers': True,
         }
     except Exception:
         page.screenshot(path=str(output / 'audio-grid-failure.png'), full_page=True)

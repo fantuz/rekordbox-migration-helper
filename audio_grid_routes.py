@@ -55,10 +55,24 @@ def register(owner):
     def release(_status=None):
         check.RUNNING.release()
 
+    def stored_state():
+        # The card must always learn something it can act on: an unexpected failure reads as damaged.
+        try:
+            return beat_models.status(folder())
+        except Exception as error:
+            app.logger.warning('Could not check the beat tracker model: %s', error)
+            damaged = beat_models.ModelUnavailable(beat_models.DAMAGED, file=beat_models.FOLDER)
+            return {
+                'state': 'damaged',
+                'reason': str(damaged),
+                'reason_key': damaged.key,
+                'reason_params': damaged.params,
+            }
+
     def model_state():
         return {
             **beat_models.description(),
-            **beat_models.status(folder()),
+            **stored_state(),
             'ffmpeg': ffmpeg_decoder.locate() is not None,
             'folder': str(folder()),
             'max_tracks': check.MAX_TRACKS,
@@ -87,10 +101,16 @@ def register(owner):
         reserve()
 
         def work(progress):
-            def report(amount, _text):
-                progress(amount, DOWNLOAD_TITLE)
+            reached = [0]
 
-            return beat_models.install(folder(), fetch=beat_models.fetch, progress=report, check=lambda: report(5, ''))
+            def report(amount, _text=None):
+                # A Stop checkpoint repeats the amount reached, so the bar never moves back.
+                reached[0] = max(reached[0], amount)
+                progress(reached[0], DOWNLOAD_TITLE)
+
+            return beat_models.install(
+                folder(), fetch=beat_models.fetch, progress=report, check=lambda: report(reached[0])
+            )
 
         try:
             job = owner.launch(work, DOWNLOAD_TITLE, on_finished=release, local_only=True, read_only=True)

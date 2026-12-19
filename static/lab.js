@@ -111,6 +111,11 @@ const labGridReasons=Object.freeze({
   few_beats_heard:'Too few beats heard in this piece.',few_grid_beats:'The saved grid has too few beats in this piece.'
 });
 function labGridDetail(row) {
+  const folded=row.checked_at==='double'?' '+I18n.t('Compared at double the saved tempo, because the tracker hears 70 to 180 BPM.'):
+    row.checked_at==='half'?' '+I18n.t('Compared at half the saved tempo, because the tracker hears 70 to 180 BPM.'):'';
+  return labGridResult(row)+(row.result==='not_checked'?'':folded);
+}
+function labGridResult(row) {
   const ms=value=>I18n.number(Math.round(Math.abs(value)));
   if(row.result==='matches')return I18n.t('Matches: the beats heard follow the saved grid ({offset} ms, {bpm} BPM).',{offset:(row.offset_ms<0?'−':'+')+ms(row.offset_ms),bpm:I18n.number(row.heard_bpm)});
   if(row.result==='offset')return I18n.t(row.offset_ms>0?'Offset: the saved grid is {offset} ms later than the beats heard.':'Offset: the saved grid is {offset} ms earlier than the beats heard.',{offset:ms(row.offset_ms)})+

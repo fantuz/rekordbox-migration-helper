@@ -17,6 +17,7 @@ window.AudioGrid=(()=>{
 
   function modelText(){
     if(!model)return '';
+    if(model.state==='unavailable')return model.error;
     if(model.state==='ready')return I18n.t('Beat tracker model: downloaded and verified ({date}).',{date:new Date(model.downloaded_at).toLocaleDateString(I18n.language)});
     if(model.state==='damaged')return I18n.t('Beat tracker model: damaged or changed. It is not used until you download it again.')+' '+
       (model.reason_key?I18n.error(model.reason,model.reason_key,model.reason_params):model.reason||'');
@@ -32,7 +33,7 @@ window.AudioGrid=(()=>{
     I18n.text(download,model?.state==='damaged'?'Download model again…':'Download model…');
     if(model && !model.download_allowed)$('#audio-grid-model').textContent+=' '+I18n.t('Downloading the beat tracker model is turned off on this computer.');
     $('#audio-grid-remove').hidden=!model || model.state==='missing';
-    $('#audio-grid-ffmpeg').hidden=!model || model.ffmpeg;
+    $('#audio-grid-ffmpeg').hidden=!model || model.ffmpeg!==false;
     $('#audio-grid-import').hidden=Boolean(workspace);
     $('#audio-grid-form').hidden=!workspace;
     $('#audio-grid-selected').textContent=selected.size?I18n.t('Selected tracks: {count}',{count:I18n.number(selected.size)}):'';
@@ -42,7 +43,13 @@ window.AudioGrid=(()=>{
   }
 
   async function refresh(){
-    model=await api('/api/audio-grid/model',{feedback:false});
+    try{model=await api('/api/audio-grid/model',{feedback:false});}
+    catch(error){
+      // Say what failed and keep Download and Remove available, so the card never gets stuck.
+      model={state:'unavailable',error:error?.message||String(error),download_allowed:true};
+      render();
+      throw error;
+    }
     render();
   }
 
@@ -53,7 +60,7 @@ window.AudioGrid=(()=>{
     }
     render();
     // Shown in the card, not as an alert: the lab still opens when this check is unavailable.
-    refresh().catch(error=>{$('#audio-grid-model').textContent=error?.message||String(error);});
+    refresh().catch(()=>{});
   }
 
   function renderRows(hasMore){

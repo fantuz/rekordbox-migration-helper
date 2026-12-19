@@ -32,8 +32,10 @@ from pathlib import Path
 import pickle
 import secrets
 import shutil
+import time
 import urllib.error
 import urllib.request
+import zipfile
 
 import numpy as np
 
@@ -52,6 +54,9 @@ LICENCE = {
 ENVIRONMENT = 'LIBRARY_WORKBENCH_BEAT_MODEL_DOWNLOAD'
 FOLDER = 'beat-tracker-model'
 TIMEOUT = 30
+# The longest one file may take in all, however slowly a server sends it; Stop is checked between reads.
+FILE_DEADLINE = 120
+CHUNK = 64 * 1024
 # No stored file of ours is anywhere near this; a larger one is not read.
 MAX_STORED_BYTES = 4 * 1024 * 1024
 
@@ -86,6 +91,7 @@ REFUSED_NAME = '{file} names {name}, which a beat tracker model may not contain.
 WRONG_LAYOUT = '{file} is not a beat tracker model in the expected layout. Nothing was stored.'
 DAMAGED = 'The stored model files are damaged or were changed ({file}). Download them again.'
 NOT_DOWNLOADED = 'The beat tracker model has not been downloaded.'
+LINKED = 'The model folder is a link to another place. Workbench does not use or write through it; remove the link, then download again.'
 
 
 class ModelError(UserMessage):
@@ -138,13 +144,30 @@ class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
         raise ModelError(UNREACHABLE, reason='redirect')
 
 
-def fetch(address, size, timeout=TIMEOUT):
-    """Up to ``size + 1`` bytes from ``address``. Proxies come from the usual environment variables."""
+def fetch(address, size, timeout=TIMEOUT, check=None):
+    """Up to ``size + 1`` bytes from ``address``, within FILE_DEADLINE; ``check`` runs between reads (Stop).
+
+    Proxies come from urllib: the usual environment variables, else the system settings (Windows registry,
+    macOS network settings).
+    """
+    deadline = time.monotonic() + FILE_DEADLINE
     opener = urllib.request.build_opener(_RefuseRedirect)
     request = urllib.request.Request(address, headers={'User-Agent': USER_AGENT, 'Accept-Encoding': 'identity'})
     try:
-        with opener.open(request, timeout=timeout) as response:
-            return response.read(size + 1)
+        with opener.open(request, timeout=min(timeout, FILE_DEADLINE)) as response:
+            data = bytearray()
+            while len(data) <= size:
+                if check:
+                    check()
+                if time.monotonic() > deadline:
+                    raise ModelError(UNREACHABLE, reason='timed out')
+                chunk = response.read1(min(CHUNK, size + 1 - len(data)))
+                if not chunk:
+                    break
+                data += chunk
+            return bytes(data)
+    except InterruptedError:
+        raise  # Stop, not a network failure.
     except urllib.error.HTTPError as error:
         raise ModelError(UNREACHABLE, reason=f'HTTP {error.code}') from None
     except (urllib.error.URLError, OSError) as error:
@@ -201,6 +224,11 @@ def _numpy_names():
 
 
 _NUMPY = _numpy_names()
+
+
+def allowed_names():
+    """Every (module, name) the unpickler accepts: twelve names, one of them under both NumPy spellings."""
+    return set(_STUBS) | set(_NUMPY)
 
 
 class RefusedName(pickle.UnpicklingError):
@@ -288,6 +316,24 @@ To remove these files, use Remove model in Library lab, or delete this folder.
 """
 
 
+def npz_bytes(arrays):
+    """An npz archive of ``arrays`` with fixed member times, so the same arrays always give the same bytes."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in sorted(arrays):
+            info = zipfile.ZipInfo(name + '.npy', date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with archive.open(info, 'w', force_zip64=True) as member:
+                np.lib.format.write_array(member, np.asarray(arrays[name]), allow_pickle=False)
+    return buffer.getvalue()
+
+
+def linked(folder):
+    """True for a symbolic link or a Windows junction: Workbench neither reads nor writes through either."""
+    folder = Path(folder)
+    return folder.is_symlink() or folder.is_junction()
+
+
 def _write(path, data):
     with open(path, 'xb') as output:
         output.write(data)
@@ -297,13 +343,15 @@ def _write(path, data):
 
 def _remove_partials(folder):
     for partial in folder.parent.glob(FOLDER + '.partial-*'):
-        if partial.is_dir() and not partial.is_symlink():
+        if partial.is_dir() and not linked(partial):
             shutil.rmtree(partial, ignore_errors=True)
 
 
 def install(folder, fetch=fetch, progress=None, check=None):
     """Download, verify, convert and store the weights in ``folder``. Call only after consent."""
     folder = Path(folder)
+    if linked(folder):
+        raise ModelError(LINKED)
     if not download_allowed():
         raise DownloadDisabled(DISABLED)
     payloads = {}
@@ -312,7 +360,7 @@ def install(folder, fetch=fetch, progress=None, check=None):
             check()
         if progress:
             progress(10 + 70 * index // len(FILES), 'Downloading the beat tracker model')
-        data = fetch(url(spec), spec.size)
+        data = fetch(url(spec), spec.size, check=check)
         verify(spec, data)
         payloads[spec] = data
     converted = {f'model{spec.fold}.npz': convert(spec, unpickle(spec, payloads[spec])) for spec in model_files()}
@@ -327,10 +375,9 @@ def install(folder, fetch=fetch, progress=None, check=None):
     try:
         digests = {}
         for name, weights in converted.items():
-            buffer = io.BytesIO()
-            np.savez_compressed(buffer, **weights)
-            digests[name] = sha256(buffer.getvalue()).hexdigest()
-            _write(partial / name, buffer.getvalue())
+            data = npz_bytes(weights)
+            digests[name] = sha256(data).hexdigest()
+            _write(partial / name, data)
         licence = next(spec for spec in FILES if spec.fold is None)
         _write(partial / 'LICENSE.txt', payloads[licence])
         _write(partial / 'NOTICE.txt', notice().encode('utf-8'))
@@ -345,11 +392,26 @@ def install(folder, fetch=fetch, progress=None, check=None):
             'licence_file': {'name': 'LICENSE.txt', 'sha256': licence.sha256},
         }
         _write(partial / 'manifest.json', (json.dumps(manifest, indent=2) + '\n').encode('utf-8'))
-        folder.mkdir(mode=0o700, exist_ok=True)
-        # The manifest goes last: a stop in between leaves files that do not match it, which reads as damaged.
-        (folder / 'manifest.json').unlink(missing_ok=True)
-        for name in OWNED:
-            os.replace(partial / name, folder / name)
+        if linked(folder):
+            raise ModelError(LINKED)
+        if not folder.exists():
+            # A first download appears whole, in one rename.
+            try:
+                os.replace(partial, folder)
+            except OSError:
+                folder.mkdir(mode=0o700, exist_ok=True)
+        if partial.exists():
+            # The stored files are the same bytes for the same pinned downloads, so unchanged ones stay and a
+            # status read meanwhile finds them matching. The manifest is replaced last, in one step, never removed.
+            for name in OWNED:
+                target = folder / name
+                if (
+                    target.is_file()
+                    and not target.is_symlink()
+                    and target.read_bytes() == (partial / name).read_bytes()
+                ):
+                    continue
+                os.replace(partial / name, target)
     finally:
         shutil.rmtree(partial, ignore_errors=True)
     if progress:
@@ -365,6 +427,8 @@ def _manifest(folder):
         manifest = json.loads(path.read_bytes()[:MAX_STORED_BYTES])
     except (OSError, ValueError):
         raise ModelUnavailable(DAMAGED, file='manifest.json') from None
+    if not isinstance(manifest, dict):
+        raise ModelUnavailable(DAMAGED, file='manifest.json')
     expected = [{'name': s.name, 'url': url(s), 'bytes': s.size, 'sha256': s.sha256} for s in FILES]
     converted = manifest.get('converted') if isinstance(manifest, dict) else None
     if (
@@ -395,13 +459,15 @@ def _weights(name, data):
         with np.load(io.BytesIO(data), allow_pickle=False) as stored:
             weights = {key: stored[key] for key in stored.files}
         beat_network.check_weights(weights)
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as error:
         raise ModelUnavailable(DAMAGED, file=name) from error
     return weights
 
 
 def _verified(folder):
-    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+    if linked(folder):
+        raise ModelUnavailable(LINKED)
+    if folder.exists() and not folder.is_dir():
         raise ModelUnavailable(DAMAGED, file=FOLDER)
     manifest = _manifest(folder)
     _stored(folder, 'LICENSE.txt', manifest.get('licence_file', {}).get('sha256'))
@@ -414,8 +480,8 @@ def _verified(folder):
 def status(folder):
     """``missing``, ``ready`` or ``damaged`` (with a reason). Reads and hashes the stored files; no network."""
     folder = Path(folder)
-    present = folder.is_dir() and not folder.is_symlink() and any((folder / name).exists() for name in OWNED)
-    if not present and not folder.is_symlink():
+    present = folder.is_dir() and not linked(folder) and any((folder / name).exists() for name in OWNED)
+    if not present and not linked(folder):
         return {'state': 'missing'}
     try:
         manifest, _ = _verified(folder)
@@ -436,8 +502,12 @@ def remove(folder):
     """Delete the files ``install`` wrote, then the folder if nothing else is in it."""
     folder = Path(folder)
     _remove_partials(folder)
+    # A link is removed itself; nothing behind it is touched.
     if folder.is_symlink():
         folder.unlink()
+        return
+    if folder.is_junction():
+        os.rmdir(folder)
         return
     if not folder.is_dir():
         return

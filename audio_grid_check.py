@@ -16,6 +16,7 @@ from contextlib import closing
 import gc
 import os
 from pathlib import Path
+import subprocess
 from threading import Lock
 import time
 from types import SimpleNamespace
@@ -34,9 +35,13 @@ from user_message import UserText
 
 # Fewer beats than this in the piece, heard or saved, cannot show a tempo or an offset.
 MIN_BEATS = 8
-# The tracker hears beats on a 10 ms clock, and on synthetic clicks about 12 ms before the attack.
-# Differences up to this count as a match.
-MATCH_MS = 20
+# How much earlier than the attack the tracker hears a beat, compensated before offsets are judged. Measured with
+# the real fold 7 and 8 weights on generated click tracks (test_audio_grid_check.click_track): 11 tracks at 90 to
+# 174 BPM gave 10.0 to 13.3 ms, median 11.4 ms. It was not measured on real music.
+TRACKER_LEAD_MS = 11.0
+# Offsets up to this, early or late after the lead is compensated, count as a match: half of the tracker's 10 ms
+# frame, the spread of the measured lead and a margin. A grid 15 ms off reads as an offset.
+MATCH_MS = 12
 # A heard beat within this distance of the common offset counts as aligned.
 ALIGN_MS = 35
 # The share of heard beats that must be aligned for the audio to follow the grid.
@@ -47,8 +52,10 @@ STEADY_SHARE = 0.5
 OCTAVE_TOLERANCE = 0.03
 # Typical beat lengths further apart than this are another tempo without comparing beats.
 SAME_TEMPO = 0.02
-# Tempos further apart than this drift by more than 0.2 s within a minute: 0.5 BPM at 128 BPM.
-TEMPO_TOLERANCE = 0.004
+# The tempos the tracker hears (beat_hmm.MIN_BPM and MAX_BPM). A saved grid outside is compared at double or half.
+TRACKER_BPM = (beat_hmm.MIN_BPM, beat_hmm.MAX_BPM)
+# The MP3 start delay range of engine.mp3_delay, plus the tracker's 10 ms clock.
+MP3_NOTE_MS = (MP3_DELAY_MS[0], MP3_DELAY_MS[1] + 10)
 WINDOW_SECONDS = 60.0
 WINDOW_START = 30.0
 RESULTS = ('matches', 'offset', 'tempo', 'different', 'not_checked')
@@ -63,10 +70,23 @@ def choose_window(duration):
     return 0.0, float(min(WINDOW_SECONDS, duration))
 
 
-def fit_period(times, period):
-    """The beat period of a robust straight-line fit of beat number to time (a missed beat keeps its number)."""
+def _lagged_period(times, period, lag=8):
+    """The median period over spans of ``lag`` beats: a missing or extra beat changes only the spans that cross it."""
     steps = np.maximum(1, np.rint(np.diff(times) / period))
     index = np.concatenate(([0.0], np.cumsum(steps)))
+    if len(times) <= lag:
+        return period
+    return float(np.median((times[lag:] - times[:-lag]) / (index[lag:] - index[:-lag])))
+
+
+def fit_period(times, period):
+    """The beat period of a robust straight-line fit of beat number to time.
+
+    Each beat is numbered from its time, with a period first taken from spans of eight beats, so a missing beat
+    keeps the numbering and an extra beat is dropped as an outlier of more than 50 ms.
+    """
+    seed = _lagged_period(times, period)
+    index = np.rint((times - times[0]) / seed)
     keep = np.ones(len(times), dtype=bool)
     for _ in range(5):
         slope, intercept = np.polyfit(index[keep], times[keep], 1)
@@ -78,20 +98,14 @@ def fit_period(times, period):
     return float(np.polyfit(index[keep], times[keep], 1)[0])
 
 
-def _lagged_period(times, period, lag=4):
-    """The median period over spans of ``lag`` beats: a phase jump changes only the spans that cross it."""
-    steps = np.maximum(1, np.rint(np.diff(times) / period))
-    index = np.concatenate(([0.0], np.cumsum(steps)))
-    if len(times) <= lag:
-        return period
-    return float(np.median((times[lag:] - times[:-lag]) / (index[lag:] - index[:-lag])))
-
-
 def compare(heard, grid_ms, start, end, suffix=None):
     """Compare heard beat times (seconds) with saved grid beats (milliseconds) between ``start`` and ``end``.
 
-    ``offset_ms`` is positive when the grid is later than the beats heard. ``octave`` is ``double`` when the
-    grid's tempo is twice the tempo heard and ``half`` when it is half of it.
+    ``raw_offset_ms`` is how much later the grid is than the beats as heard; ``offset_ms`` is the same after the
+    tracker's lead is compensated, positive when the grid is late. ``drift_ms`` is how far the two tempos move apart
+    over the beats compared. ``octave`` is ``double`` when the grid's tempo is twice the tempo heard and ``half``
+    when it is half of it; ``checked_at`` says when a grid outside the tracker's range was compared at double or
+    half its tempo.
     """
     heard = np.sort(np.asarray(heard, dtype=float))
     heard = heard[np.isfinite(heard) & (heard >= start) & (heard <= end)]
@@ -106,16 +120,27 @@ def compare(heard, grid_ms, start, end, suffix=None):
         heard_bpm=None,
         grid_bpm=None,
         offset_ms=None,
+        raw_offset_ms=None,
+        drift_ms=None,
         aligned_share=None,
         octave=None,
+        checked_at=None,
         mp3_delay=False,
     )
     if len(window) < MIN_BEATS:
         return {**result, 'reason': 'few_grid_beats'}
     if len(heard) < MIN_BEATS:
         return {**result, 'reason': 'few_beats_heard'}
-    grid_period = fit_period(window, float(np.median(np.diff(window))))
+    grid_typical = float(np.median(np.diff(window)))
+    grid_period = fit_period(window, grid_typical)
     result['grid_bpm'] = round(60.0 / grid_period, 2)
+    # A grid slower or faster than the tracker can hear is compared at double or half its tempo.
+    while 60.0 / grid_period < TRACKER_BPM[0]:
+        middles = (saved[:-1] + saved[1:]) / 2
+        saved = np.sort(np.concatenate((saved, middles)))
+        grid_period, grid_typical, result['checked_at'] = grid_period / 2, grid_typical / 2, 'double'
+    while 60.0 / grid_period > TRACKER_BPM[1]:
+        grid_period, grid_typical, result['checked_at'] = grid_period * 2, grid_typical * 2, 'half'
     intervals = np.diff(heard)
     typical = float(np.median(intervals))
     steady = float(np.mean(np.abs(intervals - typical) <= 0.1 * typical))
@@ -124,7 +149,7 @@ def compare(heard, grid_ms, start, end, suffix=None):
         return {**result, 'result': 'different', 'reason': 'no_steady_beat'}
     heard_period = fit_period(heard, typical)
     result['heard_bpm'] = round(60.0 / heard_period, 2)
-    coarse = typical / float(np.median(np.diff(window)))
+    coarse = typical / grid_typical
     if abs(coarse - 2) <= 2 * OCTAVE_TOLERANCE:
         return {**result, 'result': 'tempo', 'octave': 'double'}
     if abs(coarse - 0.5) <= 0.5 * OCTAVE_TOLERANCE:
@@ -132,29 +157,43 @@ def compare(heard, grid_ms, start, end, suffix=None):
     if abs(coarse - 1) > SAME_TEMPO:
         return {**result, 'result': 'tempo'}
 
-    # Same tempo: the distance from each heard beat to the nearest saved beat, as a phase of the local beat.
+    # The distance from each heard beat to the nearest saved beat, as a phase of the local beat, unwrapped so
+    # a slow drift keeps growing past half a beat. It also follows a Dynamic grid that the beats follow.
     following = np.clip(np.searchsorted(saved, heard), 1, len(saved) - 1)
     left, right = saved[following - 1], saved[following]
     nearest = np.where(heard - left <= right - heard, left, right)
     local = right - left
-    phase = 2 * np.pi * (nearest - heard) / local
-    centre = float(np.angle(np.mean(np.exp(1j * phase))))
-    deviation = np.angle(np.exp(1j * (phase - centre))) * local / (2 * np.pi)
-    aligned = np.abs(deviation) <= ALIGN_MS / 1000.0
+    distance = np.unwrap(2 * np.pi * (nearest - heard) / local) * local / (2 * np.pi)
+    # A robust straight line through those distances, started from the beats near their median: its slope is the
+    # drift, and the share of beats within ALIGN_MS of it says whether the beats follow the grid at all.
+    aligned = np.abs(distance - np.median(distance)) <= ALIGN_MS / 1000.0
+    for _ in range(8):
+        if aligned.sum() < 2:
+            break
+        slope, intercept = np.polyfit(heard[aligned], distance[aligned], 1)
+        residual = distance - (intercept + slope * heard)
+        updated = np.abs(residual) <= ALIGN_MS / 1000.0
+        if np.array_equal(updated, aligned):
+            break
+        aligned = updated
     result['aligned_share'] = round(float(np.mean(aligned)), 3)
     if result['aligned_share'] < ALIGNED_SHARE:
-        # Close tempos drift apart; a beat that keeps jumping does not keep another steady tempo.
-        stepped = _lagged_period(heard, typical)
-        if all(abs(period / grid_period - 1) > TEMPO_TOLERANCE for period in (heard_period, stepped)):
-            return {**result, 'result': 'tempo'}
         return {**result, 'result': 'different', 'reason': 'no_alignment'}
-    offset = centre * float(np.median(local)) / (2 * np.pi) + float(np.median(deviation[aligned]))
-    result['offset_ms'] = round(offset * 1000.0, 1)
-    if abs(result['offset_ms']) <= MATCH_MS:
+    # Before any offset: how far the tempos move apart over the beats compared.
+    span = float(heard[-1] - heard[0])
+    result['drift_ms'] = round(abs(slope) * span * 1000.0, 1)
+    if result['drift_ms'] > MATCH_MS:
+        return {**result, 'result': 'tempo'}
+    # The offset in the middle of the beats compared, folded back into the nearest beat.
+    middle = float(np.median(local))
+    raw = float(np.median(distance[aligned] - slope * (heard[aligned] - heard[aligned].mean())))
+    raw = (raw + middle / 2) % middle - middle / 2
+    result['raw_offset_ms'] = round(raw * 1000.0, 1)
+    result['offset_ms'] = round(raw * 1000.0 - TRACKER_LEAD_MS, 1)
+    if abs(result['offset_ms']) < MATCH_MS:
         return {**result, 'result': 'matches'}
     # rekordbox times an MP3 from its first frame; FFmpeg skips the encoder delay and the header frame (#278).
-    # The range of engine.mp3_delay, widened by the match tolerance for the tracker's own timing.
-    delay = str(suffix or '').lower() == '.mp3' and MP3_DELAY_MS[0] <= result['offset_ms'] <= MP3_DELAY_MS[1] + MATCH_MS
+    delay = str(suffix or '').lower() == '.mp3' and MP3_NOTE_MS[0] <= result['offset_ms'] <= MP3_NOTE_MS[1]
     return {**result, 'result': 'offset', 'mp3_delay': bool(delay)}
 
 
@@ -267,7 +306,9 @@ def read_window(path, tools, duration, wanted=None):
         raise Unchecked('not_readable') from None
     with stream:
         opened = os.fstat(stream.fileno())
-        if not local_regular_file(opened) or file_fingerprint(opened) != file_fingerprint(before):
+        if not local_regular_file(opened):
+            raise Unchecked('cloud_placeholder' if cloud_placeholder(opened) else 'no_file')
+        if file_fingerprint(opened) != file_fingerprint(before):
             raise Unchecked('no_file')
         arguments, keep = ffmpeg_decoder.source_arguments(tools, suffix, stream, path)
         rate = beat_features.SAMPLE_RATE
@@ -280,9 +321,18 @@ def read_window(path, tools, duration, wanted=None):
             rate=rate,
             seconds=length,
         )
+        expected = round(length * rate) * 2
         pipe = ffmpeg_decoder.Pipe(command, keep)
         try:
-            data = pipe.read(round(length * rate) * 2, time.monotonic() + DECODE_TIMEOUT, wanted=wanted)
+            data = pipe.read(expected, time.monotonic() + DECODE_TIMEOUT, wanted=wanted)
+            if len(data) < expected:
+                # Less than asked for: only a clean end of a shorter file counts, not an error, a stall or a Stop.
+                try:
+                    status = pipe.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    status = None
+                if status != 0:
+                    raise Unchecked('not_decodable')
         finally:
             pipe.close()
         if os.name == 'nt':
@@ -309,8 +359,18 @@ def heard_beats(samples, folds, check=None):
     return beat_hmm.downbeat_tracking(activations[:, 1:3])[:, 0]
 
 
+FOLDED = {
+    'double': ' Compared at double the saved tempo, because the tracker hears 70 to 180 BPM.',
+    'half': ' Compared at half the saved tempo, because the tracker hears 70 to 180 BPM.',
+}
+
+
 def detail(row):
     """The English sentence for one result; the page builds the same sentence in the chosen language."""
+    return _detail(row) + (FOLDED.get(row.get('checked_at'), '') if row['result'] != 'not_checked' else '')
+
+
+def _detail(row):
     result = row['result']
     if result == 'matches':
         return f"Matches: the beats heard follow the saved grid ({row['offset_ms']:+.0f} ms, {row['heard_bpm']} BPM)."
@@ -359,8 +419,20 @@ def unchecked(reason):
     )
 
 
-def check_track(identity, track, grid, mappings, tools, folds, *, include_synced=False, check=None, wanted=None):
+def check_track(identity, track, grid, mappings, tools, folds, *, include_synced=False, check=None):
     """The result row of one track. Opens only a verified, locally stored file; writes nothing."""
+    stopped, asked = [], [0.0]
+
+    def wanted():
+        # Lets Stop end a decode that is still running; asks at most four times a second.
+        if check and not stopped and time.monotonic() - asked[0] >= 0.25:
+            asked[0] = time.monotonic()
+            try:
+                check()
+            except BaseException as error:
+                stopped.append(error)
+        return not stopped
+
     try:
         if grid is None:
             raise Unchecked('no_grid')
@@ -369,7 +441,11 @@ def check_track(identity, track, grid, mappings, tools, folds, *, include_synced
         path = local_audio(track, mappings, include_synced)
         if tools is None:
             raise Unchecked('no_ffmpeg')
-        samples, start, length = read_window(path, tools, track.get('duration_seconds'), wanted)
+        try:
+            samples, start, length = read_window(path, tools, track.get('duration_seconds'), wanted)
+        finally:
+            if stopped:
+                raise stopped[0]
         if check:
             check()
         beats = heard_beats(samples, folds, check) + start
@@ -426,6 +502,7 @@ def check_tracks(tracks, grids, mappings, folder, *, include_synced=False, progr
             'ffmpeg_found': tools is not None,
             'synced_cloud_files_read': bool(include_synced),
             'match_tolerance_ms': MATCH_MS,
+            'tracker_lead_ms': TRACKER_LEAD_MS,
             'library_modified': False,
             'audio_files_modified': False,
             'cloud_placeholders_opened': False,

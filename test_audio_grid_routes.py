@@ -116,6 +116,70 @@ class AudioGridRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.downloads.requests, [])
 
+    def routes(self):
+        return [
+            ('get', '/api/audio-grid/model', None),
+            ('get', '/api/audio-grid/tracks?session_id=example', None),
+            ('post', '/api/audio-grid/model/download', CONSENT),
+            ('post', '/api/audio-grid/model/remove', {'confirm': True}),
+            ('post', '/api/audio-grid/check', {'session_id': 'example', 'track_ids': ['1']}),
+        ]
+
+    def assert_untouched(self, stored):
+        self.assertEqual(self.downloads.requests[3:] if stored else self.downloads.requests, [])
+        self.assertEqual((self.root / beat_models.FOLDER / 'manifest.json').is_file(), stored)
+        self.assertFalse(audio_grid_check.RUNNING.locked())
+        self.assertFalse(
+            [t for t in self.owner.tasks.values() if t.get('_title') == 'Checking audio against beat grids']
+        )
+
+    def test_every_route_answers_only_on_this_computer(self):
+        self.wait(self.download().json['job'])
+        for method, path, body in self.routes():
+            with self.subTest(path=path):
+                response = getattr(self.client, method)(
+                    path, json=body, headers=self.headers, environ_base={'REMOTE_ADDR': '10.1.2.3'}
+                )
+                self.assertEqual(response.status_code, 400, response.json)
+                self.assertEqual(
+                    response.json['error_key'], 'Use the local application to check audio against beat grids.'
+                )
+                self.assert_untouched(stored=True)
+
+    def test_every_changing_route_needs_the_token(self):
+        self.wait(self.download().json['job'])
+        for method, path, body in self.routes():
+            if method != 'post':
+                continue
+            with self.subTest(path=path):
+                response = self.client.post(path, json=body)
+                self.assertEqual(response.status_code, 403, response.json)
+                self.assert_untouched(stored=True)
+                response = self.client.post(path, json=body, headers={'X-Workbench-Token': 'wrong'})
+                self.assertEqual(response.status_code, 403, response.json)
+                self.assert_untouched(stored=True)
+        self.assertEqual(self.model()['state'], 'ready')
+
+    def test_download_progress_never_moves_back(self):
+        works = []
+        with patch.object(self.owner, 'launch', side_effect=lambda work, *a, **k: works.append(work) or 'job'):
+            self.assertEqual(self.download().status_code, 200)
+        amounts = []
+        try:
+            works[0](lambda amount, text: amounts.append(amount))
+        finally:
+            audio_grid_check.RUNNING.release()
+        self.assertEqual(amounts, sorted(amounts))
+        self.assertGreater(len(set(amounts)), 2)
+
+    def test_a_status_that_fails_still_answers_so_the_card_can_offer_download_and_remove(self):
+        with patch('beat_models.status', side_effect=RuntimeError('broken')):
+            state = self.model()
+        self.assertEqual(state['state'], 'damaged')
+        self.assertEqual(state['reason_key'], beat_models.DAMAGED)
+        self.assertTrue(state['download_allowed'])
+        self.assertEqual(len(state['files']), 3)
+
     def test_downloads_turned_off_are_refused_before_any_request(self):
         with patch.dict('os.environ', {beat_models.ENVIRONMENT: '0'}):
             self.assertFalse(self.model()['download_allowed'])

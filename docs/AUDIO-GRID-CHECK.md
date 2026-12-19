@@ -34,7 +34,7 @@ How the download is checked:
 - Each file must have exactly the size and SHA-256 above **before** anything reads its contents. A file that differs is refused and nothing is stored.
 - The model files are Python pickles. Workbench reads them with an unpickler that allows only the twelve madmom and NumPy names these two files contain; any other name stops the download.
 - The networks are converted to plain NumPy arrays (`model7.npz`, `model8.npz`), which load without pickle support, and checked for the expected 38 arrays and shapes. The downloaded pickles are not kept.
-- A redirect is refused. Requests go through the proxy named in the usual `HTTPS_PROXY` and `NO_PROXY` environment variables, like the MusicBrainz pilot's. GitHub receives only a generic `User-Agent` and no library data.
+- A redirect is refused. Each file must arrive within two minutes in all (plus at most one 30-second wait for the next piece), and **Stop** is checked between pieces. Requests use the proxy that Python's `urllib` finds: the `HTTPS_PROXY` and `NO_PROXY` environment variables, or else the system proxy settings (the Windows registry, the macOS network settings), like the MusicBrainz pilot. GitHub receives only a generic `User-Agent` and no library data.
 - `LIBRARY_WORKBENCH_BEAT_MODEL_DOWNLOAD=0` turns downloading off; the card then says so and the request is refused before anything is sent. Continuous integration sets it. The tests use a stand-in for GitHub and never download anything.
 
 ## Where the files are and how to remove them
@@ -52,6 +52,10 @@ Before each use, Workbench checks the stored files against `manifest.json`. A mi
 
 **Remove model…** asks for confirmation, then deletes these files and the folder. Saved reports stay. A file in that folder that Workbench did not write is left in place. You can also delete the folder yourself.
 
+If `beat-tracker-model` is a symbolic link or a Windows junction, Workbench neither uses nor writes through it: the card says so, a download is refused before anything is requested, and **Remove model…** removes only the link, never what it points to.
+
+The stored files are the same bytes each time the same pinned files are converted. A first download appears in one rename, and a later one replaces only files that changed and then the manifest in one step, so the card never shows a model as damaged while it is being downloaded.
+
 ## Running the check
 
 1. Search the tracks of the loaded workspace. The list shows tracks with an analysis file, up to 50 at a time; tick tracks or use **Select all shown**. Your selection stays while you search again.
@@ -66,18 +70,21 @@ The results are saved as a report in **Saved evidence reports**, with a count of
 
 | Result | Meaning |
 | --- | --- |
-| **Matches** | The beats heard follow the saved grid within 20 ms. |
-| **Offset** | The beats follow the grid at the same tempo, but at a constant distance of more than 20 ms. The detail says how much earlier or later the grid is. For an MP3 whose grid is 10 to 91 ms later, it adds **Likely the MP3 start delay**: rekordbox times an MP3 from its first frame, including the encoder delay and header frame that FFmpeg skips (#278). Such a grid can still be right for rekordbox. |
-| **Tempo differs** | The tempo heard is not the grid's tempo. **Double** or **half** says the grid has twice or half the tempo heard. A tempo within 0.4% that still drifts away within the minute also counts. |
-| **Looks like different audio** | No steady beat lines up with the grid: the beats heard are irregular, or fewer than 60% of them sit within 35 ms of a common offset. |
+| **Matches** | The beats heard follow the saved grid within 12 ms, early or late, and the two tempos drift apart by no more than 12 ms over the minute. |
+| **Offset** | The beats follow the grid at the same tempo, but at a constant distance of 12 ms or more. The detail says how much earlier or later the grid is. For an MP3 whose grid is 10 to 81 ms later, it adds **Likely the MP3 start delay**: rekordbox times an MP3 from its first frame, including the encoder delay and header frame that FFmpeg skips (#278). Such a grid can still be right for rekordbox. |
+| **Tempo differs** | The tempo heard is not the grid's tempo, with both values. Checked before any offset: when the two tempos drift apart by more than 12 ms over the beats compared (0.02%, about 0.03 BPM at 128 BPM), the result is a tempo difference, not an offset, so you are not led to shift a grid whose tempo is wrong. **Double** or **half** says the grid has twice or half the tempo heard. |
+| **Looks like different audio** | No steady beat lines up with the grid: the beats heard are irregular, or fewer than 60% of them stay within 35 ms of one steady line through their distances to the grid. |
 | **Could not check** | With the reason: no saved beat grid in the backup, no readable local file, an online-only cloud file (not downloaded), a file in a synced cloud folder while that option is off, FFmpeg not found, a file FFmpeg could not decode, the model missing or damaged, or too few beats in the piece (fewer than eight heard or saved). |
+
+The tracker hears tempos from 70 to 180 BPM. A saved grid slower than 70 BPM is compared at double its tempo, and one faster than 180 BPM at half, and the result says so.
 
 ## Limits
 
 - One minute is compared, not the whole track. A grid that is wrong only elsewhere, a long beatless passage, or a tempo change outside that minute is not seen. A long passage without a beat can look like different audio.
 - Two different recordings at exactly the same steady tempo can line up at a constant distance and read as **Offset**. Listen to a track before you act on an offset.
-- The beats are heard on a 10 ms clock. On synthetic click tracks the tracker hears each beat about 12 ms before the attack, which the 20 ms tolerance allows for. Accuracy on real music has not been measured against rekordbox grids.
+- The beats are heard on a 10 ms clock, and the tracker hears a beat a little before its attack. Workbench subtracts that lead (`TRACKER_LEAD_MS`, 11 ms) before it judges an offset, so the 12 ms tolerance is the same early and late; the report keeps both the offset after this correction and the raw one (`raw_offset_ms`). The lead was measured with the real model on 11 generated click tracks from 90 to 174 BPM: 10.0 to 13.3 ms, median 11.4 ms. It was measured on click tracks, not on real music, and accuracy on real music has not been measured against rekordbox grids.
 - The check reads; it does not correct grids. To shift a grid by 1 ms, see **Shift a beat grid** in **Formats & STEMS**.
+- If FFmpeg ends with an error or stops before the end of the piece, the track is **Could not check** rather than judged on part of the audio. **Stop** also ends a decode that is running.
 - Only the loaded XML + ZIP workspace can be checked. Snapshots and source captures do not keep the full grids.
 
 ## Resources

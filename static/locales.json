@@ -45788,6 +45788,48 @@
       "ar": "لا توجد أوزان لتتبّع الإيقاع",
       "pt-PT": "Não há pesos para a deteção de batidas",
       "pt-BR": "Não há pesos para a detecção de batidas"
+    },
+    "The model folder is a link to another place. Workbench does not use or write through it; remove the link, then download again.": {
+      "de": "Der Modellordner ist ein Verweis auf einen anderen Ort. Workbench verwendet ihn nicht und schreibt nicht hindurch; entfernen Sie den Verweis und laden Sie dann erneut herunter.",
+      "fr": "Le dossier du modèle est un lien vers un autre emplacement. Workbench ne l’utilise pas et n’écrit pas à travers lui ; supprimez le lien, puis téléchargez à nouveau.",
+      "it": "La cartella del modello è un collegamento a un altro percorso. Workbench non la usa e non vi scrive attraverso; rimuovi il collegamento, poi scarica di nuovo.",
+      "es": "La carpeta del modelo es un enlace a otro lugar. Workbench no la usa ni escribe a través de ella; quite el enlace y vuelva a descargar.",
+      "el": "Ο φάκελος του μοντέλου είναι σύνδεσμος προς άλλη θέση. Το Workbench δεν τον χρησιμοποιεί ούτε γράφει μέσω αυτού· αφαιρέστε τον σύνδεσμο και κάντε ξανά λήψη.",
+      "pl": "Folder modelu jest dowiązaniem do innego miejsca. Workbench go nie używa i nie zapisuje przez niego; usuń dowiązanie, a następnie pobierz ponownie.",
+      "cs": "Složka modelu je odkaz na jiné místo. Workbench ji nepoužívá a nezapisuje přes ni; odstraňte odkaz a pak stáhněte znovu.",
+      "ru": "Папка модели — это ссылка на другое место. Workbench не использует её и не записывает через неё; удалите ссылку, затем скачайте снова.",
+      "ja": "モデルフォルダーは別の場所へのリンクです。Workbench はこれを使用せず、リンク先にも書き込みません。リンクを削除してから再度ダウンロードしてください。",
+      "ar": "مجلد النموذج رابط إلى مكان آخر. لا يستخدمه Workbench ولا يكتب عبره؛ أزل الرابط ثم نزّل مرة أخرى.",
+      "pt-PT": "A pasta do modelo é uma ligação para outro local. O Workbench não a utiliza nem escreve através dela; remova a ligação e depois transfira novamente.",
+      "pt-BR": "A pasta do modelo é um link para outro local. O Workbench não a usa nem grava por meio dela; remova o link e baixe novamente."
+    },
+    "Compared at double the saved tempo, because the tracker hears 70 to 180 BPM.": {
+      "de": "Mit doppeltem gespeichertem Tempo verglichen, weil der Beat-Tracker 70 bis 180 BPM hört.",
+      "fr": "Comparé au double du tempo enregistré, car le détecteur entend de 70 à 180 BPM.",
+      "it": "Confrontato al doppio del tempo salvato, perché il rilevatore sente da 70 a 180 BPM.",
+      "es": "Comparado al doble del tempo guardado, porque el detector oye de 70 a 180 BPM.",
+      "el": "Συγκρίθηκε στο διπλάσιο του αποθηκευμένου τέμπο, επειδή ο ανιχνευτής ακούει από 70 έως 180 BPM.",
+      "pl": "Porównano przy dwukrotności zapisanego tempa, bo detektor słyszy od 70 do 180 BPM.",
+      "cs": "Porovnáno při dvojnásobku uloženého tempa, protože detektor slyší 70 až 180 BPM.",
+      "ru": "Сравнено при удвоенном сохранённом темпе, потому что детектор слышит от 70 до 180 BPM.",
+      "ja": "ビート検出は 70～180 BPM を聞き取るため、保存されたテンポの 2 倍で比較しました。",
+      "ar": "قورن عند ضعف الإيقاع المحفوظ، لأن متتبّع الإيقاع يسمع من 70 إلى 180 BPM.",
+      "pt-PT": "Comparado com o dobro do andamento guardado, porque o detetor ouve de 70 a 180 BPM.",
+      "pt-BR": "Comparado com o dobro do andamento salvo, porque o detector ouve de 70 a 180 BPM."
+    },
+    "Compared at half the saved tempo, because the tracker hears 70 to 180 BPM.": {
+      "de": "Mit halbem gespeichertem Tempo verglichen, weil der Beat-Tracker 70 bis 180 BPM hört.",
+      "fr": "Comparé à la moitié du tempo enregistré, car le détecteur entend de 70 à 180 BPM.",
+      "it": "Confrontato a metà del tempo salvato, perché il rilevatore sente da 70 a 180 BPM.",
+      "es": "Comparado a la mitad del tempo guardado, porque el detector oye de 70 a 180 BPM.",
+      "el": "Συγκρίθηκε στο μισό του αποθηκευμένου τέμπο, επειδή ο ανιχνευτής ακούει από 70 έως 180 BPM.",
+      "pl": "Porównano przy połowie zapisanego tempa, bo detektor słyszy od 70 do 180 BPM.",
+      "cs": "Porovnáno při polovině uloženého tempa, protože detektor slyší 70 až 180 BPM.",
+      "ru": "Сравнено при половине сохранённого темпа, потому что детектор слышит от 70 до 180 BPM.",
+      "ja": "ビート検出は 70～180 BPM を聞き取るため、保存されたテンポの半分で比較しました。",
+      "ar": "قورن عند نصف الإيقاع المحفوظ، لأن متتبّع الإيقاع يسمع من 70 إلى 180 BPM.",
+      "pt-PT": "Comparado com metade do andamento guardado, porque o detetor ouve de 70 a 180 BPM.",
+      "pt-BR": "Comparado com metade do andamento salvo, porque o detector ouve de 70 a 180 BPM."
     }
   }
 }
