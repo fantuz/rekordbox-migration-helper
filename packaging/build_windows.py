@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 import zipfile
 from release_tools import build_version,archive_name
+from runtime_versions import pinned_python
+from license_inventory import write_native_inventory
 
 APP=Path(__file__).resolve().parents[1]
 VERSION=build_version()
@@ -30,6 +32,11 @@ def fetch(url,path):
 # SHA-256 of python.org's embeddable runtime per version, as recorded by a build whose publisher digest
 # matched (1.7.0's manifest for 3.13.17). A pinned digest keeps the build checked when the bundle is missing (#217).
 PINNED_RUNTIMES={"3.13.17":"9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"}
+
+
+def default_python_version():
+    """The embeddable runtime pinned for Windows in python-runtimes.json (#216)."""
+    return pinned_python("windows-x64")
 
 
 def runtime_record(version,url,digest):
@@ -66,7 +73,7 @@ def unpack(archive,target):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--python-version",default="3.13.17")
+    parser.add_argument("--python-version",default=default_python_version())
     parser.add_argument("--output",type=Path,default=APP/"releases")
     args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
@@ -149,6 +156,8 @@ def main():
     (folder/"VERSION").write_text(VERSION+"\n",encoding="utf-8")
     for name in ("LICENSE","THIRD-PARTY-NOTICES.txt"):
         if (APP/name).is_file():shutil.copy2(APP/name,folder/name)
+    # #218: runtime/LICENSE.txt covers CPython's own DLLs; SQLCipher and OpenSSL inside sqlcipher3 need their texts.
+    manifest["native_license_inventory"]=write_native_inventory(folder/"licenses")
     exe=folder/"Library Workbench.exe"
     compiler=shutil.which("x86_64-w64-mingw32-gcc")
     if not compiler:raise RuntimeError("MinGW x64 compiler is required to assemble the launcher on Linux")

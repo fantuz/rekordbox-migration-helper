@@ -31,6 +31,55 @@ jobs:
         with:
           inputs: requirements.txt requirements-build.txt requirements-test.txt requirements-browser.txt
 
+  released-packages:
+    # #217: the audit above resolves the requirement files afresh on Linux. Each week, also audit what the
+    # latest published release bundles on each platform, and check the native versions its packages measured.
+    name: Published release audit per platform
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Download the latest release's packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --dir .released \
+            --pattern 'Library-Workbench-*-windows-x64.zip' --pattern 'Library-Workbench-*-macos-*.zip' \
+            --pattern 'Library-Workbench-*-linux-x86_64.tar.gz' --pattern SHA256SUMS
+      - name: List each package's distributions and check its native versions
+        run: python packaging/audit_release.py .released ci-output/released
+      # One audit per package: the platforms record different versions of some build tools.
+      - name: Audit the Windows package
+        if: ${{ !cancelled() && hashFiles('ci-output/released/windows-x64.txt') != '' }}
+        uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266 # v1.1.0
+        with:
+          no-deps: true
+          inputs: ci-output/released/windows-x64.txt
+      - name: Audit the Mac Apple Silicon package
+        if: ${{ !cancelled() && hashFiles('ci-output/released/macos-arm64.txt') != '' }}
+        uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266 # v1.1.0
+        with:
+          no-deps: true
+          inputs: ci-output/released/macos-arm64.txt
+      - name: Audit the Mac Intel package
+        if: ${{ !cancelled() && hashFiles('ci-output/released/macos-x86_64.txt') != '' }}
+        uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266 # v1.1.0
+        with:
+          no-deps: true
+          inputs: ci-output/released/macos-x86_64.txt
+      - name: Audit the Linux package
+        if: ${{ !cancelled() && hashFiles('ci-output/released/linux-x86_64.txt') != '' }}
+        uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266 # v1.1.0
+        with:
+          no-deps: true
+          inputs: ci-output/released/linux-x86_64.txt
+
   dependency-review:
     name: Review dependency changes
     if: github.event_name == 'pull_request'

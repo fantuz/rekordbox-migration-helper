@@ -23,7 +23,13 @@ Native package CI currently exercises Ubuntu 22.04 (Linux portable), Windows x64
 
 The Mac apps need macOS 11 Big Sur or later on Apple silicon (arm64) and macOS 10.13 High Sierra or later on Intel (x86_64). The Homebrew cask asks for macOS 11 Big Sur or later on both. The build installs the NumPy wheels made for those versions instead of the newer ones pip would choose on the build runner, which need macOS 14. It writes the minimum to the app's `Info.plist` (`LSMinimumSystemVersion`), so Finder refuses to open the app on an older macOS rather than letting it quit. The build also reads the minimum macOS version recorded in every bundled binary and fails if any of them needs a newer macOS than the declared minimum. `BUILD-MANIFEST.json` records the declared minimum and the highest binary minimum. CI runs the apps only on the newer macOS versions above, so the minimum comes from the binaries, not from a test on those versions.
 
-The Intel build pins [CPython 3.13.17](https://www.python.org/downloads/release/python-31317/), the last 3.13 release with a macOS installer, and requires OpenSSL 3.5.9 or a newer patch in the 3.5 LTS line. It checks the Python, architecture and SSL library reported by the frozen app itself and records those measurements in the manifest. This keeps Intel on a maintained OpenSSL series while retaining the existing binary floor; it does not guarantee the newest patch (OpenSSL 3.5.10 is already available) or include Python's later source-only 3.13 security updates. Apple Silicon, Windows and Linux runtime selection is unchanged.
+`packaging/python-runtimes.json` pins the exact CPython of each package. Windows, Mac Apple Silicon and Mac Intel bundle [CPython 3.13.17](https://www.python.org/downloads/release/python-31317/), the last 3.13 release with a Windows embeddable zip and a macOS installer. Linux builds 3.13.18 from source. The build scripts and the macOS `setup-python` rows read or are tested against that file, and a release refuses a package whose app measured another CPython (#216). Python's later 3.13 security releases are source-only, so Windows and macOS cannot get them while the app stays on 3.13; one version on every platform needs a move to 3.14.
+
+Each package's smoke test reports, from inside the package, the CPython, OpenSSL and SQLite it loaded and the SQLCipher, SQLite and OpenSSL built into sqlcipher3, and `BUILD-MANIFEST.json` keeps them under `runtime_versions` (#217). A release checks them:
+
+- Windows and both Mac packages must bundle OpenSSL 3.5.9 or a newer patch in the 3.5 LTS line. The Intel build also checks this before it bundles.
+- The Linux package carries the build image's vendor-patched OpenSSL 1.1.1k (AlmaLinux 8). It is recorded and not held to the 3.5 line.
+- SQLite may not fall below 3.50.4 and the SQLite inside SQLCipher below 3.51.1, the versions 1.9.0 shipped. These floors stop a regression; they do not mean those versions are free of known issues. SQLite 3.54.0 fixed ten CVEs, and sqlcipher3-wheels 0.5.7, the newest on PyPI, still bundles SQLite 3.51.1 and OpenSSL 3.6.0.
 
 ## Browser guidance
 
@@ -38,10 +44,17 @@ that macOS version.
 
 The browser matrix exercises Chromium, Firefox and Playwright WebKit on Linux.
 [Playwright WebKit is not branded Safari](https://playwright.dev/docs/browsers#webkit),
-and browser codec support depends on the operating system. This matrix does
-not certify Safari, AVFoundation, autoplay rules or every media codec. Some
-end-to-end integrity checks are Chromium-only; the test workflow shows which
-suites each engine runs. See [Track playback](TRACK-PLAYBACK.md) for decoder
+and browser codec support depends on the operating system. This matrix
+does not certify Safari, AVFoundation, autoplay rules or every media codec. No
+macOS job runs a browser suite, so the player is not checked with Apple's media
+stack. Each engine runs the interface and language suite (which includes the
+audition, audition formats, waveform and playback hint checks), Dropbox, cloud
+connections, USB integrity, issue fixes, track editor exit and Library history.
+Only Chromium runs `packaging/check_workflow_integrity.py`, which launches
+Chromium itself: saved edits against a stale second tab, restarts, Quick export
+ZIP integrity, and the migration readiness, format insights, STEMS workflows
+and grid nudge checks, including the only blob ZIP download. Firefox and WebKit
+do not run those. (#215) See [Track playback](TRACK-PLAYBACK.md) for decoder
 fallbacks and when to use an external player.
 
 ## Device-format roadmap
