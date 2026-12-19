@@ -16,6 +16,7 @@ import urllib.request
 import zipfile
 from release_tools import build_version,archive_name
 from runtime_versions import pinned_python
+from license_inventory import write_native_inventory
 
 APP=Path(__file__).resolve().parents[1]
 VERSION=build_version()
@@ -155,6 +156,8 @@ def main():
     (folder/"VERSION").write_text(VERSION+"\n",encoding="utf-8")
     for name in ("LICENSE","THIRD-PARTY-NOTICES.txt"):
         if (APP/name).is_file():shutil.copy2(APP/name,folder/name)
+    # #218: runtime/LICENSE.txt covers CPython's own DLLs; SQLCipher and OpenSSL inside sqlcipher3 need their texts.
+    manifest["native_license_inventory"]=write_native_inventory(folder/"licenses")
     exe=folder/"Library Workbench.exe"
     compiler=shutil.which("x86_64-w64-mingw32-gcc")
     if not compiler:raise RuntimeError("MinGW x64 compiler is required to assemble the launcher on Linux")

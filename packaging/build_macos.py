@@ -184,7 +184,8 @@ def main():
     # Reject runtime changes to the initial seal before writing final release metadata.
     verify_bundle(app)
     resources=app/"Contents/Resources"
-    license_inventory=write_license_inventory(resources/"licenses")
+    # #218: also the licence texts of the bundled native libraries; an uncatalogued one stops the build.
+    license_inventory=write_license_inventory(resources/"licenses",bundle=app)
     manifest={"application":"Library Workbench","version":VERSION,"platform":"macos-"+architecture,
               "python":platform.python_version(),"macos_build":platform.mac_ver()[0],"macos_runtime_test":"passed",
               "openssl_build":ssl.OPENSSL_VERSION,"python_license_inventory":license_inventory,

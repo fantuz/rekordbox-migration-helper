@@ -17,6 +17,9 @@ REQUIRED_PYTHON_NOTICES = frozenset({
     "numpy", "psutil", "pyinstaller", "pyrekordbox", "sqlalchemy",
     "sqlcipher3-wheels", "tinytag",
 })
+NATIVE_LICENSES = Path(__file__).resolve().with_name("native-licenses")
+SHARED_LIBRARY = re.compile(r"\.(?:so(?:\.[0-9]+)*|dylib|dll)\Z")
+PYTHON_EXTENSION = re.compile(r"\.(?:cpython-[0-9]+[^/]*|abi3)\.so\Z")
 NOTICE_NAME = re.compile(r"(?:authors|copying|copyright|licen[cs]es?|notices?)(?:$|[._-])", re.I)
 SAFE_COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+!-]*\Z")
 MAX_NOTICE_BYTES = 2 * 1024 * 1024
@@ -80,7 +83,76 @@ def package_notices(distribution):
     return found
 
 
-def write_license_inventory(destination, *, distributions=None, python_license=None, required=None):
+def native_catalogue():
+    return json.loads((NATIVE_LICENSES / "components.json").read_text(encoding="utf-8"))
+
+
+def native_components(names, catalogue=None):
+    """Map a package's shared libraries to catalogued components (#218); refuse one the catalogue lacks.
+
+    ``names`` are paths inside the package. Python extension modules are left out: their own
+    distribution's notices cover them, except SQLCipher and OpenSSL inside sqlcipher3, which the
+    catalogue lists for every package.
+    """
+    catalogue = catalogue or native_catalogue()
+    rules = [(re.compile(rule["pattern"]), rule["component"]) for rule in catalogue["libraries"]]
+    found = {component: [] for component in catalogue["always"]}
+    unknown = []
+    for name in sorted(str(value).replace("\\", "/") for value in names):
+        base = name.rsplit("/", 1)[-1]
+        if not SHARED_LIBRARY.search(base) or PYTHON_EXTENSION.search(base):
+            continue
+        component = next((component for pattern, component in rules if pattern.fullmatch(base)), None)
+        if component is None:
+            unknown.append(name)
+        else:
+            found.setdefault(component, []).append(name)
+    if unknown:
+        raise RuntimeError(
+            "Bundled native libraries without a catalogued licence (add them to packaging/native-licenses): "
+            + ", ".join(unknown)
+        )
+    return found
+
+
+def copy_native_notices(destination, names, copy):
+    catalogue = native_catalogue()
+    entries = []
+    for key, libraries in sorted(native_components(names, catalogue).items()):
+        component = catalogue["components"][key]
+        entry = {"component": key, "name": component["name"], "license": component["license"], "libraries": libraries,
+                 "notices": [copy(PurePosixPath("native", key, name), (NATIVE_LICENSES / name).read_bytes())
+                             for name in component["files"]]}
+        if "covered_by" in component:
+            entry["covered_by"] = component["covered_by"]
+        entries.append(entry)
+    return entries
+
+
+def bundle_files(bundle):
+    return [path.relative_to(bundle).as_posix() for path in Path(bundle).rglob("*") if path.is_file() or path.is_symlink()]
+
+
+def copier(destination):
+    def copy(path, data):
+        target = destination.joinpath(*path.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as output:
+            output.write(data)
+        return {"path": path.as_posix(), "sha256": sha256(data).hexdigest()}
+    return copy
+
+
+def write_native_inventory(destination, names=()):
+    """For the Windows package, whose CPython carries its own LICENSE.txt: copy only the native notices."""
+    destination.mkdir(parents=True, exist_ok=False)
+    entries = copy_native_notices(destination, names, copier(destination))
+    report = {"schema": 1, "scope": "Native components no Python distribution's notices cover", "native_components": entries}
+    (destination / "INDEX.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return entries
+
+
+def write_license_inventory(destination, *, distributions=None, python_license=None, required=None, bundle=None):
     """Copy and index notices under a new, package-local directory."""
     if required is None:
         required = REQUIRED_PYTHON_NOTICES | ({"cffi"} if sys.platform == "linux" else set())
@@ -108,19 +180,18 @@ def write_license_inventory(destination, *, distributions=None, python_license=N
     if missing:
         raise RuntimeError(f"Required Python license texts missing: {', '.join(missing)}")
 
+    # Scan before writing: the licences folder lives inside the bundle.
+    names = bundle_files(bundle) if bundle is not None else ()
     destination.mkdir(parents=True, exist_ok=False)
+    copy = copier(destination)
 
-    def copy(path, data):
-        target = destination.joinpath(*path.parts)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("xb") as output:
-            output.write(data)
-        return {"path": path.as_posix(), "sha256": sha256(data).hexdigest()}
-
+    native = copy_native_notices(destination, names, copy)
     report = {
         "schema": 1,
-        "scope": "Installed Python runtime and build-environment Python distributions, not a native-component license audit",
+        "scope": "Installed Python runtime and build-environment Python distributions, and the native components"
+                 " listed under native_components (#218)",
         "cpython_license": copy(PurePosixPath("cpython/LICENSE.txt"), runtime_text),
+        "native_components": native,
         "distributions": [],
     }
     for name, (original_name, version, files) in sorted(packages.items()):
@@ -134,5 +205,5 @@ def write_license_inventory(destination, *, distributions=None, python_license=N
     return {
         "index": "licenses/INDEX.json",
         "sha256": sha256((destination / "INDEX.json").read_bytes()).hexdigest(),
-        "native_scope": "not audited by Python notice inventory",
+        "native_scope": "shared libraries matched to packaging/native-licenses; SQLCipher and OpenSSL in sqlcipher3",
     }

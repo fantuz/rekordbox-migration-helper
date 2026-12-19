@@ -148,9 +148,10 @@ class LicenseInventoryTests(unittest.TestCase):
                 report = {"macos_frozen_runtime": intel_runtime}
                 Path(args[args.index("--report") + 1]).write_text(json.dumps(report), encoding="utf-8")
 
-        def copy_into(destination):
+        def copy_into(destination, bundle=None):
             sequence.append("copy notices")
             self.assertEqual(destination, resources / "licenses")
+            self.assertEqual(bundle, app)
             return license_inventory.write_license_inventory(
                 destination, python_license=self.runtime,
                 distributions=[distribution], required={"demo"},
@@ -188,6 +189,77 @@ class LicenseInventoryTests(unittest.TestCase):
         self.assertEqual(sequence, ["runtime check", "copy notices", "seal"])
         self.assertEqual(pack.call_args.args[2], {"fixture": "sealed"})
 
+
+
+class NativeNoticeTests(unittest.TestCase):
+    """#218: native libraries in the packages carry their licence texts."""
+
+    # Shared libraries in the 1.9.0 Linux and macOS packages, outside Python extension modules.
+    LINUX_190 = ["_internal/libbz2.so.1", "_internal/libcrypto.so.1.1", "_internal/libffi.so.6",
+                 "_internal/libgcc_s.so.1", "_internal/liblzma.so.5", "_internal/libpython3.13.so.1.0",
+                 "_internal/numpy.libs/libscipy_openblas64_-4b78795a.so", "_internal/libsqlite3.so",
+                 "_internal/libssl.so.1.1", "_internal/libstdc++.so.6", "_internal/libz.so.1",
+                 "_internal/lxml/etree.cpython-313-x86_64-linux-gnu.so",
+                 "_internal/cryptography/hazmat/bindings/_rust.abi3.so"]
+    MACOS_190 = ["Contents/Frameworks/libcrypto.3.dylib", "Contents/Frameworks/libssl.3.dylib",
+                 "Contents/Frameworks/libncurses.6.dylib", "Contents/Frameworks/numpy/.dylibs/libscipy_openblas64_.dylib",
+                 "Contents/Frameworks/lib-dynload/_ssl.cpython-313-darwin.so"]
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.destination = Path(temporary.name) / "licenses"
+
+    def test_each_bundled_library_maps_to_a_component_with_its_texts(self):
+        found = license_inventory.native_components(self.LINUX_190)
+        self.assertEqual(set(found), {"sqlcipher", "openssl-3", "sqlite", "openssl-1.1.1", "libffi", "bzip2", "xz",
+                                      "zlib", "gcc-runtime", "cpython", "numpy"})
+        self.assertEqual(found["openssl-1.1.1"], ["_internal/libcrypto.so.1.1", "_internal/libssl.so.1.1"])
+        self.assertEqual(found["sqlcipher"], [])  # built into sqlcipher3 on every platform
+        self.assertEqual(set(license_inventory.native_components(self.MACOS_190)),
+                         {"sqlcipher", "openssl-3", "sqlite", "ncurses", "numpy"})
+
+    def test_an_uncatalogued_shared_library_stops_the_build(self):
+        with self.assertRaisesRegex(RuntimeError, "libunknown.so.2"):
+            license_inventory.native_components([*self.LINUX_190, "_internal/libunknown.so.2"])
+
+    def test_the_texts_are_copied_verbatim_and_indexed(self):
+        entries = license_inventory.write_native_inventory(self.destination, self.LINUX_190)
+        index = json.loads((self.destination / "INDEX.json").read_bytes())
+        self.assertEqual(index["native_components"], entries)
+        catalogue = license_inventory.NATIVE_LICENSES
+        rows = {row["component"]: row for row in entries}
+        self.assertEqual([n["path"] for n in rows["sqlcipher"]["notices"]], ["native/sqlcipher/SQLCipher-LICENSE.md"])
+        self.assertEqual(len(rows["gcc-runtime"]["notices"]), 2)
+        for row in entries:
+            for notice in row["notices"]:
+                exact = (catalogue / Path(notice["path"]).name).read_bytes()
+                self.assertEqual((self.destination / notice["path"]).read_bytes(), exact)
+                self.assertEqual(notice["sha256"], sha256(exact).hexdigest())
+        self.assertEqual(rows["cpython"]["covered_by"], "cpython/LICENSE.txt")
+
+    def test_the_python_inventory_also_lists_the_native_components(self):
+        work = self.destination.parent
+        runtime = work / "LICENSE.txt"
+        runtime.write_bytes(b"CPython notice")
+        bundle = work / "bundle"
+        (bundle / "_internal").mkdir(parents=True)
+        (bundle / "_internal/libssl.so.1.1").write_bytes(b"\x7fELF")
+        license_inventory.write_license_inventory(bundle / "licenses", python_license=runtime, distributions=[],
+                                                  required=set(), bundle=bundle)
+        index = json.loads((bundle / "licenses/INDEX.json").read_bytes())
+        components = {row["component"]: row["libraries"] for row in index["native_components"]}
+        self.assertEqual(components["openssl-1.1.1"], ["_internal/libssl.so.1.1"])
+        self.assertIn("sqlcipher", components)
+
+    def test_every_catalogued_text_exists_and_the_notices_file_names_each_component(self):
+        catalogue = json.loads((license_inventory.NATIVE_LICENSES / "components.json").read_bytes())
+        notices = (Path(__file__).resolve().parent / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+        for key, component in catalogue["components"].items():
+            with self.subTest(component=key):
+                for name in component["files"]:
+                    self.assertTrue((license_inventory.NATIVE_LICENSES / name).read_bytes().strip())
+                self.assertIn(component["license"], notices)
 
 if __name__ == "__main__":
     unittest.main()

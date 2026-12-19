@@ -16,6 +16,7 @@ def main():
     files+=[ROOT/name for name in (".gitattributes","start.sh","requirements.txt","requirements-build.txt","requirements-test.txt","requirements-browser.txt","README.md","CHANGELOG.md","CONTRIBUTING.md","LICENSE","SECURITY.md","THIRD-PARTY-NOTICES.txt")]
     files+=list((ROOT/"static").glob("*"))
     files+=list((ROOT/"packaging").glob("*.txt"))+list((ROOT/"packaging").glob("*.json"))
+    files+=list((ROOT/"packaging"/"native-licenses").glob("*"))
     files+=list((ROOT/"packaging").glob("*.py"))+list((ROOT/"packaging").glob("*.c"))
     installer_sources = ROOT / "packaging/installers"
     for suffix in ("*.py", "*.iss", "*.txt"):

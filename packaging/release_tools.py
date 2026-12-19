@@ -210,6 +210,42 @@ def macos_identity(archive, manifest, name, version, commit):
     return dict(expected, cdhash=identity['cdhash'], executable_sha256=digest)
 
 
+LICENSE_INDEXES = {
+    'windows-x64': 'Library Workbench/licenses/INDEX.json',
+    'macos-arm64': 'Library Workbench.app/Contents/Resources/licenses/INDEX.json',
+    'macos-x86_64': 'Library Workbench.app/Contents/Resources/licenses/INDEX.json',
+    'linux-x86_64': 'Library Workbench/licenses/INDEX.json',
+}
+
+
+def check_license_index(read, names, target, manifest):
+    """#218: the licence index lists the native components and, on Linux and macOS, every recorded
+    distribution, and each text it lists is in the package unchanged."""
+    index_name = LICENSE_INDEXES[target]
+    if index_name not in names:
+        raise ValueError('Package has no licence index: ' + target)
+    index = json.loads(read(index_name))
+    base = index_name.rsplit('/', 1)[0] + '/'
+    native = index.get('native_components') or []
+    if not {'sqlcipher', 'openssl-3'} <= {row.get('component') for row in native}:
+        raise ValueError('The licence index does not list SQLCipher and OpenSSL: ' + target)
+    notices = [notice for row in native for notice in row.get('notices', [])]
+    if target != 'windows-x64':
+        # Windows unpacks whole wheels, so each dist-info carries its own licence files.
+        notices.append(index.get('cpython_license') or {})
+        canonical = lambda name: re.sub(r'[-_.]+', '-', name).lower()
+        listed = {canonical(row['name']): row for row in index.get('distributions', [])}
+        for dependency in manifest.get('dependencies', []):
+            entry = listed.get(canonical(dependency['name']))
+            if not entry or entry.get('version') != dependency['version'] or not entry.get('notices'):
+                raise ValueError(f"No licence text for {dependency['name']} {dependency['version']} in the {target} package")
+            notices.extend(entry['notices'])
+    for notice in notices:
+        member = base + str(notice.get('path'))
+        if member not in names or sha256(read(member)).hexdigest() != notice.get('sha256'):
+            raise ValueError('Licence text missing or changed in the ' + target + ' package: ' + member)
+
+
 def verify_assets(directory, version, commit):
     directory=Path(directory)
     version=normalized_version(version)
@@ -245,6 +281,8 @@ def verify_assets(directory, version, commit):
                 manifest_names=[n for n in archive.namelist() if n.endswith("/BUILD-MANIFEST.json")]
                 if len(manifest_names)!=1:raise ValueError("Missing or ambiguous build manifest")
                 manifest=json.loads(archive.read(manifest_names[0]))
+                target = 'windows-x64' if name.endswith('-windows-x64.zip') else 'macos-arm64' if name.endswith('-macos-arm64.zip') else 'macos-x86_64'
+                check_license_index(archive.read, set(archive.namelist()), target, manifest)
                 if name.endswith('-windows-x64.zip'):
                     validate_manifest(manifest, 'windows_runtime_test', 'windows-x64')
                     runtime=manifest.get('python') or {}
@@ -262,6 +300,8 @@ def verify_assets(directory, version, commit):
                 if len(manifests)!=1 or not manifests[0].isfile():raise ValueError('Missing or ambiguous build manifest')
                 manifest=json.load(archive.extractfile(manifests[0]))
                 if manifest.get('platform')!='linux-x86_64':raise ValueError('Unexpected Linux package platform')
+                files={m.name for m in archive.getmembers() if m.isfile()}
+                check_license_index(lambda member: archive.extractfile(member).read(), files, 'linux-x86_64', manifest)
                 validate_manifest(manifest,'linux_runtime_test','linux-x86_64')
         else:
             with tarfile.open(path) as archive:
