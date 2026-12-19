@@ -1,22 +1,46 @@
 """Merge policies: the donor's grid for byte-identical files, conflict rules and the cloud-first keeper (#255, #263)."""
 
 from collections import defaultdict
+from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
+import json
+import shutil
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 from lxml import etree
 
 import app as application
+import engine
+import export_verification
 from engine import Catalog, decision_map, export_xml
 from file_workflow import list_exports
+from media import file_record, verify_pair
+from native_export import mutable_copy
 from test_asset_formats import anlz_file, pqtz_section
 from test_export_verification import ExportFixture
 import test_export_verification as export_tests
 from test_support import workspace_client
+from workspace_safety import revision
 
-PROOF = 'f' * 64
+PATHS = ['D:/Music/k.mp3', 'D:/Music/d1.mp3']
+PROOF = {'kind': 'identical_bytes', 'sha256': 'f' * 64, 'paths': PATHS}
+
+
+def verified(pair='d1~k', same=True, kind='identical_bytes', digest='f' * 64):
+    """A Verify local file bytes result of two path-matched files (media.verify_pair)."""
+    return {
+        'pair_id': pair,
+        'same_file_bytes': same,
+        'proof_kind': kind if same else None,
+        'paths': list(PATHS),
+        'sha256': {PATHS[0]: digest, PATHS[1]: digest if same else 'e' * 64},
+    }
+
+
 OFFSET = {'kind': 'offset', 'ms': 231, 'percent': 50}
 
 
@@ -47,6 +71,7 @@ def track(identity, created, grid, rating=0, **extra):
         'preview_sha256': None,
         'grid_sha256': grid,
         'created_at': created,
+        'duration_seconds': 300,
         **extra,
     }
 
@@ -134,7 +159,11 @@ class DonorGridTests(unittest.TestCase):
             built.pairs['d2~k'], 'k', accumulated=first, carry_grid=True, file_proof=PROOF, donor_rule='newest'
         )
         self.assertEqual(newest['grid'], {'track': 'd2', 'reason': 'identical_files'})
-        self.assertIn({'type': 'grid', 'rule': 'newest_donor', 'track': 'd2'}, newest['decided'])
+        # The newer donor's grid supersedes the first donor's, so only its entry remains.
+        self.assertEqual(
+            [entry for entry in newest['decided'] if entry['type'] == 'grid'],
+            [{'type': 'grid', 'rule': 'newest_donor', 'track': 'd2'}],
+        )
         # The older donor's cue now sits on the newer donor's grid.
         self.assertEqual(newest['warnings'], [{'type': 'cues_on_other_grid', 'cues': 1, 'relation': None}])
 
@@ -178,6 +207,26 @@ class ConflictRuleTests(unittest.TestCase):
         self.assertEqual(merged['conflicts'], [])
         self.assertEqual([c['InMsec'] for c in merged['cues']], [20000])
         self.assertIn({'type': 'cue_slot', 'rule': 'newest_donor', 'kind': 1, 'track': 'd2'}, merged['decided'])
+
+    def test_newest_donor_never_lets_an_automatic_cue_replace_a_manual_one(self):
+        built, merged = self.staged_pair(
+            cue('d1', start=10000, label='My drop'), cue('d2', start=20000, label='1.1Bars'), donor_rule='newest'
+        )
+        self.assertEqual(merged['conflicts'], [])
+        self.assertEqual([(c['InMsec'], c['Comment']) for c in merged['cues']], [(10000, 'My drop')])
+        self.assertIn({'type': 'cue_slot', 'rule': 'manual_over_auto', 'kind': 1, 'track': 'd1'}, merged['decided'])
+        # Two automatic cues are still decided by creation time.
+        built, merged = self.staged_pair(
+            cue('d1', start=10000, label='1.1Bars'), cue('d2', start=20000, label='CUE(Auto)'), donor_rule='newest'
+        )
+        self.assertEqual([(c['InMsec'], c['Comment']) for c in merged['cues']], [(20000, 'CUE(Auto)')])
+
+    def test_a_later_rating_decision_supersedes_an_earlier_one(self):
+        built = catalog(ratings=(1, 3, 5), grids=('g', 'g', 'g'))
+        first = built.merge(built.pairs['d1~k'], 'k', rating_rule='highest')
+        first['donors'] = ['d1']
+        second = built.merge(built.pairs['d2~k'], 'k', accumulated=first, rating_rule='highest')
+        self.assertEqual(second['decided'], [{'type': 'rating', 'rule': 'highest_rating', 'track': 'd2', 'value': 5}])
 
     def test_an_older_donor_loses_the_slot_to_a_newer_one_staged_before_it(self):
         built = catalog(
@@ -226,6 +275,73 @@ class ConflictRuleTests(unittest.TestCase):
         self.assertEqual([c['InMsec'] for c in results['k']['cues']], [20000])
         with self.assertRaisesRegex(ValueError, 'conflicts'):
             decision_map(built, {**decisions, 'd2~k': {'action': 'merge', 'keeper': 'k'}})
+
+
+class ProofKindTests(unittest.TestCase):
+    """A proof needs both entries' own files, each found by its recorded path (#255)."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.catalog = SimpleNamespace(pairs={'a~b': {'a': 'a', 'b': 'b'}})
+
+    def write(self, name, data=b'same audio'):
+        path = self.root / name
+        path.write_bytes(data)
+        return file_record(path)
+
+    @staticmethod
+    def match(record, evidence):
+        return {'status': 'found', 'evidence': evidence, 'candidates': [record], 'candidate_count': 1}
+
+    def verify(self, a, b):
+        result = verify_pair(self.catalog, {'matches': {'a': a, 'b': b}}, 'a~b', lambda *_: None)
+        return result, application.file_proof({'media_verifications': {'a~b': result}}, 'a~b')
+
+    def test_a_name_and_size_match_gives_no_proof(self):
+        first, second = self.write('a.mp3'), self.write('b.mp3')
+        result, proof = self.verify(self.match(first, 'mapped_path_and_size'), self.match(second, 'filename_and_size'))
+        self.assertTrue(result['same_file_bytes'])
+        self.assertIsNone(result['proof_kind'])
+        self.assertIsNone(proof)
+        # One file found by name and size for both entries: the second entry's own file was never read.
+        result, proof = self.verify(self.match(first, 'filename_and_size'), self.match(first, 'filename_and_size'))
+        self.assertIsNone(proof)
+        # A result saved before proofs had kinds is no proof either.
+        old = {'same_file_bytes': True, 'sha256': {'x': 'f' * 64}, 'paths': ['x', 'y']}
+        self.assertIsNone(application.file_proof({'media_verifications': {'a~b': old}}, 'a~b'))
+
+    def test_two_path_matched_files_with_identical_bytes_give_a_proof(self):
+        first, second = self.write('a.mp3'), self.write('b.mp3')
+        result, proof = self.verify(
+            self.match(first, 'mapped_path_and_size'), self.match(second, 'mapped_path_and_size')
+        )
+        self.assertEqual(result['proof_kind'], 'identical_bytes')
+        self.assertEqual(proof['kind'], 'identical_bytes')
+        self.assertEqual(proof['paths'], [first['path'], second['path']])
+        different = self.write('c.mp3', b'other audio')
+        result, proof = self.verify(
+            self.match(first, 'mapped_path_and_size'), self.match(different, 'mapped_path_and_size')
+        )
+        self.assertIsNone(proof)
+
+    def test_one_file_found_by_path_for_both_entries_is_a_same_file_proof(self):
+        first = self.write('a.mp3')
+        result, proof = self.verify(
+            self.match(first, 'mapped_path_and_size'), self.match(first, 'mapped_path_and_size')
+        )
+        self.assertEqual(result['proof_kind'], 'same_file')
+        self.assertEqual(proof['kind'], 'same_file')
+        # The recovery scan lists every piece of evidence of a candidate.
+        listed = {**first, 'evidence': ['mapped_path_and_size', 'filename_and_size']}
+        result, proof = self.verify(
+            self.match(listed, 'mapped_path_and_size'), self.match(listed, 'mapped_path_and_size')
+        )
+        self.assertEqual(proof['kind'], 'same_file')
+        named = {**first, 'evidence': ['filename_and_size']}
+        result, proof = self.verify(self.match(listed, 'mapped_path_and_size'), self.match(named, 'filename_and_size'))
+        self.assertIsNone(proof)
 
 
 class CloudFirstSettingTests(unittest.TestCase):
@@ -320,6 +436,39 @@ class CarriedGridExportTests(ExportFixture):
             self.prepare('xml', decisions=self.DECISION, xml_writer=keep_own_grid)
         self.assertEqual(list_exports(self.root / 'exports'), [])
 
+    def test_an_unreadable_donor_grid_names_the_track(self):
+        self.remove_b_from_xml()
+        with self.assertRaisesRegex(ValueError, 'beat grid of track b could not be read'):
+            self.prepare('xml', decisions=self.DECISION)
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+
+    def test_the_reader_decides_without_the_writers_grid_choice(self):
+        real = engine.Catalog.merged_grid
+
+        def carry_anyway(catalog, pair, keeper, donor, *args, **options):
+            real(catalog, pair, keeper, donor, *args, **options)
+            return {'track': donor, 'reason': 'identical_files'}, []
+
+        with patch.object(engine.Catalog, 'merged_grid', carry_anyway):
+            with self.assertRaisesRegex(ValueError, 'Independent XML verification'):
+                self.prepare('xml', decisions={'a~b': {'action': 'merge', 'keeper': 'a'}})
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+
+    def test_the_tempo_entries_read_from_a_donor_are_bounded(self):
+        self.assertEqual(engine.MAX_CARRIED_TEMPO, 100_000)
+        self.assertEqual(export_verification.MAX_CARRIED_TEMPO, 100_000)
+        with patch.object(engine, 'MAX_CARRIED_TEMPO', 2), patch.object(export_verification, 'MAX_CARRIED_TEMPO', 2):
+            self.assertEqual(
+                self.prepare('xml', decisions=self.DECISION)['validation']['independent_verification']['status'],
+                'passed',
+            )
+            tree = etree.parse(str(self.xml))
+            donor = tree.find(".//COLLECTION/TRACK[@TrackID='b']")
+            etree.SubElement(donor, 'TEMPO', Inizio='120.231', Bpm='128.00', Metro='4/4', Battito='1')
+            tree.write(str(self.xml), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'exceeds the size limit'):
+                self.prepare('xml', decisions=self.DECISION)
+
     def test_the_native_backup_refuses_a_carried_grid(self):
         for kind in ('pair', 'zip'):
             with (
@@ -328,6 +477,140 @@ class CarriedGridExportTests(ExportFixture):
             ):
                 self.prepare(kind, decisions=self.DECISION)
         self.assertEqual(list_exports(self.root / 'exports'), [])
+
+
+class TwoDonorExportTests(ExportFixture):
+    """A keeper with two proven donors on different grids takes one grid, and the reader agrees which."""
+
+    def setUp(self):
+        super().setUp()
+        with closing(mutable_copy(self.master)) as db:
+            db.execute(
+                'INSERT INTO djmdContent VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (
+                    'c',
+                    'c-uuid',
+                    'Song c',
+                    'artist',
+                    'album',
+                    'genre',
+                    'key',
+                    100,
+                    180,
+                    12600,
+                    0,
+                    '2026-01-01',
+                    'Private c',
+                    0,
+                    44100,
+                    320,
+                    'D:/Music/c.wav',
+                    'D:/Music/c.wav',
+                    0,
+                    0,
+                    0,
+                    0,
+                    1,
+                    'old',
+                    2000,
+                ),
+            )
+            db.execute(
+                'INSERT INTO djmdCue (ID,ContentID,ContentUUID,UUID,Kind,InMsec,OutMsec,Comment,Color,rb_local_deleted,'
+                'rb_local_usn,rb_local_synced,updated_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                ('cue-c', 'c', 'c-uuid', 'cue-uuid-c', 3, 3000, -1, 'Label c', 0, 0, 0, 1, 'old', 'old'),
+            )
+            db.commit()
+        self.write_backup()
+        tree = etree.parse(str(self.xml))
+        collection = tree.find('COLLECTION')
+        collection.set('Entries', '3')
+        donor = collection.find("TRACK[@TrackID='b']")
+        donor.set('AverageBpm', '127.50')
+        etree.SubElement(donor, 'TEMPO', Inizio='0.231', Bpm='127.50', Metro='4/4', Battito='1')
+        third = etree.SubElement(
+            collection,
+            'TRACK',
+            TrackID='c',
+            Name='Song c',
+            AverageBpm='126.00',
+            Location='file://localhost/D:/Music/c.wav',
+        )
+        etree.SubElement(third, 'TEMPO', Inizio='0.462', Bpm='126.00', Metro='4/4', Battito='1')
+        etree.SubElement(third, 'POSITION_MARK', Name='Label c', Type='0', Start='3.000', Num='2')
+        tree.write(str(self.xml), encoding='utf-8')
+        catalog = self.catalog
+        catalog.cues['a'] = []
+        catalog.cues['c'] = [
+            {
+                'ID': 'cue-c',
+                'ContentID': 'c',
+                'Kind': 3,
+                'InMsec': 3000,
+                'OutMsec': -1,
+                'Comment': 'Label c',
+                'representation': 'native',
+            }
+        ]
+        catalog.tracks['c'] = {
+            **catalog.tracks['b'],
+            'track_id': 'c',
+            'title': 'Song c',
+            'rating': 0,
+            'current_path': 'D:/Music/c.wav',
+            'original_path': 'D:/Music/c.wav',
+            'xml_location': 'file://localhost/D:/Music/c.wav',
+        }
+        for name, created in (('a', '2022-01-01'), ('b', '2023-01-01'), ('c', '2024-01-01')):
+            catalog.tracks[name].update(grid_sha256='pqtz-timing-v1:' + name, created_at=created, rating=0)
+        catalog.pairs['a~c'] = {'a': 'a', 'b': 'c'}
+        catalog.grid_relations = {'a~b': OFFSET, 'a~c': OFFSET}
+        self.proofs = {pair: {**PROOF, 'sha256': pair.replace('~', '') * 32} for pair in ('a~b', 'a~c')}
+        catalog.file_proofs = dict(self.proofs)
+
+    def decisions(self, **second):
+        return {
+            'a~b': {'action': 'merge', 'keeper': 'a', 'grid': 'donor', 'file_proof': self.proofs['a~b']},
+            'a~c': {'action': 'merge', 'keeper': 'a', 'grid': 'donor', 'file_proof': self.proofs['a~c'], **second},
+        }
+
+    def keeper_tempo(self, result):
+        tree = etree.parse(str(Path(result['directory']) / 'edited-collection.xml'))
+        keeper = tree.find(".//COLLECTION/TRACK[@TrackID='a']")
+        return [t.get('Inizio') for t in keeper.findall('TEMPO')], keeper.get('AverageBpm')
+
+    def test_the_first_proven_donor_gives_its_grid_unless_the_newest_donor_wins(self):
+        result = self.prepare('xml', decisions=self.decisions())
+        self.assertEqual(self.keeper_tempo(result), (['0.231'], '127.50'))
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+        shutil.rmtree(result['directory'])
+        result = self.prepare('xml', decisions=self.decisions(donor_rule='newest'))
+        self.assertEqual(self.keeper_tempo(result), (['0.462'], '126.00'))
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+
+    def test_the_reader_blocks_the_wrong_donors_grid(self):
+        real = engine.Catalog.merged_grid
+
+        def last_donor(catalog, pair, keeper, donor, *args, **options):
+            grid, warnings = real(catalog, pair, keeper, donor, *args, **options)
+            return ({'track': 'c', 'reason': 'identical_files'}, warnings) if donor == 'c' else (grid, warnings)
+
+        with patch.object(engine.Catalog, 'merged_grid', last_donor):
+            with self.assertRaisesRegex(ValueError, 'Independent XML verification'):
+                self.prepare('xml', decisions=self.decisions())
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+
+    def test_a_stored_proof_the_catalog_no_longer_has_is_not_used(self):
+        self.catalog.file_proofs = {'a~c': self.proofs['a~c']}
+        result = self.prepare('xml', decisions=self.decisions())
+        # b's proof is stale, so b keeps its cues on its own grid and the keeper keeps its grid.
+        self.assertEqual(self.keeper_tempo(result), (['0.000'], None))
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+        shutil.rmtree(result['directory'])
+        # With the newest donor winning, c, the only donor still proven, gives its grid.
+        result = self.prepare('xml', decisions=self.decisions(donor_rule='newest'))
+        self.assertEqual(self.keeper_tempo(result), (['0.462'], '126.00'))
+        self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
 
 
 class WorkspaceSettingTests(unittest.TestCase):
@@ -367,34 +650,96 @@ class WorkspaceSettingTests(unittest.TestCase):
 
     def test_staging_takes_the_file_proof_from_the_workspace_not_the_request(self):
         stage = application.stage
-        stage(
-            self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'file_proof': 'forged', 'rating_rule': 'highest'}
-        )
+        stage(self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'file_proof': PROOF, 'rating_rule': 'highest'})
         self.assertNotIn('file_proof', self.session['decisions']['d1~k'])
         self.session['decisions'].clear()
-        self.session['media_verifications']['d1~k'] = {'same_file_bytes': True, 'sha256': {'x': PROOF}}
+        self.session['media_verifications']['d1~k'] = verified()
         stage(self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'rating_rule': 'highest'})
         self.assertEqual(self.session['decisions']['d1~k']['grid'], 'donor')
         self.assertEqual(self.session['decisions']['d1~k']['file_proof'], PROOF)
         self.session['decisions'].clear()
         stage(self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'grid': 'keeper', 'rating_rule': 'highest'})
         self.assertNotIn('file_proof', self.session['decisions']['d1~k'])
-        self.session['media_verifications']['d1~k'] = {'same_file_bytes': False, 'sha256': {'x': PROOF, 'y': 'e' * 64}}
+        self.session['media_verifications']['d1~k'] = verified(same=False)
         self.session['decisions'].clear()
         stage(self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'rating_rule': 'highest'})
         self.assertNotIn('file_proof', self.session['decisions']['d1~k'])
 
-    def test_a_byte_comparison_updates_the_grid_the_inspector_names(self):
-        catalog = self.session['catalog']
-        self.assertEqual(catalog.descriptions['d1~k']['grid_choice']['k'], {'track': 'k', 'reason': 'no_proof'})
-        self.session['media_verifications']['d1~k'] = {'same_file_bytes': True, 'sha256': {'x': PROOF}}
-        application.refresh_file_proofs(self.session, ['d1~k'])
-        self.assertEqual(catalog.file_proofs, {'d1~k': PROOF})
-        self.assertEqual(catalog.descriptions['d1~k']['grid_choice']['k'], {'track': 'd1', 'reason': 'identical_files'})
-        # A new media scan clears the comparisons, and with them the proof.
-        self.session['media_verifications'] = {}
-        application.refresh_file_proofs(self.session, ['d1~k'])
-        self.assertEqual(catalog.descriptions['d1~k']['grid_choice']['k'], {'track': 'k', 'reason': 'no_proof'})
+    def test_the_staging_routes_ignore_a_proof_sent_by_the_page(self):
+        forged = {**PROOF, 'sha256': 'a' * 64}
+        response = self.client.post(
+            '/api/decision',
+            json={'pair': 'd1~k', 'action': 'merge', 'keeper': 'k', 'rating_rule': 'highest', 'file_proof': forged},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertNotIn('file_proof', self.session['decisions']['d1~k'])
+        self.session['decisions'].clear()
+        response = self.client.post('/api/bulk', json={'mode': 'ready', 'file_proof': forged}, headers=self.headers)
+        self.assertEqual((response.status_code, response.json.get('count')), (200, 1), response.json)
+        self.assertEqual(list(self.session['decisions']), ['d2~k'])
+        self.assertNotIn('file_proof', self.session['decisions']['d2~k'])
+        self.session['decisions'].clear()
+        response = self.client.post(
+            '/api/group/stage',
+            json={'track_ids': ['k', 'd2'], 'keeper': 'k', 'file_proof': forged},
+            headers=self.headers,
+        )
+        self.assertEqual((response.status_code, response.json.get('count')), (200, 1), response.json)
+        self.assertNotIn('file_proof', self.session['decisions']['d2~k'])
+
+    def views(self, pair='d1~k'):
+        """The grid the inspector names, the staged result's and the one the export uses."""
+        detail = self.client.get('/api/pair/' + pair).json
+        _, results = decision_map(self.session['catalog'], self.session['decisions'])
+        return detail['grid_choice']['k'], detail['staged_result']['grid'], results['k']['grid']
+
+    def test_verifying_after_staging_brings_the_proof_into_the_staged_merge(self):
+        application.stage(self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'rating_rule': 'highest'})
+        self.assertEqual(self.views(), ({'track': 'k', 'reason': 'no_proof'},) * 3)
+        before = revision(self.session, self.root)
+        with application.lock:
+            application.record_verification(self.session, 'd1~k', verified())
+        self.assertEqual(self.session['decisions']['d1~k']['file_proof'], PROOF)
+        self.assertEqual(self.views(), ({'track': 'd1', 'reason': 'identical_files'},) * 3)
+        self.assertNotEqual(revision(self.session, self.root), before)
+        self.assertIn('Beat grid proof stored in the staged merge d1~k', [e['text'] for e in self.session['events']])
+
+    def test_a_differing_verify_or_a_new_scan_takes_the_proof_out_of_the_staged_merge(self):
+        with application.lock:
+            application.record_verification(self.session, 'd1~k', verified())
+        application.stage(self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'rating_rule': 'highest'})
+        self.assertEqual(self.views(), ({'track': 'd1', 'reason': 'identical_files'},) * 3)
+        with application.lock:
+            application.record_verification(self.session, 'd1~k', verified(same=False))
+        self.assertNotIn('file_proof', self.session['decisions']['d1~k'])
+        self.assertEqual(self.views(), ({'track': 'k', 'reason': 'no_proof'},) * 3)
+        self.assertIn('Beat grid proof removed from the staged merge d1~k', [e['text'] for e in self.session['events']])
+        with application.lock:
+            application.record_verification(self.session, 'd1~k', verified())
+        self.assertEqual(self.views(), ({'track': 'd1', 'reason': 'identical_files'},) * 3)
+        with application.lock:
+            application.clear_verifications(self.session)
+        self.assertNotIn('file_proof', self.session['decisions']['d1~k'])
+        self.assertEqual(self.views(), ({'track': 'k', 'reason': 'no_proof'},) * 3)
+
+    def test_an_unticked_grid_stays_the_keepers_after_a_verify(self):
+        application.stage(
+            self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'rating_rule': 'highest', 'grid': 'keeper'}
+        )
+        with application.lock:
+            application.record_verification(self.session, 'd1~k', verified())
+        self.assertNotIn('file_proof', self.session['decisions']['d1~k'])
+        _, results = decision_map(self.session['catalog'], self.session['decisions'])
+        self.assertEqual(results['k']['grid'], {'track': 'k', 'reason': 'not_requested'})
+
+    def test_a_stored_proof_that_differs_from_the_catalogs_is_dropped(self):
+        with application.lock:
+            application.record_verification(self.session, 'd1~k', verified())
+        application.stage(self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'rating_rule': 'highest'})
+        self.session['catalog'].file_proofs = {'d1~k': {**PROOF, 'sha256': 'a' * 64}}
+        _, results = decision_map(self.session['catalog'], self.session['decisions'])
+        self.assertEqual(results['k']['grid'], {'track': 'k', 'reason': 'no_proof'})
 
     def test_staging_rejects_unknown_or_competing_rules(self):
         for choice in (
@@ -427,8 +772,6 @@ class WorkspaceSettingTests(unittest.TestCase):
             status = self.client.get('/api/tasks/' + job).json
             if status['status'] != 'running':
                 break
-            import time
-
             time.sleep(0.02)
         self.assertEqual(status['status'], 'complete', status)
         self.assertFalse(self.session['cloud_first_keeper'])
@@ -437,6 +780,86 @@ class WorkspaceSettingTests(unittest.TestCase):
         self.assertFalse(application.summary(self.session)['cloud_first_keeper'])
         rejected = self.client.post('/api/policy', json={'cloud_first_keeper': 'no'}, headers=self.headers)
         self.assertEqual(rejected.status_code, 400)
+
+    def test_prepare_export_counts_and_releases_the_merges_that_carry_a_grid(self):
+        from export_verification import planned_grids, require_native_merge_grids
+
+        with application.lock:
+            application.record_verification(self.session, 'd1~k', verified())
+        application.stage(self.session, 'd1~k', {'action': 'merge', 'keeper': 'k', 'rating_rule': 'highest'})
+        found = self.client.get('/api/merges/carried-grids').json
+        self.assertEqual(found, {'count': 1, 'keepers': 1, 'titles': ['Song']})
+        refused = self.client.post('/api/merges/keep-grid', json={'selection': 'other'}, headers=self.headers)
+        self.assertEqual(refused.status_code, 400)
+        events = len(self.session['events'])
+        response = self.client.post('/api/merges/keep-grid', json={'selection': 'carried_grids'}, headers=self.headers)
+        self.assertEqual((response.status_code, response.json['count']), (200, 1), response.json)
+        choice = self.session['decisions']['d1~k']
+        self.assertEqual(choice['grid'], 'keeper')
+        self.assertNotIn('file_proof', choice)
+        self.assertEqual(len(self.session['events']), events + 1)
+        self.assertEqual(self.client.get('/api/merges/carried-grids').json['count'], 0)
+        _, results = decision_map(self.session['catalog'], self.session['decisions'])
+        require_native_merge_grids(
+            self.session['catalog'],
+            results,
+            'zip',
+            planned_grids(self.session['catalog'], self.session['decisions'], results),
+        )
+        # A later verify leaves the unticked grid alone.
+        with application.lock:
+            application.record_verification(self.session, 'd1~k', verified())
+        self.assertEqual(self.session['decisions']['d1~k']['grid'], 'keeper')
+
+    def test_toggling_the_cloud_first_setting_changes_the_workspace_revision(self):
+        before = revision(self.session, self.root)
+        self.session['cloud_first_keeper'] = False
+        self.assertNotEqual(revision(self.session, self.root), before)
+
+
+class CloudFirstReloadTests(unittest.TestCase):
+    """#263: the setting comes back from state.json; a workspace saved without it keeps the suggestion on."""
+
+    def load(self, saved):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        sid = 'd' * 32
+        folder = root / sid
+        folder.mkdir()
+        metadata = {
+            'name': 'Saved',
+            'source': str(folder / 'catalog.sqlite3'),
+            'zip_path': 'synthetic.zip',
+            'xml_path': 'synthetic.xml',
+            'pair_signature': 'fixed',
+        }
+        (folder / 'state.json').write_text(json.dumps({'id': sid, 'metadata': metadata, 'events': [], **saved}))
+        loaded = SimpleNamespace(tracks={}, pairs={}, refresh_counts=lambda: None)
+        with (
+            patch.object(application, 'DATA', root),
+            patch.object(application, 'sessions', {}),
+            patch.object(application, 'active', None),
+            patch.object(application, 'Catalog', return_value=loaded),
+            patch.object(application, 'check_inputs', return_value={}),
+            patch.object(application, 'enrich_usage'),
+        ):
+            application.load_session(metadata, sid, lambda *_: None)
+            return application.sessions[sid], loaded
+
+    def test_the_saved_setting_is_restored(self):
+        session, loaded = self.load({'cloud_first_keeper': False})
+        self.assertFalse(session['cloud_first_keeper'])
+        self.assertFalse(loaded.cloud_first)
+
+    def test_a_workspace_saved_without_the_setting_keeps_it_on(self):
+        session, loaded = self.load({})
+        self.assertTrue(session['cloud_first_keeper'])
+        self.assertTrue(loaded.cloud_first)
+
+    def test_saved_byte_comparisons_give_the_catalog_its_proofs(self):
+        session, loaded = self.load({'media_verifications': {'d1~k': verified(), 'd2~k': verified('d2~k', same=False)}})
+        self.assertEqual(loaded.file_proofs, {'d1~k': PROOF})
 
 
 if __name__ == '__main__':

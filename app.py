@@ -21,7 +21,7 @@ import sys
 
 from report_files import atomic_write, save_json
 from flask import Flask, g, has_request_context, jsonify, request, send_file, send_from_directory
-from engine import Catalog, analyze, enrich_usage, decision_map, fingerprint_notice, check_merge_rules, merge_options
+from engine import Catalog, analyze, enrich_usage, decision_map, fingerprint_notice, check_merge_rules, merge_options, PROOF_KINDS
 from media import scan as scan_media, verify_pair
 from file_workflow import require_contents
 from file_workflow import select_inputs, fingerprint_inputs, check_inputs, prepare_export, list_exports,pair_signature
@@ -1020,10 +1020,50 @@ def detail(pair_id):
 
 
 def file_proof(session,pair_id):
-    """The SHA-256 both local files share when a byte comparison proved them identical, else None (#255)."""
+    """The proof that a pair's two files hold the same audio, from Verify local file bytes, else None (#255).
+
+    Only a comparison of each entry's own file, found by its recorded path, counts: its kind is
+    ``identical_bytes`` for two files, or ``same_file`` when both entries' paths lead to one file.
+    The proof names that kind, the shared SHA-256 and the files read.
+    """
     check=(session.get("media_verifications") or {}).get(pair_id) or {}
     digests=set((check.get("sha256") or {}).values())
-    return digests.pop() if check.get("same_file_bytes") is True and len(digests)==1 else None
+    if check.get("same_file_bytes") is not True or len(digests)!=1 or check.get("proof_kind") not in PROOF_KINDS:
+        return None
+    return {"kind":check["proof_kind"],"sha256":digests.pop(),"paths":list(check.get("paths") or [])}
+
+
+def sync_staged_proofs(session,pairs=None):
+    """Keep each staged merge's grid proof in step with the latest byte comparison of its pair (#255).
+
+    A merge whose grid box was unticked keeps the keeper's grid. Each change is logged, and changes
+    the decisions, so the workspace revision changes with it.
+    """
+    for pair_id,choice in list(session["decisions"].items()):
+        if (pairs is not None and pair_id not in pairs) or choice.get("action")!="merge" or choice.get("grid")=="keeper":
+            continue
+        proof=file_proof(session,pair_id)
+        if proof and choice.get("file_proof")!=proof:
+            session["decisions"][pair_id]={**choice,"grid":"donor","file_proof":proof}
+            log(session,"Beat grid proof stored in the staged merge "+pair_id)
+        elif not proof and "file_proof" in choice:
+            session["decisions"][pair_id]={key:value for key,value in choice.items() if key not in ("file_proof","grid")}
+            log(session,"Beat grid proof removed from the staged merge "+pair_id)
+
+
+def record_verification(session,pair_id,result):
+    """Save a byte comparison; the inspector and any staged merge of the pair then use the same proof."""
+    session.setdefault("media_verifications",{})[pair_id]=result
+    refresh_file_proofs(session,[pair_id])
+    sync_staged_proofs(session,[pair_id])
+
+
+def clear_verifications(session):
+    """A new media scan drops every byte comparison, and with them every staged grid proof."""
+    previous=list(session.get("media_verifications") or {})
+    session["media_verifications"]={}
+    refresh_file_proofs(session,previous)
+    sync_staged_proofs(session)
 
 
 def refresh_file_proofs(session,pairs=None):
@@ -1081,7 +1121,7 @@ def stage(session,pair_id,choice,group_state=None):
             mapping,results=group_state
         if keeper in mapping or donor in mapping or donor in results:
             raise ValueError("This sibling already has another keeper. Undo the overlapping decision first.")
-        result=cat.merge(pair,keeper,accumulated=results.get(keeper),**merge_options(choice))
+        result=cat.merge(pair,keeper,accumulated=results.get(keeper),**merge_options(choice,cat,pair_id))
         held=next((c for c in result["conflicts"] if c["type"]=="sampler_slot"),None)
         if held:
             raise ValueError("A Sampler slot uses track "+held["track"]+". Keep that track, or leave this pair unmerged.")
@@ -1205,6 +1245,35 @@ def undo_merges():
             # The only write of the request: one activity entry saves the whole state.
             log(session,text+("; "+counted(missing,"listed pair")+" had no staged merge" if missing else ""))
         return jsonify(session=summary(session),count=len(staged),not_staged=missing)
+
+
+@app.get("/api/merges/carried-grids")
+def carried_grid_merge_count():
+    """Count the staged merges that carry a donor's beat grid, which a native export refuses (#255)."""
+    from export_verification import carried_grid_merges,keeper_titles
+    with lock:
+        session=current()
+        found=carried_grid_merges(session["catalog"],session["decisions"])
+        return jsonify(count=len(found["pairs"]),keepers=len(found["keepers"]),titles=keeper_titles(session["catalog"],found["keepers"],5))
+
+
+@app.post("/api/merges/keep-grid")
+@atomic_workspace
+def keep_keeper_grids():
+    """Let every staged merge that carries a donor's beat grid keep the keeper's grid instead, with one state write."""
+    from export_verification import carried_grid_merges
+    body=request.get_json(silent=True)
+    if body!={"selection":"carried_grids"}:
+        raise ValueError("Choose the merges that carry a donor's beat grid")
+    with lock:
+        session=current()
+        pairs=carried_grid_merges(session["catalog"],session["decisions"])["pairs"]
+        for pair in pairs:
+            choice=session["decisions"][pair]
+            session["decisions"][pair]={**{key:value for key,value in choice.items() if key!="file_proof"},"grid":"keeper"}
+        if pairs:
+            log(session,f"Kept the keeper's beat grid in {len(pairs):,} staged merge"+("" if len(pairs)==1 else "s"))
+        return jsonify(session=summary(session),count=len(pairs))
 
 
 @app.post("/api/policy")
@@ -1592,8 +1661,7 @@ def inventory_scan():
         try:
             with lock, transaction(session):
                 session["inventory"]=result
-                session["media_verifications"]={}
-                refresh_file_proofs(session,list(session["catalog"].file_proofs) if getattr(session["catalog"],"file_proofs",None) else [])
+                clear_verifications(session)
                 session["inventory_path"]=str(inventory_path)
                 log(session,f"Indexed {result['file_count']:,} media files in selected roots")
         except Exception:
@@ -1653,8 +1721,7 @@ def verify_media():
     def work(progress):
         result=verify_pair(session["catalog"],session["inventory"],pair,progress)
         with lock, transaction(session):
-            session.setdefault("media_verifications",{})[pair]=result
-            refresh_file_proofs(session,[pair])
+            record_verification(session,pair,result)
             log(session,"Media hash verification "+("agreed" if result["same_file_bytes"] else "differed")+" for "+pair)
         return result
     return jsonify(job=launch(work,"Verifying local media bytes",read_only=True))

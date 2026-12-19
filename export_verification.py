@@ -25,6 +25,10 @@ XML_FIELDS={'title':'Name','artist':'Artist','album':'Album','genre':'Genre','ye
 CONTENT_FIELDS={'title':'Title','year':'ReleaseYear','rating':'Rating','comment':'Commnt'}
 HOT_NUMBERS=dict(zip((1,2,3,5,*range(6,18)),range(16)))
 # Red, Green and Blue verified against rekordbox's own XML (#231), independently of the writer.
+# This reader's own copies of the grid rules of #255, kept apart from the engine's merge.
+PROOF_KINDS=('identical_bytes','same_file')
+GRID_PREFIX='pqtz-timing-v1:'
+MAX_CARRIED_TEMPO=100_000
 CUE_INDEX_RGB={1:('48','90','255'),5:('80','180','255'),9:('0','224','255'),14:('31','163','146'),
                22:('40','226','20'),36:('255','140','0'),42:('230','40','40'),49:('222','68','207'),
                56:('180','50','255'),60:('170','114','255'),62:('100','115','255')}
@@ -128,7 +132,10 @@ def input_tempos(path, wanted):
             if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
                 identity=element.get('TrackID')
                 if identity in wanted:
-                    found[identity]=([dict(t.attrib) for t in element.findall('TEMPO')],element.get('AverageBpm'))
+                    entries=element.findall('TEMPO')
+                    if len(entries)>MAX_CARRIED_TEMPO:
+                        raise ValueError("A donor's beat grid in the XML exceeds the size limit")
+                    found[identity]=([dict(t.attrib) for t in entries],element.get('AverageBpm'))
                 element.clear()
                 while element.getprevious() is not None:del parent[0]
             elif element.tag=='COLLECTION':break
@@ -136,9 +143,60 @@ def input_tempos(path, wanted):
 
 
 def carried_grids(results):
-    """Keepers whose merge carries a donor's beat grid, with that donor (#255)."""
+    """Keepers whose merge result, as the engine planned it, carries a donor's beat grid (#255)."""
     return {keeper:result['grid']['track'] for keeper,result in results.items()
             if result.get('grid',{}).get('track',keeper)!=keeper}
+
+
+def planned_grids(catalog, decisions, results):
+    """Which donor's beat grid each keeper takes, decided by this reader on its own (#255).
+
+    It reads the staged decisions in order, each one's stored proof, the saved grids and creation
+    times recorded at import, and the cue plan, but never the grid the engine's merge chose. A donor
+    gives its grid when it gives the keeper cues, the grids differ by more than 1 ms, its grid box is
+    ticked and its proof is of an accepted kind and still the catalog's current one. The keeper's own
+    cues keep its grid; an earlier donor's cues on another grid keep the current grid unless the
+    newest donor wins and this donor was created later than each of those donors.
+    """
+    current=getattr(catalog,'file_proofs',None)
+    chains={}
+    for pair_id,choice in decisions.items():
+        if choice.get('action')!='merge':continue
+        pair=catalog.pairs[pair_id];keeper=choice['keeper']
+        chains.setdefault(keeper,[]).append((pair_id,pair['b'] if keeper==pair['a'] else pair['a'],choice))
+    def grid_of(identity):
+        return catalog.tracks[identity].get('grid_sha256') or ''
+    def apart(first,second):
+        relation=getattr(catalog,'grid_relations',{}).get('~'.join(sorted((first,second))))
+        if not grid_of(first).startswith(GRID_PREFIX) or not grid_of(second).startswith(GRID_PREFIX):return False
+        return (grid_of(first)!=grid_of(second) or bool(relation)) and (relation or {}).get('kind')!='close'
+    def created(identity):
+        return str(catalog.tracks[identity].get('created_at') or '')
+    def timing(cue):
+        end=cue.get('OutMsec')
+        return cue['Kind'],cue.get('InMsec'),end if end is not None and end>=0 else -1
+    planned={}
+    for keeper,chain in chains.items():
+        final=results.get(keeper,{}).get('cues',[])
+        donors={donor for _,donor,_ in chain}
+        grid=keeper;earlier=set()
+        for pair_id,donor,choice in chain:
+            proof=choice.get('file_proof')
+            proven=(isinstance(proof,dict) and proof.get('kind') in PROOF_KINDS and isinstance(proof.get('sha256'),str)
+                    and (current is None or current.get(pair_id)==proof))
+            gives=any(str(c.get('ContentID'))==donor for c in final)
+            if gives and proven and choice.get('grid','donor')=='donor' and apart(grid,donor):
+                own_times={timing(c) for c in catalog.cues.get(donor,())}
+                others=[c for c in final if str(c.get('ContentID'))!=donor and timing(c) not in own_times]
+                keeper_cues=[c for c in others if str(c.get('ContentID')) not in donors]
+                displaced={str(c['ContentID']) for c in others
+                           if str(c.get('ContentID')) in earlier and grid_of(str(c['ContentID']))!=grid_of(donor)}
+                newer=all(created(donor) and created(source) and created(donor)>created(source) for source in displaced)
+                if not keeper_cues and (not displaced or (choice.get('donor_rule')=='newest' and newer)):
+                    grid=donor
+            earlier.add(donor)
+        if grid!=keeper:planned[keeper]=grid
+    return planned
 
 
 def expected_grid(element,entries,bpm):
@@ -403,7 +461,7 @@ def native_difference(expected, actual):
 
 
 class ExportExpectations:
-    def __init__(self,catalog,mapping,results,edits,relocations,kind,folder):
+    def __init__(self,catalog,mapping,results,edits,relocations,kind,folder,grids=None):
         from engine import analysis_dat_index,open_master,restored_grid_beats
         self.folder=Path(folder);self.xml=None;self.native=None
         self.edits=deepcopy(edits);self.original=Path(catalog.metadata['zip_path'])
@@ -430,7 +488,8 @@ class ExportExpectations:
                         wanted={*mapping,*results,*(str(c.get('ContentID')) for r in results.values() for c in r['cues'])}
                         marks,donors=input_marks(Path(catalog.metadata['xml_path']),wanted)
                         index=analysis_dat_index(archive.infolist())
-                        carried=carried_grids(results)
+                        # Decided by this reader from the decisions, not taken from the engine's merge result.
+                        carried=dict(grids or {})
                         tempos=input_tempos(Path(catalog.metadata['xml_path']),set(carried.values())) if carried else {}
                         grids={}
                         for keeper,giver in carried.items():
@@ -441,7 +500,9 @@ class ExportExpectations:
                                          for beat,tempo,ms in restored_grid_beats(archive,index,catalog.tracks[giver].get('analysis_path'))]
                                 found=db.execute('SELECT BPM FROM djmdContent WHERE ID=?',(giver,)).fetchone()
                                 bpm=f'{(found[0] or 0)/100:.2f}' if found else None
-                            if not entries:raise ValueError('The beat grid of a donor could not be read from the inputs')
+                            if not entries:
+                                from user_message import UserMessage
+                                raise UserMessage('The beat grid of track {track} could not be read from the inputs',track=giver)
                             grids[keeper]=(entries,bpm)
                         def transform(identity,element):
                             keeper=mapping.get(identity,identity)
@@ -555,6 +616,22 @@ def xml_only_cue_merges(catalog, decisions):
     return {'pairs': pairs, 'keepers': keepers}
 
 
+def carried_grid_merges(catalog, decisions):
+    """The staged merges whose proof gives a keeper a donor's beat grid, which a native export refuses (#255).
+
+    ``keepers`` are those the engine's plan or this reader's own decision gives a donor's grid, and
+    ``pairs`` every staged merge into them that holds a proof, so keeping the keeper's grid in all of
+    them lifts the refusal.
+    """
+    from engine import decision_map
+    _, results = decision_map(catalog, decisions)
+    keepers = sorted({*carried_grids(results), *planned_grids(catalog, decisions, results)})
+    affected = set(keepers)
+    pairs = [pair for pair, choice in decisions.items() if choice['action'] == 'merge'
+             and choice['keeper'] in affected and choice.get('file_proof') and choice.get('grid') != 'keeper']
+    return {'pairs': pairs, 'keepers': keepers}
+
+
 def require_native_merge_cues(catalog, results, kind):
     """Reject staged cues that lack native seek fields before opening the archive."""
     if kind not in ('pair', 'zip'):
@@ -572,11 +649,14 @@ def require_native_merge_cues(catalog, results, kind):
     )
 
 
-def require_native_merge_grids(catalog, results, kind):
-    """Reject staged merges that carry a donor's beat grid: the native writer does not write analysis files (#255)."""
+def require_native_merge_grids(catalog, results, kind, planned=None):
+    """Reject staged merges that carry a donor's beat grid: the native writer does not write analysis files (#255).
+
+    A keeper counts when the engine's plan or this reader's own decision gives it a donor's grid.
+    """
     if kind not in ('pair', 'zip'):
         return
-    affected = sorted(carried_grids(results))
+    affected = sorted({*carried_grids(results), *(planned or {})})
     if not affected:
         return
     count = len(affected)
@@ -593,6 +673,7 @@ def freeze(catalog,decisions,relocations,kind,folder):
     from metadata_overrides import plan
     mapping,results=decision_map(catalog,deepcopy(decisions))
     require_native_merge_cues(catalog, results, kind)
-    require_native_merge_grids(catalog, results, kind)
-    return ExportExpectations(catalog,deepcopy(mapping),deepcopy(results),deepcopy(plan(catalog,mapping)),deepcopy(relocations),kind,folder)
+    grids=planned_grids(catalog, deepcopy(decisions), results)
+    require_native_merge_grids(catalog, results, kind, grids)
+    return ExportExpectations(catalog,deepcopy(mapping),deepcopy(results),deepcopy(plan(catalog,mapping)),deepcopy(relocations),kind,folder,grids)
 

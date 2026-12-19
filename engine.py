@@ -30,6 +30,20 @@ GRID_OMISSION_EXAMPLES = 100
 # TEMPO entries read from one donor's XML track whose grid a merge carries (#255): a two-hour track at
 # 200 BPM has 24,000 beats, and rekordbox writes one entry per tempo change rather than per beat.
 MAX_CARRIED_TEMPO = 100_000
+# Proofs from Verify local file bytes that two entries hold the same audio (#255): two files found by
+# their recorded paths with the same SHA-256, or one file that both entries' recorded paths lead to.
+PROOF_KINDS = ("identical_bytes", "same_file")
+
+
+def accepted_proof(proof):
+    """True for a byte-comparison proof of a kind that lets a merge carry the donor's grid."""
+    return isinstance(proof, dict) and proof.get("kind") in PROOF_KINDS and isinstance(proof.get("sha256"), str)
+
+
+def decide(decided, entry):
+    """Record which rule settled a value; a later decision about the same value supersedes the earlier one."""
+    decided[:] = [d for d in decided if (d["type"], d.get("kind")) != (entry["type"], entry.get("kind"))]
+    decided.append(entry)
 GRID_HASH_PREFIX = "pqtz-timing-v1:"
 # djmdContent.FileType codes with one XML Kind; other codes take the kind of a replaced XML donor of the same file type.
 NATIVE_FILE_KINDS = {1: "MP3 File", 3: "MP4 File", 4: "M4A File", 5: "FLAC File", 11: "WAV File", 12: "AIFF File"}
@@ -459,6 +473,22 @@ class Catalog:
             return None
         return max(sources, key=lambda source: str(self.tracks[source]["created_at"]))
 
+    def donor_slot_rule(self, keeper, donor, cue, slots):
+        """The rule and the winning donor for a hot cue slot that two donors fill differently, or None (#255).
+
+        A manual cue beats an automatic one (1.1Bars, CUE(Auto)) first; creation time decides only
+        between two manual or two automatic cues.
+        """
+        sources = {str(c.get("ContentID")) for c in slots}
+        if not sources or keeper in sources or donor in sources or not sources <= self.tracks.keys():
+            return None
+        if is_auto(cue) and not any(is_auto(c) for c in slots):
+            return "manual_over_auto", min(sources)
+        if any(is_auto(c) != is_auto(cue) for c in slots):
+            return None
+        winner = self.newest_donor(keeper, donor, slots)
+        return ("newest_donor", winner) if winner else None
+
     def grids_differ(self, pair, first, second):
         """Whether two entries' saved grids differ by more than 1 ms, and how (#255, #263)."""
         if {first, second} == {pair["a"], pair["b"]}:
@@ -508,7 +538,7 @@ class Catalog:
                     else:
                         if winner == donor:
                             same["Comment"] = b
-                        decided.append({"type": "cue_label", "rule": "newest_donor", "kind": cue["Kind"], "track": winner})
+                        decide(decided, {"type": "cue_label", "rule": "newest_donor", "kind": cue["Kind"], "track": winner})
                 elif not a and b and not is_auto(cue):
                     same["Comment"] = b
                 continue
@@ -516,7 +546,7 @@ class Catalog:
                 conflict = {"type": "cue_slot", "kind": cue["Kind"], "slot": HOT_NUMBERS.get(cue["Kind"]),
                             "keeper_times": [position(c) for c in slots], "donor_time": position(cue),
                             "auto": is_auto(cue), "label": cue.get("Comment") or ""}
-                winner = None
+                settled = None
                 if is_auto(cue) and prefer_auto:
                     changes.append({**conflict, "type": "older_auto_cue_retired"})
                 elif not is_auto(cue) and all(is_auto(c) for c in slots):
@@ -524,13 +554,14 @@ class Catalog:
                         out.remove(existing)
                     out.append(dict(cue))
                     changes.append({"type": "other_cue_replaces_auto", "kind": cue["Kind"]})
-                elif newest and (winner := self.newest_donor(keeper, donor, slots)):
+                elif newest and (settled := self.donor_slot_rule(keeper, donor, cue, slots)):
+                    rule, winner = settled
                     if winner == donor:
                         for existing in slots:
                             out.remove(existing)
                         out.append(dict(cue))
                         changes.append({"type": "newer_donor_cue", "kind": cue["Kind"]})
-                    decided.append({"type": "cue_slot", "rule": "newest_donor", "kind": cue["Kind"], "track": winner})
+                    decide(decided, {"type": "cue_slot", "rule": rule, "kind": cue["Kind"], "track": winner})
                 else:
                     conflicts.append(conflict)
             else:
@@ -542,7 +573,7 @@ class Catalog:
         if ka and db and ka != db:
             if rating_rule == "highest":
                 rating, rating_from = (db, donor) if db > ka else (ka, rating_from)
-                decided.append({"type": "rating", "rule": "highest_rating", "track": rating_from, "value": rating})
+                decide(decided, {"type": "rating", "rule": "highest_rating", "track": rating_from, "value": rating})
             elif not prefer_rating:
                 conflicts.append({"type": "rating", "keeper": ka, "donor": db})
         grid, warnings = self.merged_grid(pair, keeper, donor, out, changes, accumulated, decided,
@@ -579,7 +610,7 @@ class Catalog:
         held = None
         if not carry_grid:
             held = "not_requested"
-        elif not file_proof:
+        elif not accepted_proof(file_proof):
             held = "no_proof"
         elif own:
             held = "keeper_cues"
@@ -593,7 +624,7 @@ class Catalog:
             if held == "keeper_cues":
                 grid["cues"] = len(own)
             return grid, [warning]
-        decided.append({"type": "grid", "rule": "newest_donor" if displaced else "identical_files", "track": donor})
+        decide(decided, {"type": "grid", "rule": "newest_donor" if displaced else "identical_files", "track": donor})
         warnings = [{"type": "cues_on_other_grid", "cues": len(displaced), "relation": None}] if displaced else []
         return {"track": donor, "reason": "identical_files"}, warnings
 
@@ -1041,15 +1072,21 @@ def enrich_usage(catalog, backup, working, progress):
 MERGE_RULES = {"rating_rule": (None, "highest"), "donor_rule": (None, "newest"), "grid": (None, "donor", "keeper")}
 
 
-def merge_options(choice):
+def merge_options(choice, catalog=None, pair_id=None):
     """Keyword arguments of Catalog.merge for one staged decision (#255).
 
     The donor's grid comes with its cues unless the decision says ``"grid": "keeper"``, but only with
-    the byte comparison stored in the decision when it was staged. A decision staged by an earlier
-    version has no such proof, so it keeps the keeper's grid as before.
+    the byte comparison stored in the decision. The workspace keeps that proof in step with the
+    latest comparison of the pair; a stored proof that differs from the catalog's current one is not
+    used, so the export and the inspector never disagree. A decision staged by an earlier version
+    has no proof, so it keeps the keeper's grid as before.
     """
+    proof = choice.get("file_proof")
+    current = getattr(catalog, "file_proofs", None)
+    if current is not None and proof != current.get(pair_id):
+        proof = None
     return {"prefer_auto": bool(choice.get("prefer_auto", False)), "prefer_rating": bool(choice.get("prefer_rating", False)),
-            "carry_grid": choice.get("grid", "donor") == "donor", "file_proof": choice.get("file_proof"),
+            "carry_grid": choice.get("grid", "donor") == "donor", "file_proof": proof,
             "rating_rule": choice.get("rating_rule"), "donor_rule": choice.get("donor_rule")}
 
 
@@ -1072,7 +1109,7 @@ def decision_map(catalog, decisions):
         donor=pair["b"] if keeper==pair["a"] else pair["a"]
         if keeper in mapping or donor in mapping or donor in keepers:
             raise ValueError("A staged group has conflicting keeper choices")
-        result=catalog.merge(pair,keeper,accumulated=results.get(keeper),**merge_options(choice))
+        result=catalog.merge(pair,keeper,accumulated=results.get(keeper),**merge_options(choice,catalog,pair_id))
         if result["conflicts"]:
             raise ValueError("A staged group still has cue or rating conflicts")
         previous=results.get(keeper,{}).get("donors",[])
@@ -1233,7 +1270,7 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                     found=native.execute("SELECT BPM FROM djmdContent WHERE ID=?",(source,)).fetchone()
                     bpm=f"{(found[0] or 0)/100:.2f}" if found else None
                 if not entries:
-                    raise ValueError("The beat grid of a donor could not be read from the inputs")
+                    raise UserMessage("The beat grid of track {track} could not be read from the inputs",track=source)
                 for old in element.findall("TEMPO"):
                     element.remove(old)
                 for index,attrs in enumerate(entries):

@@ -376,6 +376,7 @@ function renderWorkflow() {
   $("#export-zip").disabled=!session || busy || !acknowledged || !nativeVersion;
   $("#export-xml").disabled=!session || busy || !acknowledged;
   $("#xml-only-merges-undo").disabled=!session || busy;
+  $("#carried-grid-merges-keep").disabled=!session || busy;
   $("#backup-ack").checked=acknowledged;
   $("#backup-ack").disabled=!session || busy;
   $("#backup-ack-state").textContent=acknowledged?I18n.t("Acknowledged for this workspace ·")+" "+new Date(session.backup_acknowledged).toLocaleString(I18n.language):session?I18n.t("Acknowledge your separate backup to enable export. This records your statement; it does not verify restorability."):I18n.t("Load a workspace to acknowledge your backup.");
@@ -572,9 +573,13 @@ function renderDetail() {
   }
   // #255: the staged result of this keeper, and the rule that settled each value.
   const ruleFields={rating:"Rating",cue_slot:"Hot cue",cue_label:"Cue label",grid:"Beat grid"};
-  const ruleNames={highest_rating:"Highest rating wins",newest_donor:"Newest donor wins",identical_files:"Byte-identical files"};
+  const ruleNames={highest_rating:"Highest rating wins",newest_donor:"Newest donor wins",identical_files:"Byte-identical files",manual_over_auto:"Manual cue over automatic"};
   const stagedRules=(r.staged_result?.decided || []).map(d=>I18n.t(ruleFields[d.type] || d.type)+" · "+I18n.t(ruleNames[d.rule] || d.rule)+" · "+d.track);
   if (stagedRules.length) note+=" "+I18n.t("Staged result")+": "+stagedRules.join("; ")+".";
+  for (const warning of r.staged_result?.warnings || []) {
+    if (warning.type==="cues_on_other_grid") note+=" "+I18n.t("In the staged result, {count} cues were set on another beat grid and may not sit on the keeper's beats.",{count:warning.cues});
+    else if (warning.type==="xml_import_reaches_donor" && !(r.xml_import_target && r.xml_import_target!==chosen)) note+=" "+I18n.t("An XML import of this path reaches the copy to be retired, because rekordbox updates the entry created first. Retire that copy in rekordbox before importing, or keep it instead.");
+  }
   $("#detail-panel").innerHTML=("<div class=\"detail-head\"><span class=\"eyebrow\">"+esc(I18n.t("PAIR INSPECTION"))+"</span><h3>")+esc(r.title)+'</h3><p>'+esc(r.artist)+("</p><span class=\"subtle\">"+esc(I18n.t("Suggested keeper ·"))+" ")+esc(I18n.t(r.keeper_reason))+'</span></div><div class="sibling-cards">'+trackCards+("</div><div class=\"cue-comparison\"><h4>"+esc(I18n.t("Saved cue positions"))+"</h4><div class=\"legend\"><span><i></i>"+" "+esc(I18n.t("Automatic labels"))+"</span><span><i class=\"manual\"></i>"+" "+esc(I18n.t("Other cues"))+"</span></div>")+r.tracks.map(lane).join("")+'<div class="cue-time"><span>0:00</span><span>'+Math.floor(Math.max(...r.tracks.map(t=>t.duration_seconds))/60)+(" "+esc("minutes")+"</span></div><div class=\"conflict-note\">")+esc(note)+'</div></div><div class="detail-actions"><label><input type="checkbox" id="accept-auto" '+(r.decision?.prefer_auto?"checked":"")+(">"+" "+esc(I18n.t("Keep selected sibling’s cue when the other cue has an automatic label"))+"</label>")+(ratingConflict?("<label><input type=\"checkbox\" id=\"accept-rating\" "+(r.decision?.prefer_rating?"checked":"")+">"+" "+esc(I18n.t("Keep selected sibling’s rating"))+"</label><label><input type=\"checkbox\" id=\"rule-rating\" "+(r.decision?.rating_rule==="highest"?"checked":"")+">"+" "+esc(I18n.t("Highest rating wins"))+"</label>"):"")+"<label><input type=\"checkbox\" id=\"rule-newest\" "+(r.decision?.donor_rule==="newest"?"checked":"")+">"+" "+esc(I18n.t("When donors disagree, the newest donor wins (cues and beat grid)"))+"</label>"+(offerGrid?("<label><input type=\"checkbox\" id=\"carry-grid\" "+(keepGrid?"":"checked")+">"+" "+esc(I18n.t("Bring the beat grid of the copy to be retired with its cues"))+"</label>"):"")+(retiredOther?("<label class=\"retire-other-owner\"><input type=\"checkbox\" id=\"retire-other-owner\" "+(r.decision?.retire_other_owner?"checked":"")+">"+" "+esc(I18n.t("Retire anyway: I know this removes the entry on the other computer too"))+"</label>"):"")+("<div class=\"action-row\"><button class=\"button\" id=\"stage-pair\">"+esc(I18n.t("Stage merge"))+"</button><button class=\"button secondary\" id=\"skip-pair\">"+esc(I18n.t("Skip"))+"</button>")+(r.decision?("<button class=\"button secondary\" id=\"undo-pair\">"+esc(I18n.t("Undo"))+"</button>"):"")+'</div></div>';
   $$("[data-file-detail]").forEach(button=>{button.onclick=wrap(async event=>{event.stopPropagation();await openWorkspaceTrack(button.dataset.fileDetail);});button.onkeydown=event=>event.stopPropagation();});
   $$("[data-keeper]").forEach(el=>{
@@ -965,19 +970,36 @@ let xmlOnlyMergeRead=0,xmlOnlyMergeWorkspace;
 // count still on its way is dropped, so the button never unstages merges whose titles are not on screen.
 function forgetXmlOnlyMerges() {
   if (xmlOnlyMergeWorkspace===session?.id) return;
-  xmlOnlyMergeWorkspace=session?.id;xmlOnlyMergeRead++;$("#xml-only-merges").hidden=true;
+  xmlOnlyMergeWorkspace=session?.id;xmlOnlyMergeRead++;$("#xml-only-merges").hidden=true;$("#carried-grid-merges").hidden=true;
 }
 async function loadXmlOnlyMerges() {
-  const box=$("#xml-only-merges"),turn=++xmlOnlyMergeRead,workspaceId=session?.id;
-  let found={count:0};
-  try {if (String(session?.metadata?.version || "").split(".")[0]==="7") found=await api("/api/merges/xml-only-cues");}
-  catch (error) {if (turn===xmlOnlyMergeRead) box.hidden=true;throw error;}
+  const box=$("#xml-only-merges"),grids=$("#carried-grid-merges"),turn=++xmlOnlyMergeRead,workspaceId=session?.id;
+  let found={count:0},carried={count:0};
+  try {if (String(session?.metadata?.version || "").split(".")[0]==="7") [found,carried]=await Promise.all([api("/api/merges/xml-only-cues"),api("/api/merges/carried-grids")]);}
+  catch (error) {if (turn===xmlOnlyMergeRead) {box.hidden=true;grids.hidden=true;}throw error;}
   if (turn!==xmlOnlyMergeRead || session?.id!==workspaceId) return;
+  // #255: merges that carry a donor's beat grid, which a native backup cannot write.
+  grids.hidden=!carried.count;
+  if (carried.count) {
+    I18n.text($("#carried-grid-merges-count"),"Staged merges that carry a donor's beat grid: {count}",{count:carried.count});
+    $("#carried-grid-merges-titles").innerHTML=carried.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
+  }
   box.hidden=!found.count;
   if (!found.count) return;
   I18n.text($("#xml-only-merges-count"),"Staged merges with XML-only cues: {count}",{count:found.count});
   $("#xml-only-merges-titles").innerHTML=found.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
 }
+$("#carried-grid-merges-keep").onclick=wrap(async event=>{
+  if (!session || busy) return;
+  event.currentTarget.disabled=true;
+  try {
+    const result=await api("/api/merges/keep-grid",{method:"POST",body:JSON.stringify({selection:"carried_grids"})});
+    session=result.session;renderSession();
+    await Promise.all([loadXmlOnlyMerges(),loadPairs()]);
+    if (selected?.decision && !groupMode) await selectPair(selected.id);
+    notify(I18n.t("Merges set to keep the keeper's grid: {count}",{count:result.count}));
+  } finally {renderWorkflow();}
+});
 $("#xml-only-merges-undo").onclick=wrap(async event=>{
   if (!session || busy) return;
   event.currentTarget.disabled=true;
