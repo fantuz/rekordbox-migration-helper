@@ -80,6 +80,20 @@ A cloud entry has `ServiceID = 2` here. Three path forms appeared:
 
 **Read cues from `master.db`, not from an XML export.** rekordbox's own export left out automatic cues that the database has, and once added cues it doesn't have (#255).
 
+## Beat-grid times in the analysis files
+
+**A beat's time is truncated, never rounded.** rekordbox places each beat at a whole-number position `pos` on a sample lattice and divides it by the lattice unit, `unit`, which is the sample rate or a quarter of it. The DAT's `PQTZ` and the EXT's `PQT2` table hold one value split in two:
+
+```
+us = pos * 1_000_000 // unit      # microseconds, floor
+PQTZ ms = us // 1000              # whole milliseconds in the DAT
+PQT2 fraction = us % 1000         # the remaining microseconds in the EXT
+```
+
+Rounding instead of truncating matched only about half of the reference beats. This rule comes from [Beatgrid Reconstruction](https://github.com/fantuz/rekordbox-beatgrid-reconstruction) (README and `writer.py` at `f5bd328`), which reproduced every timestamp of its three reference tracks with it. Workbench's 1 ms **Shift a beat grid** changes whole milliseconds only and, like rekordbox, empties the fraction table rather than rewriting it (#278).
+
+**The header shift moves every beat, and can move the first ones before zero.** `PQTZ` carries a signed shift in milliseconds that rekordbox adds to every stored time, so a beat stored at 100 ms with a +414 ms shift plays at 514 ms, or 514.999 ms with a 999 µs fraction. With a −166 ms shift the same beat lies at −66 ms (−65.001 ms), before the start of the audio. rekordbox keeps such beats (fantuz/recordbox#221). Workbench reads them, compares grids with them and hashes them. The XML format documents no negative start time, so when Workbench rebuilds a track's `TEMPO` list from the DAT it leaves those beats out and the export report counts them (`grid_beats_omitted`). **Shift a beat grid** still refuses such a grid, because what rekordbox does with it after a shift hasn't been captured (#278).
+
 ## Removing entries
 
 | Route | Reaches | Watch out for |

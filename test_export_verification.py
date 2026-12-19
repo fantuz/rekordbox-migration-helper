@@ -232,11 +232,33 @@ class IndependentExportTests(ExportFixture):
             self.prepare('xml',xml_writer=drop_shift)
         self.assertEqual(list_exports(self.root/'exports'),[])
 
-    def test_negative_effective_time_stops_restoration(self):
+    def test_beats_before_the_audio_start_are_left_out_of_xml_and_counted(self):
+        # #278: rekordbox keeps beats that a negative header shift puts before zero. The XML
+        # export leaves those out and says so, instead of refusing the whole grid.
         self.remove_b_from_xml()
-        self.attach_grid(anlz_file(pqtz_section(((1,12800,2),),shift=-7)))
-        with self.assertRaisesRegex(ValueError,'timestamp'):
-            self.prepare('xml')
+        self.attach_grid(anlz_file(pqtz_section(((1,12800,2),(2,12800,471),(3,12800,940)),shift=-7)))
+        originals=(self.backup.read_bytes(),self.xml.read_bytes())
+        result=self.prepare('xml')
+        tree=etree.parse(str(Path(result['directory'])/'edited-collection.xml'))
+        track=tree.find('.//COLLECTION/TRACK[@TrackID="b"]')
+        self.assertEqual([(t.get('Inizio'),t.get('Battito')) for t in track.findall('TEMPO')],
+                         [('0.464','2'),('0.933','3')])
+        self.assertEqual(result['validation']['grid_beats_omitted'],{'beats':1,'tracks':['b']})
+        self.assertEqual(result['validation']['independent_verification']['status'],'passed')
+        self.assertEqual((self.backup.read_bytes(),self.xml.read_bytes()),originals)
+
+    def test_verification_rejects_a_restored_beat_before_the_audio_start(self):
+        self.remove_b_from_xml()
+        self.attach_grid(anlz_file(pqtz_section(((1,12800,2),(2,12800,471)),shift=-7)))
+        def keep_preroll(c,d,r,path,p):
+            result=export_xml(c,d,r,path,p)
+            tree=etree.parse(str(path))
+            first=tree.find('.//COLLECTION/TRACK[@TrackID="b"]/TEMPO')
+            first.addprevious(etree.Element('TEMPO',Inizio='-0.005',Bpm='128.00',Metro='4/4',Battito='1'))
+            tree.write(str(path),encoding='utf-8')
+            return result
+        with self.assertRaisesRegex(ValueError,'Independent XML verification'):
+            self.prepare('xml',xml_writer=keep_preroll)
         self.assertEqual(list_exports(self.root/'exports'),[])
 
     def test_ambiguous_archive_dat_stops_restoration(self):

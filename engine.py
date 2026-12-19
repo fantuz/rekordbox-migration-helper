@@ -26,6 +26,7 @@ AUTO_LABELS = {"cue(auto)", "1.1bars"}
 HOT_NUMBERS = dict(zip((1, 2, 3, 5, *range(6, 18)), range(16)))
 MAX_CATALOG_DAT = 20 * 1024**2
 MP3_DELAY_MS = (10, 71)
+GRID_OMISSION_EXAMPLES = 100
 GRID_HASH_PREFIX = "pqtz-timing-v1:"
 # djmdContent.FileType codes with one XML Kind; other codes take the kind of a replaced XML donor of the same file type.
 NATIVE_FILE_KINDS = {1: "MP3 File", 3: "MP4 File", 4: "M4A File", 5: "FLAC File", 11: "WAV File", 12: "AIFF File"}
@@ -183,7 +184,13 @@ def analysis_dat_index(members):
     return index
 
 
-def restored_grid_beats(archive, index, path):
+def restored_grid_beats(archive, index, path, omitted=None):
+    """Yield the TEMPO beats of a track rebuilt from the backup's DAT.
+
+    rekordbox keeps beats that a negative header shift puts before the start of the audio, but
+    its XML format documents no negative start time. Such beats are left out of the XML; when
+    ``omitted`` is a list, the number left out is appended to it (#278).
+    """
     key = asset_key(path)
     if key not in index:
         return
@@ -192,7 +199,14 @@ def restored_grid_beats(archive, index, path):
         raise ValueError("Multiple analysis DAT files match the restored track")
     if member.file_size > MAX_GRID_DAT:
         raise ValueError("Restored analysis DAT exceeds the size limit")
-    yield from xml_grid_beats(archive.read(member))
+    before = 0
+    for beat in xml_grid_beats(archive.read(member)):
+        if beat[2] < 0:
+            before += 1
+            continue
+        yield beat
+    if omitted is not None and before:
+        omitted.append(before)
 
 
 def analysis_fingerprints(data):
@@ -975,13 +989,18 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                 attrs.update(native_track_fields(row,location,donor))
                 element=etree.Element("TRACK",{k:str(v) for k,v in attrs.items()})
                 if row.get('ReleaseYear'):element.set('Year',str(row['ReleaseYear']))
-                for beat,bpm,ms in restored_grid_beats(archive,member_index,t["analysis_path"]):
+                left_out=[]
+                for beat,bpm,ms in restored_grid_beats(archive,member_index,t["analysis_path"],left_out):
                     etree.SubElement(element,"TEMPO",Inizio=f"{ms/1000:.3f}",Bpm=f"{bpm/100:.2f}",Metro="4/4",Battito=str(beat))
+                if left_out:
+                    grid_beats_omitted[i]=left_out[0]
                 apply_cues(element, results.get(i,{"cues":catalog.cues[i],"rating":row["Rating"] or 0}), i)
                 apply_xml(element,field_edits.get(i,{}))
                 return element
 
             colours_omitted=0
+            # Beats before the start of the audio per rebuilt track, which XML cannot hold (#278).
+            grid_beats_omitted={}
             def apply_cues(element,result,keeper):
                 nonlocal colours_omitted
                 element.set("Rating",str(result["rating"]*51))
@@ -1067,4 +1086,6 @@ def export_xml(catalog, decisions, relocations, destination, progress):
             "metadata_fields":sum(len(fields) for i,fields in field_edits.items() if i in result_ids),
             "metadata_tracks_outside_xml":len(field_edits.keys()-result_ids),
             "metadata_changes_by_field":change_summary({i:f for i,f in field_edits.items() if i in result_ids})["by_field"],
-            "relocations":len(relocations),"cue_colours_omitted":colours_omitted,"sha256":digest,"export_target":export_target,"native_backup_status":restore_note(export_target)}
+            "relocations":len(relocations),"cue_colours_omitted":colours_omitted,
+            "grid_beats_omitted":{"beats":sum(grid_beats_omitted.values()),"tracks":sorted(grid_beats_omitted)[:GRID_OMISSION_EXAMPLES]},
+            "sha256":digest,"export_target":export_target,"native_backup_status":restore_note(export_target)}
