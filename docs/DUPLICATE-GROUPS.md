@@ -29,6 +29,8 @@ A pair made of a local entry and the cloud entry uploaded from its file is marke
 
 When the cloud entry was created first, it is the suggested keeper: every computer sees it, and an XML import of the file's path reaches it, so the local twin's cues and rating can move onto it before you retire the local twin by selecting it. When the local twin was created first the usual rules apply, because an import would reach the local twin instead. Creation times come from the backup's `created_at`; without them no twin is preferred.
 
+**Suggest the cloud entry created first as the keeper**, next to **After cues, prefer** in Duplicate review, turns this suggestion on or off. It is on by default and saved with the workspace (`cloud_first_keeper`). While it is off, the usual rules choose the keeper, and the inspector says that the cloud-first suggestion is turned off.
+
 More generally, when both copies answer to one path (a local `FolderPath`, or the path a cloud entry was uploaded from) and the copy to be retired was created first, the inspector says that an XML import of that path reaches the copy to be retired. Retire that copy in rekordbox before importing, or keep it instead (#255, #262). The export route through a native ZIP restore is not affected.
 Keeper suggestions are advisory. On screen the comparison panel scrolls when
 the records do not fit at once.
@@ -51,6 +53,15 @@ The plan runs the same rules as staging, on a separate decision copy:
 Example: A is the keeper, B adds hot cue B and C adds hot cue C. Both can merge into A. If D assigns a different manual position to hot cue B, D is held because it conflicts with preparation already added from B. Pairwise checks against the original A alone would miss that conflict. The combined preview catches it before staging.
 
 Compatible cues accumulate across donors. An existing nonzero keeper rating is retained; if it is blank, the first compatible nonzero donor rating can fill it. A conflicting nonzero rating requires an explicit choice. Group members have a stable order, and the preview shows the result for that order. Auto/manual origin is inferred from editable cue labels, not guaranteed provenance.
+
+### Rules for conflicting values
+
+By default a conflict holds the merge for review, as above. Two rules can settle conflicts instead. Both are off unless you tick them, in the pair inspector or in the group panel, and each staged merge keeps the rules it was staged with:
+
+- **Highest rating wins.** When the keeper, or what earlier donors gave it, and the donor have different nonzero ratings, the higher one is kept. It replaces **Keep selected sibling's rating** for that merge; only one of the two can be ticked.
+- **When donors disagree, the newest donor wins (cues and beat grid).** Between two donors, the one whose entry was created later (`created_at`) wins a hot cue slot or a cue label, and its beat grid wins when both bring one (see below). The keeper's own cues are never overruled: a donor cue that conflicts with one of them stays held. When a creation time is unknown or equal, the conflict stays held too.
+
+The pair inspector of a staged merge lists, under **Staged result**, every value a rule settled, with the rule and the track it came from. The pair detail carries the same list as `staged_result.decided`. The rules came from a real clean-up described in #255, where the most recently edited donor won; Workbench uses the creation time, which the backup records for every entry.
 
 **Stage this recording group** applies only the ready merges. Held and excluded members remain separate. This prepares working-copy decisions; it does not remove original audio or alter the live rekordbox database. **Undo last batch** removes that group action and restores any earlier choices it replaced. Ordinary reports and the export recap retain the applied decisions and held reasons.
 
@@ -79,5 +90,15 @@ A merge keeps the keeper's beat grid and copies the other copy's cues by time. W
 Grids that differ in other ways, such as two Dynamic analyses whose tempo curves disagree, or unrelated tempos, show only **Saved beat grids differ**. A workspace saved by an older version shows these filters only after a fresh import.
 
 **Cues set on the other grid.** When the copy to be retired gives the keeper cues, and the grids differ by more than 1 ms, the inspector says so: each cue keeps its time, so on the keeper's grid it may fall off the beat, for example half a beat away in the twin pair of #263. The merge is not held, and the cues are not moved. Check them on a deck after the import, or keep the copy whose grid the cues were set on. The pair detail carries the number of such cues for each choice of keeper (`cues_on_other_grid`), and a staged merge records it among its `warnings` (#255, #263).
+
+**The other grid comes with the cues when the files are byte-identical.** Re-encoding shifts audio by a few milliseconds, but two byte-identical files have the same audio, so the grid the cues were set on fits the keeper too. When **Verify local file bytes** has proved the two files identical (a SHA-256 of each local file, never a guess from size, name or length), a merge that gives the keeper cues also gives it the retired copy's beat grid and BPM. This is on by default, as #255 proposed and applied: untick **Bring the beat grid of the copy to be retired with its cues** in the inspector, or the matching box in the group panel, to keep the keeper's grid. The grid stays the keeper's when:
+
+- the files are not proven identical, or a new media scan has cleared the proof;
+- the keeper has cues of its own that the donor doesn't share, since they were set on the keeper's grid;
+- an earlier donor's cues in the same merge sit on another grid, unless **newest donor wins** is ticked and this donor is newer.
+
+Then the warning above still shows. The inspector says which grid the keeper will use and why (`grid_choice` for each choice of keeper), and a staged merge records it in `grid` (`track`, `reason`). The proof is stored with the staged decision (`file_proof`), so the export does not depend on a later scan. A merge staged by an earlier version has no proof and keeps the keeper's grid.
+
+The XML export writes the donor's own `TEMPO` list and `AverageBpm` from the input XML, as rekordbox wrote them. A donor without `TEMPO` entries in the XML gives the grid of its analysis file and its native BPM, as a rebuilt track does. **Import To Collection** then replaces the keeper's grid and BPM with these values. The native ZIP doesn't write analysis files, so it refuses a staged merge that carries a grid and names the keepers; export the XML instead, or stage those merges keeping the keeper's grid ([export verification](EXPORT-VERIFICATION.md)).
 
 In a library that uses Cloud Library Sync, two more cautions apply. rekordbox renames uploaded files, so a `(2)` in a cloud path doesn't mark a copy. Sampler slots use ordinary collection entries, and an upload creates a cloud copy of each sampler sound. Both are described, with measured waveform thresholds, in [rekordbox library internals](REKORDBOX-LIBRARY-INTERNALS.md#duplicates-grouping-proof-and-holds).
