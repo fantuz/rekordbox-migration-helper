@@ -10,6 +10,7 @@ import time
 import unicodedata
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
+from user_message import UserText
 
 from engine import path_key
 from media import AUDIO, export_uri, file_record
@@ -102,7 +103,7 @@ def scan(tracks, mappings, progress, *, audio_mappings=None):
             for name in [*dirs, *names]:
                 visited += 1
                 if visited % 100 == 0:
-                    progress(10, f'Searching selected folders: {len(files):,} audio files')
+                    progress(10, UserText('Searching selected folders: {count} audio files', count=len(files)))
                 if visited > MAX_ENTRIES or len(files) >= MAX_FILES or time.monotonic() - started > MAX_SECONDS:
                     warn('Search limit reached; choose smaller folders and scan again')
                     stopped = True
@@ -164,7 +165,7 @@ def scan(tracks, mappings, progress, *, audio_mappings=None):
     matching_stopped = False
     for n, (identity, track) in enumerate(tracks.items()):
         if n % 100 == 0:
-            progress(40 + 55 * n / max(1, len(tracks)), f'Checking recovery evidence: {n:,} / {len(tracks):,}')
+            progress(40 + 55 * n / max(1, len(tracks)), UserText('Checking recovery evidence: {done} / {total}', done=n, total=len(tracks)))
         if time.monotonic() - started > MAX_SECONDS:
             if not matching_stopped:
                 warn('Search time limit reached; choose smaller folders and scan again')

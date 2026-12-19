@@ -11,6 +11,7 @@ import stored_json
 import re
 import time
 from flask import jsonify,request
+from user_message import UserText
 
 from collection_sources import resolve,shared
 from file_status_cache import inspect as cached_inspect
@@ -317,7 +318,7 @@ def register(owner):
                              for identity,t in probes.items()])
                         done+=len(batch)
                         db.execute('UPDATE file_health_scans SET done=?,checked_at=? WHERE source=?',(done,time.time(),source))
-                    progress(100*done/max(1,total),f'Checking local files: {done:,} / {total:,}')
+                    progress(100*done/max(1,total),UserText('Checking local files: {done} / {total}',done=done,total=total))
                 finished=True
                 return {'source':source,'tracks':total,'checked':done,'audio_files_modified':False,
                         'audio_contents_read':False,'cloud_api_requests':False}

@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import app as application
+import lab_routes
 from engine import parse_xml
 from library_checks import collection_coverage, metadata_consistency
 from media import scan as scan_media
@@ -404,7 +405,7 @@ class LabRouteCheckpointTests(unittest.TestCase):
                     )
                 self.assertEqual(response.status_code, 200, response.json)
                 self.assertGreaterEqual(len(calls), 3)
-                self.assertTrue(all(text == 'Checking ' + kind for _, text in calls), calls)
+                self.assertTrue(all(text == lab_routes.LAB_CHECK_TITLES[kind] for _, text in calls), calls)
 
 
 class LabRouteSaveCancelTests(unittest.TestCase):

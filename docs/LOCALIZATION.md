@@ -2,7 +2,7 @@
 
 The interface supports English, German, French, Italian, Spanish, Greek, Polish, Czech, Russian, Japanese, Arabic, European Portuguese and Brazilian Portuguese. Choose a language in the header. The browser remembers it where local storage is available; otherwise the choice lasts for the page session. Initial selection uses a supported browser language, with English as the fallback. No translation service or internet connection is used.
 
-Controls, short guidance, confirmations, accessibility labels and offline-explorer controls use the same bundled catalogue. Routine pages use technical wording. Import/export and destructive-cleanup confirmations retain explicit scope and backup instructions. Longer procedures are in collapsed help or the Documentation page, which reads the project's bundled Markdown. Full documentation, legal text and raw diagnostics currently retain their source language, usually English. Native file-picker controls and operating-system dialogs follow the browser or operating-system language.
+Controls, short guidance, confirmations, accessibility labels and offline-explorer controls use the same bundled catalogue. So do the titles and progress texts of the progress dialog, including counts such as files checked so far, which the application sends as a catalogue key with its numbers. Routine pages use technical wording. Import/export and destructive-cleanup confirmations retain explicit scope and backup instructions. Longer procedures are in collapsed help or the Documentation page, which reads the project's bundled Markdown. Full documentation, legal text and raw diagnostics currently retain their source language, usually English. Native file-picker controls and operating-system dialogs follow the browser or operating-system language.
 
 ## Preserve the source data
 
@@ -34,7 +34,7 @@ Portuguese (Portugal) and Portuguese (Brazil) have separate catalogue entries an
 
 Arabic uses right-to-left navigation and text flow in the live application and offline exports. Local font fallbacks support Arabic shaping and Japanese text without downloading fonts. Paths, code, numeric inputs and timeline coordinates retain their appropriate direction. Mixed-script metadata and interpolated values are isolated without modifying the stored or copied characters. The bundled Markdown guides are in English and retain left-to-right flow, even when the interface and the Documentation navigation are localized.
 
-The image shows DJ insights in Arabic. The sidebar is on the right and the results table is mirrored, with the track column on the right. Track titles and artists stay in their saved Latin script. Genre family names, such as Techno and Other / unmapped, are not in the catalogue yet and stay in English.
+The image shows DJ insights in Arabic. The sidebar is on the right and the results table is mirrored, with the track column on the right. Track titles and artists stay in their saved Latin script. The screenshot predates 1.8.0: genre family names, such as Techno and Other / unmapped, are still in English there and are translated now.
 
 ![DJ insights in Arabic, right to left: the sidebar on the right with DJ تحليلات selected, the results card كل المقاطع المطابقة with a mirrored table of synthetic tracks, and the play distribution panel توزيع التشغيل on the left](screenshots/dj-insights-arabic-rtl.png)
 

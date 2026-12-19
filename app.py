@@ -145,6 +145,14 @@ def atomic_workspace(view):
     return wrapped
 
 
+def set_task_message(task, text):
+    """Show ``text`` as a job's status. A UserMessage also names its catalogue key and values, so the
+    page can translate a text with counts; any other text clears an earlier key (#196)."""
+    from user_message import fields
+    task.pop('message_key',None);task.pop('message_params',None)
+    task.update(message=str(text),**fields(text,'message'))
+
+
 def task_progress(job, amount, text):
     if shutdown.requested.is_set():
         if tasks.get(job,{}).get("_pool") != id(report_executor):
@@ -153,7 +161,8 @@ def task_progress(job, amount, text):
             raise OperationCancelled('Operation cancelled; completed reports and decisions are kept')
     task_controls[job].checkpoint(amount)
     with lock:
-        tasks[job].update(progress=amount,message=str(text))
+        tasks[job]['progress']=amount
+        set_task_message(tasks[job],text)
         if isinstance(text, CloudProgress):
             detail=text.detail.copy()
             if detail.get('unit')=='entries':
@@ -203,6 +212,8 @@ def conclude(job, on_finished):
 
 
 PLANNED_JOB_ERRORS=(ValueError,InterruptedError)
+# The progress title of each export; the page translates these (#196).
+EXPORT_TITLES={'pair':'Preparing matching XML + ZIP','xml':'Preparing XML','zip':'Preparing ZIP'}
 
 
 def unexpected_message(reference):
@@ -259,16 +270,19 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
                 # returning, so a cancel arriving after the durable commit cannot hide the workspace.
                 if cancel_event is None and not committed_on_return and tasks[job].get('cancel_requested'):
                     task_controls[job].checkpoint(tasks[job].get('progress') or 0)
-                tasks[job].update(status="complete",progress=100,result=result,message="Complete")
+                tasks[job].update(status="complete",progress=100,result=result)
+                set_task_message(tasks[job],"Complete")
         except OperationCancelled as error:
             with lock:
-                tasks[job].update(status="cancelled",message=str(error))
+                tasks[job]['status']="cancelled"
+                set_task_message(tasks[job],error)
         except Exception as error:
             # A full or read-only data disk is named, not hidden behind a reference (#221).
             storage=storage_errors.describe(error,DATA)
             if storage:app.logger.warning('Storage problem in background job %s: %s',tasks[job]['_title'],error)
             failure={'message':storage} if storage else job_failure(tasks[job]['_title'],error)
             with lock:
+                tasks[job].pop('message_key',None);tasks[job].pop('message_params',None)
                 tasks[job].update(status="error",progress=0,**failure)
         finally:
             conclude(job,on_finished)
@@ -1271,7 +1285,7 @@ def export():
         result=prepare_export(catalog,decisions,relocations,snapshot,DATA/"exports",export_id,kind,progress,temporary_root=TEMPORARY.folder('exports'))
         log(session,f"Exported {('XML + ZIP' if kind=='pair' else kind.upper())} with {result['merges']:,} staged merges")
         return result
-    return jsonify(job=launch(work,"Preparing "+("matching XML + ZIP" if kind=="pair" else kind.upper())))
+    return jsonify(job=launch(work,EXPORT_TITLES[kind]))
 
 
 @app.post("/api/backup/acknowledge")

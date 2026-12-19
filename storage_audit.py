@@ -5,6 +5,7 @@ from hashlib import sha256
 import os
 import stat as stat_constants
 from pathlib import Path
+from user_message import UserText
 
 from engine import path_key
 from media import AUDIO,cloud_placeholder,file_record
@@ -62,7 +63,7 @@ def scan_storage(mappings,progress,policy="unknown",track_paths=None):
         # Every directory entry counts, so a folder of non-audio files still reaches Cancel checkpoints.
         nonlocal entries
         entries+=1
-        if entries%1000==0:progress(25,f"Indexed {len(records):,} audio file locations without reading content")
+        if entries%1000==0:progress(25,UserText('Indexed {count} audio file locations without reading content',count=len(records)))
     # More specific roots get first attribution when selected folders overlap.
     for mapping in sorted(validated,key=lambda row:len(Path(row["root"]).parts),reverse=True):
         root=Path(mapping["root"])

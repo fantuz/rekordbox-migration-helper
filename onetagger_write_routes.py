@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import stat
 from uuid import uuid4
+from user_message import UserText
 
 from flask import jsonify
 from werkzeug.exceptions import Conflict, HTTPException
@@ -198,7 +199,7 @@ def register_writeback(owner, store, record, context, path_for, body, copy_path,
                     percent = 95*n/len(planned)
 
                     def checkpoint(percent=percent, n=n):
-                        progress(percent, 'Writing reviewed OneTagger file '+str(n+1)+' / '+str(len(planned)))
+                        progress(percent, UserText('Writing reviewed OneTagger file {done} / {total}', done=n+1, total=len(planned)))
 
                     def publish(commit, track_id=track_id, original=original, row=row, backup_name=backup_name):
                         nonlocal revision

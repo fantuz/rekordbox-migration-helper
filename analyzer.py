@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import time
 import stat as stat_constants
+from user_message import UserText
 
 from engine import is_auto
 from media import cloud_placeholder
@@ -65,9 +66,9 @@ def snapshot_database(root,destination,progress,database_name='master.db'):
             while chunk:=src.read(2*1024**2):
                 out.write(chunk)
                 digest.update(chunk)
-                progress(10,"Copying "+name+" into the private analysis workspace")
+                progress(10,UserText('Copying {name} into the private analysis workspace',name=name))
         copied.append({"name":name,**stamp,"sha256":digest.hexdigest()})
-        progress(15,"Copied "+name+" into the private analysis workspace")
+        progress(15,UserText('Copied {name} into the private analysis workspace',name=name))
     if source_stamps(root,database_name)!=before:
         raise ValueError("The source database changed during capture. Close rekordbox, pause library sync and try again.")
     return copied,before
@@ -79,10 +80,17 @@ def analysis_folder(path):
     return marker+value.split(marker,1)[1].rsplit("/",1)[0] if marker in value else None
 
 
+def inventory_message(entries,max_entries,location):
+    """The progress text of the metadata walk, with its counts kept apart for the page (#196)."""
+    if max_entries is None:
+        return UserText('Source file inventory: {count} entries inspected · {location}',count=entries,location=location)
+    return UserText('Source file inventory: {count} entries inspected (limit {limit}) · {location}',
+                       count=entries,limit=max_entries,location=location)
+
+
 def footprint(root,progress,recursive=False,max_entries=None,max_seconds=None,max_depth=16, *, analysis_folder_bytes=None):
     """A cancellable metadata walk. Ordinary captures never enter subdirectories."""
     deadline=time.monotonic()+max_seconds if max_seconds is not None else None
-    budget=f" (limit {max_entries:,})" if max_entries is not None else ""
     totals=defaultdict(lambda:{"files":0,"bytes":0})
     directories=set();warnings=[];files=total=cloud=entries=skipped=unreadable=0
     folder_inventory = {} if recursive and analysis_folder_bytes is not None else None
@@ -91,14 +99,14 @@ def footprint(root,progress,recursive=False,max_entries=None,max_seconds=None,ma
     while pending and not limit:
         folder,depth=pending.pop()
         location=str(folder.relative_to(root))[:180]
-        progress(30,f"Source file inventory: {entries:,} entries inspected{budget} · {location}")
+        progress(30,inventory_message(entries,max_entries,location))
         try:
             with os.scandir(folder) as children:
                 for item in children:
                     if max_entries is not None and entries>=max_entries:limit='entry_limit';break
                     if deadline is not None and time.monotonic()>=deadline:limit='time_limit';break
                     entries+=1
-                    if entries%128==0:progress(30,f"Source file inventory: {entries:,} entries inspected{budget} · {location}")
+                    if entries%128==0:progress(30,inventory_message(entries,max_entries,location))
                     try:
                         info=item.stat(follow_symlinks=False)
                         if item.is_symlink() or getattr(info,'st_file_attributes',0)&0x400:
