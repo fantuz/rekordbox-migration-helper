@@ -974,20 +974,27 @@ function forgetXmlOnlyMerges() {
 }
 async function loadXmlOnlyMerges() {
   const box=$("#xml-only-merges"),grids=$("#carried-grid-merges"),turn=++xmlOnlyMergeRead,workspaceId=session?.id;
-  let found={count:0},carried={count:0};
-  try {if (String(session?.metadata?.version || "").split(".")[0]==="7") [found,carried]=await Promise.all([api("/api/merges/xml-only-cues"),api("/api/merges/carried-grids")]);}
-  catch (error) {if (turn===xmlOnlyMergeRead) {box.hidden=true;grids.hidden=true;}throw error;}
-  if (turn!==xmlOnlyMergeRead || session?.id!==workspaceId) return;
-  // #255: merges that carry a donor's beat grid, which a native backup cannot write.
-  grids.hidden=!carried.count;
-  if (carried.count) {
-    I18n.text($("#carried-grid-merges-count"),"Staged merges that carry a donor's beat grid: {count}",{count:carried.count});
-    $("#carried-grid-merges-titles").innerHTML=carried.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
-  }
-  box.hidden=!found.count;
-  if (!found.count) return;
-  I18n.text($("#xml-only-merges-count"),"Staged merges with XML-only cues: {count}",{count:found.count});
-  $("#xml-only-merges-titles").innerHTML=found.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
+  const none={status:"fulfilled",value:{count:0}};
+  // Each count is read on its own: a failed read hides only its own notice.
+  const [cues,carriedGrids]=String(session?.metadata?.version || "").split(".")[0]==="7"
+    ? await Promise.allSettled([api("/api/merges/xml-only-cues"),api("/api/merges/carried-grids")]) : [none,none];
+  const failed=[cues,carriedGrids].find(read=>read.status==="rejected");
+  if (turn===xmlOnlyMergeRead && session?.id===workspaceId) {
+    const found=cues.status==="fulfilled" ? cues.value : {count:0};
+    const carried=carriedGrids.status==="fulfilled" ? carriedGrids.value : {count:0};
+    // #255: merges that carry a donor's beat grid, which a native backup cannot write.
+    grids.hidden=!carried.count;
+    if (carried.count) {
+      I18n.text($("#carried-grid-merges-count"),"Staged merges that carry a donor's beat grid: {count}",{count:carried.count});
+      $("#carried-grid-merges-titles").innerHTML=carried.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
+    }
+    box.hidden=!found.count;
+    if (found.count) {
+      I18n.text($("#xml-only-merges-count"),"Staged merges with XML-only cues: {count}",{count:found.count});
+      $("#xml-only-merges-titles").innerHTML=found.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
+    }
+  } else if (turn===xmlOnlyMergeRead && failed) {box.hidden=true;grids.hidden=true;}
+  if (failed) throw failed.reason;
 }
 $("#carried-grid-merges-keep").onclick=wrap(async event=>{
   if (!session || busy) return;
