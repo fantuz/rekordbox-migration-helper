@@ -95,3 +95,9 @@ test_desktop_launcher.py
 test_cleanup_path_probe.py
 test_usb_deck_fixture.py
 test_memory_target.py
+beat_features.py
+beat_hmm.py
+beat_models.py
+beat_network.py
+test_beat_models.py
+test_beat_tracker.py
