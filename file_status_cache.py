@@ -11,13 +11,16 @@ import sqlite3
 import sys
 import time
 
+import resource_policy
+
 from workbench_store import Store
 import storage_errors
 from track_playback import inspect_audio_details
 from cloud_file_status import provider_context
 
 SCHEMA = 'file-status-v4-location-evidence'
-MAX_ENTRIES = 100_000
+# Enough for one pass over the library size the memory target supports (#188); at least 100,000 as before.
+MAX_ENTRIES = resource_policy.caps()['file_status_observations']
 MAX_OBSERVED_PATHS = 2000
 _observed_paths = OrderedDict()
 _path_lock = RLock()

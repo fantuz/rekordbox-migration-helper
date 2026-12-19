@@ -14,8 +14,8 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-# Measured at 1.8.0 on the Linux source check; raise it as tests are added, never lower it.
-BRANCH_FLOOR = 80.0
+# Measured at 82.6% for 1.10.0 on Linux (82.1% at 1.9.0); raise it as tests are added, never lower it.
+BRANCH_FLOOR = 82.0
 
 
 def totals(report):

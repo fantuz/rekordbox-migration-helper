@@ -58,7 +58,7 @@ def existing_instance(path):
         with urllib.request.urlopen(info["url"]+"/api/status",timeout=2) as response:
             if json.load(response).get("app_id")=="library-workbench":
                 return info["url"]
-    except (OSError,ValueError,KeyError):
+    except (OSError,ValueError,KeyError,TypeError):  # TypeError: a file that holds JSON but not {"url": "..."}.
         pass
     return None
 
