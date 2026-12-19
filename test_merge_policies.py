@@ -693,6 +693,27 @@ class CarriedGridExportTests(ExportFixture):
                 self.prepare('xml', decisions=self.DECISION)
         self.assertEqual(list_exports(self.root / 'exports'), [])
 
+    def test_a_keepers_unnamed_and_named_manual_cues_survive_and_keep_its_grid(self):
+        unnamed = {'ID': 'cue-a0', 'ContentID': 'a', 'Kind': 0, 'InMsec': 700, 'OutMsec': -1, 'Comment': ''}
+        named = {'ID': 'cue-a1', 'ContentID': 'a', 'Kind': 0, 'InMsec': 1000, 'OutMsec': -1, 'Comment': 'My intro'}
+        self.catalog.cues['b'].append(
+            {'ID': 'cue-b-intro', 'ContentID': 'b', 'Kind': 0, 'InMsec': 500, 'OutMsec': -1, 'Comment': 'Intro'}
+        )
+        for own, marks in (
+            ([unnamed], [('0.500', 'Intro'), ('0.700', ''), ('2.000', 'Label b')]),
+            ([unnamed, named], [('0.500', 'Intro'), ('0.700', ''), ('1.000', 'My intro'), ('2.000', 'Label b')]),
+        ):
+            with self.subTest(own=[c['Comment'] for c in own]):
+                self.catalog.cues['a'] = [dict(c) for c in own]
+                result = self.prepare('xml', decisions=self.DECISION)
+                keeper = self.exported(result)
+                self.assertEqual([t.get('Inizio') for t in keeper.findall('TEMPO')], ['0.000'])
+                self.assertEqual(
+                    sorted((m.get('Start'), m.get('Name')) for m in keeper.findall('POSITION_MARK')), marks
+                )
+                self.assertEqual(result['validation']['independent_verification']['status'], 'passed')
+                shutil.rmtree(result['directory'])
+
     def test_the_reader_catches_an_unnamed_manual_keeper_cue_treated_as_automatic(self):
         # On hot cue B, where the donor's manual cue would replace an automatic one.
         self.catalog.cues['a'] = [
