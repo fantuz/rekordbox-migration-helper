@@ -2,9 +2,58 @@
 
 ## Unreleased
 
+## 1.10.0 — 2026-12-19
+
+### Beat grids
+
+- **Grids whose first beats lie before the start of the audio.** A negative header shift in a DAT can put the first beats before zero. Workbench used to refuse such grids: they had no grid fingerprint or comparison in Duplicate review, their sub-millisecond table wasn't checked, and an XML export that had to rebuild such a track's grid failed as a whole. They are now read, compared and fingerprinted like any other grid, and existing fingerprints don't change. The XML format documents no negative time, so a rebuilt `TEMPO` list leaves those beats out, keeps the bar numbering of the rest, and the export report counts them (`grid_beats_omitted`). **Shift a beat grid** still refuses such a grid, because rekordbox's handling of it has not been captured. (#278)
+- **Cues set on the other copy's grid are pointed out.** When the copy to be retired gives the keeper cues and the two saved grids differ by more than 1 ms, the pair inspector says that the cues keep their times, so they may not sit on the keeper's beats (half a beat away in the twin pair of #263). The merge is not held and no cue moves. (#255, #263)
+
+### Library checks and clean-up
+
+- **The cloud twin created first is the suggested keeper.** For a local entry and the cloud entry uploaded from its file, Duplicate review now suggests keeping the cloud entry when it was created first. Every computer sees it, and an XML import of the file's path reaches it, so the local twin's cues and rating can move onto it before you retire the local twin by selecting it in rekordbox. When the local twin is older, or a creation time is unknown, the usual rules apply. (#263)
+
+### Clean-up through rekordbox XML
+
+- **A warning when an XML import would reach the copy you retire.** rekordbox updates the entry created first among those matching a path. When both copies answer to one path and the copy to be retired is the older one, the pair inspector says so: retire that copy in rekordbox before importing, or keep it instead. A native ZIP restore is not affected. (#255, #262)
+
+### USB export checks
+
+- **The original XDJ-1000 is listed with the classic players.** The deck-compatibility result now names the XDJ-1000 among the players that read the classic Device Library, as Recordbox does, from Pioneer DJ's 2014 announcement. A test checks Workbench's model list against a fixture that pins Recordbox's lists by their digest, so the two apps cannot drift apart unnoticed. (#246)
+
+### Interface
+
+- **The progress dialog speaks your language.** Job titles and progress texts, such as **Checking local file health** or **Reading XML track and cue records**, were always English. They now follow the selected language, and counts such as files checked so far use the local number format. Library lab checks and exports also have proper titles instead of internal names such as "Checking source_insights". (#196)
+- **Larger text in the toolbar, sidebar and forms.** Text that was 10 or 11 px, in the toolbar, the sidebar, small buttons, form captions, folder rows, notes and the source compatibility matrix, is now at least 12 px. Uppercase group captions and eyebrow labels keep their small caps, and dialogs are unchanged. (#251)
+- **The cloud connectors sit under Cloud connections.** In the sidebar, **Google Drive connector** and **Dropbox connector** are indented under **Cloud connections**, so the Files group reads as four places. Each is still its own entry, in the same order. (#251)
+- **Library bubbles says what Use loaded library will do.** After loading a collection XML, the empty map names the library and its track count, and says the snapshot is saved inside Workbench without reading audio or changing rekordbox. The **Prepare library** dialog says whether the insight snapshot is saved and the audio files are scanned, and the optional scan names how many tracks it would check. (#250)
+
+### Large libraries, memory, and clearer messages
+
+- **Library size limits follow one memory target.** The 2 GiB target now gives a supported library size of 190,000 tracks, from a measured 10.5 KB per track for reading a collection. The file-status cache keeps one pass over such a library, 190,000 observations instead of 100,000, so a second File health pass over a large collection reuses what the first one found. The performance guide lists the derived limits and the ones not derived yet. (#188)
+
+### Stability and diagnostics
+
+- **A second launch no longer fails on a damaged instance file.** When the running instance's address file held JSON of the wrong shape, starting Workbench again ended with a start-up error instead of opening the running one. (#252)
+
+### Tests and builds
+
+- **Each package runs the CPython pinned for it.** One file, `packaging/python-runtimes.json`, now names the exact CPython of every package, and the build scripts read it. Apple Silicon no longer takes whatever 3.13 the runner has. A release refuses a package whose app reports another version. Windows and both Macs stay on 3.13.17, the last 3.13 release with Windows and macOS builds; Linux is on 3.13.18. (#216)
+- **Native versions are recorded and checked.** Each package's manifest now records, measured inside the app, the CPython, OpenSSL and SQLite it loaded, and the SQLCipher, SQLite and OpenSSL built into sqlcipher3. A release refuses a package that did not record them or falls below the minimums in [Compatibility](docs/COMPATIBILITY.md). The minimums are the versions 1.9.0 shipped, and they only stop a regression. (#217)
+- **The published release is audited every week.** The weekly security check now downloads the latest release and audits the Python packages each platform's package actually contains, including Windows-only ones. It also checks the native versions those packages recorded. (#217)
+- **Licence texts for the native libraries.** Every package now carries the licence texts of the native code it bundles: SQLCipher and OpenSSL inside sqlcipher3 on all platforms, OpenSSL 1.1.1, libffi, bzip2, liblzma, zlib and the GCC runtime on Linux, and ncurses on macOS. They are under `licenses/native/` and listed in `licenses/INDEX.json`. The build stops on a bundled library without a catalogued licence, and a release refuses a package whose listed texts are missing. THIRD-PARTY-NOTICES.txt has a new native-components section. (#218)
+- **Coverage.** New tests cover the desktop launcher's start-up paths and the on-disk proof behind collection clean-up on every system. The line floor rises to 91% and the branch floor to 82%. (#252)
+- **Untranslated progress text fails the checks.** A new job title or progress text without a catalogue entry fails the unit tests, and the JavaScript key check now also reads conditional branches and local translation helpers. (#196)
+
+### Dependency updates
+
+- Update tinytag to 2.3.3, and the Playwright browser-test dependency to 1.66.0, Hypothesis to 6.173.3 and Ruff to 0.17.7 (#287, #288, #289, #290).
+
 ### Documentation
 
 - **What Set 1.1 does in rekordbox.** Captures in rekordbox 7.3.0 on three tracks, two of them with a populated `0x02000002` table, show that **Set 1.1** moves the beat nearest the playhead onto the playhead, shifts every stored beat by the same whole number of milliseconds and numbers bars from that beat. It empties a populated sub-millisecond table, keeping its revision, even when no beat moves. rekordbox left bytes 48–51 of the table at zero every time, so the 1.9.0 note that rekordbox stores the Set 1.1 beat there is not confirmed. Workbench still reports, checks and keeps a nonzero value in those bytes, which Recordbox and Beatgrid Reconstruction read as a bar start, but files written by rekordbox are not expected to carry one. See [Set 1.1 in rekordbox](docs/FORMATS-AND-STEMS.md#set-11-in-rekordbox).
+- **How rekordbox writes beat times.** rekordbox library internals now gives the truncation rule for analysis timestamps (whole milliseconds in the DAT, the remaining microseconds in the EXT) and says what the header shift does and doesn't settle (#278). The XML import guide says that importing a playlist doesn't update existing tracks; use **Import To Collection** on the tracks instead (#255).
+- **Which browser checks run where.** [Compatibility](docs/COMPATIBILITY.md) now lists the checks each browser engine runs, says the end-to-end integrity check runs in Chromium only, and says Safari's media playback is not tested on a Mac. A test keeps the page in step with CI. (#215)
 
 ## 1.9.0 — 2026-12-18
 
