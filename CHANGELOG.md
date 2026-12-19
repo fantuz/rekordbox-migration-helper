@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Beat grids
+
+- **Byte-identical copies bring their beat grid with their cues.** When Verify local file bytes proves that two copies hold the same audio, a merge that gives the keeper cues now also gives it the retired copy's beat grid and BPM, so the cues stay on the beats they were set on. The proof needs each entry's own file, found by its recorded path: a file found by name and size proves nothing. The proof follows later comparisons: verifying after staging adds it to the staged merge, and different bytes or a new media scan remove it. The XML export writes the donor's own TEMPO list as rekordbox wrote it, or the grid of its analysis file, and the independent check decides on its own which grid each keeper should have and refuses a plan that loses a manual cue or empties a hot cue slot. The keeper's grid stays when the files aren't proven identical, when the keeper has manual cues of its own, or when you untick the box; a keeper's automatic cues such as 1.1Bars give way to the donor's cue of the same kind instead, listed by name and time, and a merge never empties a hot cue slot, and the inspector says which grid will be used and why. A native ZIP can't carry the grid yet and is refused; Prepare export lists these merges and can set them to keep the keeper's grid in one step. Merges staged by earlier versions are unchanged. (#255)
+
+### Clean-up through rekordbox XML
+
+- **Opt-in rules for conflicting values.** In the pair inspector and the group panel, **Highest rating wins** settles rating conflicts, and **When donors disagree, the newest donor wins** settles a hot cue slot, a cue label or the beat grid between donors: the more recently edited of two manual cues wins a slot or label when both record an edit, the donor with the latest manual cue edit wins the grid, and otherwise the donor created last wins. A manual cue always beats an automatic one such as 1.1Bars, and the keeper's own cues are never overruled. Both rules are off by default, and the staged result lists which rule decided each value. (#255)
+
+### Library checks and clean-up
+
+- **The cloud-first keeper is a review setting.** **Suggest the cloud entry created first as the keeper**, next to **After cues, prefer**, turns the 1.10.0 suggestion on or off. It is on by default and saved with the workspace, and the inspector says when it is off. (#263)
+
 ## 1.10.0 — 2026-12-19
 
 ### Beat grids

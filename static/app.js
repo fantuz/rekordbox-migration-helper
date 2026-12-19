@@ -297,6 +297,7 @@ function renderSession() {
   $("#nav-staged").textContent=num(session.staged);
   $("#pair-count").textContent=num(c.pairs)+" "+I18n.t("candidate pairs");
   $("#policy").value=session.policy;
+  $("#cloud-first").checked=session.cloud_first_keeper!==false;
   $("#reference-count").textContent=num(session.relocations)+" "+I18n.t("reference edits staged");
   $("#activity-list").innerHTML=session.events.slice().reverse().map(e=>'<div class="event"><time>'+esc(new Date(e.time).toLocaleTimeString(I18n.language, {hour:"2-digit",minute:"2-digit"}))+'</time><span>'+esc(e.text)+'</span></div>').join("");
   renderWorkflow();
@@ -375,6 +376,7 @@ function renderWorkflow() {
   $("#export-zip").disabled=!session || busy || !acknowledged || !nativeVersion;
   $("#export-xml").disabled=!session || busy || !acknowledged;
   $("#xml-only-merges-undo").disabled=!session || busy;
+  $("#carried-grid-merges-keep").disabled=!session || busy;
   $("#backup-ack").checked=acknowledged;
   $("#backup-ack").disabled=!session || busy;
   $("#backup-ack-state").textContent=acknowledged?I18n.t("Acknowledged for this workspace ·")+" "+new Date(session.backup_acknowledged).toLocaleString(I18n.language):session?I18n.t("Acknowledge your separate backup to enable export. This records your statement; it does not verify restorability."):I18n.t("Load a workspace to acknowledge your backup.");
@@ -504,6 +506,11 @@ function recordedTrackFacts(track) {
   if(track.isrc)fields.push([I18n.t("ISRC"),track.isrc]);
   return fields.map(([name,value])=>'<dt>'+esc(name)+'</dt><dd>'+esc(value)+'</dd>').join("");
 }
+// A cue as the review lists it: hot cue letter or memory cue, its saved name and its time.
+function listCues(cues) {
+  const time=ms=>{const total=Math.max(0,Number(ms)||0);return Math.floor(total/60000)+":"+String(Math.floor(total/1000)%60).padStart(2,"0")+"."+String(total%1000).padStart(3,"0");};
+  return cues.map(c=>(c.slot?I18n.t("Hot cue")+" "+c.slot:I18n.t("Memory cue"))+" · "+(c.name || "—")+" · "+time(c.start)).join("; ");
+}
 function renderDetail() {
   const r=selected;
   if (!r) return;
@@ -551,15 +558,45 @@ function renderDetail() {
   if (relation?.kind==="offset") note+=" "+I18n.t("One grid sits {ms} ms from the other, {percent}% of a beat.",{ms:Math.abs(relation.ms),percent:Math.abs(relation.percent)});
   if (relation?.kind==="tempo_octave") note+=" "+I18n.t("One grid runs at half or double the other's tempo.");
   if (relation?.mp3_delay) note+=" "+I18n.t("Only the MP3 copy's grid is later, by about what an MP3 adds before its audio (10 to 71 ms), so the music itself may line up. Check by ear before choosing.");
-  if (r.grid_differs) note+=" "+I18n.t("The selected keeper's grid will be used.");
+  // #255: which grid the keeper will use, and why. Byte-identical files bring the donor's grid with its cues.
+  const gridChoice=r.grid_choice?.[chosen];
+  const offerGrid=gridChoice?.reason==="identical_files";
+  const keepGrid=offerGrid && (r._keepGrid ?? r.decision?.grid==="keeper");
+  if (offerGrid && !keepGrid) {
+    note+=" "+I18n.t("The two files are byte-identical, so the copy to be retired brings its beat grid with its cues, and the cues stay on the beats they were set on.");
+    // Each automatic cue that gives way is named, so a moved 1.1Bars is not lost unseen.
+    if (gridChoice.auto_cues_dropped?.length) note+=" "+I18n.t("The kept copy's automatic cues are replaced by the retired copy's cues, which belong to its grid.")+" "+I18n.t("Automatic cues replaced: {cues}.",{cues:listCues(gridChoice.auto_cues_dropped)});
+    if (gridChoice.auto_cues_kept) note+=" "+I18n.t("{count} automatic cues of the kept copy stay, because the retired copy has no cue of that kind; they may not sit on its beats.",{count:gridChoice.auto_cues_kept});
+  }
+  else if (keepGrid) note+=" "+I18n.t("The kept copy's beat grid stays, as chosen.");
+  else if (gridChoice?.reason==="no_proof") note+=" "+I18n.t("The kept copy's beat grid stays. Workbench brings the other copy's grid only when Verify local file bytes proves the two files identical.");
+  else if (gridChoice?.reason==="keeper_cues") note+=" "+I18n.t("The kept copy's beat grid stays, because its own cues were set on it.");
+  else if (r.grid_differs) note+=" "+I18n.t("The selected keeper's grid will be used.");
+  // #263: the cloud-first suggestion is a review setting.
+  if (r.cloud_first_off) note+=" "+I18n.t("Keeping the cloud entry created first is turned off in the review settings, so the usual rules chose this keeper.");
   // #255, #263: a cue copied by time keeps its time, not its place on the other copy's grid.
-  if (r.cues_on_other_grid?.[chosen]) note+=" "+I18n.t("Cues from the copy to be retired were set on a different beat grid. They keep their times, so they may not sit on the kept copy's beats.");
+  if (r.cues_on_other_grid?.[chosen] || keepGrid) note+=" "+I18n.t("Cues from the copy to be retired were set on a different beat grid. They keep their times, so they may not sit on the kept copy's beats.");
   // #255, #262: an XML import of a path both entries answer to updates the one created first.
   if (r.xml_import_target && r.xml_import_target!==chosen) note+=" "+I18n.t("An XML import of this path reaches the copy to be retired, because rekordbox updates the entry created first. Retire that copy in rekordbox before importing, or keep it instead.");
   for(const [key,label] of recordedEvidenceLabels()){
     if(key.endsWith("_differs") && r.evidence?.[key])note+=" "+label+".";
   }
-  $("#detail-panel").innerHTML=("<div class=\"detail-head\"><span class=\"eyebrow\">"+esc(I18n.t("PAIR INSPECTION"))+"</span><h3>")+esc(r.title)+'</h3><p>'+esc(r.artist)+("</p><span class=\"subtle\">"+esc(I18n.t("Suggested keeper ·"))+" ")+esc(I18n.t(r.keeper_reason))+'</span></div><div class="sibling-cards">'+trackCards+("</div><div class=\"cue-comparison\"><h4>"+esc(I18n.t("Saved cue positions"))+"</h4><div class=\"legend\"><span><i></i>"+" "+esc(I18n.t("Automatic labels"))+"</span><span><i class=\"manual\"></i>"+" "+esc(I18n.t("Other cues"))+"</span></div>")+r.tracks.map(lane).join("")+'<div class="cue-time"><span>0:00</span><span>'+Math.floor(Math.max(...r.tracks.map(t=>t.duration_seconds))/60)+(" "+esc("minutes")+"</span></div><div class=\"conflict-note\">")+esc(note)+'</div></div><div class="detail-actions"><label><input type="checkbox" id="accept-auto" '+(r.decision?.prefer_auto?"checked":"")+(">"+" "+esc(I18n.t("Keep selected sibling’s cue when the other cue has an automatic label"))+"</label>")+(ratingConflict?("<label><input type=\"checkbox\" id=\"accept-rating\" "+(r.decision?.prefer_rating?"checked":"")+">"+" "+esc(I18n.t("Keep selected sibling’s rating"))+"</label>"):"")+(retiredOther?("<label class=\"retire-other-owner\"><input type=\"checkbox\" id=\"retire-other-owner\" "+(r.decision?.retire_other_owner?"checked":"")+">"+" "+esc(I18n.t("Retire anyway: I know this removes the entry on the other computer too"))+"</label>"):"")+("<div class=\"action-row\"><button class=\"button\" id=\"stage-pair\">"+esc(I18n.t("Stage merge"))+"</button><button class=\"button secondary\" id=\"skip-pair\">"+esc(I18n.t("Skip"))+"</button>")+(r.decision?("<button class=\"button secondary\" id=\"undo-pair\">"+esc(I18n.t("Undo"))+"</button>"):"")+'</div></div>';
+  // #255: the staged result of this keeper, and the rule that settled each value.
+  const ruleFields={rating:"Rating",cue_slot:"Hot cue",cue_label:"Cue label",grid:"Beat grid"};
+  const ruleNames={highest_rating:"Highest rating wins",newest_donor:"Newest donor wins",identical_files:"Byte-identical files",manual_over_auto:"Manual cue over automatic"};
+  // #255: "newest" goes by the last cue edit when both donors record one, else by creation date.
+  const ruleTimes={cue_edit:"by last cue edit",created:"by creation date",mixed:"by cue edits and creation dates"};
+  const decidedRules=(r.staged_result?.decided || []).filter(d=>d.type!=="auto_cues_dropped");
+  const stagedRules=decidedRules.map(d=>I18n.t(ruleFields[d.type] || d.type)+" · "+I18n.t(ruleNames[d.rule] || d.rule)+(ruleTimes[d.time]?" "+I18n.t(ruleTimes[d.time]):"")+" · "+d.track);
+  if (stagedRules.length) note+=" "+I18n.t("Staged result")+": "+stagedRules.join("; ")+".";
+  const dropped=(r.staged_result?.decided || []).find(d=>d.type==="auto_cues_dropped");
+  if (dropped) note+=" "+I18n.t("In the staged result, {count} automatic cues of the keeper are replaced by the cues of the copy whose grid it takes.",{count:dropped.cues.length})+" "+I18n.t("Automatic cues replaced: {cues}.",{cues:listCues(dropped.cues)});
+  for (const warning of r.staged_result?.warnings || []) {
+    if (warning.type==="cues_on_other_grid") note+=" "+I18n.t("In the staged result, {count} cues were set on another beat grid and may not sit on the keeper's beats.",{count:warning.cues});
+    else if (warning.type==="keeper_auto_cues_kept") note+=" "+I18n.t("{count} automatic cues of the kept copy stay, because the retired copy has no cue of that kind; they may not sit on its beats.",{count:warning.cues});
+    else if (warning.type==="xml_import_reaches_donor" && !(r.xml_import_target && r.xml_import_target!==chosen)) note+=" "+I18n.t("An XML import of this path reaches the copy to be retired, because rekordbox updates the entry created first. Retire that copy in rekordbox before importing, or keep it instead.");
+  }
+  $("#detail-panel").innerHTML=("<div class=\"detail-head\"><span class=\"eyebrow\">"+esc(I18n.t("PAIR INSPECTION"))+"</span><h3>")+esc(r.title)+'</h3><p>'+esc(r.artist)+("</p><span class=\"subtle\">"+esc(I18n.t("Suggested keeper ·"))+" ")+esc(I18n.t(r.keeper_reason))+'</span></div><div class="sibling-cards">'+trackCards+("</div><div class=\"cue-comparison\"><h4>"+esc(I18n.t("Saved cue positions"))+"</h4><div class=\"legend\"><span><i></i>"+" "+esc(I18n.t("Automatic labels"))+"</span><span><i class=\"manual\"></i>"+" "+esc(I18n.t("Other cues"))+"</span></div>")+r.tracks.map(lane).join("")+'<div class="cue-time"><span>0:00</span><span>'+Math.floor(Math.max(...r.tracks.map(t=>t.duration_seconds))/60)+(" "+esc("minutes")+"</span></div><div class=\"conflict-note\">")+esc(note)+'</div></div><div class="detail-actions"><label><input type="checkbox" id="accept-auto" '+(r.decision?.prefer_auto?"checked":"")+(">"+" "+esc(I18n.t("Keep selected sibling’s cue when the other cue has an automatic label"))+"</label>")+(ratingConflict?("<label><input type=\"checkbox\" id=\"accept-rating\" "+(r.decision?.prefer_rating?"checked":"")+">"+" "+esc(I18n.t("Keep selected sibling’s rating"))+"</label><label><input type=\"checkbox\" id=\"rule-rating\" "+(r.decision?.rating_rule==="highest"?"checked":"")+">"+" "+esc(I18n.t("Highest rating wins"))+"</label>"):"")+"<label><input type=\"checkbox\" id=\"rule-newest\" "+(r.decision?.donor_rule==="newest"?"checked":"")+">"+" "+esc(I18n.t("When donors disagree, the newest donor wins, by last cue edit or else creation date (cues and beat grid)"))+"</label>"+(offerGrid?("<label><input type=\"checkbox\" id=\"carry-grid\" "+(keepGrid?"":"checked")+">"+" "+esc(I18n.t("Bring the beat grid of the copy to be retired with its cues"))+"</label>"):"")+(retiredOther?("<label class=\"retire-other-owner\"><input type=\"checkbox\" id=\"retire-other-owner\" "+(r.decision?.retire_other_owner?"checked":"")+">"+" "+esc(I18n.t("Retire anyway: I know this removes the entry on the other computer too"))+"</label>"):"")+("<div class=\"action-row\"><button class=\"button\" id=\"stage-pair\">"+esc(I18n.t("Stage merge"))+"</button><button class=\"button secondary\" id=\"skip-pair\">"+esc(I18n.t("Skip"))+"</button>")+(r.decision?("<button class=\"button secondary\" id=\"undo-pair\">"+esc(I18n.t("Undo"))+"</button>"):"")+'</div></div>';
   $$("[data-file-detail]").forEach(button=>{button.onclick=wrap(async event=>{event.stopPropagation();await openWorkspaceTrack(button.dataset.fileDetail);});button.onkeydown=event=>event.stopPropagation();});
   $$("[data-keeper]").forEach(el=>{
     const choose=()=>{chosen=el.dataset.keeper;renderDetail();};
@@ -570,9 +607,14 @@ function renderDetail() {
   // A decision belongs to the comparison drawn here: its pair, keeper and options are read when the button is pressed.
   const decide=action=>wrap(()=>{
     const request={pair:r.id,action,keeper:chosen,prefer_auto:$("#accept-auto")?.checked || false,prefer_rating:$("#accept-rating")?.checked || false,
-      ...($("#retire-other-owner")?{retire_other_owner:$("#retire-other-owner").checked}:{})};
+      ...($("#retire-other-owner")?{retire_other_owner:$("#retire-other-owner").checked}:{}),
+      ...($("#rule-rating")?.checked?{rating_rule:"highest"}:{}),...($("#rule-newest")?.checked?{donor_rule:"newest"}:{}),
+      ...($("#carry-grid")?{grid:$("#carry-grid").checked?"donor":"keeper"}:{})};
     return reviewDecision(selected===r,()=>saveDecision(request));
   });
+  // One rule for conflicting ratings at a time.
+  for (const [id,other] of [["accept-rating","rule-rating"],["rule-rating","accept-rating"]]) if ($("#"+id)) $("#"+id).addEventListener("change",e=>{if (e.target.checked && $("#"+other)) $("#"+other).checked=false;});
+  if ($("#carry-grid")) $("#carry-grid").onchange=e=>{r._keepGrid=!e.target.checked;renderDetail();};
   $("#stage-pair").onclick=decide("merge");
   $("#skip-pair").onclick=decide("skip");
   if ($("#undo-pair")) $("#undo-pair").onclick=decide("undo");
@@ -888,6 +930,11 @@ $("#search").onkeydown=event=>{
 };
 $("#prev").onclick=wrap(async()=>{offset=Math.max(0,offset-40);await loadPairs();});
 $("#next").onclick=wrap(async()=>{offset+=40;await loadPairs();});
+$("#cloud-first").onchange=wrap(async e=>{
+  if (!session) return;
+  const result=await api("/api/policy",{method:"POST",body:JSON.stringify({cloud_first_keeper:e.target.checked})});
+  await poll(result.job);await refresh();if (selected) await selectPair(selected.id);notify(I18n.t("Keeper suggestions updated"));
+});
 $("#policy").onchange=wrap(async e=>{
   if (!session) return;
   const result=await api("/api/policy",{method:"POST",body:JSON.stringify({policy:e.target.value})});
@@ -939,19 +986,43 @@ let xmlOnlyMergeRead=0,xmlOnlyMergeWorkspace;
 // count still on its way is dropped, so the button never unstages merges whose titles are not on screen.
 function forgetXmlOnlyMerges() {
   if (xmlOnlyMergeWorkspace===session?.id) return;
-  xmlOnlyMergeWorkspace=session?.id;xmlOnlyMergeRead++;$("#xml-only-merges").hidden=true;
+  xmlOnlyMergeWorkspace=session?.id;xmlOnlyMergeRead++;$("#xml-only-merges").hidden=true;$("#carried-grid-merges").hidden=true;
 }
 async function loadXmlOnlyMerges() {
-  const box=$("#xml-only-merges"),turn=++xmlOnlyMergeRead,workspaceId=session?.id;
-  let found={count:0};
-  try {if (String(session?.metadata?.version || "").split(".")[0]==="7") found=await api("/api/merges/xml-only-cues");}
-  catch (error) {if (turn===xmlOnlyMergeRead) box.hidden=true;throw error;}
-  if (turn!==xmlOnlyMergeRead || session?.id!==workspaceId) return;
-  box.hidden=!found.count;
-  if (!found.count) return;
-  I18n.text($("#xml-only-merges-count"),"Staged merges with XML-only cues: {count}",{count:found.count});
-  $("#xml-only-merges-titles").innerHTML=found.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
+  const box=$("#xml-only-merges"),grids=$("#carried-grid-merges"),turn=++xmlOnlyMergeRead,workspaceId=session?.id;
+  const none={status:"fulfilled",value:{count:0}};
+  // Each count is read on its own: a failed read hides only its own notice.
+  const [cues,carriedGrids]=String(session?.metadata?.version || "").split(".")[0]==="7"
+    ? await Promise.allSettled([api("/api/merges/xml-only-cues"),api("/api/merges/carried-grids")]) : [none,none];
+  const failed=[cues,carriedGrids].find(read=>read.status==="rejected");
+  if (turn===xmlOnlyMergeRead && session?.id===workspaceId) {
+    const found=cues.status==="fulfilled" ? cues.value : {count:0};
+    const carried=carriedGrids.status==="fulfilled" ? carriedGrids.value : {count:0};
+    // #255: merges that carry a donor's beat grid, which a native backup cannot write.
+    grids.hidden=!carried.count;
+    if (carried.count) {
+      I18n.text($("#carried-grid-merges-count"),"Staged merges that carry a donor's beat grid: {count}",{count:carried.count});
+      $("#carried-grid-merges-titles").innerHTML=carried.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
+    }
+    box.hidden=!found.count;
+    if (found.count) {
+      I18n.text($("#xml-only-merges-count"),"Staged merges with XML-only cues: {count}",{count:found.count});
+      $("#xml-only-merges-titles").innerHTML=found.titles.map(title=>"<bdi>"+esc(title)+"</bdi>").join(" · ");
+    }
+  } else if (turn===xmlOnlyMergeRead && failed) {box.hidden=true;grids.hidden=true;}
+  if (failed) throw failed.reason;
 }
+$("#carried-grid-merges-keep").onclick=wrap(async event=>{
+  if (!session || busy) return;
+  event.currentTarget.disabled=true;
+  try {
+    const result=await api("/api/merges/keep-grid",{method:"POST",body:JSON.stringify({selection:"carried_grids"})});
+    session=result.session;renderSession();
+    await Promise.all([loadXmlOnlyMerges(),loadPairs()]);
+    if (selected?.decision && !groupMode) await selectPair(selected.id);
+    notify(I18n.t("Merges set to keep the keeper's grid: {count}",{count:result.count}));
+  } finally {renderWorkflow();}
+});
 $("#xml-only-merges-undo").onclick=wrap(async event=>{
   if (!session || busy) return;
   event.currentTarget.disabled=true;
@@ -1122,7 +1193,8 @@ async function selectGroup(group) {
   const previousKeeper=sameGroup?currentGroup.keeper:null;
   const previousPair=sameGroup?selected?.id:null;
   const previousChosen=sameGroup?chosen:null;
-  const preferences=sameGroup?{excluded:currentGroup.excluded,prefer_auto:currentGroup.prefer_auto,prefer_rating:currentGroup.prefer_rating}:{};
+  const preferences=sameGroup?{excluded:currentGroup.excluded,prefer_auto:currentGroup.prefer_auto,prefer_rating:currentGroup.prefer_rating,
+    rating_rule:currentGroup.rating_rule,donor_rule:currentGroup.donor_rule,keep_grid:currentGroup.keep_grid}:{};
   const detail=await api("/api/group/details?ids="+encodeURIComponent(group.track_ids.join(",")));
   currentGroup={...group,detail,...preferences,excluded:new Set([...(preferences.excluded || [])].filter(id=>group.track_ids.includes(id))),keeper:group.track_ids.includes(previousKeeper)?previousKeeper:detail.keeper};
   currentGroup.excluded.delete(currentGroup.keeper);
@@ -1131,7 +1203,8 @@ async function selectGroup(group) {
   await selectPair(comparison,comparison===previousPair?previousChosen:null);
 }
 function groupRequest(group) {
-  return {track_ids:group.track_ids,keeper:group.keeper,excluded:[...group.excluded],prefer_auto:!!group.prefer_auto,prefer_rating:!!group.prefer_rating};
+  return {track_ids:group.track_ids,keeper:group.keeper,excluded:[...group.excluded],prefer_auto:!!group.prefer_auto,prefer_rating:!!group.prefer_rating,
+    ...(group.rating_rule?{rating_rule:"highest"}:{}),...(group.donor_rule?{donor_rule:"newest"}:{}),...(group.keep_grid?{grid:"keeper"}:{})};
 }
 async function refreshGroupPlan(group,box) {
   const revision=group.previewRevision=(group.previewRevision || 0)+1;
@@ -1155,12 +1228,18 @@ function renderGroupControls() {
   const group=currentGroup;
   const box=document.createElement("div");box.className="group-toolbar";
   const names=new Map(group.detail.tracks.map((track,index)=>[track.track_id,I18n.t("Sibling")+' '+num(index+1)]));
-  box.innerHTML='<h4>'+esc(I18n.t("Recording group ·"))+' '+num(group.track_count)+' '+esc(I18n.t("siblings"))+'</h4><p>'+esc(I18n.t("Choose one keeper and include the copies to merge. Leave alternate mixes separate. Existing staged merges are unchanged by exclusions."))+'</p><div class="group-options"><label>'+esc(I18n.t("Keep this sibling"))+'<select id="group-keeper">'+group.detail.tracks.map(t=>'<option value="'+esc(t.track_id)+'" '+(group.keeper===t.track_id?'selected':'')+'>'+esc(names.get(t.track_id)+' · '+t.cue_summary.other+' '+I18n.t("other cues ·")+' '+date(t.date_added))+'</option>').join('')+'</select></label><label>'+esc(I18n.t("Inspect a pair"))+'<select id="group-comparison">'+group.pair_ids.map(id=>'<option value="'+esc(id)+'" '+(selected.id===id?'selected':'')+'>'+esc(id.split('~').map(identity=>names.get(identity)).join(' ↔ '))+'</option>').join('')+'</select></label></div><div class="group-members" role="table" aria-label="'+esc(I18n.t("Recording group members"))+'">'+group.detail.tracks.map(t=>'<div class="group-member" role="row"><label role="cell"><input type="checkbox" data-group-donor="'+esc(t.track_id)+'" '+(t.track_id===group.keeper?'disabled':group.excluded.has(t.track_id)?'':'checked')+'><span>'+TrackPlayback.button('',t.track_id,session.id)+'<b class="track-cell-title" dir="auto">'+esc(t.title || I18n.t("Untitled"))+'</b><span class="track-cell-meta"><bdi>'+esc(t.artist || I18n.t("Unknown"))+'</bdi>'+catalogTrackIdentifier(t.catalog_ids)+'</span></span></label><div role="cell"><span>'+num(t.cue_summary.other)+' '+esc(I18n.t("Other cues"))+' · '+num(t.cue_summary.auto)+' '+esc(I18n.t("Auto cues"))+'</span>'+InlineRating.render(t.track_id,t.rating,'session:'+session.id)+'<small>'+esc(date(t.date_added))+'</small></div><div role="cell" class="group-member-status" data-group-status="'+esc(t.track_id)+'">…</div><code class="group-member-path">'+esc(t.xml_location || t.current_path || t.original_path || '')+'</code></div>').join('')+'</div><div class="group-flags"><label><input type="checkbox" id="group-auto" '+(group.prefer_auto?'checked':'')+'>'+esc(I18n.t("Keep the group keeper’s cue when a donor cue is automatic"))+'</label><label><input type="checkbox" id="group-rating" '+(group.prefer_rating?'checked':'')+'>'+esc(I18n.t("Keep the group keeper’s rating when stars disagree"))+'</label></div><p id="group-plan-summary" class="group-plan-summary" role="status"></p><button class="button" id="stage-group" disabled>'+esc(I18n.t("Stage this recording group"))+'</button>';
+  box.innerHTML='<h4>'+esc(I18n.t("Recording group ·"))+' '+num(group.track_count)+' '+esc(I18n.t("siblings"))+'</h4><p>'+esc(I18n.t("Choose one keeper and include the copies to merge. Leave alternate mixes separate. Existing staged merges are unchanged by exclusions."))+'</p><div class="group-options"><label>'+esc(I18n.t("Keep this sibling"))+'<select id="group-keeper">'+group.detail.tracks.map(t=>'<option value="'+esc(t.track_id)+'" '+(group.keeper===t.track_id?'selected':'')+'>'+esc(names.get(t.track_id)+' · '+t.cue_summary.other+' '+I18n.t("other cues ·")+' '+date(t.date_added))+'</option>').join('')+'</select></label><label>'+esc(I18n.t("Inspect a pair"))+'<select id="group-comparison">'+group.pair_ids.map(id=>'<option value="'+esc(id)+'" '+(selected.id===id?'selected':'')+'>'+esc(id.split('~').map(identity=>names.get(identity)).join(' ↔ '))+'</option>').join('')+'</select></label></div><div class="group-members" role="table" aria-label="'+esc(I18n.t("Recording group members"))+'">'+group.detail.tracks.map(t=>'<div class="group-member" role="row"><label role="cell"><input type="checkbox" data-group-donor="'+esc(t.track_id)+'" '+(t.track_id===group.keeper?'disabled':group.excluded.has(t.track_id)?'':'checked')+'><span>'+TrackPlayback.button('',t.track_id,session.id)+'<b class="track-cell-title" dir="auto">'+esc(t.title || I18n.t("Untitled"))+'</b><span class="track-cell-meta"><bdi>'+esc(t.artist || I18n.t("Unknown"))+'</bdi>'+catalogTrackIdentifier(t.catalog_ids)+'</span></span></label><div role="cell"><span>'+num(t.cue_summary.other)+' '+esc(I18n.t("Other cues"))+' · '+num(t.cue_summary.auto)+' '+esc(I18n.t("Auto cues"))+'</span>'+InlineRating.render(t.track_id,t.rating,'session:'+session.id)+'<small>'+esc(date(t.date_added))+'</small></div><div role="cell" class="group-member-status" data-group-status="'+esc(t.track_id)+'">…</div><code class="group-member-path">'+esc(t.xml_location || t.current_path || t.original_path || '')+'</code></div>').join('')+'</div><div class="group-flags"><label><input type="checkbox" id="group-auto" '+(group.prefer_auto?'checked':'')+'>'+esc(I18n.t("Keep the group keeper’s cue when a donor cue is automatic"))+'</label><label><input type="checkbox" id="group-rating" '+(group.prefer_rating?'checked':'')+'>'+esc(I18n.t("Keep the group keeper’s rating when stars disagree"))+'</label><label><input type="checkbox" id="group-rule-rating" '+(group.rating_rule?'checked':'')+'>'+esc(I18n.t("Highest rating wins"))+'</label><label><input type="checkbox" id="group-rule-newest" '+(group.donor_rule?'checked':'')+'>'+esc(I18n.t("When donors disagree, the newest donor wins, by last cue edit or else creation date (cues and beat grid)"))+'</label><label><input type="checkbox" id="group-grid" '+(group.keep_grid?'':'checked')+'>'+esc(I18n.t("Bring a donor's beat grid with its cues when the files are byte-identical"))+'</label></div><p id="group-plan-summary" class="group-plan-summary" role="status"></p><button class="button" id="stage-group" disabled>'+esc(I18n.t("Stage this recording group"))+'</button>';
   $("#detail-panel").prepend(box);
   $("#group-keeper").onchange=wrap(async e=>{group.keeper=e.target.value;group.excluded.delete(group.keeper);renderDetail();});
   $("#group-comparison").onchange=wrap(async e=>selectPair(e.target.value));
   box.querySelectorAll('[data-group-donor]').forEach(input=>input.onchange=wrap(async()=>{if(input.checked)group.excluded.delete(input.dataset.groupDonor);else group.excluded.add(input.dataset.groupDonor);await refreshGroupPlan(group,box);}));
-  for(const [id,field] of [['group-auto','prefer_auto'],['group-rating','prefer_rating']])box.querySelector('#'+id).onchange=wrap(async e=>{group[field]=e.target.checked;await refreshGroupPlan(group,box);});
+  for(const [id,field] of [['group-auto','prefer_auto'],['group-rating','prefer_rating'],['group-rule-rating','rating_rule'],['group-rule-newest','donor_rule']])box.querySelector('#'+id).onchange=wrap(async e=>{
+    group[field]=e.target.checked;
+    // One rule for conflicting ratings at a time.
+    const other={prefer_rating:['group-rule-rating','rating_rule'],rating_rule:['group-rating','prefer_rating']}[field];
+    if(other&&e.target.checked){group[other[1]]=false;box.querySelector('#'+other[0]).checked=false;}
+    await refreshGroupPlan(group,box);});
+  box.querySelector('#group-grid').onchange=wrap(async e=>{group.keep_grid=!e.target.checked;await refreshGroupPlan(group,box);});
   // The button is enabled while the plan of this group is shown, and stages the group as that plan shows it.
   $("#stage-group").onclick=wrap(()=>{
     const request=groupRequest(group);

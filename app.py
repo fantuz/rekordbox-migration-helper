@@ -21,7 +21,7 @@ import sys
 
 from report_files import atomic_write, save_json
 from flask import Flask, g, has_request_context, jsonify, request, send_file, send_from_directory
-from engine import Catalog, analyze, enrich_usage, decision_map, fingerprint_notice
+from engine import Catalog, analyze, enrich_usage, decision_map, fingerprint_notice, check_merge_rules, merge_options, PROOF_KINDS
 from media import scan as scan_media, verify_pair
 from file_workflow import require_contents
 from file_workflow import select_inputs, fingerprint_inputs, check_inputs, prepare_export, list_exports,pair_signature
@@ -327,11 +327,14 @@ def load_session(metadata, sid, progress):
     if inventory_path:
         inventory=json.loads(inventory_path.read_text(encoding="utf-8"))
     catalog.policy=saved.get("policy","newest")
+    # Review setting of #263; workspaces saved before it keep the cloud-first suggestion on.
+    catalog.cloud_first=saved.get("cloud_first_keeper",True) is not False
+    catalog.file_proofs={pair:proof for pair in saved.get("media_verifications",{}) if (proof:=file_proof(saved,pair))}
     catalog.refresh_counts()
     # Fields that a later release added are kept, so saving this workspace again does not drop them.
     session={key:value for key,value in saved.items() if key not in ("catalog","inventory","_state_commit") and not key.startswith("_")}
     session.update({"id":sid,"_workspace_generation":uuid4().hex,"metadata":metadata,"catalog":catalog,"decisions":saved.get("decisions",{}),
-             "export_target":saved.get("export_target","auto"),"relocations":saved.get("relocations",{}),"events":saved.get("events",[]),"policy":catalog.policy,"last_batch":saved.get("last_batch",[]),"batches":saved.get("batches",[]),"held_pairs":saved.get("held_pairs",{}),"inventory":inventory,"inventory_path":str(inventory_path) if inventory_path else saved.get("inventory_path"),"name":saved.get("name",metadata["name"]),"media_verifications":saved.get("media_verifications",{}),"backup_acknowledged":saved.get("backup_acknowledged")})
+             "export_target":saved.get("export_target","auto"),"relocations":saved.get("relocations",{}),"events":saved.get("events",[]),"policy":catalog.policy,"cloud_first_keeper":catalog.cloud_first,"last_batch":saved.get("last_batch",[]),"batches":saved.get("batches",[]),"held_pairs":saved.get("held_pairs",{}),"inventory":inventory,"inventory_path":str(inventory_path) if inventory_path else saved.get("inventory_path"),"name":saved.get("name",metadata["name"]),"media_verifications":saved.get("media_verifications",{}),"backup_acknowledged":saved.get("backup_acknowledged")})
     with lock:
         log(session,f"Loaded {len(catalog.tracks):,} tracks and {len(catalog.pairs):,} candidate pairs")
         notice=fingerprint_notice(metadata.get('backup_parts'))
@@ -369,7 +372,8 @@ def summary(session,metadata_state=None):
             "duplicate_notice":fingerprint_notice(session["metadata"].get("backup_parts")),
             "metadata_override_fields":sum(len(v) for v in fields.values()),
             "metadata_override_tracks":len(fields),"metadata_override_by_field":{f:sum(f in v for v in fields.values()) for f in {f for v in fields.values() for f in v}},
-            "policy":session["policy"],"backup_acknowledged":session.get("backup_acknowledged"),"staged":sum(d["action"]=="merge" for d in decisions.values()),
+            "policy":session["policy"],"cloud_first_keeper":session.get("cloud_first_keeper",True) is not False,
+            "backup_acknowledged":session.get("backup_acknowledged"),"staged":sum(d["action"]=="merge" for d in decisions.values()),
             "skipped":sum(d["action"]=="skip" for d in decisions.values()),
             "relocations":len(session["relocations"]),"events":session["events"][-60:]}
 
@@ -1011,7 +1015,79 @@ def detail(pair_id):
     value["tracks"]=session_catalog_rows(session, value["tracks"])
     value["group_note"]=session.get("held_pairs",{}).get(pair_id)
     value["media_verification"]=session.get("media_verifications",{}).get(pair_id)
+    value["staged_result"]=staged_result(session,pair_id)
     return jsonify(**value,decision=session["decisions"].get(pair_id))
+
+
+def file_proof(session,pair_id):
+    """The proof that a pair's two files hold the same audio, from Verify local file bytes, else None (#255).
+
+    Only a comparison of each entry's own file, found by its recorded path, counts: its kind is
+    ``identical_bytes`` for two files, or ``same_file`` when both entries' paths lead to one file.
+    The proof names that kind, the shared SHA-256 and the files read.
+    """
+    check=(session.get("media_verifications") or {}).get(pair_id) or {}
+    digests=set((check.get("sha256") or {}).values())
+    if check.get("same_file_bytes") is not True or len(digests)!=1 or check.get("proof_kind") not in PROOF_KINDS:
+        return None
+    return {"kind":check["proof_kind"],"sha256":digests.pop(),"paths":list(check.get("paths") or [])}
+
+
+def sync_staged_proofs(session,pairs=None):
+    """Keep each staged merge's grid proof in step with the latest byte comparison of its pair (#255).
+
+    A merge whose grid box was unticked keeps the keeper's grid. Each change is logged, and changes
+    the decisions, so the workspace revision changes with it.
+    """
+    for pair_id,choice in list(session["decisions"].items()):
+        if (pairs is not None and pair_id not in pairs) or choice.get("action")!="merge" or choice.get("grid")=="keeper":
+            continue
+        proof=file_proof(session,pair_id)
+        if proof and choice.get("file_proof")!=proof:
+            session["decisions"][pair_id]={**choice,"grid":"donor","file_proof":proof}
+            log(session,"Beat grid proof stored in the staged merge "+pair_id)
+        elif not proof and "file_proof" in choice:
+            session["decisions"][pair_id]={key:value for key,value in choice.items() if key not in ("file_proof","grid")}
+            log(session,"Beat grid proof removed from the staged merge "+pair_id)
+
+
+def record_verification(session,pair_id,result):
+    """Save a byte comparison; the inspector and any staged merge of the pair then use the same proof."""
+    session.setdefault("media_verifications",{})[pair_id]=result
+    refresh_file_proofs(session,[pair_id])
+    sync_staged_proofs(session,[pair_id])
+
+
+def clear_verifications(session):
+    """A new media scan drops every byte comparison, and with them every staged grid proof."""
+    previous=list(session.get("media_verifications") or {})
+    session["media_verifications"]={}
+    refresh_file_proofs(session,previous)
+    sync_staged_proofs(session)
+
+
+def refresh_file_proofs(session,pairs=None):
+    """Give the catalog the byte comparisons that proved files identical, and describe those pairs again."""
+    catalog=session["catalog"]
+    catalog.file_proofs={pair:proof for pair in session.get("media_verifications") or {} if (proof:=file_proof(session,pair))}
+    for pair in (catalog.pairs if pairs is None else pairs):
+        if pair in catalog.pairs and pair in catalog.descriptions:
+            catalog.descriptions[pair]=catalog.describe(catalog.pairs[pair])
+
+
+def staged_result(session,pair_id):
+    """The accumulated merge result of a staged pair's keeper, with the rules that decided its values (#255)."""
+    choice=session["decisions"].get(pair_id)
+    if not choice or choice.get("action")!="merge":return None
+    chain={i:d for i,d in session["decisions"].items() if d.get("action")=="merge" and d.get("keeper")==choice["keeper"]}
+    try:
+        _,results=decision_map(session["catalog"],chain)
+    except ValueError:
+        return None
+    result=results.get(choice["keeper"])
+    if not result:return None
+    return {"keeper":choice["keeper"],"donors":result.get("donors",[]),"rating":result["rating"],
+            "grid":result["grid"],"decided":result["decided"],"warnings":result["warnings"]}
 
 
 OTHER_OWNER_HOLD="Track {track} belongs to another computer's library. Retiring it removes it there too after the next sync. Choose Retire anyway to stage it, or keep that track."
@@ -1028,8 +1104,14 @@ def stage(session,pair_id,choice,group_state=None):
         # Re-evaluate the remaining group on the next staging action.
         return
     if choice["action"]=="merge":
+        check_merge_rules(choice)
         keeper=choice.get("keeper") or cat.preferred(cat.pairs[pair_id])[0]
         pair=cat.pairs[pair_id]
+        # The byte comparison behind a carried grid comes from this workspace, never from the request (#255).
+        choice={key:value for key,value in choice.items() if key!="file_proof"}
+        proof=file_proof(session,pair_id)
+        if proof and choice.get("grid","donor")=="donor":
+            choice.update(grid="donor",file_proof=proof)
         if keeper not in (pair["a"],pair["b"]):raise ValueError("Unknown keeper")
         donor=pair["b"] if keeper==pair["a"] else pair["a"]
         if group_state is None:
@@ -1039,7 +1121,7 @@ def stage(session,pair_id,choice,group_state=None):
             mapping,results=group_state
         if keeper in mapping or donor in mapping or donor in results:
             raise ValueError("This sibling already has another keeper. Undo the overlapping decision first.")
-        result=cat.merge(pair,keeper,choice.get("prefer_auto",False),choice.get("prefer_rating",False),results.get(keeper))
+        result=cat.merge(pair,keeper,accumulated=results.get(keeper),**merge_options(choice,cat,pair_id))
         held=next((c for c in result["conflicts"] if c["type"]=="sampler_slot"),None)
         if held:
             raise ValueError("A Sampler slot uses track "+held["track"]+". Keep that track, or leave this pair unmerged.")
@@ -1165,18 +1247,59 @@ def undo_merges():
         return jsonify(session=summary(session),count=len(staged),not_staged=missing)
 
 
+@app.get("/api/merges/carried-grids")
+def carried_grid_merge_count():
+    """Count the staged merges that carry a donor's beat grid, which a native export refuses (#255)."""
+    from export_verification import carried_grid_merges,keeper_titles
+    with lock:
+        session=current()
+        found=carried_grid_merges(session["catalog"],session["decisions"])
+        return jsonify(count=len(found["pairs"]),keepers=len(found["keepers"]),titles=keeper_titles(session["catalog"],found["keepers"],5))
+
+
+@app.post("/api/merges/keep-grid")
+@atomic_workspace
+def keep_keeper_grids():
+    """Let every staged merge that carries a donor's beat grid keep the keeper's grid instead, with one state write."""
+    from export_verification import carried_grid_merges
+    body=request.get_json(silent=True)
+    if body!={"selection":"carried_grids"}:
+        raise ValueError("Choose the merges that carry a donor's beat grid")
+    with lock:
+        session=current()
+        pairs=carried_grid_merges(session["catalog"],session["decisions"])["pairs"]
+        for pair in pairs:
+            choice=session["decisions"][pair]
+            session["decisions"][pair]={**{key:value for key,value in choice.items() if key!="file_proof"},"grid":"keeper"}
+        if pairs:
+            log(session,f"Kept the keeper's beat grid in {len(pairs):,} staged merge"+("" if len(pairs)==1 else "s"))
+        return jsonify(session=summary(session),count=len(pairs))
+
+
 @app.post("/api/policy")
 def policy():
-    value=request.get_json().get("policy")
+    body=request.get_json(silent=True)
+    body=body if isinstance(body,dict) else {}
+    session=current()
+    value=body.get("policy",session["policy"] if "cloud_first_keeper" in body else None)
     if value not in ("newest","last_played","play_count"):
         raise ValueError("Unknown keeper preference")
-    session=current()
+    # Suggest the cloud twin created first as the keeper (#263); on unless turned off.
+    cloud_first=body.get("cloud_first_keeper",session.get("cloud_first_keeper",True) is not False)
+    if not isinstance(cloud_first,bool):
+        raise ValueError("Unknown keeper preference")
     def change(progress):
         with lock, transaction(session):
+            changed_policy=session["policy"]!=value
             session["policy"]=value
+            session["cloud_first_keeper"]=cloud_first
             session["catalog"].policy=value
+            session["catalog"].cloud_first=cloud_first
             session["catalog"].refresh_counts()
-            log(session,"Keeper tie-breaker changed to "+value)
+            if changed_policy or "cloud_first_keeper" not in body:
+                log(session,"Keeper tie-breaker changed to "+value)
+            if "cloud_first_keeper" in body:
+                log(session,"Cloud entry created first suggested as keeper: "+("on" if cloud_first else "off"))
         return {"session":session["id"]}
     return jsonify(job=launch(change,"Updating keeper suggestions"))
 
@@ -1538,7 +1661,7 @@ def inventory_scan():
         try:
             with lock, transaction(session):
                 session["inventory"]=result
-                session["media_verifications"]={}
+                clear_verifications(session)
                 session["inventory_path"]=str(inventory_path)
                 log(session,f"Indexed {result['file_count']:,} media files in selected roots")
         except Exception:
@@ -1598,7 +1721,7 @@ def verify_media():
     def work(progress):
         result=verify_pair(session["catalog"],session["inventory"],pair,progress)
         with lock, transaction(session):
-            session.setdefault("media_verifications",{})[pair]=result
+            record_verification(session,pair,result)
             log(session,"Media hash verification "+("agreed" if result["same_file_bytes"] else "differed")+" for "+pair)
         return result
     return jsonify(job=launch(work,"Verifying local media bytes",read_only=True))
@@ -1724,7 +1847,8 @@ def recording_group_plan(session,body):
             held[donor]=row['reason'];continue
         try:
             stage(shadow,pair_id,{'action':'merge','keeper':keeper,'prefer_auto':bool(body.get('prefer_auto')),
-                                 'prefer_rating':bool(body.get('prefer_rating'))},state)
+                                 'prefer_rating':bool(body.get('prefer_rating')),
+                                 **{key:body[key] for key in ('rating_rule','donor_rule','grid') if body.get(key) is not None}},state)
             row['status']='ready';staged.append(pair_id)
         except ValueError as error:
             row.update(status='held',reason=str(error));held[donor]=str(error)
