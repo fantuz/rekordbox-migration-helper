@@ -121,6 +121,10 @@ jobs:
         if: runner.os != 'Linux'
         timeout-minutes: 18
         run: python packaging/run_unit_suite.py -v
+      - name: Check a 150,000-track XML session against the memory budget
+        if: runner.os == 'Linux'
+        timeout-minutes: 7
+        run: python packaging/benchmark_xml_session.py --output ci-output/xml-session-memory.json
       - name: Generate a disposable synthetic Serato fixture
         if: runner.os == 'Linux'
         run: python packaging/create_serato_fixture.py --output ci-output/serato-smoke-fixture
@@ -271,13 +275,13 @@ jobs:
             retry_os: macos-26
             arch: arm64
             # Exact versions from packaging/python-runtimes.json (#216); test_runtime_versions.py keeps them equal.
-            python: '3.13.17'
+            python: '3.14.11'
           - os: macos-15-intel
             retry_os: macos-15-intel
             arch: x86_64
-            # Last binary 3.13 release; uses the maintained OpenSSL 3.5 line.
+            # Use the same binary release on both architectures.
             # build_macos.py independently checks the frozen runtime and OS floor.
-            python: '3.13.17'
+            python: '3.14.11'
     steps:
       - name: Report the native macOS build host
         run: |
@@ -329,6 +333,14 @@ jobs:
         run: |
           brew install ffmpeg >/dev/null || brew install ffmpeg
           ffmpeg -hide_banner -version | head -n 1
+      # Reuse the existing Mac and its installed FFmpeg after packaging. No extra Mac job.
+      - name: Check playback with the macOS port of Playwright WebKit
+        if: matrix.arch == 'arm64'
+        timeout-minutes: 10
+        run: |
+          python -m pip install -r requirements-browser.txt
+          python -m playwright install webkit
+          python packaging/check_browser_languages.py --media-only --browser webkit --output ci-output/mac-webkit
       - name: Run the unit suite
         timeout-minutes: 15
         run: python packaging/run_unit_suite.py -v
@@ -337,7 +349,9 @@ jobs:
         if: always()
         with:
           name: source-validation-${{ github.run_attempt == 2 && matrix.retry_os || matrix.os }}-attempt-${{ github.run_attempt }}
-          path: ci-output/*.json
+          path: |
+            ci-output/*.json
+            ci-output/mac-webkit/report.json
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -388,8 +402,8 @@ jobs:
         run: |
           docker exec workbench-linux-builder /bin/bash -eu -c '
               /opt/python/cp313-cp313/bin/python packaging/build_linux_python.py --status-file .build/linux-runtime-status
-              /opt/workbench-python/bin/python3.13 -m pip install -r requirements.txt -r requirements-build.txt
-              /opt/workbench-python/bin/python3.13 packaging/build_linux.py
+              /opt/workbench-python/bin/python3.14 -m pip install -r requirements.txt -r requirements-build.txt
+              /opt/workbench-python/bin/python3.14 packaging/build_linux.py
               chown -R "$WORKBENCH_BUILD_UID:$WORKBENCH_BUILD_GID" releases .build/runtime-cache
             '
           echo "runtime=$(cat .build/linux-runtime-status)" >> "$GITHUB_OUTPUT"

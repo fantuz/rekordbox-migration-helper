@@ -21,9 +21,48 @@ from metadata_export import export_metadata,track
 from workbench_store import Store
 
 
+def check_navigation_messages(browser,base):
+    """Check the real navigation list so newly added views also get exercised."""
+    context=browser.new_context(locale='de-DE',viewport={'width':1480,'height':980})
+    try:
+        context.add_init_script("Object.defineProperty(AbortSignal, 'timeout', {value: undefined, configurable: true})")
+        page=context.new_page()
+        errors=[]
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        watch=RequestWatch(page)
+        page.goto(base,wait_until='load')
+        page.wait_for_selector('.nav[aria-current="page"]')
+        assert page.evaluate("typeof AbortSignal.timeout")=='undefined'
+        assert page.locator('html').get_attribute('lang')=='de'
+        views=page.locator('.nav[data-view]').evaluate_all('els=>els.map(e=>e.dataset.view)')
+        assert views and len(views)==len(set(views)),views
+        for name in views:
+            page.locator('.nav[data-view="'+name+'"]').click()
+            watch.settle(quiet=200,limit=10000)
+            assert page.locator('#view-'+name).is_visible(),name
+            missing=page.evaluate('[...I18n.missing]')
+            assert not missing,(name,missing)
+            assert not errors,(name,errors)
+        return {'language':'de','views':views,'missing':[],'abort_signal_timeout':False}
+    finally:
+        context.close()
+
+
+def check_media(browser,base,store,root,output,sid,report):
+    from check_audition_ui import check_audition_ui
+    from check_audition_formats_ui import check_audition_formats_ui
+    from check_audition_waveform_ui import check_audition_waveform_ui
+    from check_playback_hints_ui import check_playback_hints_ui
+    report['audition_ui']=check_audition_ui(browser,base,store,root,output,sid)
+    report['audition_formats_ui']=check_audition_formats_ui(browser,base,store,root,output,sid)
+    report['audition_waveform_ui']=check_audition_waveform_ui(browser,base,store,root,output,sid)
+    report['playback_hints_ui']=check_playback_hints_ui(browser,base,store,root,output,sid)
+
+
 def main():
     from playwright.sync_api import sync_playwright
     parser=argparse.ArgumentParser();parser.add_argument('--browser',choices=['chromium','firefox','webkit'],default='chromium');parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--media-only',action='store_true',help='Run just the four playback checks on the synthetic server')
     parser.add_argument('--headed',action='store_true',help='Use a desktop display to check native scrollbar appearance');args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     errors=[];requests=[];api_issues=[];report={'browser':args.browser,'headed':args.headed,'synthetic':True,'languages':[],'status':'running'}
@@ -53,6 +92,16 @@ def main():
                 # Headless Firefox injects a UA rule hiding every scrollbar;
                 # CI uses a virtual desktop to verify their actual appearance.
                 browser=getattr(p,args.browser).launch(headless=not args.headed);policy=PolicyWatch(browser)
+                if args.media_only:
+                    report.update(media_only=True,platform=sys.platform)
+                    try:
+                        check_media(browser,base,store,root,args.output,sid,report)
+                        policy.check()
+                        assert store.snapshot(sid)==before
+                        report.update(status='passed')
+                    finally:
+                        browser.close()
+                    return
                 context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
                 page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
                 page.on('request',lambda request:requests.append({'url':request.url,'method':request.method}))
@@ -84,16 +133,10 @@ def main():
                 report['startup_journeys_reads']={'workflow_map':initial_reads,'files_deep_link':len(deep_reads)}
                 from ui_requests import check_request_settling
                 report['request_settling']=check_request_settling(browser,base)
+                report['navigation_messages']=check_navigation_messages(browser,base)
                 from check_display_workflows_ui import check_display_workflows_ui
                 report['display_workflows_ui']=check_display_workflows_ui(browser,base,store,root,args.output,opener_log,sid)
-                from check_audition_ui import check_audition_ui
-                report['audition_ui']=check_audition_ui(browser,base,store,root,args.output,sid)
-                from check_audition_formats_ui import check_audition_formats_ui
-                report['audition_formats_ui']=check_audition_formats_ui(browser,base,store,root,args.output,sid)
-                from check_audition_waveform_ui import check_audition_waveform_ui
-                report['audition_waveform_ui']=check_audition_waveform_ui(browser,base,store,root,args.output,sid)
-                from check_playback_hints_ui import check_playback_hints_ui
-                report['playback_hints_ui']=check_playback_hints_ui(browser,base,store,root,args.output,sid)
+                check_media(browser,base,store,root,args.output,sid,report)
                 from check_nearby_keys_ui import check_nearby_keys_ui
                 report['nearby_keys_ui']=check_nearby_keys_ui(browser,base,store,args.output,sid)
                 page.evaluate('()=>Journeys.load()')

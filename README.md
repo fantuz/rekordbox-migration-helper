@@ -347,6 +347,10 @@ The **Files & workflow** page explains each step and shows the input and output 
 
 Cloud Library Sync supports **Dropbox and Google Drive**. The cloud music folder, the selected-file download destination and the master database folder can differ. Suggested Windows/Mac locations and saved database settings help locate a source, and manual path entry is always available on all platforms. [Cloud connections](docs/CLOUD-CONNECTIONS.md) retains autodetection and checks the authorized account, selected collection and full relative paths before an explicit attachment. Both optional provider connectors support metadata checks and individually confirmed downloads; attachment alone starts no content transfer. Existing online-only placeholders retain the individual Play confirmation flow. Live provider and desktop reconciliation validation remains separate from synthetic automated checks.
 
+## Browser requirements
+
+Use Chrome or Edge 105 or newer, Firefox 110 or newer, or Safari 16.0 or newer. For the tested workflows and playback limitations, see [Browser guidance](docs/COMPATIBILITY.md#browser-guidance).
+
 ## Check a USB export
 
 **Exports → USB export integrity** runs the same optional, standalone
