@@ -209,7 +209,7 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
     grant_url = base + '/api/playback/preview'
     phase = 'load collection'
 
-    def open_audition(identity):
+    def open_audition(identity, *, keyboard=False):
         page.wait_for_function("""id => {
             const node=[...document.querySelectorAll('#dj-tracks:not(.insight-loading) [data-play-track]')]
               .find(row => row.dataset.playTrack===id);
@@ -219,7 +219,12 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         }""", arg=identity, timeout=12000)
         button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
         with page.expect_response(lambda response: response.url == grant_url and response.request.method == 'POST') as grant:
-            button.click()
+            if keyboard:
+                button.focus()
+                expect(button).to_be_focused()
+                button.press('Enter')
+            else:
+                button.click()
         assert grant.value.ok, grant.value.status
         expect(dock).to_be_visible()
         return grant.value.json()
@@ -392,7 +397,9 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         try:
             before = len(requests)
             started = time.monotonic()
-            preview = open_audition(identity)
+            # The failure dialog transfers focus only if it is still on the
+            # trigger or in the player. A pointer click can focus the list on macOS.
+            preview = open_audition(identity, keyboard=True)
             stream = grant_url + '/' + preview['id']
             # The bar waits for the file at first, as for any file.
             expect(status).to_have_text('Loading audio…')
