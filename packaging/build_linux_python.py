@@ -26,7 +26,7 @@ OPENSSL_URL=f'https://github.com/openssl/openssl/releases/download/openssl-{OPEN
 
 
 def runtime_context():
-    packages=('bzip2-devel','libffi-devel','xz-devel','perl-core','sqlite-devel','zlib-devel')
+    packages=('bzip2-devel','libffi-devel','xz-devel','perl','sqlite-devel','zlib-devel')
     return {'source_sha256':SOURCE_SHA256,'openssl_sha256':OPENSSL_SHA256,
             'builder_sha256':sha256(Path(__file__).read_bytes()).hexdigest(),
             'version':VERSION,'architecture':platform.machine(),

@@ -71,8 +71,13 @@ class RuntimeCacheTests(unittest.TestCase):
     def test_runtime_cache_key_follows_installed_toolchain_inputs(self):
         with patch.dict(runtime.os.environ,{'LIBRARY_WORKBENCH_BUILD_IMAGE':'pinned-image'}), \
              patch.object(runtime.platform,'machine',return_value='x86_64'), \
-             patch.object(runtime.subprocess,'check_output',side_effect=['gcc 14\n','sqlite-devel-0:3.26.0-21.el8_10.x86_64\n']):
+             patch.object(runtime.subprocess,'check_output',side_effect=['gcc 14\n','sqlite-devel-0:3.26.0-21.el8_10.x86_64\n']) as output:
             context=runtime.runtime_context()
+        # EL8 can install the perl-core capability, but rpm -q needs the provider's package name.
+        rpm=output.call_args.args[0]
+        self.assertEqual(rpm[:2],['rpm','-q'])
+        self.assertIn('perl',rpm)
+        self.assertNotIn('perl-core',rpm)
         self.assertEqual(context['development_packages'],['sqlite-devel-0:3.26.0-21.el8_10.x86_64'])
         self.assertEqual(context['image'],'pinned-image')
         self.assertEqual(context['builder_sha256'],sha256(Path(runtime.__file__).read_bytes()).hexdigest())

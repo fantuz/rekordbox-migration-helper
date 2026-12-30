@@ -394,7 +394,7 @@ jobs:
             --env GITHUB_SHA --env LIBRARY_WORKBENCH_VERSION --env LIBRARY_WORKBENCH_BUILD_IMAGE \
             --env "WORKBENCH_BUILD_UID=$(id -u)" --env "WORKBENCH_BUILD_GID=$(id -g)" \
             "$LIBRARY_WORKBENCH_BUILD_IMAGE" sleep infinity
-          docker exec workbench-linux-builder dnf install -y bzip2-devel libffi-devel xz-devel perl-core sqlite-devel zlib-devel
+          docker exec workbench-linux-builder dnf install -y bzip2-devel libffi-devel xz-devel perl sqlite-devel zlib-devel
           context=$(docker exec workbench-linux-builder /opt/python/cp313-cp313/bin/python packaging/build_linux_python.py --cache-key)
           echo "context=$context" >> "$GITHUB_OUTPUT"
       - name: Restore verified shared Python for this toolchain
