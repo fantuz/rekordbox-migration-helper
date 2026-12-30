@@ -62,6 +62,10 @@ jobs:
       - name: Check English interface and documentation spelling
         if: runner.os == 'Linux'
         run: python packaging/check_english.py --output ci-output
+      - name: Check a 150,000-track XML session against the memory budget
+        if: runner.os == 'Linux'
+        timeout-minutes: 7
+        run: python packaging/benchmark_xml_session.py --output ci-output/xml-session-memory.json
       - name: Benchmark synthetic 33k and 100k libraries and saved-snapshot views
         if: runner.os == 'Linux'
         run: python packaging/benchmark_library.py --output ci-output/performance.json
@@ -128,10 +132,6 @@ jobs:
         if: runner.os != 'Linux'
         timeout-minutes: 18
         run: python packaging/run_unit_suite.py -v
-      - name: Check a 150,000-track XML session against the memory budget
-        if: runner.os == 'Linux'
-        timeout-minutes: 7
-        run: python packaging/benchmark_xml_session.py --output ci-output/xml-session-memory.json
       - name: Generate a disposable synthetic Serato fixture
         if: runner.os == 'Linux'
         run: python packaging/create_serato_fixture.py --output ci-output/serato-smoke-fixture

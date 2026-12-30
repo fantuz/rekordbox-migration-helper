@@ -31,11 +31,12 @@ MINIMUM_PATH_ENTRIES = 131_072
 # The owner's target for the whole server on a laptop (#188), which is also the largest default budget. Limits
 # that depend on library size are derived from it, so they do not depend on the computer a run happens on.
 MEMORY_TARGET = DEFAULT_CEILING_GIB * GIB
-# Peak resident memory of reading one library, per track: the analysis of a collection XML, measured in a fresh
-# process on synthetic XML with two tempo markers and three cues per track. 20,000, 60,000 and 120,000 tracks
-# took 9.6, 9.5 and 10.0 KB per track above the idle process, and 10.5 KB between 60,000 and 120,000.
-# test_memory_target.py measures it again and fails when it moves more than 15% up or 40% down.
+# Keep the conservative pre-streaming allowance for sizing and warnings. The parser-only
+# measurement does not include a second snapshot, view indexes or overlapping requests.
 ANALYSIS_PEAK_BYTES_PER_TRACK = 10_500
+# Linux CI at 616017e measured 4,535.7 bytes per track above idle for the 20k XML
+# fixture. Round up to the next 100 bytes for the separate streaming regression test.
+STREAMED_XML_BYTES_PER_TRACK = 4_600
 # The process before it reads a library: about 45 MiB measured, rounded up.
 PROCESS_BASE_BYTES = 64 * MIB
 # The file-status cache kept this many observations before its size followed the target.

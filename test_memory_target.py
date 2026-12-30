@@ -137,6 +137,7 @@ class DerivedLimitTests(unittest.TestCase):
             '{:,} files'.format(caps['inventory_files']),
             '{:,} bytes per track'.format(policy.XML_BYTES_PER_TRACK),
             '{:,} bytes per track'.format(policy.ANALYSIS_PEAK_BYTES_PER_TRACK),
+            '{:,} bytes per track'.format(policy.STREAMED_XML_BYTES_PER_TRACK),
             '%d MiB' % (policy.PROCESS_BASE_BYTES // policy.MIB),
         ):
             with self.subTest(figure=figure):
@@ -249,7 +250,9 @@ class MeasuredCostTests(unittest.TestCase):
         measured = json.loads(result.stdout.strip().splitlines()[-1])
         self.assertEqual(measured['tracks'], self.TRACKS)
         per_track = (measured['peak'] - measured['idle']) / self.TRACKS
-        constant = policy.ANALYSIS_PEAK_BYTES_PER_TRACK
+        constant = policy.STREAMED_XML_BYTES_PER_TRACK
+        self.assertLessEqual(constant * 1.15, policy.ANALYSIS_PEAK_BYTES_PER_TRACK)
+        print(f'XML analysis of {self.TRACKS:,} tracks above idle: {per_track:.1f} bytes per track')
         self.assertLessEqual(per_track, constant * 1.15, 'XML analysis now needs more memory per track than measured')
         self.assertGreaterEqual(per_track, constant * 0.6, 'XML analysis needs much less memory: lower the constant')
 
