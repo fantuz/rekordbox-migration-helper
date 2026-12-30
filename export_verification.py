@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 from urllib.parse import quote, unquote, urlsplit
 import zipfile
+from user_message import UserMessage
 
 from lxml import etree
 
@@ -77,7 +78,7 @@ def xml_stream_state(stream, transform, mapping, replacement_location):
         if parent is not None and parent.tag=='COLLECTION' and element.tag!='TRACK':stray+=1
         if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
             identity=element.get('TrackID')
-            if not identity or identity in source_locations:raise ValueError('Independent XML verification found missing or repeated track IDs')
+            if not identity or identity in source_locations:raise UserMessage('Independent XML verification found missing or repeated track IDs')
             # Save the original location before applying any planned changes to the track.
             source_locations[identity] = element.get('Location')
             selected=transform(identity,element) if transform else (identity,element)
@@ -106,7 +107,7 @@ def xml_stream_state(stream, transform, mapping, replacement_location):
                                 location_index.setdefault(decoded, []).append(track_id)
                     matching = location_index.get(reference_path(key), ())
                     if len(matching) != 1:
-                        raise ValueError('Independent XML verification found a missing or ambiguous playlist location')
+                        raise UserMessage('Independent XML verification found a missing or ambiguous playlist location')
                     source = matching[0]
                     identity = mapping.get(source, source)
                     if replacement_location:
@@ -114,7 +115,7 @@ def xml_stream_state(stream, transform, mapping, replacement_location):
                         if target is not None:
                             reference.set('Key', target)
                 else:
-                    raise ValueError('Independent XML verification found an unsupported playlist key type')
+                    raise UserMessage('Independent XML verification found an unsupported playlist key type')
                 references.append(identity)
             playlists.append(digest(node(element)));element.clear()
         if element.getparent() is None:
@@ -303,7 +304,6 @@ def check_cue_plan(catalog, decisions, results, keeper_cues):
     Every manual cue the keeper had must still be there, at its slot and times, and every hot cue slot
     that the keeper or one of its donors filled must still be filled.
     """
-    from user_message import UserMessage
     for keeper,chain in _chains(catalog,decisions).items():
         planned=keeper_cues.get(keeper,results.get(keeper,{}).get('cues',[]))
         times={_timing(c) for c in planned}
@@ -616,7 +616,6 @@ class ExportExpectations:
                                 found=db.execute('SELECT BPM FROM djmdContent WHERE ID=?',(giver,)).fetchone()
                                 bpm=f'{(found[0] or 0)/100:.2f}' if found else None
                             if not entries:
-                                from user_message import UserMessage
                                 raise UserMessage('The beat grid of track {track} could not be read from the inputs',track=giver)
                             grids[keeper]=(entries,bpm)
                         # A keeper that takes a donor's grid loses its own automatic cues, as this reader plans it.
@@ -641,7 +640,7 @@ class ExportExpectations:
                             if keeper not in original:
                                 return native_location(keeper)
                             if not original[keeper]:
-                                raise ValueError('Independent XML verification found a keeper without a playlist location')
+                                raise UserMessage('Independent XML verification found a keeper without a playlist location')
                             return original[keeper]
                         self.xml=xml_state(Path(catalog.metadata['xml_path']),transform,mapping,replacement_location)
                         planned_document(catalog,self.xml)

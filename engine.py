@@ -1318,7 +1318,7 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                 location_refs[attrs["Key"]] = None
                 return
             if kind != "0":
-                raise ValueError("Unsupported XML playlist key type")
+                raise UserMessage("Unsupported XML playlist key type")
             i = mapping.get(attrs["Key"], attrs["Key"])
             if i not in result_ids:
                 if i not in catalog.tracks:
@@ -1339,7 +1339,7 @@ def export_xml(catalog, decisions, relocations, destination, progress):
         for key in location_refs:
             identity = locations.get(playlist_location_key(key))
             if not identity:
-                raise ValueError("An XML playlist location is missing or ambiguous in the collection")
+                raise UserMessage("An XML playlist location is missing or ambiguous in the collection")
             location_refs[key] = identity
         del locations
     source_locations.clear()
@@ -1529,7 +1529,7 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                                 if source != keeper or keeper in relocations:
                                     location = changed_locations.get(keeper)
                                     if not location:
-                                        raise ValueError("An XML playlist track needs a destination location")
+                                        raise UserMessage("An XML playlist track needs a destination location")
                                     ref.set("Key", location)
                             elif key in mapping:
                                 ref.set("Key", mapping[key])
