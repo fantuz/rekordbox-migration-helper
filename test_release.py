@@ -51,9 +51,9 @@ class ReleaseTests(unittest.TestCase):
         # #216, #217: what the packaged smoke test measured inside each package.
         pins=json.loads((Path(__file__).parent/'packaging/python-runtimes.json').read_text(encoding='utf-8'))['platforms']
         return {'python':pins[platform],'implementation':'CPython','architecture':'x86_64',
-                'openssl':'OpenSSL 1.1.1k  FIPS 25 Mar 2021' if platform=='linux-x86_64' else 'OpenSSL 3.5.9 29 Sep 2026',
-                'sqlite':'3.50.4','sqlcipher':'4.12.0 community','sqlcipher_sqlite':'3.51.1',
-                'sqlcipher_openssl':'OpenSSL 3.6.0 1 Oct 2025',**changes}
+                'openssl':'OpenSSL 3.5.10 1 Dec 2026',
+                'sqlite':'3.50.4','sqlcipher':'4.22.0 community','sqlcipher_sqlite':'3.55.0',
+                'sqlcipher_openssl':'OpenSSL 3.5.10 1 Dec 2026',**changes}
 
     def licence_files(self,platform,manifest,drop=None):
         # #218: the licence index and the texts it lists, as license_inventory.py writes them.
@@ -139,6 +139,9 @@ class ReleaseTests(unittest.TestCase):
         for platform,changes,message in (('linux-x86_64',{'sqlite':None},'did not record sqlite'),
                                          ('macos-arm64',{'python':'3.13.15'},'CPython 3.13.15'),
                                          ('windows-x64',{'openssl':'OpenSSL 3.0.21 1 Aug 2026'},'3.5 LTS'),
+                                         ('linux-x86_64',{'openssl':'OpenSSL 1.1.1k'},'3.5 LTS'),
+                                         ('macos-arm64',{'sqlcipher_openssl':'OpenSSL 3.6.0 1 Oct 2025'},'SQLCipher'),
+                                         ('windows-x64',{'sqlcipher_openssl':None},'did not record sqlcipher_openssl'),
                                          ('macos-x86_64',{'sqlcipher_sqlite':'3.50.0'},'below the minimum')):
             with self.subTest(platform=platform):
                 for file in self.root.iterdir():file.unlink()

@@ -30,6 +30,7 @@
 
 - **Intel Mac users need macOS 10.15 Catalina or later** for the direct ZIP. The previous minimum was 10.13. The Apple Silicon ZIP and the Homebrew cask still require macOS 11 or later.
 - The four package builds now target CPython 3.14.11. The release checks compare each app’s measured version with the shared pin.
+- Native builds use the upstream sqlcipher3 package. Each app must report a supported OpenSSL 3.5 LTS version for both Python and SQLCipher. Source installations retain the dependencies declared by pyrekordbox.
 
 ## 1.11.0 — 2026-12-19
 

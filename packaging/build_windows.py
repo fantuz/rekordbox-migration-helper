@@ -17,6 +17,7 @@ import zipfile
 from release_tools import build_version,archive_name
 from runtime_versions import pinned_python
 from license_inventory import write_native_inventory
+from native_dependencies import NATIVE_REQUIREMENTS, REPLACEMENT, native_wheels
 
 APP=Path(__file__).resolve().parents[1]
 VERSION=build_version()
@@ -95,7 +96,7 @@ def main():
     abi="cp"+"".join(version.split(".")[:2])
     command=[sys.executable,"-m","pip","download","--disable-pip-version-check","--only-binary=:all:",
              "--platform","win_amd64","--python-version",minor,"--implementation","cp","--abi",abi,
-             "--dest",str(wheels),"-r",str(APP/"requirements.txt"),"tzdata"]
+             "--dest",str(wheels),"-r",str(APP/"requirements.txt"),"-r",str(NATIVE_REQUIREMENTS),"tzdata"]
     subprocess.run(command,check=True)
     # pip's cross-platform download markers can reflect the build host. Resolve
     # Windows-only requirements explicitly rather than omitting e.g. colorama.
@@ -128,6 +129,7 @@ def main():
         subprocess.run(command[:command.index("-r")]+sorted(set(missing)),check=True)
     else:raise ValueError("Windows dependency closure did not resolve")
     manifest["windows_dependency_markers_checked"]=True
+    manifest["sqlcipher_provider"]=REPLACEMENT
     folder=cache/"Library Workbench"
     if folder.exists():shutil.rmtree(folder)
     runtime=folder/"runtime"
@@ -137,7 +139,7 @@ def main():
     unpack(runtime_zip,runtime)
     site=runtime/"Lib"/"site-packages"
     site.mkdir(parents=True)
-    for wheel in sorted(wheels.glob("*.whl")):
+    for wheel in native_wheels(wheels,"win_amd64"):
         with zipfile.ZipFile(wheel) as z:
             meta=next(n for n in z.namelist() if n.endswith(".dist-info/METADATA"))
             metadata=BytesParser().parsebytes(z.read(meta))

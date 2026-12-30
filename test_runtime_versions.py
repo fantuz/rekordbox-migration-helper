@@ -23,6 +23,7 @@ with patch.object(sys, 'path', [str(ROOT / 'packaging'), *sys.path]):
     import build_macos
     import build_windows
     import check_python_release
+    import native_dependencies
     import runtime_versions
 import desktop_launcher
 
@@ -31,41 +32,41 @@ VALID = {
         'python': '3.14.11',
         'implementation': 'CPython',
         'architecture': 'AMD64',
-        'openssl': 'OpenSSL 3.5.9 29 Sep 2026',
+        'openssl': 'OpenSSL 3.5.10 1 Dec 2026',
         'sqlite': '3.50.4',
-        'sqlcipher': '4.12.0 community',
-        'sqlcipher_sqlite': '3.51.1',
-        'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
+        'sqlcipher': '4.22.0 community',
+        'sqlcipher_sqlite': '3.55.0',
+        'sqlcipher_openssl': 'OpenSSL 3.5.10 1 Dec 2026',
     },
     'macos-arm64': {
         'python': '3.14.11',
         'implementation': 'CPython',
         'architecture': 'arm64',
-        'openssl': 'OpenSSL 3.5.9 29 Sep 2026',
+        'openssl': 'OpenSSL 3.5.10 1 Dec 2026',
         'sqlite': '3.50.4',
-        'sqlcipher': '4.12.0 community',
-        'sqlcipher_sqlite': '3.51.1',
-        'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
+        'sqlcipher': '4.22.0 community',
+        'sqlcipher_sqlite': '3.55.0',
+        'sqlcipher_openssl': 'OpenSSL 3.5.10 1 Dec 2026',
     },
     'macos-x86_64': {
         'python': '3.14.11',
         'implementation': 'CPython',
         'architecture': 'x86_64',
-        'openssl': 'OpenSSL 3.5.9 29 Sep 2026',
+        'openssl': 'OpenSSL 3.5.10 1 Dec 2026',
         'sqlite': '3.50.4',
-        'sqlcipher': '4.12.0 community',
-        'sqlcipher_sqlite': '3.51.1',
-        'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
+        'sqlcipher': '4.22.0 community',
+        'sqlcipher_sqlite': '3.55.0',
+        'sqlcipher_openssl': 'OpenSSL 3.5.10 1 Dec 2026',
     },
     'linux-x86_64': {
         'python': '3.14.11',
         'implementation': 'CPython',
         'architecture': 'x86_64',
-        'openssl': 'OpenSSL 1.1.1k  FIPS 25 Mar 2021',
+        'openssl': 'OpenSSL 3.5.10 1 Dec 2026',
         'sqlite': '3.54.1',
-        'sqlcipher': '4.12.0 community',
-        'sqlcipher_sqlite': '3.51.1',
-        'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
+        'sqlcipher': '4.22.0 community',
+        'sqlcipher_sqlite': '3.55.0',
+        'sqlcipher_openssl': 'OpenSSL 3.5.10 1 Dec 2026',
     },
 }
 
@@ -159,6 +160,53 @@ class PinnedPythonTests(unittest.TestCase):
         )
 
 
+class NativeProviderTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.wheel('pyrekordbox', '0.5.0', 'sqlcipher3-wheels')
+        self.wheel('sqlcipher3-wheels', '0.5.7')
+        provider = self.wheel('sqlcipher3', '0.7.0')
+        self.digest = sha256(provider.read_bytes()).hexdigest()
+
+    def wheel(self, name, version, requirement=None):
+        filename = self.folder / f"{name}-{version}-cp314-cp314-win_amd64.whl"
+        contents = f"Name: {name}\nVersion: {version}\n"
+        if requirement:
+            contents += f"Requires-Dist: {requirement}\n"
+        with zipfile.ZipFile(filename, 'w') as archive:
+            archive.writestr(f'{name}.dist-info/METADATA', contents)
+            if name.startswith('sqlcipher3'):
+                archive.writestr('sqlcipher3/dbapi2.py', '')
+        return filename
+
+    def test_only_one_provider_survives_native_resolution(self):
+        with patch.dict(native_dependencies.WHEEL_DIGESTS, {'win_amd64': self.digest}):
+            selected = native_dependencies.native_wheels(self.folder, 'win_amd64')
+            self.assertEqual({p.name.split('-')[0] for p in selected}, {'sqlcipher3', 'pyrekordbox'})
+            self.assertEqual(len(selected), 2)
+
+    def test_wrong_hash_target_and_unreviewed_consumer_fail_closed(self):
+        for target in ('win_amd64', 'macosx_11_0_arm64'):
+            with self.assertRaisesRegex(ValueError, 'Unverified'):
+                native_dependencies.native_wheels(self.folder, target)
+        self.wheel('new-consumer', '1.0', 'sqlcipher3-wheels>=0.5')
+        with self.assertRaisesRegex(ValueError, 'Recheck pyrekordbox'):
+            native_dependencies.native_wheels(self.folder, 'win_amd64')
+
+    def test_all_targets_have_pins_and_the_native_requirement_agrees(self):
+        self.assertEqual(len(native_dependencies.WHEEL_DIGESTS), 5)
+        for digest in native_dependencies.WHEEL_DIGESTS.values():
+            self.assertRegex(digest, '^[0-9a-f]{64}$')
+        lines = native_dependencies.NATIVE_REQUIREMENTS.read_text(encoding='utf-8').splitlines()
+        self.assertIn(native_dependencies.REPLACEMENT['bundled'], lines)
+        self.assertIn(
+            native_dependencies.REPLACEMENT['requested'],
+            (ROOT / 'requirements.txt').read_text(encoding='utf-8').splitlines(),
+        )
+
+
 class WeeklyReleaseTests(unittest.TestCase):
     pins = {"series": "3.14", "platforms": {"windows-x64": "3.14.11"}}
     stable = {"name": "Python 3.14.11", "is_published": True, "pre_release": False}
@@ -225,11 +273,11 @@ class ReleaseCheckTests(unittest.TestCase):
             self.check('windows-x64', sqlite='3.50.3')
         with self.assertRaisesRegex(ValueError, 'SQLCipher.*SQLite 3.51.0'):
             self.check('macos-x86_64', sqlcipher_sqlite='3.51.0')
-        self.check('windows-x64', sqlite='3.54.1', sqlcipher_sqlite='3.54.1')
+        self.check('windows-x64', sqlite='3.54.1', sqlcipher_sqlite='3.55.0')
 
     def test_bundled_openssl_must_be_the_maintained_lts_line(self):
         # #216: macOS Intel once shipped OpenSSL 3.0.21, past its end of support.
-        for target in ('windows-x64', 'macos-arm64', 'macos-x86_64'):
+        for target in runtime_versions.PLATFORMS:
             for value in (
                 'OpenSSL 3.0.21 1 Aug 2026',
                 'OpenSSL 3.5.8 25 Aug 2026',
@@ -240,9 +288,16 @@ class ReleaseCheckTests(unittest.TestCase):
                     self.check(target, openssl=value)
             self.check(target, openssl='OpenSSL 3.5.10 1 Dec 2026')
 
-    def test_linux_records_the_distribution_openssl_without_a_floor(self):
-        # The Linux package carries AlmaLinux 8's vendor-patched OpenSSL 1.1.1k (see docs/COMPATIBILITY.md).
-        self.assertEqual(self.check('linux-x86_64')['openssl'], VALID['linux-x86_64']['openssl'])
+    def test_both_providers_must_report_supported_versions_on_every_target(self):
+        for target in runtime_versions.PLATFORMS:
+            for field in ('openssl', 'sqlcipher_openssl'):
+                for value in ('OpenSSL 1.1.1k  FIPS 25 Mar 2021', 'OpenSSL 3.6.0 1 Oct 2025', None):
+                    with self.subTest(target=target, field=field, value=value), self.assertRaises(ValueError):
+                        self.check(target, **{field: value})
+            manifest = manifest_for(target, VALID[target])
+            manifest['dependencies'] = [{'name': 'sqlcipher3_wheels', 'version': '0.5.7'}]
+            with self.assertRaisesRegex(ValueError, 'superseded'):
+                runtime_versions.check_manifest(manifest, target)
 
 
 def archive_bytes(target, manifest):

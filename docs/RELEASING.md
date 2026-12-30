@@ -1,5 +1,13 @@
 # Builds and releases from GitHub
 
+## Native database provider
+
+Build the Mac and Linux apps in fresh environments with `python packaging/native_dependencies.py`. The Windows cross-build applies the same selection after resolving Windows-specific dependency markers. The resolver downloads the complete dependency graph. Only pyrekordbox 0.5.0 may request the older sqlcipher3-wheels distribution, and the builder fails if that contract changes. The final wheel set replaces it with the checksum-pinned upstream sqlcipher3 0.7.0 wheel. Both provide the same import name.
+
+The builder installs the selected wheel files together with dependency resolution disabled for this final local step. No upstream metadata is rewritten. As a result, a generic `pip check` in this build environment still reports the original pyrekordbox distribution requirement. The manifest records the override and actual package versions. Source installations keep their declared dependencies. To change the provider, review the imports, pinned hashes, notices and the native smoke results together.
+
+Check the encrypted write and read on each platform, then compare both OpenSSL measurements in the archive manifests with the current support policy. The Linux toolchain cache also checks the newly built interpreter on restore. Run the release validator on all five archives before publication.
+
 ## Automatic development builds
 
 Every pull request and push to `main` runs source tests and exercises the portable applications on Linux, Windows, Mac Intel and Mac Apple Silicon. Open the run under **Actions → Check and package** and scroll to **Artifacts**, or follow the download link in the final check summary.

@@ -91,6 +91,7 @@ test_grid_relation.py
 packaging/audit_release.py
 packaging/runtime_versions.py
 packaging/check_python_release.py
+packaging/native_dependencies.py
 test_runtime_versions.py
 test_desktop_launcher.py
 test_cleanup_path_probe.py

@@ -29,9 +29,9 @@ The 1.12 build pins [CPython 3.14.11](https://www.python.org/downloads/release/p
 
 Each package's smoke test reports, from inside the package, the CPython, OpenSSL and SQLite it loaded and the SQLCipher, SQLite and OpenSSL built into sqlcipher3, and `BUILD-MANIFEST.json` keeps them under `runtime_versions` (#217). A release checks them:
 
-- Windows and both Mac packages must bundle OpenSSL 3.5.9 or a newer patch in the 3.5 LTS line. The Intel build also checks this before it bundles.
-- The Linux package carries the build image's vendor-patched OpenSSL 1.1.1k (AlmaLinux 8). It is recorded and not held to the 3.5 line.
-- SQLite may not fall below 3.50.4 and the SQLite inside SQLCipher below 3.51.1, the versions 1.9.0 shipped. These floors stop a regression; they do not mean those versions are free of known issues. SQLite 3.54.0 fixed ten CVEs, and sqlcipher3-wheels 0.5.7, the newest on PyPI, still bundles SQLite 3.51.1 and OpenSSL 3.6.0.
+- Both CPython and SQLCipher must report OpenSSL 3.5.9 or a later patch in the [3.5 LTS series](https://openssl-library.org/roadmap/) on every platform. Missing measurements and older series block release. The Linux builder links the Python extensions against [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) from verified source.
+- The four native builds use [sqlcipher3 0.7.0](https://pypi.org/project/sqlcipher3/0.7.0/) for the same DB-API imports. The SQLite minimum is 3.55.0 for the encrypted database and 3.50.4 for the separate CPython sqlite3 module. The version checks do not establish that a dependency is free of known issues.
+- Source installs still follow pyrekordbox 0.5.0’s declared dependency on sqlcipher3-wheels. That distribution includes OpenSSL 3.6.0. Use the native packages for the updated provider once their smoke tests pass. Never install both SQLCipher distributions in one Python environment.
 
 The weekly published-package audit also checks the [Python.org release feed](https://www.python.org/api/v2/downloads/release/?is_published=true) for a newer stable patch in the pinned series. It reports a missing Windows embeddable ZIP or Linux source archive. This check never changes the pin. A runtime update still needs the new digests and a build on each platform.
 
