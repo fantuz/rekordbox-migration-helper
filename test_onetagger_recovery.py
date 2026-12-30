@@ -318,12 +318,16 @@ class StagedCopyCleanupTests(TestCase):
         self.assertFalse(note.exists())
 
     def crash_mid_copy(self):
-        # A separate process stops for real while the staged copy is half written.
+        # A separate process stops for real while the staged copy is partly written.
         script = dedent("""
             import os, sys
+            from functools import partial
             from pathlib import Path
             import onetagger_writeback
             onetagger_writeback.CHUNK_SIZE = 4096
+            # A Mac's default buffer can hold this entire fixture. Limit buffering
+            # in the child so stat sees the staged prefix before the final flush.
+            os.fdopen = partial(os.fdopen, buffering=onetagger_writeback.CHUNK_SIZE)
             original, tagged, backup = map(Path, sys.argv[1:4])
             def stamp(path):
                 info = path.stat()
@@ -353,8 +357,10 @@ class StagedCopyCleanupTests(TestCase):
         backup = self.crash_mid_copy()
         staged = list(self.music.glob(STAGED))
         self.assertEqual(len(staged), 1)
-        self.assertGreater(staged[0].stat().st_size, 0)
-        self.assertLess(staged[0].stat().st_size, self.tagged.stat().st_size)
+        partial_copy = staged[0].read_bytes()
+        self.assertEqual(len(partial_copy), 3 * 4096)
+        self.assertLess(len(partial_copy), self.tagged.stat().st_size)
+        self.assertEqual(partial_copy, self.tagged.read_bytes()[: len(partial_copy)])
         note = backup.with_name(backup.name + STAGED_RECORD)
         self.assertEqual(json.loads(note.read_text())['staged'], str(staged[0]))
 
