@@ -138,7 +138,7 @@ class LicenseInventoryTests(unittest.TestCase):
         intel_runtime = {
             "architecture": "x86_64",
             "implementation": "CPython",
-            "python": "3.13.17",
+            "python": build_macos.INTEL_PYTHON,
             "openssl": "OpenSSL 3.5.9 29 Sep 2026",
         }
 

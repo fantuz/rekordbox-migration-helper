@@ -56,7 +56,7 @@ class RuntimeCacheTests(unittest.TestCase):
         self.context={'version':runtime.VERSION,'source_sha256':runtime.SOURCE_SHA256,'image':'pinned'}
         patcher=patch.object(runtime,'PREFIX',self.root/'workbench-python');patcher.start();self.addCleanup(patcher.stop)
 
-    def archive(self,name='workbench-python/bin/python3.13'):
+    def archive(self,name='workbench-python/bin/python3.14'):
         archive=self.cache/'python-runtime.tar.gz'
         with tarfile.open(archive,'w:gz') as package:
             data=b'synthetic runtime';info=tarfile.TarInfo(name);info.size=len(data);package.addfile(info,BytesIO(data))
@@ -66,7 +66,7 @@ class RuntimeCacheTests(unittest.TestCase):
         self.archive()
         with patch.object(runtime,'validate_runtime') as validate:
             self.assertTrue(runtime.restore_runtime(self.cache,self.context));validate.assert_called_once()
-        self.assertTrue((runtime.PREFIX/'bin/python3.13').is_file())
+        self.assertTrue((runtime.PREFIX/'bin/python3.14').is_file())
 
     def test_runtime_cache_key_follows_installed_toolchain_inputs(self):
         with patch.dict(runtime.os.environ,{'LIBRARY_WORKBENCH_BUILD_IMAGE':'pinned-image'}), \

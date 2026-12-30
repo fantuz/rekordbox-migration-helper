@@ -27,7 +27,7 @@ import desktop_launcher
 
 VALID = {
     'windows-x64': {
-        'python': '3.13.17',
+        'python': '3.14.11',
         'implementation': 'CPython',
         'architecture': 'AMD64',
         'openssl': 'OpenSSL 3.5.9 29 Sep 2026',
@@ -37,7 +37,7 @@ VALID = {
         'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
     },
     'macos-arm64': {
-        'python': '3.13.17',
+        'python': '3.14.11',
         'implementation': 'CPython',
         'architecture': 'arm64',
         'openssl': 'OpenSSL 3.5.9 29 Sep 2026',
@@ -47,7 +47,7 @@ VALID = {
         'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
     },
     'macos-x86_64': {
-        'python': '3.13.17',
+        'python': '3.14.11',
         'implementation': 'CPython',
         'architecture': 'x86_64',
         'openssl': 'OpenSSL 3.5.9 29 Sep 2026',
@@ -57,7 +57,7 @@ VALID = {
         'sqlcipher_openssl': 'OpenSSL 3.6.0 1 Oct 2025',
     },
     'linux-x86_64': {
-        'python': '3.13.18',
+        'python': '3.14.11',
         'implementation': 'CPython',
         'architecture': 'x86_64',
         'openssl': 'OpenSSL 1.1.1k  FIPS 25 Mar 2021',
@@ -126,6 +126,15 @@ class PinnedPythonTests(unittest.TestCase):
                 with self.subTest(broken=broken), self.assertRaises(ValueError):
                     runtime_versions.python_pins(path)
 
+    def test_even_a_same_series_patch_mismatch_blocks_the_package_set(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'pins.json'
+            different = self.pins['series'] + '.0'
+            platforms = {**self.pins['platforms'], 'macos-arm64': different}
+            path.write_text(json.dumps({**self.pins, 'platforms': platforms}), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'same CPython patch release'):
+                runtime_versions.python_pins(path)
+
     def test_the_build_scripts_read_the_pins(self):
         platforms = self.pins['platforms']
         self.assertEqual(build_windows.default_python_version(), platforms['windows-x64'])
@@ -171,7 +180,7 @@ class ReleaseCheckTests(unittest.TestCase):
                 self.check('macos-arm64', **{field: None})
 
     def test_a_python_other_than_the_pin_is_refused(self):
-        with self.assertRaisesRegex(ValueError, 'CPython 3.13.15.*pinned 3.13.17'):
+        with self.assertRaisesRegex(ValueError, 'CPython 3.13.15.*pinned 3.14.11'):
             self.check('macos-arm64', python='3.13.15')
         with self.assertRaisesRegex(ValueError, 'CPython'):
             self.check('linux-x86_64', implementation='PyPy')

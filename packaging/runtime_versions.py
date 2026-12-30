@@ -37,6 +37,8 @@ def python_pins(path=PINS_FILE):
     for target, version in platforms.items():
         if not isinstance(version, str) or not re.fullmatch(re.escape(series) + r"\.[0-9]+", version):
             raise ValueError(f"{path} pins {target} to {version!r}, not an exact {series}.x version")
+    if len(set(platforms.values())) != 1:
+        raise ValueError(f"{path} must pin the same CPython patch release on all four platforms")
     return data
 
 

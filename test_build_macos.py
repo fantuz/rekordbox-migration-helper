@@ -18,15 +18,15 @@ import check_macos_launch
 class IntelRuntimePolicyTests(unittest.TestCase):
     def setUp(self):
         self.runtime = {"architecture": "x86_64", "implementation": "CPython",
-                        "python": "3.13.17", "openssl": "OpenSSL 3.5.9 29 Sep 2026"}
+                        "python": "3.14.11", "openssl": "OpenSSL 3.5.9 29 Sep 2026"}
 
     def test_intel_bridge_rejects_wrong_interpreter_architecture_and_lts(self):
         build_macos.require_intel_runtime(self.runtime, "Build interpreter")
         for overrides, expected in (
-            ({"architecture": "arm64"}, "x86_64 CPython 3.13.17"),
-            ({"implementation": "PyPy"}, "x86_64 CPython 3.13.17"),
-            ({"python": "3.13.15"}, "x86_64 CPython 3.13.17"),
-            ({"python": "3.13.18"}, "x86_64 CPython 3.13.17"),
+            ({"architecture": "arm64"}, "x86_64 CPython 3.14.11"),
+            ({"implementation": "PyPy"}, "x86_64 CPython 3.14.11"),
+            ({"python": "3.13.15"}, "x86_64 CPython 3.14.11"),
+            ({"python": "3.13.18"}, "x86_64 CPython 3.14.11"),
             ({"openssl": "OpenSSL 3.0.21 1 Aug 2026"}, "OpenSSL 3.5.9"),
             ({"openssl": "OpenSSL 3.5.8 25 Aug 2026"}, "OpenSSL 3.5.9"),
             ({"openssl": "OpenSSL 3.5.9-dev 1 Sep 2026"}, "OpenSSL 3.5.9"),

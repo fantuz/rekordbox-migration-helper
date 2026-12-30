@@ -31,7 +31,10 @@ def fetch(url,path):
 
 # SHA-256 of python.org's embeddable runtime per version, as recorded by a build whose publisher digest
 # matched (1.7.0's manifest for 3.13.17). A pinned digest keeps the build checked when the bundle is missing (#217).
-PINNED_RUNTIMES={"3.13.17":"9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"}
+PINNED_RUNTIMES={
+    "3.13.17":"9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
+    "3.14.11":"52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
+}
 
 
 def default_python_version():

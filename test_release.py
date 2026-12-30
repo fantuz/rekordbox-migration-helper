@@ -82,7 +82,7 @@ class ReleaseTests(unittest.TestCase):
             measured={'runtime_versions':self.runtime_versions(platform,**runtime_changes.get(platform,{}))}
             if platform.startswith('windows'):
                 manifest.update(windows_runtime_test='passed',windows_validation={'commit':'b'*40 if wrong_commit else self.commit,**measured},
-                                python={'version':'3.13.17','publisher_digest_checked':not unchecked_runtime,'pinned_digest_checked':False})
+                                python={'version':measured['runtime_versions']['python'],'publisher_digest_checked':not unchecked_runtime,'pinned_digest_checked':False})
                 path='Library Workbench/BUILD-MANIFEST.json'
             else:
                 manifest.update(macos_runtime_test='passed',commit=self.commit,platform=platform,macos_build='15.7',

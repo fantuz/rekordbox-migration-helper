@@ -14,7 +14,7 @@ import urllib.request
 from runtime_versions import pinned_python
 
 # The version comes from python-runtimes.json (#216); add the official source checksum here when it changes.
-SOURCE_SHA256S={'3.13.18':'abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68'}
+SOURCE_SHA256S={'3.14.11':'700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335'}
 VERSION=pinned_python('linux-x86_64')
 SOURCE_URL='https://www.python.org/ftp/python/'+VERSION+'/Python-'+VERSION+'.tar.xz'
 if VERSION not in SOURCE_SHA256S:raise RuntimeError('No source checksum recorded for CPython '+VERSION)
@@ -38,7 +38,7 @@ def cache_key(context):
 
 
 def validate_runtime():
-    subprocess.run([str(PREFIX/'bin/python3.13'),'-c',
+    subprocess.run([str(PREFIX/'bin'/('python'+VERSION.rsplit('.',1)[0])),'-c',
                     'import bz2,ctypes,hashlib,lzma,sqlite3,ssl,sys,sysconfig; '
                     'assert sys.version.split()[0]=="'+VERSION+'"; '
                     'assert sysconfig.get_config_var("Py_ENABLE_SHARED"); print(ssl.OPENSSL_VERSION)'],check=True)
