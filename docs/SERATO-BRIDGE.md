@@ -28,6 +28,8 @@ Auto uses a recognized entered target root first, falling back to an unambiguous
 
 Case aliases on a Windows source still share one exported record. Distinct POSIX source paths that would collide on a Windows destination are different: the conflicting record and its playlist references are omitted with `target_path_collision`, so no playlist silently points to a different file. Review and resolve these filenames before migration. macOS path comparisons remain case-sensitive; the actual destination filesystem may differ.
 
+For a Windows target, Workbench checks every folder and filename against Windows naming rules, even when running on another OS. Reserved device names such as `NUL.wav`, forbidden characters, and trailing spaces or dots result in an `invalid_windows_path` omission. The preview and ZIP manifest identify the affected library entries. The draft leaves those tracks out of the database and crates and keeps the remaining entries in order. Review the omissions before downloading. If all tracks are omitted, there is no draft to download. Workbench never renames the audio.
+
 ### Suggested compatibility milestones
 
 1. **Real-application acceptance:** import the existing synthetic three-track fixture into isolated installations of Serato 3.x and 4.x, recording application version, OS, library layout, errors and what Serato actually displays.

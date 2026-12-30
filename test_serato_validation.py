@@ -29,6 +29,36 @@ def source():
 
 class SeratoValidationTests(unittest.TestCase):
 
+    def test_invalid_windows_components_are_omitted_before_aliasing_and_readback(self):
+        names=['NUL.wav','Folder/Q?.wav','bad|pipe.flac','aux /x.wav','a./x.wav',
+               'com1.any.ext','audio/LPT².MP3','sample.wav ','ends.','Folder*/x.wav',
+               'sub/CONIN$.wav','folder > 1/x.wav']
+        tracks=[{'id':name,'current_path':'/Music/'+name} for name in [*names,'Valid.mp3']]
+        snapshot={'id':'synthetic','tracks':tracks,'scope_key':'synthetic:paths',
+                  'playlists':[{'id':'set','name':'Set','tracks':['Valid.mp3',*names,'Valid.mp3']}],
+                  'capabilities':{'playlist_order':True}}
+        preview=preview_package(snapshot,'/Music','auto','E:/')
+        self.assertEqual(preview['omission_counts'],{'invalid_windows_path':len(names)})
+        self.assertEqual(preview['sample_mapped_paths'],['E:/Valid.mp3'])
+        self.assertEqual(preview['omitted_playlist_entries_total'],len(names))
+        data,manifest=draft_package(snapshot,'/Music','windows','E:/')
+        self.assertEqual(manifest['omission_counts'],preview['omission_counts'])
+        with zipfile.ZipFile(BytesIO(data)) as archive:
+            db=archive.read('_Serato_/database V2')
+            self.assertEqual([r['pfil'] for r in read_database(db)],['Valid.mp3'])
+            crate=archive.read('_Serato_/Subcrates/'+manifest['crates'][0]['file'])
+            self.assertEqual(read_crate(crate),['Valid.mp3','Valid.mp3'])
+        tracks.pop()
+        self.assertFalse(preview_package(snapshot,'/Music','windows','E:/')['export_ready'])
+        with self.assertRaises(ValueError):
+            draft_package(snapshot,'/Music','windows','E:/')
+        data,manifest=draft_package(snapshot,'/Music','macos','/Volumes/DJ')
+        self.assertEqual(manifest['tracks_written'],len(names))
+        with zipfile.ZipFile(BytesIO(data)) as archive:
+            db=archive.read('_Serato_/database V2')
+            with self.assertRaisesRegex(ValueError,'relative path'):
+                validate_export(db,{},read_database(db),{},target='windows')
+
     def test_target_path_profiles_are_explicit_and_linux_safe(self):
         win=resolve_serato_profile('C:/','D:/','windows',host='linux')
         self.assertEqual(win['target'],'windows')

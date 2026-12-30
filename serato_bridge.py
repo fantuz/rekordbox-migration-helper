@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import PureWindowsPath,PurePosixPath
 from hashlib import sha256
 import json
+import ntpath
 import re
 import struct
 import zipfile
@@ -71,6 +72,12 @@ def build_plan(snapshot,volume,target_profile='auto',target_volume_root=''):
             # Keep diagnostics fixed: parser exceptions may contain internal details.
             omitted.append({'track_id':identity,'code':'unusable_path',
                             'reason':'Track path is invalid, unsupported, or outside the selected volume'});continue
+        # Check the destination, even when previewing a Windows drive on a Mac.
+        # Reject instead of renaming, since the bridge never moves the audio.
+        if selected['target']=='windows' and ntpath.isreserved(relative):
+            omitted.append({'track_id':identity,'code':'invalid_windows_path',
+                            'reason':'A folder or filename cannot be used on Windows. Rename it before export.'})
+            continue
         key=relative.casefold() if re.match(r'^[A-Za-z]:',volume) else relative
         if key in canonical:
             paths[identity]=canonical[key]
@@ -153,7 +160,7 @@ def encode_plan(records,crates,manifest):
     database=field('vrsn','2.0/Serato Scratch LIVE Database')+b''.join(field('otrk',b''.join(field(k,v) for k,v in row.items())) for row in records)
     encoded={name:field('vrsn','1.0/Serato ScratchLive Crate')+b''.join(field('otrk',field('ptrk',p)) for p in members) for name,members in crates.items()}
     if len(database)+sum(map(len,encoded.values()))>64*1024**2:raise ValueError('Serato draft exceeds 64 MB')
-    manifest['validation']=validate_export(database,encoded,records,crates)
+    manifest['validation']=validate_export(database,encoded,records,crates,target=manifest['target_profile']['target'])
     return database,encoded
 
 
