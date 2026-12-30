@@ -1,8 +1,8 @@
 """#246: the USB deck-compatibility models stay the same as Recordbox's, offline.
 
 ``test_fixtures/usb-deck-compatibility.json`` records each model, the catalog it reads and the source,
-and pins the digest of Recordbox's two lists at a recorded commit. CI checks Workbench's lists and
-report against that fixture without any network or Recordbox checkout. With
+and pins the digest of Recordbox's two lists at a recorded commit. The fixture tests work offline.
+Linux CI also checks the pinned Recordbox source file. With
 ``LIBRARY_WORKBENCH_RECORDBOX_CHECKOUT`` set to a Recordbox checkout, the lists are also read from its
 source and compared with the pinned digest; see docs/USB-EXPORT-INTEGRITY.md for the update steps.
 """
@@ -69,6 +69,17 @@ class FixtureTests(unittest.TestCase):
             'The fixture rows no longer match the Recordbox lists recorded by their digest. '
             'Update the rows, the commit and the digest together, as docs/USB-EXPORT-INTEGRITY.md describes.',
         )
+
+    def test_linux_source_comparison_uses_the_recorded_revision(self):
+        workflow = FIXTURE.parents[1] / '.github/workflows/check-and-package.yml'
+        if not workflow.exists():
+            self.skipTest('The source archive excludes workflows')
+        source = workflow.read_text(encoding='utf-8')
+        recorded = self.fixture['recordbox']
+        checkout = next(step for step in source.split('\n      - ') if 'repository: fantuz/recordbox' in step)
+        self.assertIn('ref: ' + recorded['checked_at_commit'], checkout)
+        self.assertIn('sparse-checkout: ' + recorded['file'], checkout)
+        self.assertIn(CHECKOUT + ': ${{ github.workspace }}/.ci-recordbox', source)
 
     def test_workbench_lists_the_same_models_as_the_fixture(self):
         expected = table(self.fixture)

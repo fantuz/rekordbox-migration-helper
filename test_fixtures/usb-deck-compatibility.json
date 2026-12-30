@@ -26,7 +26,7 @@
     "repository": "https://github.com/fantuz/recordbox",
     "file": "app/src/export/usb_readiness.rs",
     "lists": ["CLASSIC_MODELS", "ONE_LIBRARY_MODELS"],
-    "checked_at_commit": "e8e7963c5c7b4854c44e657d6c7bfac7dde3ffcf",
+    "checked_at_commit": "abac788fe3c6c9f0ea1ff9fd2e21d500bd988e74",
     "last_changed_by_commit": "75345c6bc572cc3b80c850fd76acb53fedfc35ff",
     "digest": "a5a71bb4202e4b3b1c7967a0f2496d0a65bbfefab367bb3661cdb4845d119c37",
     "digest_of": "SHA-256 of the compact JSON object {\"classic\": [...], \"one_library\": [...]} with keys and model names sorted, separators ',' and ':'"

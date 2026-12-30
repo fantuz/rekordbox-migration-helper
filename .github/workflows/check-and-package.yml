@@ -83,10 +83,23 @@ jobs:
           if (-not $bin) { throw 'FFmpeg was not installed' }
           "WORKBENCH_FFMPEG=$($bin.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           & $bin.FullName -hide_banner -version | Select-Object -First 1
+      # Compare only the source of the catalog lists, without building or running Recordbox.
+      - name: Get the Recordbox player lists pinned in the deck fixture
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: fantuz/recordbox
+          ref: abac788fe3c6c9f0ea1ff9fd2e21d500bd988e74
+          path: .ci-recordbox
+          sparse-checkout: app/src/export/usb_readiness.rs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # The runner prints every thread's stack and fails if one test runs for over two minutes. The step limits stay
       # below the job's, so the source-validation artifact still uploads after a hang.
       - name: Run the unit suite and measure its line coverage
         if: runner.os == 'Linux'
+        env:
+          LIBRARY_WORKBENCH_RECORDBOX_CHECKOUT: ${{ github.workspace }}/.ci-recordbox
         timeout-minutes: 10
         run: |
           # #202: an unclosed file, socket or response fails the suite.
@@ -468,7 +481,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: fantuz/onetagger
-          ref: d3311427c9716d47ad0598ab89129557cb31a927
+          ref: 539e0f81e226e31990a867e8a0699e78fc8d8896
           path: .ci-onetagger
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0

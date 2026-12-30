@@ -80,13 +80,14 @@ optional ANLZ flag, never the executable or its arguments.
   Recordbox keeps the same two lists. `test_fixtures/usb-deck-compatibility.json`
   records each model with its catalog and source, and the SHA-256 of
   Recordbox's lists at a recorded commit; `test_usb_deck_fixture.py` checks
-  Workbench's lists and report against it offline in CI. To compare with
-  Recordbox itself, run
+  Workbench's lists and report against it offline. Linux CI also checks the
+  pinned Recordbox source file. To compare with another Recordbox checkout, run
   `LIBRARY_WORKBENCH_RECORDBOX_CHECKOUT=/path/to/recordbox python -m unittest test_usb_deck_fixture -v`.
   When Recordbox's lists change, that test prints the new lists and digest:
   update the fixture rows with a source for each model, the lists in
   `usb_export_evidence.py`, this section, and the fixture's commit and digest,
-  in one change (#246).
+  along with the Recordbox revision in `.github/workflows/check-and-package.yml`
+  in one change (#246). A pinned check covers the reviewed revision only.
 - Optional **Validate ANLZ file framing** checks referenced classic analysis
   containers using the helper's budget. Workbench also looks for recognized
   cue entries in standard ANLZ files under `PIONEER/USBANLZ` on the same USB
