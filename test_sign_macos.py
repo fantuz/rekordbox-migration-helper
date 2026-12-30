@@ -32,9 +32,14 @@ INPUTS = {
 }
 
 
-@unittest.skipUnless(sys.platform == "darwin" and os.getenv("GITHUB_ACTIONS") == "true", "macOS CI only")
+@unittest.skipUnless(
+    sys.platform == "darwin"
+    and os.getenv("GITHUB_ACTIONS") == "true"
+    and os.getenv("WORKBENCH_TEST_NOTARY_IMPORT") == "1",
+    "dedicated macOS CI step",
+)
 class NativeNotaryTests(unittest.TestCase):
-    def test_xcode_reads_ephemeral_key_over_stdin_without_contacting_apple(self):
+    def test_xcode_imports_from_encrypted_volume_without_contacting_apple(self):
         # This is an independent, throwaway key with no Apple privileges.
         key = signing.run("/usr/bin/openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:prime256v1")
         original = shlex.split(signing.run(signing.SECURITY, "list-keychains", "-d", "user"))
@@ -47,6 +52,8 @@ class NativeNotaryTests(unittest.TestCase):
                 signing.store_credentials(
                     chain, key.encode("ascii"), INPUTS["APPLE_API_KEY_ID"], INPUTS["APPLE_API_ISSUER"], offline=True
                 )
+                self.assertFalse((chain.parent / "api-key").is_mount())
+                self.assertFalse((chain.parent / "api-key.dmg").exists())
             finally:
                 try:
                     signing.run(signing.SECURITY, "list-keychains", "-d", "user", "-s", *original)
@@ -90,11 +97,12 @@ class SigningTests(unittest.TestCase):
         self.verdict = {"status": "Accepted", "id": SUBMISSION}
         self.assessment = "source=Notarized Developer ID\n"
         self.failure = None
+        self.mounted = self.enterContext(patch.object(Path, "is_mount", return_value=False))
 
     def tool(self, command, **kwargs):
         self.assertFalse(any(key.startswith("APPLE_") for key in kwargs["env"]))
         tool, action, *args = command
-        if "store-credentials" not in command:
+        if "-stdinpass" not in command:
             self.assertIsNone(kwargs.get("input"))
         if action == self.failure or (args and args[0] == self.failure):
             raise subprocess.CalledProcessError(1, command, stderr="synthetic password")
@@ -111,9 +119,20 @@ class SigningTests(unittest.TestCase):
             output = f'1) {signing.IDENTITY} "Developer ID Application: Test ({signing.TEAM})"'
         elif action == "find-certificate":
             output = ssl.DER_cert_to_PEM_cert(b"leaf")
+        elif tool == signing.HDIUTIL and action == "create":
+            self.assertIn("AES-256", args)
+            self.assertTrue(kwargs["input"].endswith("\0"))
+            args[-1].touch()
+        elif tool == signing.HDIUTIL and action == "attach":
+            self.mounted.return_value = True
+        elif tool == signing.HDIUTIL and action == "detach":
+            self.assertFalse((args[0] / "notary.p8").exists())
+            self.mounted.return_value = False
         elif action == "notarytool" and args[0] == "store-credentials":
-            self.assertEqual(args[args.index("--key") + 1], "/dev/stdin")
-            self.assertEqual(kwargs["input"], PEM)
+            self.assertTrue(self.mounted.return_value)
+            path = args[args.index("--key") + 1]
+            self.assertEqual(path.parent, self.private / "api-key")
+            self.assertEqual(path.read_bytes(), PEM.encode())
             self.assertNotIn("--no-validate", command)
             self.assertFalse(list(self.private.glob("*.p8")))
         elif action == "notarytool" and args[0] == "submit":
@@ -212,7 +231,17 @@ class SigningTests(unittest.TestCase):
             self.assertFalse(self.receipt.exists())
 
     def test_command_failure_scrubs_private_inputs_and_never_echoes_arguments(self):
-        for step in ("import", "store-credentials", "--force", "submit", "staple", "validate", "--assess"):
+        for step in (
+            "import",
+            "create",
+            "attach",
+            "store-credentials",
+            "--force",
+            "submit",
+            "staple",
+            "validate",
+            "--assess",
+        ):
             self.failure = step
             with self.subTest(step=step), patch.dict(os.environ, INPUTS), self.assertRaises(RuntimeError) as caught:
                 signing.main(False)
@@ -220,6 +249,13 @@ class SigningTests(unittest.TestCase):
             self.assertTrue(caught.exception.__suppress_context__)
             self.assertFalse(self.private.exists())
             self.assertFalse(self.receipt.exists())
+
+    def test_no_plain_file_fallback_when_mount_is_missing(self):
+        self.private.mkdir()
+        with patch.object(signing, "run"), self.assertRaisesRegex(RuntimeError, "outside the encrypted"):
+            with signing.encrypted_key(self.private, b"synthetic"):
+                self.fail("unmounted directory accepted")
+        self.assertFalse(list(self.private.rglob("*.p8")))
 
     def test_cleanup_without_secrets_is_idempotent_and_does_not_remove_staging(self):
         self.private.mkdir()

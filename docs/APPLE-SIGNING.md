@@ -57,6 +57,11 @@ download in secure storage.
 | `APPLE_API_KEY_ID` | 10-character key ID for the selected team key |
 | `APPLE_API_KEY_P8` | Matching downloaded `.p8` private key in PEM or Base64 |
 
+The signing job imports the team key through a short-lived, owner-only
+AES-256 encrypted disk image. It detaches the image after import and removes
+the temporary keychain before running the packaged app. Ordinary macOS CI
+checks this import with a throwaway key and Apple's offline validation option.
+
 ## Run the pilot
 
 1. Review the branch diff, including every script that can access credentials.

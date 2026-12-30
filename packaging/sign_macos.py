@@ -26,6 +26,7 @@ APP = "Library Workbench.app"
 SECURITY = "/usr/bin/security"
 CODESIGN = "/usr/bin/codesign"
 XCRUN = "/usr/bin/xcrun"
+HDIUTIL = "/usr/bin/hdiutil"
 
 
 def run(tool, action, *args, timeout=120, combined=False, input_text=None):
@@ -43,6 +44,9 @@ def run(tool, action, *args, timeout=120, combined=False, input_text=None):
             check=True,
             text=True,
         )
+    except subprocess.CalledProcessError as error:
+        operation = f"{action} {args[0]}" if tool == XCRUN else action
+        raise RuntimeError(f"{Path(tool).name} {operation} failed (exit {error.returncode})") from None
     except (OSError, subprocess.SubprocessError, ValueError):
         raise RuntimeError(f"{Path(tool).name} {action} failed or timed out") from None
     return result.stdout
@@ -103,6 +107,17 @@ def credentials():
     return p12, values["CERTIFICATE_PASSWORD"], b"\n".join(lines) + b"\n", values["API_KEY_ID"], issuer
 
 
+def detach_key_volume(private):
+    volume = private / "api-key"
+    if volume.is_symlink():
+        raise RuntimeError("Unexpected signing mount link")
+    if volume.is_mount():
+        run(HDIUTIL, "detach", volume)
+    if volume.is_mount():
+        raise RuntimeError("Signing volume still mounted")
+    (private / "api-key.dmg").unlink(missing_ok=True)
+
+
 def cleanup(private):
     if private.is_symlink():
         raise RuntimeError("Unexpected signing directory link")
@@ -113,27 +128,89 @@ def cleanup(private):
         if keychain.exists():
             run(SECURITY, "delete-keychain", keychain)
     finally:
+        detach_key_volume(private)
         shutil.rmtree(private)
 
 
+@contextmanager
+def encrypted_key(private, p8):
+    # Xcode requires a seekable file. Give it a private, encrypted mount only
+    # for the duration of Keychain import. Never stage the PEM on the host disk.
+    image = private / "api-key.dmg"
+    volume = private / "api-key"
+    volume.mkdir(mode=0o700)
+    unlock = secrets.token_hex(32) + "\0"
+    try:
+        run(
+            HDIUTIL,
+            "create",
+            "-size",
+            "24m",
+            "-fs",
+            "HFS+",
+            "-layout",
+            "NONE",
+            "-volname",
+            "WorkbenchImport",
+            "-uid",
+            str(private.stat().st_uid),
+            "-gid",
+            str(private.stat().st_gid),
+            "-mode",
+            "0700",
+            "-encryption",
+            "AES-256",
+            "-stdinpass",
+            image,
+            input_text=unlock,
+        )
+        run(
+            HDIUTIL,
+            "attach",
+            "-nobrowse",
+            "-noautoopen",
+            "-owners",
+            "on",
+            "-mountpoint",
+            volume,
+            "-stdinpass",
+            image,
+            input_text=unlock,
+        )
+        if volume.is_symlink() or not volume.is_mount():
+            raise RuntimeError("Refusing key import outside the encrypted mount")
+        key = volume / "notary.p8"
+        fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+        try:
+            if os.write(fd, p8) != len(p8):
+                raise RuntimeError("Incomplete write to encrypted key volume")
+        finally:
+            os.close(fd)
+        try:
+            yield key
+        finally:
+            key.unlink()
+    finally:
+        detach_key_volume(private)
+
+
 def store_credentials(chain, p8, key_id, issuer, *, offline=False):
-    # notarytool accepts a path. Point it at an anonymous pipe, never a plaintext file.
-    run(
-        XCRUN,
-        "notarytool",
-        "store-credentials",
-        PROFILE,
-        "--keychain",
-        chain,
-        "--key",
-        "/dev/stdin",
-        "--key-id",
-        key_id,
-        "--issuer",
-        issuer,
-        *(["--no-validate"] if offline else []),
-        input_text=p8.decode("ascii"),
-    )
+    with encrypted_key(chain.parent, p8) as key:
+        run(
+            XCRUN,
+            "notarytool",
+            "store-credentials",
+            PROFILE,
+            "--keychain",
+            chain,
+            "--key",
+            key,
+            "--key-id",
+            key_id,
+            "--issuer",
+            issuer,
+            *(["--no-validate"] if offline else []),
+        )
 
 
 @contextmanager

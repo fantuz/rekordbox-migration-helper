@@ -311,6 +311,10 @@ jobs:
             requirements-build.txt
             packaging/requirements-native.txt
             requirements-test.txt
+      - name: Check offline Xcode import using a throwaway key
+        env:
+          WORKBENCH_TEST_NOTARY_IMPORT: '1'
+        run: python -m unittest -v test_sign_macos.NativeNotaryTests
       - run: python packaging/native_dependencies.py
       - run: python packaging/build_macos.py
         env:
