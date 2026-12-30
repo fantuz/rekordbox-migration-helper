@@ -14,11 +14,12 @@ from user_message import UserText
 
 from engine import path_key
 from media import AUDIO, export_uri, file_record
+import resource_policy
 from track_playback import inspect_audio
 
-MAX_ENTRIES = 200000
-MAX_FILES = 50000
-MAX_SECONDS = 120
+MAX_ENTRIES = resource_policy.caps()['recovery_entries']
+MAX_FILES = resource_policy.caps()['recovery_files']
+MAX_SECONDS = resource_policy.caps()['recovery_seconds']
 UNRESOLVED = {'not_found', 'unverified', 'ambiguous', 'cloud_only', 'review'}
 
 

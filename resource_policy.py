@@ -9,6 +9,9 @@ import os
 import sys
 from pathlib import Path
 from threading import RLock
+from xml.parsers import expat
+
+from user_message import UserText
 
 GIB = 1024 ** 3
 MIB = 1024 ** 2
@@ -37,6 +40,10 @@ ANALYSIS_PEAK_BYTES_PER_TRACK = 10_500
 PROCESS_BASE_BYTES = 64 * MIB
 # The file-status cache kept this many observations before its size followed the target.
 FILE_STATUS_OBSERVATIONS_FLOOR = 100_000
+# XML captures carry raw tags, cues and tempo evidence omitted from the bare benchmark.
+XML_BYTES_PER_TRACK = 4_300
+XML_HEADER_BYTES = 256 * 1024
+XML_PEAK_MULTIPLE = 12
 
 
 def analysis_peak_bytes(track_count):
@@ -54,12 +61,23 @@ SUPPORTED_TRACKS = supported_tracks()
 
 
 def caps(target=MEMORY_TARGET):
-    """The limits derived from ``target``. docs/PERFORMANCE.md lists them, and the limits not derived yet."""
+    """Capacity planning and separate format or scan limits. See docs/PERFORMANCE.md."""
     tracks = supported_tracks(target)
     return {
         'supported_tracks': tracks,
         # On disk, not in memory: one pass over a supported library fits, so the next pass can reuse it.
         'file_status_observations': max(FILE_STATUS_OBSERVATIONS_FLOOR, tracks),
+        'xml_warning_bytes': max(0, target - PROCESS_BASE_BYTES) // XML_PEAK_MULTIPLE,
+        # These are existing compatibility, format and scan boundaries. Changing the memory
+        # budget must not take away access to a library a user could previously review.
+        'xml_input_bytes': 4 * GIB,
+        'cleanup_tracks': 250_000,
+        'serato_tracks': 100_000,
+        'serato_bytes': 64 * MIB,
+        'recovery_files': 50_000,
+        'recovery_entries': 200_000,
+        'recovery_seconds': 120,
+        'inventory_files': 300_000,
     }
 
 _lock = RLock()
@@ -173,7 +191,54 @@ def describe():
     memory = PHYSICAL
     return {'budget_bytes': budget(memory), 'default_bytes': default_budget(memory), 'ceiling_bytes': ceiling(memory),
             'minimum_gib': MINIMUM_GIB, 'maximum_gib': MAXIMUM_GIB, 'physical_bytes': memory,
-            'shares': {name: share(name, memory) for name in SHARES}}
+            'shares': {name: share(name, memory) for name in SHARES},
+            'limits': caps(), 'process': process_memory(), 'available_bytes': available_memory()}
+
+
+XML_MEMORY_WARNING = 'This XML analysis may need {estimate} MiB of memory. The current budget is {budget} MiB. You can cancel and try a smaller export.'
+
+
+def _collection_count(path):
+    """Look only at a bounded prefix. No DTD processing, full parse or trust in the declaration."""
+    class Done(Exception):
+        pass
+
+    count = None
+    parser = expat.ParserCreate()
+
+    def stop(*args):
+        raise Done
+
+    def start(name, attrs):
+        nonlocal count
+        if name == 'COLLECTION':
+            text = attrs.get('Entries', '').strip()
+            if len(text) <= 12 and text.isascii() and text.isdigit():
+                count = int(text)
+            raise Done
+
+    parser.StartElementHandler = start
+    parser.StartDoctypeDeclHandler = stop
+    try:
+        with Path(path).open('rb') as stream:
+            parser.Parse(stream.read(XML_HEADER_BYTES), False)
+    except (Done, expat.ExpatError, LookupError, ValueError, OSError):
+        pass  # The full parser owns validation and error reporting.
+    return count
+
+
+def xml_preflight(path, size, progress=None, amount=0):
+    """Estimate memory after local availability checks. Never refuse a file on this estimate."""
+    resident = max(PROCESS_BASE_BYTES, process_memory()['rss'])
+    declared = _collection_count(path) or 0
+    estimate = resident + max(declared * ANALYSIS_PEAK_BYTES_PER_TRACK, size * XML_PEAK_MULTIPLE)
+    limit = budget()
+    if estimate <= limit:
+        return None
+    warning = UserText(XML_MEMORY_WARNING, estimate=(estimate + MIB - 1) // MIB, budget=limit // MIB)
+    if progress is not None:
+        progress(amount, warning)
+    return warning
 
 
 def budget_source():

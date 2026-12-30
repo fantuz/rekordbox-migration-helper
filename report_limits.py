@@ -1,11 +1,13 @@
 """Limits shared by saved Library lab reports."""
 
+import resource_policy
+
 # Findings each capped list of a report keeps unless the person chooses more: Native source insights, STEMS
 # eligibility and provider cache evidence. Checks still count every finding beyond the limit and say how many
 # were not kept. Folder and ZIP checks also keep findings for the files and folders they inspect and for missing
 # analysis folders; no limit caps those, and the inventory reads at most INVENTORY_FILE_LIMIT files.
 REPORT_ROW_LIMIT = 50_000
-INVENTORY_FILE_LIMIT = 300_000
+INVENTORY_FILE_LIMIT = resource_policy.caps()['inventory_files']
 
 # The limits a person can choose in Library lab. A choice applies to reports saved after it.
 REPORT_ROW_LIMITS = (50_000, 100_000, 250_000, 500_000)

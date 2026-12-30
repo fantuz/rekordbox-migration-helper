@@ -68,6 +68,36 @@ class WorkspaceSafetyTests(unittest.TestCase):
 
 
 class ImportPublicationTests(unittest.TestCase):
+    def test_successful_switch_releases_previous_catalog_and_resume_recovers_decisions(self):
+        from weakref import ref
+
+        class Catalog:
+            tracks = {}
+            pairs = {}
+
+            def __init__(self, *_):
+                pass
+
+            def refresh_counts(self):
+                pass
+
+        with TemporaryDirectory() as folder, patch.object(application, 'DATA', Path(folder)), \
+             patch.object(application, 'sessions', {}), patch.object(application, 'active', None), \
+             patch.object(application, 'Catalog', Catalog), patch.object(application, 'check_inputs', return_value={}), \
+             patch.object(application, 'enrich_usage', lambda *_: None):
+            metadata = {'name': 'Synthetic', 'source': 'fixture', 'zip_path': 'pair.zip',
+                        'xml_path': 'pair.xml', 'pair_signature': 'fixed'}
+            first, second = 'a' * 32, 'b' * 32
+            application.load_session(metadata, first, lambda *_: None)
+            previous = ref(application.sessions[first]['catalog'])
+            application.sessions[first]['decisions']['a~b'] = {'action': 'skip'}
+            application.persist(application.sessions[first])
+            application.load_session(metadata, second, lambda *_: None)
+            self.assertEqual(list(application.sessions), [second])
+            self.assertIsNone(previous())
+            application.load_session(metadata, first, lambda *_: None)
+            self.assertEqual(application.sessions[first]['decisions'], {'a~b': {'action': 'skip'}})
+
     def test_worker_submission_failure_leaves_no_phantom_active_task(self):
         pool=SimpleNamespace(submit=lambda *_:(_ for _ in ()).throw(RuntimeError('worker stopped')))
         with patch.object(application,'tasks',{}),patch.object(application,'task_controls',{}):

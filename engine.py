@@ -1041,6 +1041,8 @@ def _analyze(backup, xml, folder, progress, scratch=None):
             if native.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise ValueError("Database integrity check failed")
             validate_import_schema(native)
+            from resource_policy import xml_preflight
+            xml_preflight(xml, xml.stat().st_size, progress, amount=10)
             xml_tracks, playlists, version, xml_hash = parse_xml(xml, progress)
             native.row_factory = __import__("sqlcipher3").Row
             rows = [dict(r) for r in native.execute("""SELECT c.*,a.Name AS artist_name FROM djmdContent c

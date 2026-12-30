@@ -8,6 +8,7 @@ as plain JSON by earlier versions are still found and read.
 import base64
 import binascii
 import gzip
+import io
 import json
 import os
 from pathlib import Path
@@ -64,7 +65,29 @@ def load(path, decode=None):
     return (decode or json.loads)(data.decode('utf-8'))
 
 
-def save(folder, name, value):
+def _write_rows(stream, document):
+    """Stream a metadata object, encoding one row at a time with the fast JSON encoder."""
+    encode = json.JSONEncoder(ensure_ascii=False, separators=(',', ':')).encode
+    with gzip.GzipFile(filename='', mode='wb', fileobj=stream, compresslevel=6, mtime=0) as compressed:
+        with io.TextIOWrapper(compressed, encoding='utf-8', newline='') as text:
+            text.write('{')
+            for index, (key, value) in enumerate(document.items()):
+                if index:
+                    text.write(',')
+                text.write(encode(key) + ':')
+                if isinstance(value, list):
+                    text.write('[')
+                    for position, row in enumerate(value):
+                        if position:
+                            text.write(',')
+                        text.write(encode(row))
+                    text.write(']')
+                else:
+                    text.write(encode(value))
+            text.write('}')
+
+
+def save(folder, name, value, *, stream_rows=False):
     """Write ``value`` as the compressed document ``name`` and return its path.
 
     The document appears under its final name only when it is complete.
@@ -72,13 +95,16 @@ def save(folder, name, value):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / (name + SUFFIX)
-    text = json.dumps(value, ensure_ascii=False, separators=(',', ':'))
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=folder, prefix='.stored-', suffix='.tmp', delete=False) as stream:
             temporary = Path(stream.name)
-            # A fixed time keeps the bytes the same for the same document.
-            stream.write(gzip.compress(text.encode('utf-8'), compresslevel=6, mtime=0))
+            if stream_rows:
+                _write_rows(stream, value)
+            else:
+                text = json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+                # A fixed time keeps the bytes the same for the same document.
+                stream.write(gzip.compress(text.encode('utf-8'), compresslevel=6, mtime=0))
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)

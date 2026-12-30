@@ -95,6 +95,7 @@ test_desktop_launcher.py
 test_cleanup_path_probe.py
 test_usb_deck_fixture.py
 test_memory_target.py
+packaging/benchmark_xml_session.py
 test_merge_policies.py
 beat_features.py
 beat_hmm.py

@@ -7,8 +7,10 @@ import ntpath
 import re
 import struct
 from user_message import UserMessage
+import resource_policy
 
-MAX_BYTES=64*1024**2
+MAX_BYTES=resource_policy.caps()['serato_bytes']
+MAX_TRACKS=resource_policy.caps()['serato_tracks']
 
 
 def chunks(data):
@@ -57,7 +59,7 @@ def read_database(data):
         path=relative_path(row['pfil'])
         if path in paths:raise ValueError('Duplicate Serato database path')
         paths.add(path);result.append(row)
-        if len(result)>100000:raise ValueError('Too many Serato records')
+        if len(result)>MAX_TRACKS:raise ValueError('Too many Serato records')
     return result
 
 

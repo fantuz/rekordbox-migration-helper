@@ -163,6 +163,8 @@ def task_progress(job, amount, text):
     with lock:
         tasks[job]['progress']=amount
         set_task_message(tasks[job],text)
+        if getattr(text, 'key', None) == resource_policy.XML_MEMORY_WARNING:
+            tasks[job]['xml_memory_warning'] = dict(text.params)
         if isinstance(text, CloudProgress):
             detail=text.detail.copy()
             if detail.get('unit')=='entries':
@@ -339,12 +341,11 @@ def load_session(metadata, sid, progress):
         log(session,f"Loaded {len(catalog.tracks):,} tracks and {len(catalog.pairs):,} candidate pairs")
         notice=fingerprint_notice(metadata.get('backup_parts'))
         if notice:log(session,notice)
-        previous=active
+        # Publish only after log() persisted the new session. Resume reloads older
+        # workspaces from their folders. In-flight readers keep their own references.
+        sessions.clear()
         sessions[sid]=session
         active=sid
-        # Only the workspace in use and the one before it stay in memory (#188). A saved workspace
-        # that is dropped here is read again from its folder when it is resumed.
-        for other in [key for key in sessions if key not in (sid,previous)]:sessions.pop(other,None)
     return {"session":sid}
 
 
@@ -739,7 +740,7 @@ def upload_name(value):
 def quick_xml_upload():
     """XML-only metadata entry; no native backup is needed for a summary."""
     name=upload_name(request.headers.get('X-Workbench-Filename')) or 'Uploaded collection XML'
-    limit=4*1024**3
+    limit=resource_policy.caps()['xml_input_bytes']
     if request.content_length and request.content_length>limit:raise ValueError('XML exceeds the 4 GB analysis limit')
     identity=uuid4().hex;folder=TEMPORARY.folder('xml-summaries',identity)
     partial=folder/'collection.part';final=folder/'collection.xml';done=0

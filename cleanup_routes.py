@@ -6,6 +6,7 @@ from hashlib import sha256
 from flask import abort, jsonify, request
 
 from cleanup_context import build_context, workspace_stamp
+import resource_policy
 from cleanup_operation import apply_cleanup, preview_cleanup
 from cleanup_paths import PathInspector
 from cleanup_review import build_report
@@ -18,7 +19,7 @@ from workbench_store import Store, encoded
 
 
 KIND = 'collection cleanup'
-MAX_TRACKS = 250_000
+MAX_TRACKS = resource_policy.caps()['cleanup_tracks']
 ID = re.compile(r'[a-f0-9]{32}')
 SORT_COLUMNS = {
     'title': "nullif(json_extract(payload,'$.title'),'') COLLATE NOCASE",
