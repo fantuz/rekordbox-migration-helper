@@ -136,6 +136,9 @@ def check_workspace_ui(browser,page,base,sid,output,offline,watch):
     page.locator('#nav-title-help').click()
     watch.reload(wait_until='networkidle');assert page.locator('#sidebar-size').input_value()=='wide'
     assert page.locator('#nav-links-sources').is_hidden()
+    # An obsolete bookmark must not change the selected view or reopen a group.
+    page.evaluate("WorkspaceNavigation.enter('retired-view')")
+    assert page.locator('#nav-links-sources').is_hidden()
     page.locator('#nav-title-sources').click()
     assert page.locator('#nav-links-help').is_hidden()
     page.evaluate("location.hash='#docs'")

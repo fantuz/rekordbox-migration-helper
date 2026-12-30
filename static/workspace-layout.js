@@ -13,30 +13,31 @@
   try{savedGroups=JSON.parse(localStorage.getItem(foldedKey));}catch{}
   const folded=new Set(Array.isArray(savedGroups)?savedGroups:[]);
   const destinations=new Map();
+  function expand({toggle,toolbar},open){
+    toggle.setAttribute('aria-expanded',String(open));
+    toolbar.hidden=!open;
+  }
+  function tabStop({buttons},button){
+    for(const item of buttons)item.tabIndex=item===button?0:-1;
+  }
   for(const group of groups){
     const id=group.dataset.navSection, toggle=group.querySelector('.nav-group-title button');
     const toolbar=document.getElementById(toggle.getAttribute('aria-controls'));
     const buttons=[...toolbar.querySelectorAll('.nav[data-view]')];
-    const expand=open=>{
-      toggle.setAttribute('aria-expanded',String(open));
-      toolbar.hidden=!open;
-    };
-    const tabStop=button=>{
-      for(const item of buttons)item.tabIndex=item===button?0:-1;
-    };
+    const section={toggle,toolbar,buttons};
     const current=toolbar.querySelector('[aria-current="page"]');
-    tabStop(current||buttons[0]);
+    tabStop(section,current||buttons[0]);
     // The initial "start" marker can be replaced by a bookmark when BrowseState starts.
     // Only enter() knows which group the restored view actually needs.
-    expand(!folded.has(id));
+    expand(section,!folded.has(id));
     toggle.addEventListener('click',()=>{
-      expand(toolbar.hidden);
+      expand(section,toolbar.hidden);
       if(toolbar.hidden)folded.add(id);else folded.delete(id);
       try{localStorage.setItem(foldedKey,JSON.stringify([...folded]));}catch{}
     });
     for(const button of buttons){
-      button.addEventListener('focus',()=>tabStop(button));
-      destinations.set(button.dataset.view,()=>{expand(true);tabStop(button);});
+      button.addEventListener('focus',()=>tabStop(section,button));
+      destinations.set(button.dataset.view,{section,button});
     }
     toolbar.addEventListener('keydown',event=>{
       if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.defaultPrevented)return;
@@ -55,7 +56,12 @@
     });
   }
   // Links in the workflow map and a restored view use the same path as a sidebar click.
-  window.WorkspaceNavigation={enter:view=>destinations.get(view)?.()};
+  window.WorkspaceNavigation={enter(view){
+    const destination=destinations.get(view);
+    if(!destination)return;
+    expand(destination.section,true);
+    tabStop(destination.section,destination.button);
+  }};
 
   const expanded=document.getElementById('bubble-expanded'),view=document.getElementById('view-bubbles'),anchor=document.createComment('bubble view position');
   const navigation=document.getElementById('collection-navigation'),navigationAnchor=document.createComment('collection navigation position');
