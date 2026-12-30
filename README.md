@@ -182,7 +182,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Rank rotation and discovery candidates using disclosed play-count, history, cue and date evidence.
 - Draw reproducible, genre-balanced random selections with a selection seed.
 - Follow eight optional saved journeys for both Serato migration directions, consistency checks, duplicate review, enrichment, metadata refinement, sharing, and backup preparation. Serato → rekordbox is a preparation/checklist workflow; no Serato importer is implemented. Every tool remains accessible independently.
-- Browse library bubbles, Colour cloud, tonality, tempo and duration distributions.
+- Browse library bubbles, Colour cloud, tonality, tempo and duration distributions. Bubble labels try shorter lines when a name would overflow its circle. Full names stay available in the category list.
 - Switch alphabetical, Camelot and Open Key display across Bubble, Tonality, key filters and File view; recognized equivalents share a group while original tags stay unchanged.
 - Compare release-year and saved-genre histograms alongside addition dates and track length. Hide unknown values independently per chart, with excluded counts and known zero values retained.
 - Optionally **Hide metadata sidecars** by known filename patterns across statistics, DJ insights, bubbles, tonality, captured duplicate/reference views, File health and Dropbox results. The shared display choice starts off, reports excluded counts and never removes files or records. Real `contents_*` audio folders stay visible.
