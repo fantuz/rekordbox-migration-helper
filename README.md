@@ -200,7 +200,7 @@ A factual overview of the current source tree. Release downloads may lag behind 
 - Audit preparation coverage, saved analysis references and STEMS-related evidence.
 - Inspect ANLZ framing, grids and repeated cue groups, player-settings CRCs and classic catalog headers in **Library lab → Formats & STEMS**, with bounded reads and optional SHA-256 fingerprints.
 - Check a Recordbox STEMS folder or backup ZIP for saved speed and quality separations. Filter by model and compare cache filenames with source size, time and MP3 timeline evidence from explicitly selected audio folders. [Checking a STEMS backup](docs/STEMS-WORKFLOWS.md#checking-a-recordbox-stems-backup)
-- In an imported XML and desktop backup ZIP pair, preview moving one track’s entire beat grid 1 ms earlier or later. Both known sub-millisecond table revisions are handled as rekordbox does, and a bar start stored in the table by another tool is kept. Download the reviewed analysis files as a separate ZIP. See [Beat-grid nudge](docs/FORMATS-AND-STEMS.md#preview-a-beat-grid-nudge).
+- In an imported XML and desktop backup ZIP pair, preview moving one track’s entire beat grid 1 ms earlier or later. Both known sub-millisecond table revisions are handled as rekordbox does, and a bar start stored in the table by another tool is kept. Download the reviewed analysis files as a separate ZIP. See [Beat-grid nudge](docs/FORMATS-AND-STEMS.md#preview-a-beat-grid-nudge). A nudge requires representable timestamps before and after the edit. Workbench checks the media path before using a companion file’s timing fractions.
 - Compare captured active-loop states, BPM/key/play-count changes, playlist moves and folder/smart/manual conversions. Inspect extended grid fractions and recognized desktop `.3EX` embeddings, including whether an embedding carries a track ID. See the [Recordbox integrity review](docs/RECORDBOX-INTEGRITY-REVIEW.md).
 - Inspect signed PQTZ timing shifts, terminated extended cue comments and recorded PSSI phrases. In **Formats & STEMS → Phrase entries**, see the start beat, mood-specific type and raw fields for up to 64 entries per ANLZ file. Unknown versions remain available as presence evidence.
 - Check **STEMS workflows** for NI-style `.stem.m4a`/`.stem.mp4` containers, RB Stems Plus chunk/manifest completeness, source staleness, declared engine/model profiles and provider-specific source eligibility. Inspect retention expiry and unavailable cache locations separately; see the [STEMS workflow guide](docs/STEMS-WORKFLOWS.md).
@@ -252,16 +252,17 @@ The objective is long-term library maintainability: distinguish redundant record
 - Review recording matches, separate community ratings and vote counts, genres, tags and release-year suggestions.
 - Retain original titles/artists, every search cleanup and attempted query, and candidate disagreements including version differences in both directions. Search cleanup never replaces captured tags automatically.
 - Open **Enrich → OneTagger enrichment** to choose a snapshot, map audio folders and run the local CLI on temporary audio copies. Review captured tag changes, download enriched copies or stage the approved fields. The Workflow map links directly to the page.
-- Use the [OneTagger bridge](docs/AUDIO-MATCHING-AND-ONETAGGER.md) to hand off up to 500 local files through a selection manifest or M3U. Import version-1 or version-2 results JSON with retained run/provider evidence, or rescan current tags. Independently verify reported tags, review partial/cancelled outcomes, download review evidence and stage only approved title, artist, album, genre or year fields, plus label/composer from version 2. Stale approvals are blocked; original references, personal stars, cues, grids, keys and playlists are preserved. A required CI round trip exercises the production producer and importer with an offline provider.
+- Use the [OneTagger bridge](docs/AUDIO-MATCHING-AND-ONETAGGER.md) to hand off up to 500 local files through a selection manifest or M3U. The JSON manifest switches to a compact form when needed to fit OneTagger’s 2 MiB limit. Import version-1 or version-2 results JSON with retained run/provider evidence, or rescan current tags. Independently verify reported tags, review partial writes, cancelled runs, provider deferrals and suggested retry delays, download review evidence and stage only approved title, artist, album, genre or year fields, plus label/composer from version 2. Stale approvals are blocked; original references, personal stars, cues, grids, keys and playlists are preserved. A required CI round trip exercises the production producer and importer with an offline provider.
 - Preserve unknown ratings and personal stars; identity approval is required before staging supported suggestions.
 - Retrieve public ListenBrainz weekly, monthly or yearly listening charts and match them locally to the selected snapshot.
 - Review ambiguous versions and duplicate matches before exporting a chart-ordered M3U8 playlist.
-- Preview Serato export coverage, omitted records and playlist entries before downloading. Each generated database and crate is read back and checked for metadata, order and valid references.
+- Preview Serato export coverage, omitted records and playlist entries before downloading. Each generated database and crate is read back and checked for metadata, order and valid references. A Windows target omits unusable filenames and their playlist entries, even when preparing the draft on macOS or Linux.
+- Review the classic and OneLibrary catalogs separately with the [optional ProLink USB checker](docs/USB-EXPORT-INTEGRITY.md). Workbench shows OneLibrary counts when the helper inspected the catalog and distinguishes detection from a failed read.
 - Generate a detached Serato `database V2` and static crate ZIP as an interoperability draft. Real Serato import remains unverified; cues, grids, ratings, history and audio tags are not transferred.
 
 **Outputs and interface**
 
-- Prepare XML and native backup ZIP copies from one frozen decision set, with [independent read-back verification](docs/EXPORT-VERIFICATION.md) of metadata, references, cues and playlist order before publication. A mismatch blocks the complete export set and is reported as an error.
+- Prepare XML and native backup ZIP copies from one frozen decision set, with [independent read-back verification](docs/EXPORT-VERIFICATION.md) of metadata, references, cues and playlist order before publication. A mismatch blocks the complete export set and is reported as an error. Both track-ID and location-keyed playlists preserve repeated entries through merges and relocations. A missing or ambiguous location blocks export.
 - Keep native backup preparation limited to supported v7 inputs and an explicit backup acknowledgement.
 - Export standalone HTML explorers and offline minisites, including filtered CSV downloads.
 - Choose public aggregates, a selected track list or a private explorer; file paths are optional and audio is excluded.
@@ -349,8 +350,9 @@ Cloud Library Sync supports **Dropbox and Google Drive**. The cloud music folder
 ## Check a USB export
 
 **Exports → USB export integrity** runs the same optional, standalone
-prolink checker as Recordbox. It checks a classic Device Library read-only and
-identifies OneLibrary by filename only. With analysis checks on, it also counts
+prolink checker as Recordbox. It checks a classic Device Library read-only.
+When the helper supports OneLibrary inspection, Workbench also shows the
+result and separate track and playlist counts. With analysis checks on, it counts
 sub-millisecond beat tables that match, were cleared or disagree with their
 grids. See [setup and report details](docs/USB-EXPORT-INTEGRITY.md).
 
@@ -362,7 +364,7 @@ grids. See [setup and report details](docs/USB-EXPORT-INTEGRITY.md).
 | v6 `master.db` | Schema-based read-only checks | Same modern SQLCipher family; genuine v6 sample validation pending |
 | v7 `master.db` | Read-only checks and experimental copy preparation | Reader/writers checked with v7.2.19 data on Linux; user reports a successful Windows 11 restore, with version recalled approximately as 7.2.19 |
 | Classic USB `export.pdb` | Inspect the catalog header; optionally check tracks, playlists and analysis with the local prolink helper | Read-only; no player, LINK or playback validation |
-| USB OneLibrary `exportLibrary.db` | Detect the catalog filename | No record decoding, conversion or comparison with the classic catalog |
+| USB OneLibrary `exportLibrary.db` | Detect the catalog and show read-only inspection results when available | No conversion, cross-catalog equivalence or playback certification |
 
 The major desktop conversion was v5 → v6. AlphaTheta documents that v6 → v7 needs no library conversion. This tool does not implement version downgrading. A format match or successful CI run does not establish that rekordbox will restore a generated backup correctly. See [compatibility and validation](docs/COMPATIBILITY.md).
 

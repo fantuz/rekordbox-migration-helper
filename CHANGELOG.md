@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 1.12.0 — 2026-12-30
+
+### Playlists and transfers
+
+- **Keep the right tracks in XML playlists.** Workbench resolves playlist entries by ID or location and preserves their order and repeats when tracks move or merge. Case-sensitive paths remain distinct. A missing or ambiguous location prevents an export from passing independent verification.
+- **Check Windows filenames before a Serato transfer.** Preview and the downloaded manifest identify tracks that a Windows destination cannot accept. The draft omits their crate entries and never renames audio. Import in Serato remains unverified.
+
+### Beat grids and USB checks
+
+- **Check the track before using a companion grid.** Workbench compares the embedded media paths before trusting sub-millisecond timing. A grid nudge now checks timestamps before and after the edit and refuses grids that start before zero.
+- **See what ProLink inspected.** When supported, OneLibrary track and playlist counts appear separately from classic counts. Detection, failed reads and successful inspections have distinct results. A warning about an unusable OneLibrary path keeps its diagnostic without exposing the rejected path. Physical playback still requires a device check.
+
+### OneTagger
+
+- **Review partial writes and deferred lookups.** Provider warnings and suggested retry delays survive the handoff. Staging still requires verified tags and explicit approval.
+- **Keep manual selections within 2 MiB.** Large metadata now stays in Workbench when a compact file is needed. If the selected identities and paths alone exceed the limit, Workbench asks for fewer tracks.
+
 ## 1.11.0 — 2026-12-19
 
 ### Beat grids
