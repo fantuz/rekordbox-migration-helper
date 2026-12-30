@@ -18,6 +18,18 @@
 
 - **Review partial writes and deferred lookups.** Provider warnings and suggested retry delays survive the handoff. Staging still requires verified tags and explicit approval.
 - **Keep manual selections within 2 MiB.** Large metadata now stays in Workbench when a compact file is needed. If the selected identities and paths alone exceed the limit, Workbench asks for fewer tracks.
+- **Recover an interrupted write.** If a replacement cannot be verified, Workbench keeps the backup reference and identifies the file that needs review.
+
+### Large libraries and navigation
+
+- **Check the size before XML analysis.** Large declared track counts trigger a warning before processing. Loading another workspace releases the previous catalogue, and saving metadata now writes compressed data incrementally.
+- **Navigate with fewer keystrokes.** Collapse sidebar groups you rarely use. Within a group, move with the arrow keys, Home or End and press Enter to open a view. All 28 destinations remain available.
+- **Read more guidance in your language.** History notes, colour explanations, import errors and OneTagger review instructions use the selected interface language.
+
+### Packaging
+
+- **Intel Mac users need macOS 10.15 Catalina or later** for the direct ZIP. The previous minimum was 10.13. The Apple Silicon ZIP and the Homebrew cask still require macOS 11 or later.
+- The four package builds now target CPython 3.14.11. The release checks compare each app’s measured version with the shared pin.
 
 ## 1.11.0 — 2026-12-19
 
