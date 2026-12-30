@@ -75,6 +75,27 @@ def high_water():
     raise RuntimeError('Linux VmHWM is required for the XML session memory check')
 
 
+def reference_page(request, query, count, first=None):
+    """Read one complete page, using the service's page size for the next offset."""
+    offset = first['page_size'] if first is not None else 0
+    listing = request('/api/collection/references', params=dict(query, offset=offset))
+    size = listing['page_size']
+    rows = listing['rows']
+    if (
+        type(size) is not int
+        or size <= 0
+        or (first is not None and size != first['page_size'])
+        or listing['offset'] != offset
+        or listing['total'] != count
+        or len(rows) != min(size, max(0, count - offset))
+    ):
+        raise AssertionError(f'Incomplete File references page at offset {offset}')
+    ids = {row['id'] for row in rows}
+    if len(ids) != len(rows) or (first is not None and any(row['id'] in ids for row in first['rows'])):
+        raise AssertionError(f'Repeated File references track at offset {offset}')
+    return listing
+
+
 def measure(root, count, peak=high_water):
     """Run in a fresh process, in its own temporary workspace, with no external media."""
     sys.path.insert(0, str(ROOT))
@@ -129,7 +150,6 @@ def measure(root, count, peak=high_water):
     saved = 'snapshot:' + identity
     Store(app.DATA / 'workbench-sidecar.sqlite3').set_setting('collection_context', saved)
     page = {
-        'offset': 0,
         'provider': 'all',
         'mode': 'all',
         'group_by': 'none',
@@ -138,11 +158,11 @@ def measure(root, count, peak=high_water):
         'sort': 'title',
         'direction': 'asc',
     }
-    for name, key in [('capture', 'capture:' + capture), ('snapshot', saved)]:
-        listing = request('/api/collection/references', params=dict(page, source=key))
-        if listing['total'] != count or not listing['rows']:
-            raise AssertionError(f'The {name} File references view is incomplete')
-        checkpoint(name + '_references')
+    reference_page(request, dict(page, source='capture:' + capture), count)
+    checkpoint('capture_references')
+    snapshot_query = dict(page, source=saved)
+    first = reference_page(request, snapshot_query, count)
+    checkpoint('snapshot_references')
     request('/api/journeys')
     checkpoint('header')
     request(
@@ -152,7 +172,7 @@ def measure(root, count, peak=high_water):
     checkpoint('insights')
     request('/api/collection/duplicate-facets', params={'source': saved, 'hide_metadata_sidecars': 0})
     checkpoint('duplicate_facets')
-    request('/api/collection/references', params=dict(page, source=saved, offset=50))
+    reference_page(request, snapshot_query, count, first)
     checkpoint('references_page_2')
     ids = [str(i + 1) for i in range(min(100, count))]
     request('/api/ratings', params={'source': saved, 'track_id': ids[:5]})

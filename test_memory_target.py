@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -151,6 +152,34 @@ class DerivedLimitTests(unittest.TestCase):
             app.task_progress(job, 35, 'Reading XML track and cue records')
             self.assertEqual(app.tasks[job]['xml_memory_warning'], {'estimate': 2000, 'budget': 1024})
             self.assertEqual(app.tasks[job]['message'], 'Reading XML track and cue records')
+
+
+class XmlSessionBenchmarkTests(unittest.TestCase):
+    def test_file_references_page_boundaries_and_duplicate_detection(self):
+        reference_page = runpy.run_path(str(ROOT / 'packaging' / 'benchmark_xml_session.py'))['reference_page']
+        query = {'source': 'snapshot:synthetic', 'sort': 'title'}
+        rows = [{'id': str(i)} for i in range(128)]
+
+        def request(url, *, params):
+            self.assertEqual(url, '/api/collection/references')
+            offset = params['offset']
+            self.assertEqual(params, dict(query, offset=offset))
+            return {'page_size': 100, 'offset': offset, 'total': 128, 'rows': rows[offset : offset + 100]}
+
+        first = reference_page(request, query, 128)
+        last = reference_page(request, query, 128, first)
+        self.assertEqual(last['offset'], 100)
+        self.assertEqual(last['rows'], rows[100:])
+        for previous, page, bad_rows in [
+            (None, first, rows[:1]),
+            (None, first, rows[:99] + [rows[0]]),
+            (first, last, rows[101:]),
+            (first, last, rows[99:127]),
+        ]:
+            with self.subTest(offset=page['offset'], length=len(bad_rows)):
+                incomplete = unittest.mock.Mock(return_value=dict(page, rows=bad_rows))
+                with self.assertRaisesRegex(AssertionError, 'File references'):
+                    reference_page(incomplete, query, 128, previous)
 
 
 MEASURE = r'''
