@@ -870,6 +870,23 @@ def playlist_locations(locations):
     return index
 
 
+def restored_playlist_uri(path):
+    """Encode a native-only track's path with the recorded platform's separators."""
+    from urllib.parse import quote
+    if path:
+        if re.match(r"^[A-Za-z]:[\\/]", path):
+            return "file://localhost/" + quote(path.replace("\\", "/"), safe="/:")
+        if path.startswith(("//", "\\\\")):
+            host, _, rest = path[2:].replace("\\", "/").partition("/")
+            share, _, filename = rest.partition("/")
+            if (re.fullmatch(r"[\w.-]+", host) and host.lower() not in (".", "..", "localhost")
+                    and share and filename):
+                return "file://" + host + "/" + quote(rest, safe="/")
+        elif path.startswith("/"):
+            return "file://localhost" + quote(path, safe="/:")
+    raise ValueError("A restored playlist track needs a usable media path")
+
+
 def parse_xml(path, progress):
     tracks, playlists = {}, []
     key_types, location_positions = [], []
@@ -908,6 +925,8 @@ def parse_xml(path, progress):
             if not attrs.get('Key'):raise ValueError('Every playlist track reference needs a Key')
             kind = key_types[-1] if key_types else "0"
             if kind == "1":
+                if not tracks:
+                    raise UserMessage("An XML playlist location is missing or ambiguous in the collection")
                 location_positions.append(len(playlists))
             playlists.append(attrs["Key"] if kind in ("0", "1") else "")
     def end(name):
@@ -1280,7 +1299,7 @@ def export_xml(catalog, decisions, relocations, destination, progress):
     xml = Path(catalog.metadata["xml_path"])
     backup = Path(catalog.metadata["zip_path"])
     mapping, results = decision_map(catalog, decisions)
-    from export_references import validate_export,restore_note
+    from export_references import validate_export,validate_reference,restore_note
     export_target=validate_export(catalog,relocations,'xml',mapping)
     field_edits=override_plan(catalog,mapping)
     in_xml = {i for i,t in catalog.tracks.items() if t["october_xml"]}
@@ -1315,6 +1334,8 @@ def export_xml(catalog, decisions, relocations, destination, progress):
         elif section == "PLAYLISTS" and name == "TRACK":
             kind = key_types[-1] if key_types else "0"
             if kind == "1":
+                if not source_locations:
+                    raise UserMessage("An XML playlist location is missing or ambiguous in the collection")
                 location_refs[attrs["Key"]] = None
                 return
             if kind != "0":
@@ -1394,10 +1415,7 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                 location=relocations.get(i) or t["xml_location"]
                 if not location:
                     path=t["original_path"] or t["current_path"]
-                    if not path or not re.match(r"^[A-Za-z]:[\\/]|^/",path):
-                        raise ValueError("A restored playlist track needs a usable media path")
-                    from urllib.parse import quote
-                    location="file://localhost/"+quote(path.replace("\\","/").lstrip("/"),safe="/:")
+                    location=validate_reference(restored_playlist_uri(path), export_target)
                 attrs=dict(TrackID=i,Name=row["Title"] or "",Artist=row["Artist"] or "",Album=row["Album"] or "",
                            Genre=row["Genre"] or "",Size=row["FileSize"] or 0,TotalTime=row["Length"] or 0,
                            AverageBpm=f'{(row["BPM"] or 0)/100:.2f}',Rating=(row["Rating"] or 0)*51,
@@ -1523,7 +1541,8 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                     elif e.tag=="PLAYLISTS":
                         for ref in e.iter("TRACK"):
                             key = ref.get("Key")
-                            if ref.getparent().get("KeyType", "0") == "1":
+                            playlist = next(ref.iterancestors("NODE"), None)
+                            if playlist is not None and playlist.get("KeyType") == "1":
                                 source = location_refs[key]
                                 keeper = mapping.get(source, source)
                                 if source != keeper or keeper in relocations:

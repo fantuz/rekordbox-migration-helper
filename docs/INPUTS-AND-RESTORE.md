@@ -27,7 +27,9 @@ For Cloud Library Sync with **Dropbox or Google Drive**, export from the compute
 
 ### How XML playlists identify tracks
 
-An XML playlist can refer to a track by ID (`KeyType="0"` or no `KeyType`) or by its collection location (`KeyType="1"`). Workbench compares decoded locations using the spelling and case of macOS and other POSIX paths. For Windows drive letters and UNC paths it ignores case. The computer running Workbench does not determine the matching rule.
+An XML playlist can refer to a track by ID (`KeyType="0"` or no `KeyType`) or by its collection location (`KeyType="1"`). The collection must appear before playlists that use locations. Workbench compares decoded locations using the spelling and case of macOS and other POSIX paths. For Windows drive letters and UNC paths it ignores case. The computer running Workbench does not determine the matching rule.
+
+When rebuilding a track from the ZIP, Workbench preserves the server and share of a Windows network path in the XML file URI. A backslash inside a macOS filename stays part of the filename, encoded as `%5C`.
 
 If a location matches several collection entries or none, the Source analyzer reports the unresolved reference and marks playlist coverage incomplete. It also flags unsupported key types. These references block XML and paired exports. Check the affected playlist and collection paths in rekordbox and capture a fresh pair. If the conflict comes from a staged move, choose a distinct destination or undo that move.
 

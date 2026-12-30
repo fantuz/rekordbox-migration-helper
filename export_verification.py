@@ -61,6 +61,23 @@ def reference_path(value):
     return unquote(urlsplit(value).path) if value.lower().startswith('file:') else value
 
 
+def expected_native_uri(path):
+    """Build the expected authority, drive and path independently of the XML writer."""
+    if path:
+        drive, tail = ntpath.splitdrive(path)
+        if not drive and path.startswith('/'):
+            return 'file://localhost' + quote(path, safe='/:')
+        tail = tail.replace('\\', '/')
+        if re.fullmatch(r'[A-Za-z]:', drive) and tail.startswith('/'):
+            return 'file://localhost/' + drive + quote(tail, safe='/:')
+        if drive.startswith(('//', '\\\\')) and tail.startswith('/') and len(tail) > 1:
+            parts = drive[2:].replace('\\', '/').split('/')
+            if (len(parts) == 2 and parts[1] and re.fullmatch(r'[\w.-]+', parts[0])
+                    and parts[0].lower() not in ('.', '..', 'localhost')):
+                return 'file://' + parts[0] + quote('/' + parts[1] + tail, safe='/')
+    raise UserMessage('Independent XML verification found a keeper without a playlist location')
+
+
 def xml_state(path, transform=None, mapping=None, replacement_location=None):
     with Path(path).open('rb') as stream:
         return xml_stream_state(stream, transform, mapping, replacement_location)
@@ -92,7 +109,8 @@ def xml_stream_state(stream, transform, mapping, replacement_location):
             declared=element.get('Entries');element.clear()
         elif element.tag=='PLAYLISTS':
             for reference in element.iter('TRACK'):
-                kind = reference.getparent().get('KeyType', '0')
+                playlist = next(reference.iterancestors('NODE'), None)
+                kind = playlist.get('KeyType', '0') if playlist is not None else '0'
                 key = reference.get('Key')
                 if kind == '0':
                     identity = mapping.get(key, key)
@@ -631,7 +649,7 @@ class ExportExpectations:
                         def native_location(identity):
                             track = catalog.tracks[identity]
                             return (relocations.get(identity) or track.get('xml_location') or
-                                    'file://localhost/'+quote((track.get('original_path') or track.get('current_path') or '').replace('\\','/').lstrip('/'),safe='/:'))
+                                    expected_native_uri(track.get('original_path') or track.get('current_path')))
                         def replacement_location(source, keeper, original):
                             if keeper in relocations:
                                 return relocations[keeper]
