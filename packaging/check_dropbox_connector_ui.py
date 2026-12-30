@@ -115,6 +115,11 @@ def main():
         patches.enter_context(patch.dict(os.environ,{'LIBRARY_WORKBENCH_DATA_DIR':str(data),
             'LIBRARY_WORKBENCH_NO_BROWSER':'1','LIBRARY_WORKBENCH_DISABLE_MUSICBRAINZ':'1'}))
         import app as application
+        # The app owns a lock until process exit. Release only this test's workspace
+        # before TemporaryDirectory removes it, including on Windows.
+        if application.TEMPORARY.base!=data:
+            raise RuntimeError('Run the Dropbox browser check in its own synthetic workspace')
+        patches.callback(application.TEMPORARY.cleanup)
         import dropbox_connector
         for name,value in [('DATA',data),('sessions',{}),('active',None),('tasks',{}),('task_controls',{})]:
             patches.enter_context(patch.object(application,name,value))
@@ -448,6 +453,10 @@ def main():
                         expect(remote_play.locator('[data-play-icon="cloud"]')).to_be_hidden()
                         page.locator('#file-health-scan').click()
                         expect(page.locator('#file-health-scan')).to_be_enabled(timeout=20000)
+                        # Scan replaces the rows and can scroll this button offscreen.
+                        # Playback observes newly rendered rows only as they enter the viewport.
+                        remote_play.scroll_into_view_if_needed()
+                        expect(remote_play).to_be_in_viewport()
                         expect(remote_play).to_have_attribute('data-play-state','playable')
                         expect(remote_play).to_have_attribute('title','Play in default media player')
                     assert provider.downloads==['id:invented-60','id:invented-59']
