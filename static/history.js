@@ -46,7 +46,7 @@ async function loadHistorySession(){
   const row=t=>{
     const present=!t.missing_from_active_collection;
     return '<tr><td>'+esc(t.position ?? I18n.t('Unknown'))+'</td><td>'+
-      (present?TrackPlayback.button(snapshot,t.track_id):'')+'<strong>'+esc(t.title)+'</strong><br>'+
+      (present?TrackPlayback.button(snapshot,t.track_id):'')+'<strong>'+esc(t.title_is_placeholder?I18n.t(t.title):t.title)+'</strong><br>'+
       esc(t.artist || I18n.t('Artist unavailable'))+'</td><td>'+esc(t.genre || I18n.t('Unknown'))+
       '</td><td>'+esc(t.bpm ?? I18n.t('Unknown'))+'</td><td>'+esc(t.duration==null?I18n.t('Unknown'):
         Math.floor(t.duration/60)+':'+String(Math.round(t.duration)%60).padStart(2,'0'))+'</td><td>'+

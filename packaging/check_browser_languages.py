@@ -21,7 +21,71 @@ from metadata_export import export_metadata,track
 from workbench_store import Store
 
 
-def check_navigation_messages(browser,base):
+def check_report_messages(page,watch,store,sid):
+    """Open real, non-empty reports. A raw English note never reaches I18n.missing."""
+    import history_browser as history
+    import library_intelligence as intelligence
+    de=catalogues(ROOT/'static')['de']
+    sample=deepcopy(store.snapshot(sid))
+    sample['scope_key']='synthetic:translated-reports'
+    sample['capabilities'].update(playlist_order=True,history_details=True,history_order=True)
+    title='Track metadata unavailable'
+    sample['tracks'][1]['title']=title
+    sample['playlists']=[{'id':'a','name':'Set A','tracks':['t0','t1','t0','gone']},
+                         {'id':'b','name':'Set B','tracks':['t0','t1','gone']}]
+    sample['histories']=[{'id':'show','name':'Show','date':'2026-01-01',
+                          'entries':[{'track_id':key,'position':i} for i,key in enumerate(('t0','t1','gone'),1)]}]
+    saved=store.save_snapshot(sample,'Synthetic translated reports')['id']
+
+    def summary(container,expected):
+        cells=page.locator(container+' .lab-summary > div')
+        actual=cells.evaluate_all("els=>els.map(e=>[e.querySelector('span').textContent,e.querySelector('b').textContent])")
+        assert sorted(actual)==sorted([[de[key],str(value)] for key,value in expected.items()]),actual
+
+    page.evaluate('()=>Journeys.load()')
+    page.evaluate('(id)=>Journeys.selectContext("snapshot:"+id,true)',saved)
+    try:
+        page.locator('.nav[data-view="history"]').click()
+        page.wait_for_selector('#history-snapshot option[value="'+saved+'"]',state='attached')
+        select_collection(page,'#history-snapshot',saved)
+        page.wait_for_selector('[data-history-id="show"]')
+        assert page.locator('#history-status').inner_text()==de[history.list_history(sample)['note']]
+        summary('#history-summary',{'Saved sessions':1,'Saved entries':3,'Track order captured':de['Yes']})
+        page.locator('[data-history-id="show"]').click()
+        page.wait_for_selector('#history-tracks tbody tr')
+        assert de[history.history_session(sample,'show')['note']] in page.locator('#history-session-note').inner_text()
+        assert page.locator('#history-tracks tbody strong').all_text_contents()==['Unknown',title,de[title]]
+
+        page.locator('.nav[data-view="intelligence"]').click()
+        page.wait_for_selector('#intelligence-source option[value="'+saved+'"]',state='attached')
+        select_collection(page,'#intelligence-source',saved)
+        page.wait_for_selector('#intelligence-playlist option[value="a"]',state='attached')
+        page.select_option('#intelligence-playlist','a')
+        def check(kind,report):
+            page.locator('#intelligence-'+kind).click()
+            watch.settle(quiet=200,limit=10000)
+            assert page.locator('#intelligence-results .callout').inner_text()==de[report['basis']],kind
+            assert page.locator('#intelligence-results tbody tr').count(),kind
+        check('playlists',intelligence.playlist_overlap(sample,'a'))
+        check('contents',intelligence.playlist_contents(sample,'a'))
+        summary('#intelligence-results',{'Entries':4,'Distinct tracks':3,'Repeated entries':1,'Missing track metadata':1})
+        page.select_option('#intelligence-lens','all')
+        check('lenses',intelligence.collection_lenses(sample,'all'))
+        summary('#intelligence-results',{'Collection tracks':len(sample['tracks']),'Playlists':2,
+                                         'Captured sessions':1,'Tracks outside playlists':len(sample['tracks'])-2,
+                                         'History entries without track metadata':1})
+        page.select_option('#intelligence-history','show')
+        check('session',intelligence.session_progression(sample,'show'))
+        page.select_option('#intelligence-before',sid)
+        page.select_option('#intelligence-after',saved)
+        change=intelligence.evolution(store.snapshot(sid),sample)
+        check('evolution',change)
+        summary('#intelligence-results',{key.replace('_',' '):value for key,value in change.items() if type(value) in (int,float)})
+    finally:
+        page.evaluate('(id)=>Journeys.selectContext("snapshot:"+id,true)',sid)
+
+
+def check_navigation_messages(browser,base,store,sid):
     """Check the real navigation list so newly added views also get exercised."""
     context=browser.new_context(locale='de-DE',viewport={'width':1480,'height':980})
     try:
@@ -43,7 +107,13 @@ def check_navigation_messages(browser,base):
             missing=page.evaluate('[...I18n.missing]')
             assert not missing,(name,missing)
             assert not errors,(name,errors)
-        return {'language':'de','views':views,'missing':[],'abort_signal_timeout':False}
+        check_report_messages(page,watch,store,sid)
+        watch.settle(quiet=200,limit=10000)
+        missing=page.evaluate('[...I18n.missing]')
+        assert not missing,('reports',missing)
+        assert not errors,('reports',errors)
+        return {'language':'de','views':views,'missing':[],'abort_signal_timeout':False,
+                'translated_reports':['history','history_session','playlists','contents','lenses','session','evolution']}
     finally:
         context.close()
 
@@ -133,7 +203,7 @@ def main():
                 report['startup_journeys_reads']={'workflow_map':initial_reads,'files_deep_link':len(deep_reads)}
                 from ui_requests import check_request_settling
                 report['request_settling']=check_request_settling(browser,base)
-                report['navigation_messages']=check_navigation_messages(browser,base)
+                report['navigation_messages']=check_navigation_messages(browser,base,store,sid)
                 from check_display_workflows_ui import check_display_workflows_ui
                 report['display_workflows_ui']=check_display_workflows_ui(browser,base,store,root,args.output,opener_log,sid)
                 check_media(browser,base,store,root,args.output,sid,report)

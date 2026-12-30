@@ -64,7 +64,8 @@ def javascript_tokens(source):
 # argument straight to the catalogue, so its literal arguments are message keys too (#196).
 ALIAS_PATTERN=r'([A-Za-z_$][\w$]*)\s*=\s*\(?\s*([A-Za-z_$][\w$]*)\s*(?:,[^()=]*)?\)?\s*=>\s*(?:esc\s*\(\s*)?(?:{callees})\s*\(\s*\2\s*[,)]'
 def translation_aliases(source):
-    found=set()
+    # Also cover direct assignments such as `const translate = I18n.t`.
+    found=set(re.findall(r'\b([A-Za-z_$][\w$]*)\s*=\s*I18n\s*\.\s*t\s*(?=[,;]|$)',source,re.M))
     while True:
         callees='|'.join(['I18n\\s*\\.\\s*t',*map(re.escape,sorted(found))])
         new={name for name,_ in re.findall(ALIAS_PATTERN.format(callees=callees),source)}-found
@@ -196,14 +197,26 @@ class LocalizationTests(unittest.TestCase):
 
     def test_literal_key_inventory_reads_branches_operands_and_aliases(self):
         source=("const t=key=>I18n.t(key),text=key=>esc(t(key)),label=(key,params)=>I18n.t(key,params);"
-                "const mapped=value=>t(names[value]||value);"
+                "const mapped=value=>t(names[value]||value);const translate=I18n.t;"
+                "translate(a?'Direct alias':(b||'Alias fallback'));"
                 "I18n.t(ok?'Ready':'Failed');I18n.t(state==='a'?'Shown A':\"Shown B\");I18n.t(note||'Fallback');"
                 "I18n.t(value??'Nullish');I18n.html('Rich {slot0}');I18n.text(node,'Plain');"
                 "t('Alias');text('Escaped alias');label('Alias with {count}',{count:2});mapped('not a key');"
                 "I18n.t('Prefix '+value);I18n.t(choose('inner'));I18n.t({a:'object'}[x]);obj.t('method');")
         self.assertEqual(sorted(literal_message_keys(source)),
                          sorted(['Ready','Failed','Shown A','Shown B','Fallback','Nullish','Rich {slot0}','Plain',
-                                 'Alias','Escaped alias','Alias with {count}']))
+                                 'Alias','Escaped alias','Alias with {count}','Direct alias','Alias fallback']))
+
+    def test_history_only_localizes_generated_title_placeholders(self):
+        from history_browser import history_session
+        title = 'Track metadata unavailable'
+        sample = {'capabilities': {'history_details': True}, 'tracks': [{'id': 'known', 'title': title}],
+                  'histories': [{'id': 'set', 'entries': [{'track_id': 'known'}, {'track_id': 'missing'},
+                                                         {'track_id': 'archived', 'title': title}]}]}
+        rows = history_session(sample, 'set')['rows']
+        self.assertEqual([row['title'] for row in rows], [title] * 3)
+        self.assertEqual([row.get('title_is_placeholder', False) for row in rows], [False, True, False])
+        self.assertIn(rows[1]['title'], catalogues(ASSETS)['en'])
 
     def test_literal_javascript_messages_exist_in_the_shared_catalogue(self):
         available=set(catalogues(ASSETS)['en'])
