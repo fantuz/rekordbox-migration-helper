@@ -149,7 +149,7 @@ def set_task_message(task, text):
     """Show ``text`` as a job's status. A UserMessage also names its catalogue key and values, so the
     page can translate a text with counts; any other text clears an earlier key (#196)."""
     from user_message import fields
-    task.pop('message_key',None);task.pop('message_params',None)
+    task.pop('message_key',None);task.pop('message_params',None);task.pop('message_prefix',None)
     task.update(message=str(text),**fields(text,'message'))
 
 
@@ -284,7 +284,7 @@ def launch(work, message, pool=None, on_finished=None, cancel_event=None, *, loc
             if storage:app.logger.warning('Storage problem in background job %s: %s',tasks[job]['_title'],error)
             failure={'message':storage} if storage else job_failure(tasks[job]['_title'],error)
             with lock:
-                tasks[job].pop('message_key',None);tasks[job].pop('message_params',None)
+                tasks[job].pop('message_key',None);tasks[job].pop('message_params',None);tasks[job].pop('message_prefix',None)
                 tasks[job].update(status="error",progress=0,**failure)
         finally:
             conclude(job,on_finished)

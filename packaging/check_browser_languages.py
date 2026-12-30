@@ -98,6 +98,24 @@ def check_navigation_messages(browser,base,store,sid):
         page.wait_for_selector('.nav[aria-current="page"]')
         assert page.evaluate("typeof AbortSignal.timeout")=='undefined'
         assert page.locator('html').get_attribute('lang')=='de'
+        step='Independently verifying written {kind}'
+        progress=page.evaluate("""step=>pollMessage({message_prefix:'XML · ',message_key:step,
+            message_params:{kind:'XML'},message:'XML · Independently verifying written XML'})""",step)
+        assert progress=='XML · '+catalogues(ROOT/'static')['de'][step].replace('{kind}','XML'),progress
+        # A failed background task can still carry a plain, unkeyed ValueError.
+        # Exercise the real polling and notification path with a synthetic response.
+        key='Choose a keeper in this recording group'
+        job='a1'*16
+        task_url=base.rstrip('/')+'/api/tasks/'+job
+        page.route(task_url,lambda route:route.fulfill(json={'status':'error','message':key}))
+        try:
+            text=page.evaluate("""async job=>{
+                try { await poll(job); } catch(error) { return error.message; }
+                return null;
+            }""",job)
+            assert text==catalogues(ROOT/'static')['de'][key],text
+        finally:
+            page.unroute(task_url)
         views=page.locator('.nav[data-view]').evaluate_all('els=>els.map(e=>e.dataset.view)')
         assert views and len(views)==len(set(views)),views
         for name in views:

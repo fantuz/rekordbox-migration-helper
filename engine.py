@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.parsers import expat
 import json
-from user_message import UserMessage
+from user_message import UserMessage, UserText
 import ntpath
 import os
 import re
@@ -1068,7 +1068,7 @@ def _analyze(backup, xml, folder, progress, scratch=None):
                 assets[key] = analysis_fingerprints(data)
                 heights[key] = preview_heights(data)
                 if n % 1000 == 0:
-                    progress(40 + int(35*n/max(len(dats), 1)), f"Fingerprinting analysis {n:,} / {len(dats):,}")
+                    progress(40 + int(35*n/max(len(dats), 1)), UserText("Fingerprinting analysis {done} / {total}",done=n,total=len(dats)))
             output = folder / "catalog.sqlite3"
             with closing(sqlite3.connect(output)) as db:
                 db.executescript("""

@@ -313,7 +313,7 @@ class LocalizationTests(unittest.TestCase):
 
 
 # Catalogue keys that no source file names literally (#197). Some are built at run time; the count must not grow.
-UNREFERENCED_KEYS = 130
+UNREFERENCED_KEYS = 128
 
 
 class EnglishStyleTests(unittest.TestCase):
@@ -331,7 +331,11 @@ class EnglishStyleTests(unittest.TestCase):
         messages = json.loads((ASSETS / 'locales.json').read_text(encoding='utf-8'))['messages']
         root = ASSETS.parent
         sources = [*root.glob('*.py'), *ASSETS.glob('*.js'), ASSETS / 'index.html']
-        text = ''.join(path.read_text(encoding='utf-8', errors='ignore') for path in sources if not path.name.startswith('test_'))
-        unused = [key for key in messages if key not in text and html.escape(key, quote=False) not in text
+        files = {path: path.read_text(encoding='utf-8') for path in sources if not path.name.startswith('test_')}
+        text = ''.join(files.values())
+        # Python combines adjacent literals and decodes escapes before the app sees the key.
+        literals = {node.value for path, source in files.items() if path.suffix == '.py'
+                    for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+        unused = [key for key in messages if key not in literals and key not in text and html.escape(key, quote=False) not in text
                   and key.replace('"', '\\"') not in text]
         self.assertLessEqual(len(unused), UNREFERENCED_KEYS, 'Remove catalogue keys that no code uses any more.')

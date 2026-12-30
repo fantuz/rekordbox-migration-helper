@@ -19,7 +19,7 @@ def source_details(owner, source):
             raise ValueError('Reconnect the loaded XML and ZIP files before starting enrichment')
         return {'id':source,'label':session.get('name','Loaded XML + ZIP'),'kind':'workspace'}
     if not re.fullmatch(r'capture:[0-9a-f]{32}',source):
-        raise ValueError('Choose a loaded library or connected Rekordbox source')
+        raise ValueError('Choose a loaded library or connected rekordbox source')
     folder=owner.DATA/'analyzers'/source[8:]
     report=folder/'report.json'
     if folder.is_symlink() or folder.is_junction() or report.is_symlink() or not report.is_file():
@@ -29,12 +29,12 @@ def source_details(owner, source):
     # Only connected desktop databases qualify as a current source. A saved
     # XML-only capture or an archived metadata sample remains review-only.
     if not path.is_absolute() or path.is_symlink() or path.is_junction():
-        raise ValueError('Reconnect the Rekordbox source before starting enrichment')
+        raise ValueError('Reconnect the rekordbox source before starting enrichment')
     database=path if path.is_file() and path.name.casefold()=='master.db' else None
     if path.is_dir():
         database=next((p for p in path.iterdir() if p.name.casefold()=='master.db' and p.is_file()),None)
     if database is None or database.is_symlink() or database.is_junction():
-        raise ValueError('Reconnect the Rekordbox source before starting enrichment')
+        raise ValueError('Reconnect the rekordbox source before starting enrichment')
     return {'id':source,'label':str(path),'kind':'source','path':str(path),'created':info.get('created','')}
 
 

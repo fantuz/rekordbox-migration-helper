@@ -16,7 +16,7 @@ import shutil
 import sqlite3
 from urllib.parse import quote, unquote, urlsplit
 import zipfile
-from user_message import UserMessage
+from user_message import UserMessage, UserText
 
 from lxml import etree
 
@@ -696,7 +696,7 @@ class ExportExpectations:
 
     def check(self,kind,path,progress):
         from engine import open_master
-        progress(99,'Independently verifying written '+kind.upper())
+        progress(99,UserText('Independently verifying written {kind}',kind=kind.upper()))
         if kind=='xml':
             actual=xml_state(path)
             if actual['tracks']!=self.xml['tracks']:

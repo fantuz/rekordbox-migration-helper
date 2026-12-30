@@ -196,7 +196,7 @@ function pollMessage(state){
     return I18n.t('Waiting for: {job}',{job:title});
   }
   if(state.message_key && I18n.has(state.message_key))
-    return I18n.t(state.message_key,state.message_params ?? {});
+    return (state.message_prefix ?? '')+I18n.t(state.message_key,state.message_params ?? {});
   return I18n.has(state.message)?I18n.t(state.message):state.message;
 }
 function renderPoll(entry) {
@@ -248,7 +248,11 @@ async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=nul
         entry.memoryWarningShown=true;
         notify(I18n.t('This XML analysis may need {estimate} MiB of memory. The current budget is {budget} MiB. You can cancel and try a smaller export.',state.xml_memory_warning));
       }
-      if (state.status==="error") throw Activity.failure(url,'GET','task',null,unexpectedError(state) || (state.message_key?I18n.error(state.message,state.message_key,state.message_params):state.message));
+      if (state.status==="error") {
+        const detail=unexpectedError(state) || (state.message_key || state.message
+          ? I18n.error(state.message,state.message_key,state.message_params) : '');
+        throw Activity.failure(url,'GET','task',null,detail);
+      }
       if (state.status==="cancelled") {const error=new Error(I18n.t('Operation cancelled. Completed reports and decisions are kept.'));error.name='OperationCancelled';throw error;}
       if (state.status==="complete") return state.result;
       onProgress?.(state);

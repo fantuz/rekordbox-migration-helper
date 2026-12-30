@@ -184,7 +184,7 @@ def _configuration(value):
     if desktop not in ('unknown','not_installed','stream','mirror','online_only','local','selective'):
         raise ValueError('Choose a supported desktop availability setting.')
     default=value.get('default_upload','unknown')
-    if default not in ('unknown',*PROVIDERS):raise ValueError('Choose the default upload provider recorded in Rekordbox.')
+    if default not in ('unknown',*PROVIDERS):raise ValueError('Choose the default upload provider recorded in rekordbox.')
     return {'provider':provider,'arrangement':arrangement,'sync_mode':mode,
             'desktop_mode':desktop,'default_upload':default,'declared_by_user':True,
             'changes_provider_settings':False}

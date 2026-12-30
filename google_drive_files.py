@@ -76,7 +76,7 @@ def mapping_record(connection, local_root, remote_folder_id, *, owner=None,
                    sync_mode='selected', recorded_root=None):
     from cloud_attachments import local_mapping
     if owner is None:raise ValueError('Choose the local folder from this Workbench installation.')
-    if sync_mode != 'selected':raise ValueError('Google Drive uses selected-file synchronization in Rekordbox.')
+    if sync_mode != 'selected':raise ValueError('Google Drive uses selected-file synchronization in rekordbox.')
     state = connection.status()
     account = state.get('account') or {}
     if not state.get('connected') or not account.get('account_id'):
@@ -97,7 +97,7 @@ def validate_mapping(connection, mapping):
             or account.get('account_id') != mapping.get('account_id')):
         raise ValueError('Connect the matching Google Drive account and verify its folder attachment.')
     if mapping.get('sync_mode', 'selected') != 'selected':
-        raise ValueError('Google Drive uses selected-file synchronization in Rekordbox.')
+        raise ValueError('Google Drive uses selected-file synchronization in rekordbox.')
     file_id(mapping.get('remote_root'))
     validate_local(mapping)
     return state

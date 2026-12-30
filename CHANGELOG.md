@@ -24,7 +24,7 @@
 
 - **Check the size before XML analysis.** Large declared track counts trigger a warning before processing. Loading another workspace releases the previous catalogue, and saving metadata now writes compressed data incrementally.
 - **Navigate with fewer keystrokes.** Collapse sidebar groups you rarely use. Within a group, move with the arrow keys, Home or End and press Enter to open a view. All 28 destinations remain available.
-- **Read more guidance in your language.** History notes, colour explanations, import errors and OneTagger review instructions use the selected interface language.
+- **Read more guidance in your language.** History and Intelligence reports, import errors, cloud connections, failed background tasks and OneTagger instructions use the selected interface language. Saved track titles keep their original text.
 
 ### Packaging
 
