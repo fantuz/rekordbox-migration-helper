@@ -1,12 +1,11 @@
 """Read metadata-only rekordbox XML from any supported export version."""
-from collections import defaultdict
 from datetime import datetime,timezone
 from hashlib import sha256
 import json
 from pathlib import Path
 from xml.parsers import expat
 
-from engine import parse_xml,path_key,is_auto
+from engine import parse_xml,is_auto
 from media import file_record
 from metadata_export import track
 from migration_readiness import finite
@@ -21,8 +20,9 @@ def analyze_xml(source,output,progress,display_name=None):
     source,output=Path(source),Path(output);before=file_record(source)
     if before['cloud_only']:raise ValueError('Make this XML available locally before reading it')
     if before['size']>4*1024**3:raise ValueError('XML exceeds the 4 GB analysis limit')
-    records,_,version,digest=parse_xml(source,progress)
-    tracks=[];by_location=defaultdict(list)
+    records,references,version,digest=parse_xml(source,progress)
+    resolved=iter(references)
+    tracks=[]
     for count,(identity,record) in enumerate(records.items()):
         if count%2000==0:progress(35+int(30*count/len(records)),'Reading XML track and cue records')
         a=record['attrs'];marks=record['marks'];rating=None
@@ -44,7 +44,7 @@ def analyze_xml(source,output,progress,display_name=None):
         fields={k:v for k,v in a.items() if k not in ('TrackID','Location')}
         t['cleanup_metadata']=sha256(json.dumps(fields,sort_keys=True).encode()).hexdigest()
         if a.get('Rating') and rating is None:t['cleanup_links']=['unknown_metadata']
-        tracks.append(t);by_location[path_key(a.get('Location'))].append(identity)
+        tracks.append(t)
     lookup={t['id']:t for t in tracks};playlists=[];stack=[];scope='';unresolved=0;unsupported_keys=set()
     parser=expat.ParserCreate()
     def start(name,attrs):
@@ -55,11 +55,15 @@ def analyze_xml(source,output,progress,display_name=None):
             identity='xml-playlist:'+str(len(playlists));p={'id':identity,'name':attrs.get('Name',''),'parent':stack[-1]['id'] if stack else '',
                 'folder':attrs.get('Type')=='0','tracks':[],'key_type':attrs.get('KeyType','0'),'smart':False}
             playlists.append(p);stack.append(p)
-        elif name=='TRACK' and stack:
-            key=attrs.get('Key','');p=stack[-1]
-            ids=by_location.get(path_key(key),[]) if p['key_type']=='1' else [key] if p['key_type']=='0' else []
+        elif name=='TRACK':
+            # The first pass resolved each key against the complete collection, in document order.
+            identity=next(resolved,None)
+            if not stack:
+                unresolved+=1
+                return
+            p=stack[-1]
             if p['key_type'] not in ('0','1'):unsupported_keys.add(p['key_type'])
-            if len(ids)==1 and ids[0] in lookup:p['tracks'].append(ids[0]);lookup[ids[0]]['playlists'].append(p['name'])
+            if identity in lookup:p['tracks'].append(identity);lookup[identity]['playlists'].append(p['name'])
             else:unresolved+=1
     def end(name):
         nonlocal scope

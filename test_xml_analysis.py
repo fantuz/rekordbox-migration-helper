@@ -12,6 +12,36 @@ from workbench_store import Store
 
 
 class XmlStatisticsTests(unittest.TestCase):
+    def test_location_playlist_respects_posix_case_and_ambiguous_windows_paths(self):
+        upper = 'file://localhost/Volumes/Case/Mix%20A.wav'
+        lower = 'file://localhost/Volumes/Case/mix%20A.wav'
+        windows = 'file://localhost/C:/Music/Mix%20A.wav'
+        cases = (
+            ([upper], [lower], [], 1),
+            ([upper, lower], [lower, upper, lower], ['1', '0', '1'], 0),
+            ([windows], ['file:///c:/music/mix%20A.wav'], ['0'], 0),
+            ([windows, windows.lower()], [windows], [], 1),
+            ([upper, upper.replace('%20', ' ')], [upper], [], 1),
+            ([upper], [upper.replace('Case/', 'Case%5C')], [], 1),
+            ([upper], ['0'], [], 1),  # A location must never fall back to an ID.
+        )
+        for locations, keys, expected, missing in cases:
+            with self.subTest(locations=locations), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / 'collection.xml'
+                output = root / 'report'
+                tracks = ''.join(f'<TRACK TrackID="{i}" Location="{uri}"/>' for i, uri in enumerate(locations))
+                items = ''.join(f'<TRACK Key="{key}"/>' for key in keys)
+                source.write_text(f'<DJ_PLAYLISTS><COLLECTION>{tracks}</COLLECTION><PLAYLISTS>'
+                                  f'<NODE Type="1" KeyType="1">{items}</NODE></PLAYLISTS></DJ_PLAYLISTS>')
+                before = source.read_bytes()
+                report = analyze_folder(str(source), output, lambda *_: None)
+                metadata = stored_json.load(stored_json.find(output, 'metadata.json'))
+                self.assertEqual(metadata['playlists'][0]['tracks'], expected)
+                self.assertEqual(report['xml']['counters']['unresolved_playlist_references'], missing)
+                self.assertEqual(metadata['cleanup_coverage']['complete'], missing == 0)
+                self.assertEqual(source.read_bytes(), before)
+
     def test_interrupted_report_publish_preserves_the_previous_json(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);source=root/'collection.xml';output=root/'report'

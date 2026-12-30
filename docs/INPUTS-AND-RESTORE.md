@@ -25,6 +25,12 @@ If you want beatgrid information in the XML, check **Preferences → Advanced �
 
 For Cloud Library Sync with **Dropbox or Google Drive**, export from the computer holding the intended collection. rekordbox may omit cloud tracks belonging only to other computers or mobile devices from XML. A matching pair can therefore have different XML/native track counts; Workbench shows the scope and validates IDs rather than assuming the counts must match.
 
+### How XML playlists identify tracks
+
+An XML playlist can refer to a track by ID (`KeyType="0"` or no `KeyType`) or by its collection location (`KeyType="1"`). Workbench compares decoded locations using the spelling and case of macOS and other POSIX paths. For Windows drive letters and UNC paths it ignores case. The computer running Workbench does not determine the matching rule.
+
+If a location matches several collection entries or none, the Source analyzer reports the unresolved reference and marks playlist coverage incomplete. It also flags unsupported key types. These references block XML and paired exports. Check the affected playlist and collection paths in rekordbox and capture a fresh pair. If the conflict comes from a staged move, choose a distinct destination or undo that move.
+
 ## 3. Load and review in Workbench
 
 1. Open **Files & workflow → Import XML + ZIP**.

@@ -845,8 +845,34 @@ def open_master(path):
     return db
 
 
+def playlist_location_key(value):
+    """Resolve file URIs without assuming the host OS or a case-insensitive Mac volume."""
+    from export_references import decoded_path
+    try:
+        path = decoded_path(value)
+    except ValueError:
+        return None
+    if path.startswith("//") or re.match(r"^[A-Za-z]:/", path):
+        return ntpath.normcase(ntpath.normpath(path))
+    # decoded_path accepts Windows separators. On POSIX a backslash belongs to the filename.
+    if "\\" in value or "%5c" in value.lower():
+        return unquote(urlsplit(value).path) if value.lower().startswith("file:") else value
+    return path
+
+
+def playlist_locations(locations):
+    """Index unique locations. An empty ID cannot be a collection TrackID."""
+    index = {}
+    for identity, location in locations:
+        key = playlist_location_key(location)
+        if key is not None:
+            index[key] = "" if key in index else identity
+    return index
+
+
 def parse_xml(path, progress):
     tracks, playlists = {}, []
+    key_types, location_positions = [], []
     parser = expat.ParserCreate()
     section = ""
     current = None
@@ -876,12 +902,19 @@ def parse_xml(path, progress):
                 bpm=finite(attrs.get('Bpm'))
                 if bpm and bpm not in tracks[current]['grid_bpms'] and len(tracks[current]['grid_bpms'])<32:
                     tracks[current]['grid_bpms'].append(bpm)
+        elif section == "PLAYLISTS" and name == "NODE":
+            key_types.append(attrs.get("KeyType", "0"))
         elif section == "PLAYLISTS" and name == "TRACK":
             if not attrs.get('Key'):raise ValueError('Every playlist track reference needs a Key')
-            playlists.append(attrs["Key"])
+            kind = key_types[-1] if key_types else "0"
+            if kind == "1":
+                location_positions.append(len(playlists))
+            playlists.append(attrs["Key"] if kind in ("0", "1") else "")
     def end(name):
         nonlocal depth,current
         if section=='COLLECTION' and name=='TRACK':current=None
+        if section == "PLAYLISTS" and name == "NODE":
+            key_types.pop()
         depth -= 1
     def reject(*args):
         raise ValueError("XML declarations with DTD or entities are unsupported")
@@ -902,6 +935,10 @@ def parse_xml(path, progress):
         except expat.ExpatError as error:raise ValueError('Invalid XML: '+str(error)) from error
     if not tracks:
         raise ValueError("XML has no Collection tracks")
+    if location_positions:
+        locations = playlist_locations((i, t["attrs"].get("Location")) for i, t in tracks.items())
+        for position in location_positions:
+            playlists[position] = locations.get(playlist_location_key(playlists[position]), "")
     return tracks, playlists, version, digest.hexdigest()
 
 
@@ -1255,6 +1292,7 @@ def export_xml(catalog, decisions, relocations, destination, progress):
     replacements = {donor:keeper for donor,keeper in mapping.items() if donor in in_xml and keeper not in in_xml}
     # Preserve references to native rows already present in the source XML playlists.
     needed = set()
+    source_locations, location_refs, key_types = {}, {}, []
     scan = expat.ParserCreate()
     section = ""
     grid_source = None
@@ -1263,6 +1301,7 @@ def export_xml(catalog, decisions, relocations, destination, progress):
         if name in ("COLLECTION","PLAYLISTS"):
             section = name
         elif section == "COLLECTION" and name == "TRACK":
+            source_locations[attrs["TrackID"]] = attrs.get("Location")
             # The TEMPO list and BPM rekordbox itself wrote for a donor whose grid is carried.
             grid_source = attrs.get("TrackID") if attrs.get("TrackID") in carried.values() else None
             if grid_source:
@@ -1271,19 +1310,39 @@ def export_xml(catalog, decisions, relocations, destination, progress):
             if len(source_tempo[grid_source]) >= MAX_CARRIED_TEMPO:
                 raise ValueError("A donor's beat grid in the XML exceeds the size limit")
             source_tempo[grid_source].append(dict(attrs))
+        elif section == "PLAYLISTS" and name == "NODE":
+            key_types.append(attrs.get("KeyType", "0"))
         elif section == "PLAYLISTS" and name == "TRACK":
+            kind = key_types[-1] if key_types else "0"
+            if kind == "1":
+                location_refs[attrs["Key"]] = None
+                return
+            if kind != "0":
+                raise ValueError("Unsupported XML playlist key type")
             i = mapping.get(attrs["Key"], attrs["Key"])
             if i not in result_ids:
                 if i not in catalog.tracks:
                     raise ValueError("Playlist references a track missing from both inputs")
                 needed.add(i)
-    scan.StartElementHandler = inspect
+    def finish(name):
+        if section == "PLAYLISTS" and name == "NODE":
+            key_types.pop()
+    scan.StartElementHandler, scan.EndElementHandler = inspect, finish
     scan.StartDoctypeDeclHandler = lambda *a: (_ for _ in ()).throw(ValueError("DTD is unsupported"))
     with xml.open("rb") as stream:
         while chunk := stream.read(2*1024*1024):
             scan.Parse(chunk,False)
         scan.Parse(b"",True)
     result_ids |= needed
+    if location_refs:
+        locations = playlist_locations(source_locations.items())
+        for key in location_refs:
+            identity = locations.get(playlist_location_key(key))
+            if not identity:
+                raise ValueError("An XML playlist location is missing or ambiguous in the collection")
+            location_refs[key] = identity
+        del locations
+    source_locations.clear()
     for i,value in relocations.items():
         if i not in catalog.tracks or not value.lower().startswith("file:"):
             raise ValueError("Relocation needs a file URI and a known track ID")
@@ -1426,12 +1485,13 @@ def export_xml(catalog, decisions, relocations, destination, progress):
 
             progress(15,"Writing edited XML and preserving track grids")
             # Stream one collection track or top-level playlist at a time.
-            with destination.open("wb") as stream:
+            with destination.open("wb") as stream, xml.open("rb") as source_stream:
                 stream.write(b'<?xml version="1.0" encoding="UTF-8"?>\n<DJ_PLAYLISTS Version="1.0.0">\n')
                 stream.write(etree.tostring(etree.Element('PRODUCT',Name='rekordbox',Version=str(catalog.metadata.get('version','7.2.19')),Company='AlphaTheta'),encoding='UTF-8')+b'\n')
                 stream.write(namespace("COLLECTION",{"Entries":len(result_ids)}).encode())
                 emitted=set()
-                for event,e in etree.iterparse(str(xml),events=("end",),resolve_entities=False,no_network=True,huge_tree=True):
+                changed_locations = {}
+                for event,e in etree.iterparse(source_stream,events=("end",),resolve_entities=False,no_network=True,huge_tree=True):
                     parent=e.getparent()
                     if e.tag=="TRACK" and parent is not None and parent.tag=="COLLECTION":
                         original=e.get("TrackID")
@@ -1447,6 +1507,8 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                             if i in relocations:
                                 element.set("Location",relocations[i])
                             apply_xml(element,field_edits.get(i,{}))
+                            if location_refs and (i in results or i in relocations):
+                                changed_locations[i] = element.get("Location")
                             stream.write(etree.tostring(element,encoding="UTF-8"))
                             emitted.add(i)
                         e.clear()
@@ -1460,7 +1522,17 @@ def export_xml(catalog, decisions, relocations, destination, progress):
                         e.clear()
                     elif e.tag=="PLAYLISTS":
                         for ref in e.iter("TRACK"):
-                            ref.set("Key",mapping.get(ref.get("Key"),ref.get("Key")))
+                            key = ref.get("Key")
+                            if ref.getparent().get("KeyType", "0") == "1":
+                                source = location_refs[key]
+                                keeper = mapping.get(source, source)
+                                if source != keeper or keeper in relocations:
+                                    location = changed_locations.get(keeper)
+                                    if not location:
+                                        raise ValueError("An XML playlist track needs a destination location")
+                                    ref.set("Key", location)
+                            elif key in mapping:
+                                ref.set("Key", mapping[key])
                         stream.write(etree.tostring(e,encoding="UTF-8"))
                         e.clear()
                 stream.write(b"\n</DJ_PLAYLISTS>")

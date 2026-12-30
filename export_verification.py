@@ -9,11 +9,12 @@ from copy import deepcopy
 from datetime import datetime
 from hashlib import sha256
 import json
+import ntpath
 from pathlib import Path
 import re
 import shutil
 import sqlite3
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 import zipfile
 
 from lxml import etree
@@ -46,9 +47,29 @@ def node(element):
     return [element.tag,dict(element.attrib),[node(c) for c in element if isinstance(c.tag,str)]]
 
 
-def xml_state(path, transform=None, mapping=None):
-    tracks={};playlists=[];declared=None;source_ids=set();references=[];children=[];product=None;stray=0;root=None
-    for _,element in etree.iterparse(str(path),events=('end',),resolve_entities=False,no_network=True,huge_tree=True):
+def reference_path(value):
+    """Compare decoded locations independently of the writer's playlist index."""
+    from export_references import decoded_path
+    try:
+        path = decoded_path(value)
+    except ValueError:
+        return None
+    if ntpath.splitdrive(path)[0]:
+        return ntpath.normcase(ntpath.normpath(path))
+    # A POSIX filename can contain a literal backslash, unlike a Windows path.
+    return unquote(urlsplit(value).path) if value.lower().startswith('file:') else value
+
+
+def xml_state(path, transform=None, mapping=None, replacement_location=None):
+    with Path(path).open('rb') as stream:
+        return xml_stream_state(stream, transform, mapping, replacement_location)
+
+
+def xml_stream_state(stream, transform, mapping, replacement_location):
+    tracks={};playlists=[];declared=None;source_locations={};references=[];children=[];product=None;stray=0;root=None
+    location_index = None
+    mapping = mapping or {}
+    for _,element in etree.iterparse(stream,events=('end',),resolve_entities=False,no_network=True,huge_tree=True):
         parent=element.getparent()
         if parent is not None and parent.getparent() is None:
             children.append(element.tag)
@@ -56,8 +77,9 @@ def xml_state(path, transform=None, mapping=None):
         if parent is not None and parent.tag=='COLLECTION' and element.tag!='TRACK':stray+=1
         if element.tag=='TRACK' and parent is not None and parent.tag=='COLLECTION':
             identity=element.get('TrackID')
-            if not identity or identity in source_ids:raise ValueError('Independent XML verification found missing or repeated track IDs')
-            source_ids.add(identity)
+            if not identity or identity in source_locations:raise ValueError('Independent XML verification found missing or repeated track IDs')
+            # Save the original location before applying any planned changes to the track.
+            source_locations[identity] = element.get('Location')
             selected=transform(identity,element) if transform else (identity,element)
             if selected:
                 identity,element_value=selected
@@ -68,15 +90,37 @@ def xml_state(path, transform=None, mapping=None):
         elif element.tag=='COLLECTION':
             declared=element.get('Entries');element.clear()
         elif element.tag=='PLAYLISTS':
-            if mapping:
-                for reference in element.iter('TRACK'):
-                    reference.set('Key',mapping.get(reference.get('Key'),reference.get('Key')))
-            references.extend(r.get('Key') for r in element.iter('TRACK'))
+            for reference in element.iter('TRACK'):
+                kind = reference.getparent().get('KeyType', '0')
+                key = reference.get('Key')
+                if kind == '0':
+                    identity = mapping.get(key, key)
+                    if identity != key:
+                        reference.set('Key', identity)
+                elif kind == '1':
+                    if location_index is None:
+                        location_index = {}
+                        for track_id, uri in source_locations.items():
+                            decoded = reference_path(uri)
+                            if decoded is not None:
+                                location_index.setdefault(decoded, []).append(track_id)
+                    matching = location_index.get(reference_path(key), ())
+                    if len(matching) != 1:
+                        raise ValueError('Independent XML verification found a missing or ambiguous playlist location')
+                    source = matching[0]
+                    identity = mapping.get(source, source)
+                    if replacement_location:
+                        target = replacement_location(source, identity, source_locations)
+                        if target is not None:
+                            reference.set('Key', target)
+                else:
+                    raise ValueError('Independent XML verification found an unsupported playlist key type')
+                references.append(identity)
             playlists.append(digest(node(element)));element.clear()
         if element.getparent() is None:
             if element.getroottree().docinfo.doctype:raise ValueError('Independent XML verification rejects DTD declarations')
             root=[element.tag,dict(element.attrib)]
-    return {'tracks':tracks,'playlists':playlists,'declared':declared,'source_ids':sorted(source_ids),'references':references,
+    return {'tracks':tracks,'playlists':playlists,'declared':declared,'source_ids':sorted(source_locations),'references':references,
             'root':root,'children':children,'product':product,'stray':stray}
 
 
@@ -585,7 +629,21 @@ class ExportExpectations:
                             if keeper in relocations:element.set('Location',relocations[keeper])
                             xml_edits(element,edits.get(keeper,{}))
                             return keeper,element
-                        self.xml=xml_state(Path(catalog.metadata['xml_path']),transform,mapping)
+                        def native_location(identity):
+                            track = catalog.tracks[identity]
+                            return (relocations.get(identity) or track.get('xml_location') or
+                                    'file://localhost/'+quote((track.get('original_path') or track.get('current_path') or '').replace('\\','/').lstrip('/'),safe='/:'))
+                        def replacement_location(source, keeper, original):
+                            if keeper in relocations:
+                                return relocations[keeper]
+                            if source == keeper:
+                                return None  # Retain the original spelling, including URI escapes.
+                            if keeper not in original:
+                                return native_location(keeper)
+                            if not original[keeper]:
+                                raise ValueError('Independent XML verification found a keeper without a playlist location')
+                            return original[keeper]
+                        self.xml=xml_state(Path(catalog.metadata['xml_path']),transform,mapping,replacement_location)
                         planned_document(catalog,self.xml)
                         # Missing native keepers and native-only playlist references
                         # are reconstructed from the original database and grids.
@@ -598,8 +656,7 @@ class ExportExpectations:
                                 LEFT JOIN djmdAlbum al ON al.ID=c.AlbumID LEFT JOIN djmdGenre g ON g.ID=c.GenreID
                                 LEFT JOIN djmdKey k ON k.ID=c.KeyID WHERE c.ID=?''',(identity,))
                             names=[c[0] for c in cursor.description];row=dict(zip(names,cursor.fetchone()))
-                            track=catalog.tracks[identity];location=relocations.get(identity) or track.get('xml_location')
-                            if not location:location='file://localhost/'+quote((track.get('original_path') or track.get('current_path') or '').replace('\\','/').lstrip('/'),safe='/:')
+                            track=catalog.tracks[identity];location=native_location(identity)
                             attrs={'TrackID':identity,'Name':row['Title'] or '', 'Artist':row['Artist'] or '', 'Album':row['Album'] or '', 'Genre':row['Genre'] or '',
                                    'AverageBpm':f"{(row['BPM'] or 0)/100:.2f}",'Rating':(row['Rating'] or 0)*51,
                                    'DateAdded':(row['StockDate'] or '')[:10],'Location':location,'Comments':row['Commnt'] or '',
@@ -627,7 +684,7 @@ class ExportExpectations:
             actual=xml_state(path)
             if actual['tracks']!=self.xml['tracks']:
                 raise ValueError('Independent XML verification failed: track metadata, references, cues or grids differ from the frozen plan')
-            if actual['playlists']!=self.xml['playlists']:
+            if actual['playlists']!=self.xml['playlists'] or actual['references']!=self.xml['references']:
                 raise ValueError('Independent XML verification failed: playlist hierarchy, order or references differ')
             if actual['declared']!=str(len(actual['tracks'])):
                 raise ValueError('Independent XML verification failed: collection count differs')
