@@ -70,12 +70,19 @@ optional ANLZ flag, never the executable or its arguments.
 - **Deck format compatibility** matches these exact model names to the catalog
   they require, based on [AlphaTheta’s equipment notice](https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/)
   and [OneLibrary FAQ](https://rekordbox.com/en/support/faq/onelibrary-7/).
-  The original XDJ-1000, which predates that notice, is listed from
-  [Pioneer DJ's announcement](https://www.pioneerdj.com/en/news/2014/xdj-1000/).
-  The classic CDJ-3000 is not the CDJ-3000X. Unlisted devices or firmware
-  revisions are not qualified. An unreadable classic catalog is not reported
-  as ready just because its name exists. Neither check tests USB formatting,
-  audio decoding, player firmware, or physical playback.
+  Pioneer DJ confirms that the [original XDJ-1000](https://www.pioneerdj.com/en/product/dj-players-turntables/xdj-1000/)
+  loads tracks from a rekordbox USB drive. Its classic classification follows
+  the [2014 launch description](https://www.pioneerdj.com/en/news/2014/xdj-1000/).
+  Of the two models, the later equipment notice names only the XDJ-1000MK2.
+
+  The CDJ-3000 row reflects [firmware 3.22](https://www.pioneerdj.com/en/news/2026/cdj-3000-firmware-update-322/),
+  which reads classic Device Library. Units still running the
+  [withdrawn 3.30 firmware](https://www.pioneerdj.com/en/news/2026/cdj-3000-firmware-ver330-important-notice/)
+  [prioritize OneLibrary](https://alphatheta.com/en/information/important-notice-for-customers-using-usb-devices-with-our-dj-equipment/).
+  The CDJ-3000X has its own OneLibrary row. Workbench cannot detect the
+  player's firmware, qualify unlisted models or verify physical playback,
+  USB formatting or audio decoding. A catalog filename alone cannot
+  establish that its contents are readable.
 
   Recordbox keeps the same two lists. `test_fixtures/usb-deck-compatibility.json`
   records each model with its catalog and source, and the SHA-256 of
@@ -95,8 +102,11 @@ optional ANLZ flag, never the executable or its arguments.
   and other volumes and has separate directory, time, and read caps (20,000
   entries, a 10-second budget checked between entries, and 64 MiB total;
   2 MiB per file). Cue-sidecar counts refer to files, not unique cues or catalog tracks.
-  A verified sidecar may not be linked to a track in either catalog; no
-  entries found or an incomplete scan is not proof that the set has no cues.
+  A verified sidecar may have no link to a track in either catalog.
+  A missing sidecar or an incomplete scan cannot rule out cues.
+  An empty catalog cue table can coexist with cues in analysis files.
+  Recordbox can inspect sidecars linked to classic tracks. Workbench
+  counts files independently, so its count cannot identify a track's cues.
   When a folder holds both a DAT and its EXT, Workbench also checks the EXT's
   sub-millisecond beat table (`PQT2`, revisions `0x01000002` and `0x02000002`)
   against the DAT's raw beat records: count, first and last records, checksum

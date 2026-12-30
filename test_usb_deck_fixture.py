@@ -7,13 +7,19 @@ Linux CI also checks the pinned Recordbox source file. With
 source and compared with the pinned digest; see docs/USB-EXPORT-INTEGRITY.md for the update steps.
 """
 
+from contextlib import closing
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+import prolink_integrity as integrity
+from test_asset_formats import extended_cue_file
 from test_prolink_integrity import example
 import usb_export_evidence as evidence
 
@@ -90,14 +96,79 @@ class FixtureTests(unittest.TestCase):
 
     def test_the_report_claims_exactly_the_fixture_models_and_never_playback(self):
         expected = table(self.fixture)
-        for kind in ('classic', 'one_library', 'both', 'none'):
-            with self.subTest(kind=kind):
-                report = evidence.deck_compatibility(example(kind=kind, classic=kind in ('classic', 'both')))
+        # None represents an older schema 1 helper without optional OneLibrary fields.
+        for kind, classic, one, unreadable, expected_classic, expected_one in (
+            ('classic', True, None, False, 'inspected', 'absent'),
+            ('classic', False, None, False, 'inspection_failed', 'absent'),
+            ('one_library', False, None, False, 'absent', 'present_unchecked'),
+            ('one_library', False, True, False, 'absent', 'inspected'),
+            ('both', True, None, False, 'inspected', 'present_unchecked'),
+            ('both', True, False, False, 'inspected', 'present_unchecked'),
+            ('both', True, False, True, 'inspected', 'inspection_failed'),
+            ('both', False, True, False, 'inspection_failed', 'inspected'),
+            ('both', True, True, False, 'inspected', 'inspected'),
+            ('none', False, None, False, 'absent', 'absent'),
+        ):
+            with self.subTest(kind=kind, classic=classic, one=one, unreadable=unreadable):
+                data = example(kind=kind, classic=classic, severity='warning' if classic else 'error')
+                if one is not None:
+                    data.update(one_library_inspected=one, one_library_tracks=1 if one else 0, one_library_playlists=0)
+                if unreadable:
+                    data['findings'] = [dict(severity='warning', code='one_library_unreadable', message='Unreadable')]
+                decoded = integrity.decode_report(json.dumps(data).encode(), 0 if classic else 1, True)
+                report = evidence.deck_compatibility(decoded)
+                self.assertEqual(report['classic']['status'], expected_classic)
+                self.assertEqual(report['one_library']['status'], expected_one)
                 self.assertEqual(sorted(report['classic']['models']), sorted(expected['classic']))
                 self.assertEqual(sorted(report['one_library']['models']), sorted(expected['one_library']))
+                for catalog in CATALOGS:
+                    self.assertNotIn('XDJ-1000MK3', report[catalog]['models'])
                 self.assertFalse(report['hardware_playback_verified'])
-                # Older helpers report detection alone, without evidence of inspection.
-                self.assertNotEqual(report['one_library']['status'], 'inspected')
+
+    def test_empty_catalog_cue_table_does_not_determine_sidecar_evidence(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        catalog = root / 'PIONEER/rekordbox/exportLibrary.db'
+        catalog.parent.mkdir(parents=True)
+        linked = root / 'PIONEER/USBANLZ/P001/ANLZ0000.EXT'
+        linked.parent.mkdir(parents=True)
+        linked.write_bytes(extended_cue_file(b''))
+        # A synthetic association, not a native database. Only the test knows which track owns this cue.
+        with closing(sqlite3.connect(catalog)) as db:
+            db.execute('CREATE TABLE content (id INTEGER, analysis_path TEXT)')
+            db.execute('CREATE TABLE cue (track_id INTEGER)')
+            db.execute('INSERT INTO content VALUES (1, ?)', (linked.relative_to(root).as_posix(),))
+            db.commit()
+            self.assertEqual(db.execute('SELECT count(*) FROM cue').fetchone(), (0,))
+        before = catalog.read_bytes()
+
+        def check(requested):
+            data = example(kind='one_library', checked=requested, classic=False, severity='error')
+            data.update(one_library_inspected=True, one_library_tracks=1, one_library_playlists=0)
+            data['findings'][0]['code'] = 'classic_catalog_missing'
+            decoded = integrity.decode_report(json.dumps(data).encode(), 1, requested)
+            with patch.object(integrity, 'checked_helper'), patch.object(integrity, '_run', return_value=decoded):
+                report = integrity.check_export(root, requested, (), lambda *_: None)
+            self.assertEqual(report['deck_compatibility']['one_library']['status'], 'inspected')
+            self.assertFalse(report['deck_compatibility']['hardware_playback_verified'])
+            self.assertEqual(report['file_evidence']['classic_audio']['status'], 'not_checked')
+            cues = report['file_evidence']['cue_sidecars']
+            self.assertEqual(cues['scope'], 'unlinked_usb_analysis_files')
+            return cues
+
+        self.assertEqual(check(False)['status'], 'not_checked')
+        present = check(True)
+        self.assertEqual((present['status'], present['files_with_verified_entries']), ('entries_found', 1))
+        linked.rename(linked.with_name('ANLZ0001.EXT'))
+        self.assertEqual(check(True), present)  # An unrelated file yields exactly the same volume-level evidence.
+        linked.with_name('ANLZ0001.EXT').unlink()
+        self.assertEqual(check(True)['status'], 'no_sidecars_found')
+        self.assertEqual(catalog.read_bytes(), before)
+
+    def test_original_xdj_1000_is_independent_of_the_mk2_source(self):
+        rows = {row['model']: row for row in self.fixture['rows']}
+        self.assertEqual(rows['XDJ-1000']['catalog'], 'classic')
+        self.assertEqual(rows['XDJ-1000']['source'], 'https://www.pioneerdj.com/en/news/2014/xdj-1000/')
+        self.assertNotEqual(rows['XDJ-1000']['source'], rows['XDJ-1000MK2']['source'])
 
     def test_the_original_cdj_3000_stays_on_the_device_library_with_its_firmware_note(self):
         rows = {row['model']: row for row in self.fixture['rows']}
@@ -105,6 +176,7 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(rows['CDJ-3000X']['catalog'], 'one_library')
         self.assertIn('3.22', rows['CDJ-3000']['firmware'])
         self.assertIn('withdrawn', rows['CDJ-3000']['firmware'])
+        self.assertIn('3.30 prioritizes OneLibrary', rows['CDJ-3000']['firmware'])
 
 
 class RecordboxSourceTests(unittest.TestCase):
