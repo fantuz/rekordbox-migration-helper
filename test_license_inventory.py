@@ -223,6 +223,18 @@ class NativeNoticeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "libunknown.so.2"):
             license_inventory.native_components([*self.LINUX_190, "_internal/libunknown.so.2"])
 
+    def test_mac_zstd_framework_and_resource_share_one_verbatim_notice(self):
+        paths = ["Contents/Frameworks/libzstd.1.dylib", "Contents/Resources/libzstd.1.dylib"]
+        entries = license_inventory.write_native_inventory(self.destination, [*self.MACOS_190, *paths])
+        record, = [row for row in entries if row["component"] == "zstd"]
+        self.assertEqual(record["libraries"], paths)
+        self.assertEqual(record["license"], "BSD-3-Clause")
+        notice, = record["notices"]
+        data = (self.destination / notice["path"]).read_bytes()
+        self.assertEqual(sha256(data).hexdigest(), "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8")
+        with self.assertRaisesRegex(RuntimeError, "libzstd.2.dylib"):
+            license_inventory.native_components(["Contents/Frameworks/libzstd.2.dylib"])
+
     def test_the_texts_are_copied_verbatim_and_indexed(self):
         entries = license_inventory.write_native_inventory(self.destination, self.LINUX_190)
         index = json.loads((self.destination / "INDEX.json").read_bytes())

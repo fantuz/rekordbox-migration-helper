@@ -26,7 +26,9 @@ none. Texts are verbatim upstream copies kept in packaging/native-licenses/.
 - Linux only, taken from the build image: libffi (MIT), bzip2 (bzip2-1.0.6), XZ Utils' liblzma
   (Public domain (liblzma)), zlib (Zlib) and the GCC runtime libraries
   libgcc_s and libstdc++ (GPL-3.0-or-later WITH GCC-exception-3.1).
-- macOS only: ncurses (X11).
+- macOS only: ncurses (X11) and Zstandard (libzstd, BSD-3-Clause).
+  The Zstandard notice is identical in upstream versions 1.5.7 and 1.6.0.
+  https://github.com/meta/zstd/blob/v1.6.0/LICENSE
 - The licence catalogue retains the OpenSSL 1.1.1 notice (OpenSSL OR SSLeay)
   for historical Linux archives. Current packages reject that runtime.
 - CPython itself (PSF-2.0) is covered by cpython/LICENSE.txt, or
