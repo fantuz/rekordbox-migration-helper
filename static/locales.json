@@ -1,6 +1,20 @@
 {
   "schema": 1,
   "messages": {
+    "Track metadata unavailable": {
+      "de": "Titelmetadaten nicht verfügbar",
+      "fr": "Métadonnées du morceau indisponibles",
+      "it": "Metadati del brano non disponibili",
+      "es": "Metadatos de la pista no disponibles",
+      "el": "Τα μεταδεδομένα του κομματιού δεν είναι διαθέσιμα",
+      "pl": "Metadane utworu niedostępne",
+      "cs": "Metadata skladby nejsou k dispozici",
+      "ru": "Метаданные трека недоступны",
+      "ja": "トラックのメタデータを取得できません",
+      "ar": "البيانات الوصفية للمقطع غير متاحة",
+      "pt-PT": "Metadados da faixa indisponíveis",
+      "pt-BR": "Metadados da faixa indisponíveis"
+    },
     "Saved membership and order, with tags from the captured collection. Individual play timestamps, actual performance duration and session purpose are not inferred.": {
       "de": "Die gespeicherte Titelauswahl und Reihenfolge werden mit Tags aus der erfassten Sammlung angezeigt. Zeitpunkte einzelner Wiedergaben, die tatsächliche Auftrittsdauer und der Zweck der Sitzung werden daraus nicht abgeleitet.",
       "fr": "Les morceaux et leur ordre sont ceux de la session enregistrée. Les tags proviennent de la collection capturée. L’application ne déduit ni l’heure de chaque lecture, ni la durée réelle de la prestation, ni le but de la session.",
