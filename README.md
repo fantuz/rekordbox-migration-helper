@@ -269,7 +269,7 @@ The objective is long-term library maintainability: distinguish redundant record
 - Use shared collection context and guided health-check, migration, duplicate-review and sharing workflows.
 - Use compact summary cards, colour-coded navigation and light/dark themes.
 - Switch between 13 interface languages without translating source metadata.
-- Run Python source or packaged applications on Windows, macOS and Linux; GitHub builds and checks the supported packages.
+- Run Python source or packaged applications on Windows, macOS and Linux. On a Mac, [check the app's signature](docs/MACOS-FIRST-LAUNCH.md) against the release report for your processor.
 - Linux source startup repairs missing pip in a valid Python 3.13+ virtual environment and explains missing Debian venv support.
 - **Stop and clean up**, a confirmed Ctrl+C and an operating-system termination request remove temporary copies first, so they finish on a full disk. A desktop start that fails shows a dialog on Windows and macOS, and on Linux desktops with `zenity` or `notify-send`, with the reason, the data folder and, for a full or read-only disk, its free space.
 - On a full data disk, saved work stays readable, a notice shows the free space, and failed actions name the full or read-only data folder.
@@ -290,7 +290,7 @@ Prominent tool cards open **Snapshot comparison**, **Metadata editor** and **Mus
 
 Choose your platform in the [latest release’s Downloads table](https://github.com/fantuz/rekordbox-migration-helper/releases/latest#downloads). Under **Assets**, look for `SHA256SUMS` to verify your download. Linux is the primary development platform. CI builds and tests portable packages for Windows, macOS and Linux x86-64. See [all releases](https://github.com/fantuz/rekordbox-migration-helper/releases) and [the changelog](CHANGELOG.md).
 
-On macOS, the [Homebrew tap](docs/RELEASING.md#macos-bundle-and-homebrew) installs the architecture-specific app from a checksum-pinned release. The tap version and the latest direct download can differ between tap updates.
+On macOS, the [Homebrew tap](docs/RELEASING.md#macos-bundle-and-homebrew) installs the architecture-specific app from a checksum-pinned release. The tap version and the latest direct download can differ between tap updates. Check the release notes for your version. The 1.12.0 Mac downloads use ad-hoc signatures. Developer ID releases include an Apple notarization ticket in each app.
 
 Linux x86-64 users can extract the complete portable TAR.GZ, open the extracted **Library Workbench** folder and double-click **Library Workbench**. Python and dependencies are bundled. Keep the `_internal` folder beside the executable. The package targets desktop Linux with glibc 2.28+ and a browser; CI checks it on Ubuntu 22.04. ARM and Alpine/musl users can use the source version. Older releases may offer Linux source only; current development binaries are under **Actions → Check and package → Artifacts**.
 
@@ -434,5 +434,7 @@ The full statement is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). It 
 Every pull request and push to `main` automatically tests and builds Windows x64, Mac Intel, Mac Apple Silicon, Linux x86-64 portable and Linux source archives, plus Windows x64 Setup. Download development packages from the run's **Artifacts** section; the final check summary lists the correct artifact for each platform. Development artifacts are retained for 14 days.
 
 For a release, use **Actions → Create release → Run workflow** on `main`, enter a version and choose draft or publication. The workflow builds and validates all five archives, adds the matching changelog entry, direct-download table, complete commit log and installation guidance, then creates the version tag automatically. No local push/tag or personal token is needed. Pushing a `v<version>` tag for a commit already merged into `main` also builds and publishes automatically, as in entropy-service. Plain versions become the latest stable release; alpha/beta/rc versions remain previews. Release downloads remain available separately from temporary CI artifacts. See [release instructions](docs/RELEASING.md).
+
+For signed Mac releases, [configure the protected signing environment and verify both architectures](docs/APPLE-SIGNING.md) before enabling publication with Developer ID. Ordinary PR and development builds keep their ad-hoc signatures.
 
 [SECURITY.md](SECURITY.md) explains private reporting and local trust boundaries. Weekly dependency checks, pinned actions and Dependabot configuration complement the repository's existing default CodeQL setup. [Repository security guidance](docs/REPOSITORY-SECURITY.md) compares DNSProxy/entropy-service and provides importable branch/tag ruleset templates. Merge-policy changes remain a maintainer choice.

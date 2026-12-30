@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Check the Mac app before opening it.** Releases built with Developer ID signing enabled include Apple's notarization ticket in both the Apple Silicon and Intel apps. The [macOS first-launch guide](https://github.com/fantuz/rekordbox-migration-helper/blob/main/docs/MACOS-FIRST-LAUNCH.md) explains how to check the signature and distinguish these downloads from earlier ad-hoc builds.
+
 ## 1.12.0 — 2026-12-30
 
 ### Playlists and transfers

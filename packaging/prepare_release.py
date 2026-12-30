@@ -80,7 +80,11 @@ def main():
     changelog_notes(plan["version"],changelog)
     tag_present = validate_release_target(plan,ref,os.environ["GITHUB_SHA"],github_reader(os.environ["GITHUB_REPOSITORY"]),default_branch)
     if args.assets:
-        names=verify_assets(args.assets,plan["version"],os.environ["GITHUB_SHA"])
+        policy = os.environ.get("WORKBENCH_MACOS_DEVELOPER_ID", "")
+        if policy not in ("", "false", "true"):
+            raise ValueError("WORKBENCH_MACOS_DEVELOPER_ID must be true, false or unset")
+        developer_id = policy == "true"
+        names = verify_assets(args.assets, plan["version"], os.environ["GITHUB_SHA"], developer_id=developer_id)
         installers = ()
         if args.installer_artifacts is not None:
             from installer_artifacts import verify_and_collect
@@ -88,7 +92,7 @@ def main():
         from homebrew_cask import write_cask
         checksums = args.assets / "SHA256SUMS"
         cask = args.assets / "library-workbench.rb"
-        write_cask(plan["version"], checksums, cask)
+        write_cask(plan["version"], checksums, cask, developer_id=developer_id)
         with checksums.open("a", encoding="utf-8") as output:
             for metadata in (args.assets / MACOS_SIGNATURES_FILE, cask):
                 with metadata.open("rb") as source:
@@ -100,7 +104,7 @@ def main():
             if error.code!=404:raise
             previous_tag=None
         notes=release_notes(plan["version"],os.environ["GITHUB_SHA"],changelog,history,previous_tag,
-                            installer_downloads=installers, macos_release_metadata=True)
+                            installer_downloads=installers, macos_release_metadata=True, developer_id=developer_id)
         (args.assets/"COMMIT-LOG.txt").write_text(full_commit_log(plan["version"],os.environ["GITHUB_SHA"],history),encoding="utf-8")
         (args.assets/"RELEASE-NOTES.md").write_text(notes,encoding="utf-8")
         if output_path := os.environ.get("GITHUB_OUTPUT"):

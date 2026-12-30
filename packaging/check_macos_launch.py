@@ -6,8 +6,11 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+from tempfile import TemporaryDirectory
 import time
 import urllib.request
+
+from release_tools import CERTIFICATE_SHA256, DEVELOPER_TEAM_ID
 
 
 APP_NAME = "Library Workbench"
@@ -22,7 +25,33 @@ def digest(path):
         return file_digest(stream, "sha256").hexdigest()
 
 
-def verify_bundle(app):
+def verify_developer_id(app, lines):
+    if (f"TeamIdentifier={DEVELOPER_TEAM_ID}" not in lines or "Signature=adhoc" in lines
+            or not any(line.startswith("Authority=Developer ID Application: ") for line in lines)
+            or not any(line.startswith("Timestamp=") for line in lines)
+            or not any(line.startswith("CodeDirectory ") and "runtime" in line for line in lines)):
+        raise RuntimeError("Expected a timestamped Developer ID Application signature with hardened runtime")
+    with TemporaryDirectory(prefix="workbench-leaf-") as folder:
+        subprocess.run(
+            ["/usr/bin/codesign", "--display", "--extract-certificates", str(app.resolve())],
+            cwd=folder, check=True, timeout=30,
+        )
+        if digest(Path(folder) / "codesign0") != CERTIFICATE_SHA256:
+            raise RuntimeError("The Developer ID certificate does not match the approved leaf")
+
+
+def verify_notarization(app):
+    subprocess.run(["/usr/bin/xcrun", "stapler", "validate", str(app)], check=True, timeout=120)
+    assessment = subprocess.run(
+        ["/usr/sbin/spctl", "--assess", "--type", "execute", "--verbose=4", str(app)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True, timeout=120,
+    )
+    if "source=Notarized Developer ID" not in assessment.stdout.splitlines():
+        raise RuntimeError("Gatekeeper did not confirm a notarized Developer ID app")
+    print("Stapled ticket validated and Gatekeeper accepted the notarized Developer ID app")
+
+
+def verify_bundle(app, *, developer_id=False):
     if not (app / "Contents/_CodeSignature/CodeResources").is_file():
         raise RuntimeError("macOS bundle has no resource seal")
     subprocess.run(
@@ -34,7 +63,11 @@ def verify_bundle(app):
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True,
     )
     lines = display.stdout.splitlines()
-    if "Signature=adhoc" not in lines or f"Identifier={BUNDLE_IDENTIFIER}" not in lines:
+    if f"Identifier={BUNDLE_IDENTIFIER}" not in lines:
+        raise RuntimeError("Unexpected macOS bundle identifier")
+    if developer_id:
+        verify_developer_id(app, lines)
+    elif "Signature=adhoc" not in lines:
         raise RuntimeError("Expected the Library Workbench ad-hoc bundle signature")
     hashes = [line.removeprefix("CDHash=").lower() for line in lines if line.startswith("CDHash=")]
     if len(hashes) != 1 or not re.fullmatch(r"[0-9a-f]{40}", hashes[0]):
@@ -136,21 +169,27 @@ def _run_launch(app, scratch, version, *, launch_services=True):
         raise RuntimeError(f"macOS startup via {mode} failed: {error}\n{details}") from error
 
 
-def check_launch(app, scratch, version, *, identity=None, launch_services=True):
+def check_launch(app, scratch, version, *, identity=None, launch_services=True, developer_id=False):
     """Verify the installed/extracted app's identity before and after a normal launch."""
     app = app.resolve(strict=True)
     scratch = scratch.resolve()
     if scratch.is_relative_to(app):
         raise ValueError("The launch check workspace must be outside the sealed app")
-    before = verify_bundle(app), digest(app / EXECUTABLE)
+    def signed_state():
+        cdhash = verify_bundle(app, developer_id=True) if developer_id else verify_bundle(app)
+        return cdhash, digest(app / EXECUTABLE), digest(app / "Contents/CodeResources") if developer_id else None
+
+    before = signed_state()
     if identity is not None and (
             identity.get("version") != version or identity.get("bundle_identifier") != BUNDLE_IDENTIFIER
-            or (identity.get("cdhash"), identity.get("executable_sha256")) != before):
+            or (identity.get("cdhash"), identity.get("executable_sha256")) != before[:2]):
         raise RuntimeError("macOS bundle does not match its published signed identity")
+    if developer_id:
+        verify_notarization(app)
     try:
         _run_launch(app, scratch, version, launch_services=launch_services)
     finally:
-        after = verify_bundle(app), digest(app / EXECUTABLE)
+        after = signed_state()
         if after != before:
             raise RuntimeError("The signed macOS executable changed during normal startup")
     mode = "Launch Services" if launch_services else "direct executable"

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tarfile
 import zipfile
@@ -99,7 +100,7 @@ def changelog_notes(version, changelog):
 
 
 def release_notes(version, commit, changelog, history=None, previous_tag=None, installer_downloads=(),
-                  macos_release_metadata=False):
+                  macos_release_metadata=False, *, developer_id=False):
     version=normalized_version(version)
     intro=changelog_notes(version, changelog)
     repository=os.environ.get('GITHUB_REPOSITORY','fantuz/rekordbox-migration-helper')
@@ -121,10 +122,15 @@ def release_notes(version, commit, changelog, history=None, previous_tag=None, i
         downloads += '| Homebrew cask definition | [library-workbench.rb](' + asset + 'library-workbench.rb) | Update the tap pin for this release |\n'
     if history is not None:
         downloads+='| Complete commit history | [COMMIT-LOG.txt]('+asset+'COMMIT-LOG.txt) | All '+str(len(history))+' commits and full messages |\n'
+    macos_signing = (
+        "Both apps carry a Developer ID Application signature and a stapled Apple notarization ticket."
+        if developer_id else "Both apps use ad-hoc signatures and ship without Apple notarization."
+    )
     notes = ("Library Workbench "+version+"\n\n"+intro+"\n\n"
             "### Downloads\n\n"+downloads+"\n"
             "- Windows x64: extract the complete ZIP and open Library Workbench.exe. Python and dependencies are bundled.\n"
-            "- macOS: choose arm64 (Apple Silicon) or x86_64 (Intel), extract and open Library Workbench.app. These applications are ad-hoc signed, not notarized.\n"
+            "- On macOS, choose arm64 (Apple Silicon) or x86_64 (Intel), extract and open Library Workbench.app. "
+            f"{macos_signing}\n"
             "- Linux x86-64: extract the complete portable TAR.GZ and open Library Workbench. Requires glibc 2.28+ and a browser; Python is bundled. Tested on Ubuntu 22.04. ARM and Alpine/musl need the source version.\n"
             "- Linux source: extract the source archive and run start.sh with Python 3.13 or newer.\n\n"
             "All packages passed their native CI runtime checks and share the release source. SHA256SUMS lists the release packages.\n\n"
@@ -179,11 +185,16 @@ def reject_library_payloads(names):
 
 MACOS_IDENTITY_MEMBER = 'MACOS-BUNDLE-IDENTITY.json'
 MACOS_EXECUTABLE_MEMBER = 'Library Workbench.app/Contents/MacOS/Library Workbench'
+MACOS_STAPLED_TICKET = 'Library Workbench.app/Contents/CodeResources'
+MACOS_SEAL = 'Library Workbench.app/Contents/_CodeSignature/CodeResources'
 MACOS_BUNDLE_IDENTIFIER = 'org.fantuz.rekordbox-migration-helper'
 MACOS_SIGNATURES_FILE = 'MACOS-CODE-SIGNATURES.json'
+DEVELOPER_TEAM_ID = 'Z5RR42UDV5'
+CERTIFICATE_SHA256 = '63416fcdcf2fa177aa346a85ddf8e0ca7b1090569eee332d472c4ec0e5dfd633'
 
 
-def macos_identity(archive, manifest, name, version, commit):
+def macos_identity(archive, manifest, name, version, commit, *, developer_id=False):
+    """Check the native job's evidence against the requested policy and the packaged executable."""
     architecture = 'arm64' if name.endswith('-macos-arm64.zip') else 'x86_64'
     executable = MACOS_EXECUTABLE_MEMBER
     if (archive.namelist().count(MACOS_IDENTITY_MEMBER) != 1
@@ -192,16 +203,40 @@ def macos_identity(archive, manifest, name, version, commit):
     if archive.getinfo(MACOS_IDENTITY_MEMBER).file_size > 8192:
         raise ValueError('Oversized macOS bundle identity: ' + name)
     identity = json.loads(archive.read(MACOS_IDENTITY_MEMBER))
+    if not isinstance(identity, dict):
+        raise ValueError('Invalid macOS bundle identity: ' + name)
     expected = {
-        'schema': 1, 'bundle_identifier': MACOS_BUNDLE_IDENTIFIER,
+        'schema': 2 if developer_id else 1, 'bundle_identifier': MACOS_BUNDLE_IDENTIFIER,
         'executable': executable, 'architecture': architecture,
-        'version': version, 'commit': commit, 'signature': 'ad-hoc',
+        'version': version, 'commit': commit, 'signature': 'developer-id' if developer_id else 'ad-hoc',
         'macos_version': manifest.get('macos_build'),
     }
-    if (not isinstance(identity, dict) or manifest.get('platform') != 'macos-' + architecture
-            or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,2}', str(expected['macos_version']))
-            or any(identity.get(key) != value for key, value in expected.items())
-            or not re.fullmatch(r'[a-f0-9]{40}', str(identity.get('cdhash')))):
+    if developer_id:
+        # Stapling adds a ticket outside the resource seal. The final ZIP must
+        # retain both files after the native job validates them on macOS.
+        for member in (MACOS_STAPLED_TICKET, MACOS_SEAL):
+            entries = [entry for entry in archive.infolist() if entry.filename == member]
+            if (len(entries) != 1 or not entries[0].file_size
+                    or stat.S_IFMT(entries[0].external_attr >> 16) not in (0, stat.S_IFREG)):
+                raise ValueError(f'Expected one nonempty macOS signature file {member} in {name}')
+        submission = identity.get('notarization_id')
+        if (manifest.get('signing') != 'Developer ID Application'
+                or not isinstance(submission, str)
+                or submission == '00000000-0000-0000-0000-000000000000'
+                or not re.fullmatch(r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', submission)):
+            raise ValueError('Invalid macOS Developer ID signing or notarization record: ' + name)
+        expected.update(team_id=DEVELOPER_TEAM_ID, certificate_sha256=CERTIFICATE_SHA256,
+                        notarization_id=submission, notarization_status='Accepted', stapled=True, gatekeeper=True)
+    elif manifest.get('signing') == 'Developer ID Application':
+        raise ValueError('Unexpected macOS Developer ID signing record: ' + name)
+    if (manifest.get('platform') != 'macos-' + architecture
+            or not isinstance(expected['macos_version'], str)
+            or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,2}', expected['macos_version'])
+            # JSON numbers (including 1) cannot stand in for verified boolean results.
+            or any(type(identity.get(key)) is not type(value) or identity[key] != value
+                   for key, value in expected.items())
+            or not isinstance(identity.get('cdhash'), str)
+            or not re.fullmatch(r'[a-f0-9]{40}', identity['cdhash'])):
         raise ValueError('macOS bundle identity does not match the release: ' + name)
     with archive.open(executable) as stream:
         digest = file_digest(stream, 'sha256').hexdigest()
@@ -248,7 +283,7 @@ def check_license_index(read, names, target, manifest):
             raise ValueError('Licence text missing or changed in the ' + target + ' package: ' + member)
 
 
-def verify_assets(directory, version, commit):
+def verify_assets(directory, version, commit, *, developer_id=False):
     directory=Path(directory)
     version=normalized_version(version)
     # Native source digests must be established before the Linux archive is checked.
@@ -293,7 +328,7 @@ def verify_assets(directory, version, commit):
                         raise ValueError('Windows runtime digest was not checked against the publisher or a pinned digest')
                 else:
                     validate_manifest(manifest, 'macos_runtime_test', 'macos-arm64' if name.endswith('-macos-arm64.zip') else 'macos-x86_64')
-                    identity = macos_identity(archive, manifest, name, version, commit)
+                    identity = macos_identity(archive, manifest, name, version, commit, developer_id=developer_id)
                     macos_signatures.append(dict(identity, archive=name, archive_sha256=digest))
         elif name.endswith('-linux-x86_64.tar.gz'):
             with tarfile.open(path) as archive:
@@ -322,7 +357,11 @@ def verify_assets(directory, version, commit):
                 for source,digest_value in sources.items():
                     if source not in available or sha256(available[source]).hexdigest()!=digest_value:
                         raise ValueError("Source archive differs from packaged application: "+source)
+    # The two protected native jobs submit separate, architecture-specific apps.
+    if developer_id and len({row['notarization_id'] for row in macos_signatures}) != 2:
+        raise ValueError('Expected separate macOS notarization submissions for Intel and Apple Silicon')
     signatures = directory / MACOS_SIGNATURES_FILE
-    signatures.write_text(json.dumps({'schema': 1, 'bundles': macos_signatures}, indent=2) + '\n', encoding='utf-8')
+    report = {'schema': 2 if developer_id else 1, 'bundles': macos_signatures}
+    signatures.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     (directory/"SHA256SUMS").write_text("\n".join(checksums)+"\n",encoding="utf-8")
     return names

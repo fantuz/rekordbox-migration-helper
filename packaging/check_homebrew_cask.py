@@ -12,14 +12,14 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from check_macos_launch import BUNDLE_NAME, EXECUTABLE, IDENTITY_NAME, check_launch, digest
-from homebrew_cask import CASK_NAME, RELEASE_URL, cask_text
+from homebrew_cask import CASK_NAME, DEVELOPER_ID_MARKER, RELEASE_URL, cask_text
 from release_tools import ROOT, archive_name, build_version, normalized_version
 
 
 VERSION_LINE = re.compile(r'^  version "([0-9A-Za-z.-]+)"$', re.M)
 
 
-def check(cask_path=None, archive=None):
+def check(cask_path=None, archive=None, *, developer_id=False):
     if sys.platform != "darwin":
         raise RuntimeError("Run the Homebrew install check on macOS")
     architecture = platform.machine()
@@ -34,9 +34,10 @@ def check(cask_path=None, archive=None):
         checksum = digest(archive)
         if archive.with_suffix(".sha256").read_text(encoding="utf-8").strip() != checksum + "  " + name:
             raise ValueError("The built Workbench ZIP checksum does not match")
-        cask = cask_text(version, f'sha256 "{checksum}"', archive.resolve().as_uri())
+        cask = cask_text(version, f'sha256 "{checksum}"', archive.resolve().as_uri(), developer_id=developer_id)
     else:
         cask = cask_path.read_text(encoding="utf-8")
+        developer_id = developer_id or DEVELOPER_ID_MARKER in cask.splitlines()
         match = VERSION_LINE.search(cask)
         if match is None or cask.count(RELEASE_URL) != 1:
             raise ValueError("Choose the generated Workbench cask")
@@ -92,9 +93,9 @@ def check(cask_path=None, archive=None):
                 capture_output=True, check=False, timeout=10,
             )
             print("Homebrew app quarantine attribute: " + ("present" if quarantine.returncode == 0 else "not reported"))
-            # Finder approval is an OS policy decision for this ad-hoc cask.
-            # Exercise normal startup and shutdown without changing that policy.
-            check_launch(app, scratch / "launch", version, identity=identity, launch_services=False)
+            # Keep quarantine intact. Check the actual installed signature and ticket before launch.
+            check_launch(app, scratch / "launch", version, identity=identity, launch_services=False,
+                         developer_id=developer_id)
             print(f"Verified Homebrew installation of Workbench {version} on {architecture}")
         finally:
             if installed.exists():
