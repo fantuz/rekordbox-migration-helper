@@ -2,7 +2,7 @@
 
 ``test_fixtures/usb-deck-compatibility.json`` records each model, the catalog it reads and the source,
 and pins the digest of Recordbox's two lists at a recorded commit. The fixture tests work offline.
-Linux CI also checks the pinned Recordbox source file. With
+Linux CI also compiles the pinned Recordbox readiness checks with synthetic catalog inputs. With
 ``LIBRARY_WORKBENCH_RECORDBOX_CHECKOUT`` set to a Recordbox checkout, the lists are also read from its
 source and compared with the pinned digest; see docs/USB-EXPORT-INTEGRITY.md for the update steps.
 """
@@ -14,17 +14,19 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import prolink_integrity as integrity
-from test_asset_formats import extended_cue_file
+from test_asset_formats import anlz_file, extended_cue_file, section
 from test_prolink_integrity import example
 import usb_export_evidence as evidence
 
 FIXTURE = Path(__file__).resolve().parent / 'test_fixtures' / 'usb-deck-compatibility.json'
 CHECKOUT = 'LIBRARY_WORKBENCH_RECORDBOX_CHECKOUT'
+RUSTC = 'LIBRARY_WORKBENCH_RECORDBOX_RUSTC'
 CATALOGS = ('classic', 'one_library')
 
 
@@ -51,6 +53,78 @@ def rust_lists(text, names=('CLASSIC_MODELS', 'ONE_LIBRARY_MODELS')):
             raise ValueError('Recordbox no longer declares ' + name)
         found[catalog] = re.findall(r'"([^"\\]+)"', re.sub(r'(?m)^\s*//.*$', '', match[1]))
     return found
+
+
+def workbench_decks(kind, classic, reader):
+    data = example(kind=kind, classic=classic, severity='warning' if classic else 'error')
+    if classic:
+        data['tracks'] = 1
+    if reader != 'off':
+        inspected = reader == 'readable'
+        data.update(one_library_inspected=inspected, one_library_tracks=int(inspected), one_library_playlists=0)
+    if reader == 'unreadable':
+        data['counts']['warnings'] = 1
+        data['findings'] = ([] if classic else data['findings']) + [
+            dict(severity='warning', code='one_library_unreadable', message='Unreadable')
+        ]
+    decoded = integrity.decode_report(json.dumps(data).encode(), 0 if classic else 1, True)
+    return evidence.deck_compatibility(decoded)
+
+
+def stage_rust(directory, recorded):
+    """Pin every input before compiling. No Cargo, executable from the checkout, or app installation."""
+    sources = Path(os.environ[CHECKOUT]).expanduser() / Path(recorded['file']).parent
+    helpers = {
+        'anlz.rs': ('parse_ppth', 'validate', 'section_list'),
+        'pdb.rs': ('device_relative_path',),
+        'usb.rs': ('anlz_base',),
+        'usb_target.rs': ('is_link', 'confined'),
+    }
+    for name in ('usb_readiness.rs', *helpers):
+        text = (sources / name).read_text(encoding='utf-8')
+        if sha256(text.encode()).hexdigest() != recorded['source_sha256_lf'][name]:
+            raise ValueError(f'Unexpected Recordbox source for {name}. Verify the pinned revision before compiling.')
+        if name in helpers:
+            functions = []
+            for function in helpers[name]:
+                match = re.search(rf'(?ms)^(?:pub(?:\(super\))? )?fn {function}\(.*?^}}', text)
+                if not match:
+                    raise ValueError(f'Missing Recordbox function {function} in {name}')
+                functions.append(match[0])
+            text = '\n'.join(functions)
+        else:
+            # Remove only the module docs, application tests and serialization annotations.
+            # The driver supplies the two error helpers and prints the struct fields directly.
+            text = text[text.index('use super::') : text.index('#[cfg(test)]')]
+            text = text.replace('use anyhow::{ensure, Context, Result};', 'use crate::anyhow::{self, Context, Result};')
+            text = text.replace('use serde::Serialize;', '').replace(', Serialize', '')
+            text = re.sub(r'(?m)^ *#\[serde\(.*\)\]$', '', text)
+        (directory / name).write_text(text, encoding='utf-8')
+    driver = FIXTURE.with_name('recordbox_readiness.rs')
+    (directory / 'main.rs').write_bytes(driver.read_bytes())
+    binary = directory / ('check.exe' if os.name == 'nt' else 'check')
+    subprocess.run(
+        [os.environ[RUSTC], '--edition=2021', 'main.rs', '-o', binary], cwd=directory, check=True, timeout=60
+    )
+    return binary
+
+
+def recordbox_decks(binary, root, kind, classic, reader):
+    flags = [kind in ('both', 'classic'), classic, kind in ('both', 'one_library')]
+    result = subprocess.run(
+        [binary, root, *(str(int(flag)) for flag in flags), reader],
+        cwd=binary.parent,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    first, second, playback, classic_cues, modern_cues = result.stdout.splitlines()
+    decks = {}
+    for catalog, line in zip(CATALOGS, (first, second)):
+        status, *models = line.split('\t')
+        decks[catalog] = (re.sub(r'(?<!^)(?=[A-Z])', '_', status).lower(), sorted(models))
+    return decks, playback, classic_cues, modern_cues
 
 
 class FixtureTests(unittest.TestCase):
@@ -84,8 +158,10 @@ class FixtureTests(unittest.TestCase):
         recorded = self.fixture['recordbox']
         checkout = next(step for step in source.split('\n      - ') if 'repository: fantuz/recordbox' in step)
         self.assertIn('ref: ' + recorded['checked_at_commit'], checkout)
-        self.assertIn('sparse-checkout: ' + recorded['file'], checkout)
+        for name in recorded['source_sha256_lf']:
+            self.assertIn('app/src/export/' + name, checkout)
         self.assertIn(CHECKOUT + ': ${{ github.workspace }}/.ci-recordbox', source)
+        self.assertIn(RUSTC + ': rustc', source)
 
     def test_workbench_lists_the_same_models_as_the_fixture(self):
         expected = table(self.fixture)
@@ -96,27 +172,9 @@ class FixtureTests(unittest.TestCase):
 
     def test_the_report_claims_exactly_the_fixture_models_and_never_playback(self):
         expected = table(self.fixture)
-        # None represents an older schema 1 helper without optional OneLibrary fields.
-        for kind, classic, one, unreadable, expected_classic, expected_one in (
-            ('classic', True, None, False, 'inspected', 'absent'),
-            ('classic', False, None, False, 'inspection_failed', 'absent'),
-            ('one_library', False, None, False, 'absent', 'present_unchecked'),
-            ('one_library', False, True, False, 'absent', 'inspected'),
-            ('both', True, None, False, 'inspected', 'present_unchecked'),
-            ('both', True, False, False, 'inspected', 'present_unchecked'),
-            ('both', True, False, True, 'inspected', 'inspection_failed'),
-            ('both', False, True, False, 'inspection_failed', 'inspected'),
-            ('both', True, True, False, 'inspected', 'inspected'),
-            ('none', False, None, False, 'absent', 'absent'),
-        ):
-            with self.subTest(kind=kind, classic=classic, one=one, unreadable=unreadable):
-                data = example(kind=kind, classic=classic, severity='warning' if classic else 'error')
-                if one is not None:
-                    data.update(one_library_inspected=one, one_library_tracks=1 if one else 0, one_library_playlists=0)
-                if unreadable:
-                    data['findings'] = [dict(severity='warning', code='one_library_unreadable', message='Unreadable')]
-                decoded = integrity.decode_report(json.dumps(data).encode(), 0 if classic else 1, True)
-                report = evidence.deck_compatibility(decoded)
+        for kind, classic, reader, expected_classic, expected_one in self.fixture['cases']:
+            with self.subTest(kind=kind, classic=classic, reader=reader):
+                report = workbench_decks(kind, classic, reader)
                 self.assertEqual(report['classic']['status'], expected_classic)
                 self.assertEqual(report['one_library']['status'], expected_one)
                 self.assertEqual(sorted(report['classic']['models']), sorted(expected['classic']))
@@ -203,6 +261,61 @@ const ONE_LIBRARY_MODELS: &[&str] = &["CDJ-3000X", "XDJ-AZ"];
         moved = {'classic': ['CDJ-2000'], 'one_library': ['XDJ-1000', 'CDJ-3000X', 'XDJ-AZ']}
         self.assertNotEqual(digest(lists), digest(moved))
         self.assertNotEqual(digest(lists), digest({**lists, 'classic': [*lists['classic'], 'CDJ-850']}))
+
+    @unittest.skipUnless(
+        os.environ.get(RUSTC), 'Set ' + RUSTC + ' and ' + CHECKOUT + ' to compile the offline comparison'
+    )
+    def test_recordbox_readiness_and_workbench_share_the_catalog_matrix_but_keep_cue_scopes(self):
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
+        fixture = load()
+        binary = stage_rust(directory, fixture['recordbox'])
+        root = directory / 'synthetic USB'
+        media = '/Contents/fixture.wav'
+        analysis = '/PIONEER/USBANLZ/P001/ANLZ0000.DAT'
+        catalog = root / 'PIONEER/rekordbox/export.pdb'
+        dat = root / analysis[1:]
+        ext = dat.with_suffix('.EXT')
+        catalog.parent.mkdir(parents=True)
+        dat.parent.mkdir(parents=True)
+        (root / 'Contents').mkdir()
+        (root / media[1:]).write_bytes(b'synthetic file, no audio decoding')
+        catalog.write_text(media + '\t' + analysis, encoding='ascii')
+        expected = table(fixture)
+        for kind, classic, reader, first, second in fixture['cases']:
+            with self.subTest(kind=kind, classic=classic, reader=reader):
+                decks, playback, linked, modern = recordbox_decks(binary, root, kind, classic, reader)
+                workbench = workbench_decks(kind, classic, reader)
+                for key, status in zip(CATALOGS, (first, second)):
+                    self.assertEqual(decks[key], (status, sorted(expected[key])))
+                    self.assertEqual(decks[key], (workbench[key]['status'], sorted(workbench[key]['models'])))
+                    self.assertNotIn('XDJ-1000MK3', decks[key][1])
+                self.assertEqual(playback, 'false')
+                self.assertEqual(linked, '0 0 0 1 0' if classic else 'unchecked')
+                self.assertEqual(modern, '0 1 0 0 0' if reader == 'readable' else 'unchecked')
+
+        def path_section(path):
+            data = (path + '\0').encode('utf-16-be')
+            return section('PPTH', len(data).to_bytes(4, 'big'), data)
+
+        # Production CueEvidence order: present, empty, unknown, missing analysis, not checked.
+        def check(linked_counts, volume_status):
+            _, _, linked, modern = recordbox_decks(binary, root, 'both', True, 'readable')
+            self.assertEqual(linked, linked_counts)
+            self.assertEqual(modern, '0 1 0 0 0')  # The synthetic OneLibrary catalog has no cue rows.
+            volume = evidence.cue_sidecars(root, requested=True)
+            self.assertEqual(volume['scope'], 'unlinked_usb_analysis_files')
+            self.assertEqual(volume['status'], volume_status)
+
+        check('0 0 0 1 0', 'no_sidecars_found')
+        dat.write_bytes(anlz_file(path_section(media), section('PCOB', bytes(12))))
+        check('0 1 0 0 0', 'no_entries_found')
+        cue = extended_cue_file(b'')[28:]  # Reuse the Workbench PCO2 section behind a real PPTH.
+        ext.write_bytes(anlz_file(path_section(media), cue))
+        check('1 0 0 0 0', 'entries_found')
+        ext.write_bytes(anlz_file(path_section('/Contents/other.wav'), cue))
+        check('0 0 1 0 0', 'entries_found')
+        ext.write_bytes(b'PMAI incomplete')
+        check('0 0 1 0 0', 'unknown')
 
     @unittest.skipUnless(os.environ.get(CHECKOUT), 'Set ' + CHECKOUT + ' to a Recordbox checkout to compare live')
     def test_a_recordbox_checkout_still_has_the_pinned_lists(self):

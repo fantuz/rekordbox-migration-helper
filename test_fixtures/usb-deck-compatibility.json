@@ -22,11 +22,32 @@
     {"model": "XDJ-AN", "catalog": "one_library", "source": "https://rekordbox.com/en/support/faq/onelibrary-7/"},
     {"model": "XDJ-AZ", "catalog": "one_library", "source": "https://rekordbox.com/en/support/faq/onelibrary-7/"}
   ],
+  "case_fields": ["format", "classic_inspected", "one_library_reader", "classic_status", "one_library_status"],
+  "cases": [
+    ["classic", true, "off", "inspected", "absent"],
+    ["classic", false, "off", "inspection_failed", "absent"],
+    ["one_library", false, "off", "absent", "present_unchecked"],
+    ["one_library", false, "readable", "absent", "inspected"],
+    ["one_library", false, "unreadable", "absent", "inspection_failed"],
+    ["both", true, "off", "inspected", "present_unchecked"],
+    ["both", true, "unconfigured", "inspected", "present_unchecked"],
+    ["both", true, "unreadable", "inspected", "inspection_failed"],
+    ["both", false, "readable", "inspection_failed", "inspected"],
+    ["both", true, "readable", "inspected", "inspected"],
+    ["none", false, "off", "absent", "absent"]
+  ],
   "recordbox": {
     "repository": "https://github.com/fantuz/recordbox",
     "file": "app/src/export/usb_readiness.rs",
     "lists": ["CLASSIC_MODELS", "ONE_LIBRARY_MODELS"],
     "checked_at_commit": "abac788fe3c6c9f0ea1ff9fd2e21d500bd988e74",
+    "source_sha256_lf": {
+      "usb_readiness.rs": "63c6aff3e33749c3181e822afb4ec7c1443bd671af81376eb5f8e6a76a7e629e",
+      "anlz.rs": "4554a117620979bf96e04ccdb2db94ec3d225da616047964c945845ecc398371",
+      "pdb.rs": "7cce54b0592e285bad477b02890bd4173d373b214898de64358201857eb73600",
+      "usb.rs": "6181642b5166189b1277d5043fe20f37eff2f5280c5f3158d61e76327c06f68f",
+      "usb_target.rs": "1cac1ca7783500eeae717e47a096d5c977bd9133a60ae6b3f1d0b887f7781900"
+    },
     "last_changed_by_commit": "75345c6bc572cc3b80c850fd76acb53fedfc35ff",
     "digest": "a5a71bb4202e4b3b1c7967a0f2496d0a65bbfefab367bb3661cdb4845d119c37",
     "digest_of": "SHA-256 of the compact JSON object {\"classic\": [...], \"one_library\": [...]} with keys and model names sorted, separators ',' and ':'"

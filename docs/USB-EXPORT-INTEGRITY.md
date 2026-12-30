@@ -87,14 +87,10 @@ optional ANLZ flag, never the executable or its arguments.
   Recordbox keeps the same two lists. `test_fixtures/usb-deck-compatibility.json`
   records each model with its catalog and source, and the SHA-256 of
   Recordbox's lists at a recorded commit; `test_usb_deck_fixture.py` checks
-  Workbench's lists and report against it offline. Linux CI also checks the
-  pinned Recordbox source file. To compare with another Recordbox checkout, run
+  Workbench's lists and report against it offline. To compare the lists
+  with another Recordbox checkout, run
   `LIBRARY_WORKBENCH_RECORDBOX_CHECKOUT=/path/to/recordbox python -m unittest test_usb_deck_fixture -v`.
-  When Recordbox's lists change, that test prints the new lists and digest:
-  update the fixture rows with a source for each model, the lists in
-  `usb_export_evidence.py`, this section, and the fixture's commit and digest,
-  along with the Recordbox revision in `.github/workflows/check-and-package.yml`
-  in one change (#246). A pinned check covers the reviewed revision only.
+  For the offline comparison of both implementations, see below.
 - Optional **Validate ANLZ file framing** checks referenced classic analysis
   containers using the helper's budget. Workbench also looks for recognized
   cue entries in standard ANLZ files under `PIONEER/USBANLZ` on the same USB
@@ -133,6 +129,43 @@ optional ANLZ flag, never the executable or its arguments.
   rejected path included by older helpers. Other findings may still
   include export-relative track filenames. Review before sharing.
   Workbench doesn't persist the report as a library or modify existing exports.
+
+## Compare Workbench and Recordbox offline
+
+The Workbench Linux unit job checks out five Recordbox source files at
+the fixture's pinned revision. To repeat its comparison with a local
+checkout, set the following variables in a development environment
+with a Rust compiler.
+
+```sh
+export LIBRARY_WORKBENCH_RECORDBOX_CHECKOUT=/path/to/recordbox
+export LIBRARY_WORKBENCH_RECORDBOX_RUSTC=rustc
+python -m unittest test_usb_deck_fixture -v
+```
+
+The test verifies each source file's SHA-256 after normalizing line
+endings. It stages Recordbox's `Readiness::check`, its cue checks and
+the relevant path and ANLZ functions in a temporary directory.
+`test_fixtures/recordbox_readiness.rs` supplies decoded classic tracks,
+optional OneLibrary reader results, ASCII path comparison and error
+adapters. It reports fields directly without serialization. No Cargo
+download or running installation of Recordbox is needed.
+
+Both implementations check the same model rows and catalog scenarios.
+Separate synthetic files test linked, missing, empty, mismatched and
+damaged cue evidence. In particular a file pointing to a different
+track can contain real cue entries while the selected track's cues
+remain unknown. The test covers the readiness decisions at the pinned
+revision. It does not exercise DeviceSQL decoding, the optional database
+reader, Unicode normalization, or physical decks.
+
+When the Recordbox lists change, the comparison prints the new lists
+and digest. Review the model sources, update the fixture rows and
+`usb_export_evidence.py`, and keep the guide current. Review any changed
+Rust functions before updating `source_sha256_lf`, the pinned commit
+in the fixture and the matching checkout in
+`.github/workflows/check-and-package.yml`. Update the model digest
+only if the model lists change (#246).
 
 ## Check on the target deck before a set
 
