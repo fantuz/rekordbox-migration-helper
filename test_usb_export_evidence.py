@@ -43,6 +43,23 @@ class CompatibilityTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertFalse(evidence._windows_final_matches(expect, target))
 
+    def test_one_library_read_is_independent_of_classic_and_file_warnings(self):
+        for kind, inspected, code, expected in (
+            ('both', False, 'one_library_detected', 'present_unchecked'),
+            ('both', False, 'one_library_unreadable', 'inspection_failed'),
+            ('classic', False, 'one_library_not_accessible', 'inspection_failed'),
+            ('both', True, 'one_library_track_missing', 'inspected'),
+            ('one_library', True, 'one_library_empty', 'inspected'),
+        ):
+            with self.subTest(kind=kind, code=code):
+                report = example(kind=kind, classic=kind != 'one_library')
+                report.update(one_library_inspected=inspected, one_library_tracks=0, one_library_playlists=0)
+                report['findings'][0]['code'] = code
+                compatibility = evidence.deck_compatibility(report)
+                self.assertEqual(compatibility['one_library']['status'], expected)
+                self.assertEqual(compatibility['classic']['status'], 'absent' if kind == 'one_library' else 'inspected')
+                self.assertFalse(compatibility['hardware_playback_verified'])
+
     def test_audio_findings_remain_classic_and_do_not_claim_decoding(self):
         report = example()
         self.assertEqual(evidence.classic_audio(report)['status'], 'no_problems_reported')

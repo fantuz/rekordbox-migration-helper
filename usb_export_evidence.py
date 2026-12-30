@@ -28,8 +28,18 @@ MAX_READ = 64 * 1024 * 1024
 MAX_SECONDS = 10
 
 
+def one_library_read_failed(findings):
+    return any(item['code'] in ('one_library_unreadable', 'one_library_not_accessible') for item in findings)
+
+
 def deck_compatibility(report):
     fmt = report['format']
+    if one_library_read_failed(report['findings']):
+        one_status = 'inspection_failed'
+    elif report.get('one_library_inspected'):
+        one_status = 'inspected'
+    else:
+        one_status = 'present_unchecked' if report['one_library_detected'] else 'absent'
     return {
         'classic': {
             'status': 'inspected' if report['classic_inspected'] else
@@ -37,7 +47,7 @@ def deck_compatibility(report):
             'models': list(CLASSIC_MODELS),
         },
         'one_library': {
-            'status': 'present_unchecked' if report['one_library_detected'] else 'absent',
+            'status': one_status,
             'models': list(ONE_LIBRARY_MODELS),
         },
         'source': COMPATIBILITY_SOURCE,

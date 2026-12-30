@@ -37,12 +37,26 @@ def run(browser_name, browser_path=None):
         clean = example(kind='classic', checked=False)
         clean['counts']['warnings'] = 0
         clean['findings'] = []
+        newer = root / 'dual catalog USB'
+        newer.mkdir()
+        inspected = example(checked=False)
+        inspected.update(one_library_inspected=True, one_library_tracks=7, one_library_playlists=3)
+        inspected['findings'][0].update(code='one_library_unsafe_path', relative_path='../outside.mp3')
+        unreadable = example()
+        unreadable.update(one_library_inspected=False, one_library_tracks=0, one_library_playlists=0)
+        unreadable['findings'] = [dict(severity='warning', code='one_library_unreadable', message='Unreadable')]
         executable = root / 'prolink-offline'
         executable.write_text(
             f'#!{sys.executable}\nimport sys\n'
             f'if sys.argv[1:] == {["doctor", "--json", "--check-analysis", "--", str(export)]!r}:\n'
             f'    print({json.dumps(report, ensure_ascii=False)!r})\n'
             '    sys.exit(1)\n'
+            f'if sys.argv[1:] == {["doctor", "--json", "--", str(newer)]!r}:\n'
+            f'    print({json.dumps(inspected)!r})\n'
+            '    sys.exit(0)\n'
+            f'if sys.argv[1:] == {["doctor", "--json", "--check-analysis", "--", str(newer)]!r}:\n'
+            f'    print({json.dumps(unreadable)!r})\n'
+            '    sys.exit(0)\n'
             f'assert sys.argv[1:] == {["doctor", "--json", "--", str(export)]!r}\n'
             f'print({json.dumps(clean, ensure_ascii=False)!r})\n', encoding='utf-8',
         )
@@ -127,6 +141,28 @@ def run(browser_name, browser_path=None):
                     expect(page.locator('#usb-integrity-result')).not_to_contain_text('OneLibrary detected by filename only')
                     expect(page.locator('#usb-integrity-result')).to_contain_text('Required catalog not detected: CDJ-3000X,')
                     expect(page.locator('#usb-integrity-result')).to_contain_text('Cue sidecars were not checked.')
+                    page.fill('#usb-integrity-root', str(newer))
+                    page.click('#usb-integrity-submit')
+                    result = page.locator('#usb-integrity-result')
+                    expect(result).to_contain_text('Catalog inspected locally: CDJ-3000X,')
+                    expect(result).to_contain_text('The check did not compare the two catalogs.')
+                    expect(result).not_to_contain_text('OneLibrary detected by filename only')
+                    for label, count in (('Classic Device Library · Tracks', '2'), ('OneLibrary · Tracks', '7'),
+                                         ('Classic Device Library · Playlists', '1'), ('OneLibrary · Playlists', '3')):
+                        expect(result.locator(f'dt:text-is("{label}") + dd')).to_have_text(count)
+                    with page.expect_download() as downloaded:
+                        page.click('#usb-integrity-download')
+                    downloaded.value.save_as(root / 'dual.json')
+                    saved = json.loads((root / 'dual.json').read_text(encoding='utf-8'))
+                    assert saved['deck_compatibility']['one_library']['status'] == 'inspected'
+                    assert saved['one_library_tracks'] == 7 and saved['one_library_playlists'] == 3
+                    assert saved['findings'][0]['code'] == 'one_library_unsafe_path'
+                    assert 'relative_path' not in saved['findings'][0]
+                    page.check('#usb-integrity-analysis')
+                    page.click('#usb-integrity-submit')
+                    expect(result).to_contain_text('OneLibrary inspection failed: CDJ-3000X,')
+                    expect(result).not_to_contain_text('OneLibrary detected by filename only')
+                    expect(result).not_to_contain_text('OneLibrary · Tracks')
                     assert not errors, errors
                     policy.check()
                     browser.close()

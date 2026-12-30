@@ -104,14 +104,24 @@ optional ANLZ flag, never the executable or its arguments.
   edit, and tables that disagree. A table that
   disagrees no longer describes its grid. Only files read within the scan's
   budget are paired.
-- **OneLibrary detected** means `exportLibrary.db` was found by filename. It
-  wasn't opened or compared with classic data, and a valid classic report is
-  not proof the OneLibrary playlists match.
+- **OneLibrary** has its own inspection status. Older helpers and builds
+  without the optional `onelibrary` feature identify `exportLibrary.db` by
+  filename only. A helper built with that feature also tries to open the
+  catalog read-only. A successful inspection shows separate track and
+  playlist totals. Check the warnings for empty catalogs, missing track
+  files and rejected paths. An inaccessible file or failed read is shown
+  as a failed inspection. No check compares the two catalogs or verifies
+  playback. A OneLibrary-only export can pass this inspection while the
+  classic check reports a missing catalog.
 - Download the versioned JSON when useful. It retains prolink schema 1 and adds
   Workbench’s `deck_compatibility` and `file_evidence` keys. An older helper does
-  not need an update to use them. The report can include export-relative
-  track filenames; review before sharing. Workbench doesn't persist the report
-  as a library or modify existing exports.
+  not need an update to use them. `tracks` and `playlists` count classic
+  records. The optional `one_library_tracks` and `one_library_playlists`
+  counts are meaningful only when `one_library_inspected` is true.
+  Workbench keeps `one_library_unsafe_path` warnings and discards any
+  rejected path included by older helpers. Other findings may still
+  include export-relative track filenames. Review before sharing.
+  Workbench doesn't persist the report as a library or modify existing exports.
 
 ## Check on the target deck before a set
 

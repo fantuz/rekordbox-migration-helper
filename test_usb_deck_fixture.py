@@ -85,7 +85,7 @@ class FixtureTests(unittest.TestCase):
                 self.assertEqual(sorted(report['classic']['models']), sorted(expected['classic']))
                 self.assertEqual(sorted(report['one_library']['models']), sorted(expected['one_library']))
                 self.assertFalse(report['hardware_playback_verified'])
-                # A detected OneLibrary catalog is never reported as checked.
+                # Older helpers report detection alone, without evidence of inspection.
                 self.assertNotEqual(report['one_library']['status'], 'inspected')
 
     def test_the_original_cdj_3000_stays_on_the_device_library_with_its_firmware_note(self):

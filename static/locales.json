@@ -38299,6 +38299,34 @@
       "pt-PT": "A OneLibrary foi detetada apenas pelo nome do ficheiro; o conteúdo não foi inspecionado.",
       "pt-BR": "A OneLibrary foi detectada apenas pelo nome do arquivo; o conteúdo não foi inspecionado."
     },
+    "OneLibrary inspection failed": {
+      "de": "Prüfung von OneLibrary fehlgeschlagen",
+      "fr": "Échec de la vérification de OneLibrary",
+      "it": "Verifica di OneLibrary non riuscita",
+      "es": "No se pudo comprobar OneLibrary",
+      "el": "Ο έλεγχος της OneLibrary απέτυχε",
+      "pl": "Nie udało się sprawdzić OneLibrary",
+      "cs": "Kontrola OneLibrary se nezdařila",
+      "ru": "Не удалось проверить OneLibrary",
+      "ja": "OneLibrary の検査に失敗しました",
+      "ar": "تعذر فحص OneLibrary",
+      "pt-PT": "Falha ao verificar a OneLibrary",
+      "pt-BR": "Falha ao verificar a OneLibrary"
+    },
+    "The check did not compare the two catalogs.": {
+      "de": "Die beiden Kataloge wurden bei der Prüfung nicht verglichen.",
+      "fr": "La vérification n’a pas comparé les deux catalogues.",
+      "it": "La verifica non ha confrontato i due cataloghi.",
+      "es": "La comprobación no comparó los dos catálogos.",
+      "el": "Οι δύο κατάλογοι δεν συγκρίθηκαν κατά τον έλεγχο.",
+      "pl": "Podczas sprawdzania nie porównano obu katalogów.",
+      "cs": "Při kontrole se oba katalogy neporovnávaly.",
+      "ru": "Во время проверки два каталога не сравнивались.",
+      "ja": "この検査では 2 つのカタログを比較していません。",
+      "ar": "لم تُجرَ مقارنة بين الكتالوجين أثناء الفحص.",
+      "pt-PT": "A verificação não comparou os dois catálogos.",
+      "pt-BR": "A verificação não comparou os dois catálogos."
+    },
     "The ANLZ read budget was reached. Some file framing was not checked.": {
       "de": "Das Leselimit für ANLZ wurde erreicht. Die Struktur einiger Dateien wurde nicht geprüft.",
       "fr": "La limite de lecture ANLZ a été atteinte. La structure de certains fichiers n’a pas été vérifiée.",
