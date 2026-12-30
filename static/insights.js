@@ -852,7 +852,7 @@ $('#colour-meanings-form').onsubmit=wrap(async event=>{
   const state=insightState.bubble,snapshot=$('#bubble-snapshot').value,options=state.options;
   const r=await api('/api/insights/colour-meanings',{method:'POST',body:JSON.stringify({snapshot,meanings})});
   if($('#bubble-snapshot').value!==snapshot || options!==state.options)return;
-  options.colour_meanings=r.meanings;$('#colour-meanings-state').textContent=r.note;
+  options.colour_meanings=r.meanings;$('#colour-meanings-state').textContent=I18n.t(r.note);
   if(state.result){renderBubbleMap();renderBubbleBreadcrumbs(state.result.context.breadcrumbs);}
 });
 $('#bubble-colour-cloud').onclick=wrap(async()=>{const s=insightState.bubble;s.path=[];s.dimension='colour';s.offset=0;s.groupOffset=0;$('#bubble-color').value='saved';$('#bubble-metric').value='tracks';await loadBubbleData();});

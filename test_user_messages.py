@@ -17,7 +17,7 @@ CATALOGUE = json.loads((ROOT / 'static' / 'locales.json').read_text(encoding='ut
 SOURCES = [p for p in ROOT.glob('*.py') if not p.name.startswith('test_')]
 # Plain literal ValueError messages that the catalogue does not yet translate. Lower this number when
 # one is translated; the test refuses a higher number, so a new message needs its translations.
-UNTRANSLATED_LITERAL_ERRORS = 1014
+UNTRANSLATED_LITERAL_ERRORS = 881
 LITERAL_ERROR = re.compile(r"raise ValueError\((['\"])((?:(?!\1).)*)\1\)")
 PLACEHOLDER = re.compile(r'\{([a-zA-Z][a-zA-Z0-9_]*)\}')
 # Job titles and progress texts built at run time (an f-string or a concatenation), which the page
@@ -197,8 +197,38 @@ class UserMessageTests(unittest.TestCase):
         missing = [text for text in re.findall(r":'([^']+)'", labels) if text not in CATALOGUE]
         for name in ('library_intelligence.py', 'history_browser.py'):
             source = (ROOT / name).read_text(encoding='utf-8')
-            missing += [m.group(2) for m in re.finditer(r"'basis':\s*(['\"])((?:(?!\1).)*)\1", source)
+            missing += [m.group(2) for m in re.finditer(r"'(?:basis|note)':\s*(['\"])((?:(?!\1).)*)\1", source)
                         if m.group(2) not in CATALOGUE]
+        self.assertEqual(missing, [])
+
+    def test_route_errors_and_notes_have_catalogue_entries(self):
+        # Include Conflict exceptions, both arms of a conditional and named messages.
+        missing = []
+        for path in ROOT.glob('*_routes.py'):
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            constants = {target.id: node.value for node in tree.body if isinstance(node, ast.Assign)
+                         for target in node.targets if isinstance(target, ast.Name)}
+            def check(expr):
+                if isinstance(expr, ast.IfExp):
+                    check(expr.body)
+                    check(expr.orelse)
+                elif isinstance(expr, ast.Name) and expr.id in constants:
+                    check(constants[expr.id])
+                elif isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+                    if expr.value and expr.value not in CATALOGUE:
+                        missing.append((path.name, expr.lineno, expr.value))
+                elif isinstance(expr, (ast.JoinedStr, ast.BinOp)):
+                    missing.append((path.name, expr.lineno, 'Use UserMessage with named parameters'))
+
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node.exc.args:
+                    check(node.exc.args[0])
+                elif isinstance(node, ast.keyword) and node.arg in {'error', 'message', 'note'}:
+                    check(node.value)
+                elif isinstance(node, ast.Dict):
+                    for key, value in zip(node.keys, node.values):
+                        if isinstance(key, ast.Constant) and key.value in {'error', 'message', 'note'}:
+                            check(value)
         self.assertEqual(missing, [])
 
     def test_job_titles_and_progress_text_are_translated(self):

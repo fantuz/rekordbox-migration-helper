@@ -19,7 +19,7 @@ async function loadHistoryList(){
   if(revision!==historyListRevision || snapshot!==$('#history-snapshot').value)return;
   const oldYear=$('#history-year').value || window.BrowseState?.value('history-year') || '';
   $('#history-year').innerHTML=("<option value=\"\">"+esc(I18n.t("All session years"))+"</option>")+r.years.map(y=>'<option value="'+esc(y.year)+'">'+esc(y.year)+' · '+num(y.sessions)+(" "+esc(I18n.t("sessions"))+"</option>")).join('')+(r.unknown_dates?("<option value=\"unknown\">"+esc(I18n.t("Date not captured ·"))+" ")+num(r.unknown_dates)+'</option>':'');$('#history-year').value=oldYear;
-  $('#history-status').textContent=r.available?r.note:I18n.t("History was not decoded in this snapshot. XML-only and legacy .edb inputs do not supply native session history. For older native captures, capture the original ZIP workspace or source folder again.");
+  $('#history-status').textContent=r.available?I18n.t(r.note):I18n.t("History was not decoded in this snapshot. XML-only and legacy .edb inputs do not supply native session history. For older native captures, capture the original ZIP workspace or source folder again.");
   $('#history-summary').innerHTML=labSummary({saved_sessions:r.available?r.sessions_total:null,saved_entries:r.available?r.entries_total:null,track_order_captured:r.available?r.order_available:null});
   $('#history-added').innerHTML=renderAddedYears(r.addition_dates);
   $('#history-list').innerHTML=r.available?("<table><thead><tr><th>"+esc(I18n.t("Saved session"))+"</th><th>"+esc(I18n.t("Recorded date"))+"</th><th>"+esc(I18n.t("Entries"))+"</th><th></th></tr></thead><tbody>")+r.rows.map(h=>'<tr><td>'+esc(h.name)+'</td><td>'+esc(h.date || I18n.t("Unknown"))+'</td><td>'+num(h.tracks)+'</td><td><button class="button secondary small" data-history-id="'+esc(h.id)+("\">"+esc(I18n.t("Browse tracks →"))+"</button></td></tr>")).join('')+'</tbody></table>':'';
@@ -39,7 +39,7 @@ async function loadHistorySession(){
   if(revision!==historySessionRevision || identity!==historySelected || snapshot!==$('#history-snapshot').value)return;
   $('#history-session').hidden=false;
   $('#history-session-title').textContent=r.session.name;
-  $('#history-session-note').textContent=(r.session.date || I18n.t("Date unavailable"))+' · '+num(r.recorded_entries)+" "+I18n.t("recorded entries ·")+" "+num(r.missing_track_metadata)+" "+I18n.t("outside the active collection.")+" "+r.note+(r.order_available?'':" "+I18n.t("Saved track order is unavailable."));
+  $('#history-session-note').textContent=(r.session.date || I18n.t("Date unavailable"))+' · '+num(r.recorded_entries)+" "+I18n.t("recorded entries ·")+" "+num(r.missing_track_metadata)+" "+I18n.t("outside the active collection.")+" "+I18n.t(r.note)+(r.order_available?'':" "+I18n.t("Saved track order is unavailable."));
   TrackBrowseFacets.paint(historyBrowse(),r.browse_facets);
   const labels=['Saved order','Title / artist','Genre','BPM','Duration','Collection','Personal stars','Local access'];
   const text=value=>esc(I18n.t(value));

@@ -39,6 +39,7 @@ LAB_CHECK_TITLES={'consistency':'Checking metadata consistency','coverage':'Chec
                   'tempo':'Reviewing tempo and key'}
 from metadata_overrides import FIELDS,FREE_FIELDS,comparable,baseline,validate
 from track_tags import editable_colour,snapshot_colour_support
+from user_message import UserMessage
 from musicbrainz_pilot import (
     MusicBrainzClient, PilotBatchNotFound, RateGate, SPEEDS, batch_record, create_batch, run_batch, target_options,
 )
@@ -53,7 +54,8 @@ def workspace_overrides(data,session,edits=None):
         if identity not in tracks:raise ValueError('An edited track no longer belongs to this workspace')
         for field,edit in fields.items():
             if comparable(field,baseline(field,tracks[identity]))!=comparable(field,edit['baseline']):
-                raise ValueError('Metadata baseline changed for '+identity+' / '+field+'. Capture again and review the edit.')
+                raise UserMessage('Metadata baseline changed for {track} / {field}. Capture again and review the edit.',
+                                  track=identity,field=field)
             result.setdefault(identity,{})[field]=edit['value']
     return result
 
