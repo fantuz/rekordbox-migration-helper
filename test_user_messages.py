@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import app as application
+import library_intelligence
 from test_support import workspace_client
 from user_message import UserMessage, UserText, fields
 
@@ -26,6 +27,38 @@ BUILT_PROGRESS_TEXTS = 14
 # Functions that pass a title they received on to launch(); their callers' titles are checked instead.
 TITLE_PASS_THROUGH = {('app.py', 'message'), ('cleanup_routes.py', 'label')}
 MESSAGE_TYPES = ('UserMessage', 'UserText')
+
+
+def report_messages(source):
+    """Collect the server's summary fields and guidance, independently of the view's labels."""
+    tree = ast.parse(source)
+    constants = {target.id: node.value for node in tree.body if isinstance(node, ast.Assign)
+                 for target in node.targets if isinstance(target, ast.Name)}
+    fields, guidance = set(), set()
+
+    def collect(key, value):
+        if key not in ('summary', 'basis', 'note'):
+            return
+        if isinstance(value, ast.Name) and value.id in constants:
+            value = constants[value.id]
+        if isinstance(value, ast.IfExp):
+            collect(key, value.body)
+            collect(key, value.orelse)
+        elif key == 'summary' and isinstance(value, ast.Dict):
+            fields.update(ast.literal_eval(field) for field in value.keys)
+        elif key != 'summary' and isinstance(value, ast.Constant) and isinstance(value.value, str):
+            guidance.add(value.value)
+        else:
+            raise AssertionError(f'Check the dynamic {key} translation at line {value.lineno}')
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant):
+                    collect(key.value, value)
+        elif isinstance(node, ast.keyword):
+            collect(node.arg, node.value)
+    return fields, guidance
 
 
 def job_texts(path):
@@ -192,14 +225,39 @@ class UserMessageTests(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def test_server_summary_and_basis_texts_are_translated(self):
+        static = ROOT / 'static'
         labels = re.search(r'labSummaryLabels=Object\.freeze\(\{(.*?)\}\)',
-                           (ROOT / 'static' / 'lab.js').read_text(encoding='utf-8'), re.S).group(1)
-        missing = [text for text in re.findall(r":'([^']+)'", labels) if text not in CATALOGUE]
+                           (static / 'lab.js').read_text(encoding='utf-8'), re.S).group(1)
+        mapping = {key: text for key, _, text in re.findall(r"""(\w+)\s*:\s*(['"])(.*?)\2""", labels)}
+        self.assertFalse(set(mapping.values()) - CATALOGUE.keys())
+        # History adapts the flat list response to labSummary; Intelligence sends nested summaries.
+        history = (static / 'history.js').read_text(encoding='utf-8')
+        fields = {key for body in re.findall(r'labSummary\(\{(.*?)\}\)', history, re.S)
+                  for key in re.findall(r'(?:^|,)\s*(\w+)\s*:', body)}
+        self.assertTrue({'saved_sessions', 'saved_entries', 'track_order_captured'} <= fields)
+        self.assertFalse(fields - mapping.keys())
         for name in ('library_intelligence.py', 'history_browser.py'):
-            source = (ROOT / name).read_text(encoding='utf-8')
-            missing += [m.group(2) for m in re.finditer(r"'(?:basis|note)':\s*(['\"])((?:(?!\1).)*)\1", source)
-                        if m.group(2) not in CATALOGUE]
-        self.assertEqual(missing, [])
+            with self.subTest(name=name):
+                fields, guidance = report_messages((ROOT / name).read_text(encoding='utf-8'))
+                self.assertTrue(guidance)
+                self.assertFalse(guidance - CATALOGUE.keys())
+                self.assertFalse(fields - mapping.keys())
+
+        # The comparison views translate the numeric top-level fields with underscores replaced.
+        snapshot = {'tracks': [{'id': 'one'}]}
+        for report in (library_intelligence.evolution(snapshot, snapshot),
+                       library_intelligence.duplicate_impact(snapshot, {'one'})):
+            captions = {key.replace('_', ' ') for key, value in report.items() if type(value) in (int, float)}
+            self.assertTrue(captions)
+            self.assertFalse(captions - CATALOGUE.keys())
+
+    def test_report_inventory_includes_new_fields_and_both_guidance_branches(self):
+        source = """DEFAULT = 'A guide'
+report = {"summary": {'unmapped_field': count}, "basis": DEFAULT if available else "No guide"}
+other = dict(note="Use the saved order")
+"""
+        self.assertEqual(report_messages(source),
+                         ({'unmapped_field'}, {'A guide', 'No guide', 'Use the saved order'}))
 
     def test_route_errors_and_notes_have_catalogue_entries(self):
         # Include Conflict exceptions, both arms of a conditional and named messages.
