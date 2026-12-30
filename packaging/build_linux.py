@@ -11,6 +11,7 @@ import sys
 import tarfile
 from release_tools import build_version, archive_name
 from license_inventory import write_license_inventory
+from native_dependencies import REPLACEMENT
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -40,7 +41,7 @@ def main():
              '--add-data', str(ROOT/'static')+':static', '--add-data', str(ROOT/'docs')+':docs',
              '--add-data', str(build/'VERSION')+':.', '--collect-all', 'markdown_it',
              '--collect-all', 'pyrekordbox', '--collect-all', 'sqlcipher3',
-             '--copy-metadata', 'sqlcipher3-wheels', '--hidden-import', 'sqlcipher3.dbapi2',
+             '--copy-metadata', 'sqlcipher3', '--hidden-import', 'sqlcipher3.dbapi2',
              '--collect-all', 'tinytag', '--collect-all', 'keyring']
     for name in ('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.md', 'CHANGELOG.md', 'SECURITY.md', 'CONTRIBUTING.md'):
         command.extend(['--add-data', str(ROOT/name)+':.'])
@@ -63,6 +64,7 @@ def main():
               'linux_runtime_test':'pending', 'commit':os.environ.get('GITHUB_SHA'),
               'rekordbox_restore':'not exercised',
               'build_runtime_validation':json.loads(validation.read_text(encoding='utf-8')),
+              'sqlcipher_provider':REPLACEMENT,
               'dependencies':[{'name':d.metadata['Name'], 'version':d.version} for d in importlib.metadata.distributions()],
               'application_sources':{str(p.relative_to(ROOT)):sha256(p.read_bytes()).hexdigest()
                                      for p in paths if p.is_file() and not p.name.startswith('test_')}}

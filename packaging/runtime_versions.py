@@ -12,16 +12,11 @@ import re
 
 PINS_FILE = Path(__file__).resolve().with_name("python-runtimes.json")
 PLATFORMS = ("windows-x64", "macos-arm64", "macos-x86_64", "linux-x86_64")
-REQUIRED = ("python", "implementation", "openssl", "sqlite", "sqlcipher", "sqlcipher_sqlite")
+REQUIRED = ("python", "implementation", "openssl", "sqlite", "sqlcipher", "sqlcipher_sqlite", "sqlcipher_openssl")
 
-# Floors are what 1.9.0 shipped, so a build can only stay level or move up. They do not say that these
-# versions are free of known issues: SQLite 3.54.0 fixed ten CVEs (#217) and sqlcipher3-wheels 0.5.7, the
-# newest on PyPI, still bundles SQLite 3.51.1 and OpenSSL 3.6.0.
+# The two SQLite implementations and the two OpenSSL implementations are independent.
 MINIMUM_SQLITE = (3, 50, 4)
-MINIMUM_SQLCIPHER_SQLITE = (3, 51, 1)
-# Windows and macOS packages bundle the CPython installer's OpenSSL; it must be the maintained 3.5 LTS line.
-# Linux loads the build image's vendor-patched OpenSSL 1.1.1k (AlmaLinux 8), recorded but not checked here.
-OPENSSL_LTS_PLATFORMS = frozenset({"windows-x64", "macos-arm64", "macos-x86_64"})
+MINIMUM_SQLCIPHER_SQLITE = (3, 55, 0)
 MINIMUM_OPENSSL_35_PATCH = 9
 
 
@@ -37,6 +32,8 @@ def python_pins(path=PINS_FILE):
     for target, version in platforms.items():
         if not isinstance(version, str) or not re.fullmatch(re.escape(series) + r"\.[0-9]+", version):
             raise ValueError(f"{path} pins {target} to {version!r}, not an exact {series}.x version")
+    if len(set(platforms.values())) != 1:
+        raise ValueError(f"{path} must pin the same CPython patch release on all four platforms")
     return data
 
 
@@ -88,11 +85,14 @@ def check_manifest(manifest, target, path=PINS_FILE):
     pinned = pinned_python(target, path)
     if measured["python"] != pinned:
         raise ValueError(f"{source} runs CPython {measured['python']}; python-runtimes.json pinned {pinned}")
-    if target in OPENSSL_LTS_PLATFORMS:
-        match = re.fullmatch(r"OpenSSL 3\.5\.([0-9]{1,3})(?: .*)?", measured["openssl"])
+    for field, provider in (("openssl", "CPython"), ("sqlcipher_openssl", "SQLCipher")):
+        match = re.fullmatch(r"OpenSSL 3\.5\.([0-9]{1,3})(?: .*)?", measured[field])
         if not match or int(match[1]) < MINIMUM_OPENSSL_35_PATCH:
             raise ValueError(
-                f"{source} must bundle OpenSSL 3.5.{MINIMUM_OPENSSL_35_PATCH} or later in the 3.5 LTS line, "
-                f"not {measured['openssl']!r}"
+                f"{source} must bundle OpenSSL 3.5.{MINIMUM_OPENSSL_35_PATCH} or later in the 3.5 LTS line "
+                f"for {provider}, found {measured[field]!r}"
             )
+    for dep in manifest.get("dependencies", []):
+        if re.sub(r"[-_.]+", "-", dep["name"].lower()) == "sqlcipher3-wheels":
+            raise ValueError(f"{source} includes the superseded sqlcipher3-wheels distribution")
     return measured

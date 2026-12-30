@@ -1,8 +1,12 @@
 """The documented browser floor matches the features the interface relies on (#215)."""
 
+import json
 from pathlib import Path
 import re
+import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 
@@ -24,7 +28,7 @@ class BrowserBaselineDocsTests(unittest.TestCase):
         self.assertIn('256 KiB', text)
 
     def test_the_documented_browser_matrix_matches_the_workflow(self):
-        # The engines CI runs, and the suites it runs in Chromium only, are named in the guide.
+        # Keep the browser matrix and specific Mac media checks in sync with the guide.
         workflow_path = ROOT / '.github' / 'workflows' / 'check-and-package.yml'
         script_path = ROOT / '.github' / 'scripts' / 'check-browser-suites.sh'
         if not workflow_path.exists() or not script_path.exists():
@@ -35,16 +39,45 @@ class BrowserBaselineDocsTests(unittest.TestCase):
         self.assertEqual([name.strip() for name in engines.split(',')], ['chromium', 'firefox', 'webkit'])
         self.assertIn('Chromium, Firefox and Playwright WebKit on Linux', text)
         script = script_path.read_text(encoding='utf-8')
-        chromium_only = re.findall(
-            r'if \[\[ \$browser == chromium \]\]; then\n  run_suite \w+ python (packaging/\S+\.py)', script
-        )
-        self.assertEqual(chromium_only, ['packaging/check_workflow_integrity.py'])
-        for name in chromium_only:
-            self.assertIn('`' + name + '`', text)
-        # No macOS job runs a browser suite yet; the guide must say so and not claim Safari coverage.
-        self.assertNotRegex(workflow, r'runs-on: \$\{\{[^\n]*macos[^\n]*\n(?:.*\n){0,40}?.*check-browser-suites')
+        self.assertIn('run_suite integrity python packaging/check_workflow_integrity.py --browser "$browser"', script)
+        self.assertNotIn('if [[ $browser == chromium ]]', script)
+        mac_job = workflow.split('\n  macos-app:\n', 1)[1].split('\n  linux-', 1)[0]
+        self.assertIn('python -m playwright install webkit', mac_job)
+        self.assertIn('check_browser_languages.py --media-only --browser webkit', mac_job)
+        self.assertIn('ci-output/mac-webkit/report.json', mac_job)
         self.assertIn('does not certify Safari', text)
-        self.assertIn('No\nmacOS job runs a browser suite', text)
+        self.assertIn('Apple Silicon', text)
+
+    def test_media_only_mode_uses_the_same_four_checks(self):
+        path = ROOT / 'packaging' / 'check_browser_languages.py'
+        if not path.is_file():
+            self.skipTest('source archive excludes browser tooling')
+        content = path.read_text(encoding='utf-8')
+        media = content.split('def check_media(', 1)[1].split('def main(', 1)[0]
+        for name in ('audition', 'audition_formats', 'audition_waveform', 'playback_hints'):
+            self.assertIn('check_' + name + '_ui(browser,base,store,root,output,sid)', media)
+        self.assertEqual(content.count('check_media(browser,base,store,root,args.output,sid,report)'), 2)
+        bridge = path.with_name('check_onetagger_ui.py').read_text(encoding='utf-8')
+        self.assertIn('typeof AbortSignal.timeout', bridge)
+
+    def test_wma_length_uses_the_encoded_duration_and_requires_complete_frames(self):
+        if not (ROOT / 'packaging' / 'check_audition_formats_ui.py').exists():
+            self.skipTest('source archive excludes browser tooling')
+        with patch.object(sys, 'path', [str(ROOT / 'packaging'), *sys.path]):
+            from check_audition_formats_ui import check_wma_size
+
+        tools = SimpleNamespace(ffprobe='synthetic-probe')
+        for report in (
+            {'streams': [{'duration': '8.034'}], 'format': {'duration': '8.0'}},
+            {'streams': [{}], 'format': {'duration': '8.034'}},
+        ):
+            with self.subTest(report=report), patch('subprocess.check_output', return_value=json.dumps(report)):
+                size = 44 + round(8.034 * 44100) * 4
+                measured = check_wma_size(tools, 'tone.wma', size, 44100, 2)
+                self.assertEqual(measured['wav_bytes'], size)
+                for wrong in (size - 1, size + 8, 44 + 8 * 44100 * 4):
+                    with self.assertRaises(AssertionError):
+                        check_wma_size(tools, 'tone.wma', wrong, 44100, 2)
 
     def test_no_script_relies_on_abortsignal_timeout(self):
         # Safari 15 lacks AbortSignal.timeout; the OneTagger view once failed there (#215).

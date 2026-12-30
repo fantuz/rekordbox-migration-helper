@@ -83,6 +83,8 @@ and earlier requests superseded by a newer selection do not move keyboard focus.
 
 ![Bubble navigation and scrolling legend with invented artist groups](screenshots/bubble-navigation.png)
 
+Library bubbles uses 12 px text. If the browser draws a name beyond the space inside a circle, Workbench tries shorter lines once. When even that layout would clip the name, the circle stays unlabelled. The full name remains in the category list and the circle's accessible name.
+
 Circle **area**, not radius, represents track count, recorded usage from the selected evidence, or the sum of full track durations. Durations are not actual time played. Up to 60 categories are drawn per page to keep large collections responsive; exact totals, paging and the accessible category list remain available. Zero/unknown weights stay in that list even when a circle cannot be drawn. Compare circle areas within one displayed page. Individual tracks can be inspected from bubbles or tables.
 
 Genre families use explicit word/phrase aliases in saved tags, not a new audio classifier. Matching ignores letter case and accents, so “Électro” and “Electro” join the same family; a few common spellings in other languages, such as “Техно” and “テクノ”, are aliases too. Text search ignores accents in the same way. A tag matching multiple families goes into “Mixed families” once. Unmapped tags, blank/unknown genres and generic electronic labels remain visible. The exact saved tags behind a bubble and the grouping rules can be inspected. No genre is rewritten by these views.

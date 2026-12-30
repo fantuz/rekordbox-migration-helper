@@ -29,7 +29,7 @@ jobs:
           python-version: '3.13'
       - uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266 # v1.1.0
         with:
-          inputs: requirements.txt requirements-build.txt requirements-test.txt requirements-browser.txt
+          inputs: requirements.txt requirements-build.txt requirements-test.txt requirements-browser.txt packaging/requirements-native.txt
 
   released-packages:
     # #217: the audit above resolves the requirement files afresh on Linux. Each week, also audit what the
@@ -79,6 +79,9 @@ jobs:
         with:
           no-deps: true
           inputs: ci-output/released/linux-x86_64.txt
+      - name: Check the packaged CPython patch and Windows runtime availability
+        if: ${{ !cancelled() }}
+        run: python packaging/check_python_release.py
 
   dependency-review:
     name: Review dependency changes

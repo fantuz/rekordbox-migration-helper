@@ -5,6 +5,11 @@ from contextlib import nullcontext, suppress
 import json
 import re
 from urllib.parse import parse_qs, urlsplit
+from workbench_store import insert_snapshot, snapshot_record
+
+
+# This snapshot ID determines the circle packing and scale from the WebKit failure in #313.
+WEBKIT_LABEL_SNAPSHOT = '6c1f0697ee9647f5b94bc3222f413d2f'
 
 
 def check_bubble_labels_ui(page,base,sid,output,store):
@@ -163,6 +168,52 @@ def check_incremental_bubble_rendering(page, snapshot):
                 panel.locator(':scope > summary').click()
 
 
+def check_wide_label(page, output, label, verify):
+    """Measure the real layout, then reproduce a rejected SVG bound on any font stack."""
+    for mode in ('native', 'first-overflow', 'always-overflow'):
+        evidence = page.evaluate('''({label,mode})=>{
+            const svg=document.querySelector('#library-bubbles'),result=insightState.bubble.result;
+            const index=result.groups.findIndex(group=>group.label===label);
+            const node=svg.querySelector('.bubble-node[data-bubble-index="'+index+'"]');
+            const m=svg.getScreenCTM(),scale=Math.hypot(m.a,m.b);
+            const radius=Number(node.querySelector('circle').getAttribute('r'));
+            const bounds=[],prototype=SVGGraphicsElement.prototype,original=prototype.getBBox;
+            const lines=()=>[...node.querySelectorAll('.bubble-label')].map(t=>t.textContent.trim());
+            const before=lines();
+            // Only this synthetic category can be forced outside.
+            // Restore native measurement before verifying every visible glyph.
+            try{
+                prototype.getBBox=function(...args){
+                    const box=original.apply(this,args);
+                    if(!node.contains(this) || !this.matches('tspan'))return box;
+                    const force=mode==='always-overflow' || (mode==='first-overflow' && !bounds.length);
+                    const {x,y,width,height}=box;
+                    bounds.push({x,y,width,height,line:this.textContent,force});
+                    return force?{x:radius+1,y,width,height}:box;
+                };
+                invalidateBubbleLabels();
+                layoutBubbleLabels();
+            }finally{prototype.getBBox=original;}
+            return {snapshot:result.snapshot.id,viewport:[innerWidth,innerHeight],scale,radius,bounds,before,shown:lines()};
+        }''', {'label':label,'mode':mode})
+        (output/f'bubble-fit-{mode}.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding='utf-8')
+        assert evidence['snapshot']==WEBKIT_LABEL_SNAPSHOT and evidence['viewport']==[1920,1050],evidence
+        assert evidence['bounds'],evidence
+        if mode=='native':
+            # A synchronous measurement must not hide a missing label after resize.
+            assert len(''.join(evidence['before']))>=12,evidence
+        verify()
+        if mode=='always-overflow':
+            assert len(evidence['bounds'])==2 and not evidence['shown'],evidence
+        else:
+            if mode=='first-overflow':
+                assert evidence['bounds'][0]['force'] and len(evidence['bounds'])>1,evidence
+            rendered=''.join(evidence['shown']).rstrip('…')
+            assert len(rendered)>=12 and ''.join(label.split()).startswith(''.join(rendered.split())),evidence
+    page.evaluate('()=>{invalidateBubbleLabels();layoutBubbleLabels();}')
+    verify()
+
+
 def _check_bubble_labels_ui(page,base,sid,output,store):
     viewport=page.viewport_size;theme=page.locator('#theme').input_value();colour=page.locator('#bubble-color').input_value()
     source=deepcopy(store.snapshot(sid));source['tracks']=[]
@@ -179,7 +230,10 @@ def _check_bubble_labels_ui(page,base,sid,output,store):
             source['tracks'].append({**deepcopy(seed),'id':f'label-{index}-{entry}','artist':label,
                 'title':f'Synthetic {index} {entry}','play_count':0 if label=='Zero recorded usage' else 1})
     source['playlists']=[];source['histories']=[]
-    record=store.save_snapshot(source,'Synthetic bubble labels')['id']
+    record=WEBKIT_LABEL_SNAPSHOT
+    row=snapshot_record(source,'Synthetic bubble labels',identity=record)
+    with store.connection() as db:
+        insert_snapshot(db,row)
     frozen=deepcopy(store.snapshot(record))
     page.evaluate('()=>Journeys.load()')
     page.evaluate('(id)=>Journeys.selectContext("snapshot:"+id,true)',record)
@@ -206,7 +260,10 @@ def _check_bubble_labels_ui(page,base,sid,output,store):
     select_collection(page,'#bubble-snapshot',record)
     page.wait_for_function('(id)=>insightState.bubble.result?.snapshot.id===id',arg=record)
     page.select_option('#bubble-dimension','artist');page.select_option('#bubble-metric','tracks')
-    page.wait_for_function('insightState.bubble.result?.dimension==="artist" && document.querySelectorAll(".bubble-node").length===21')
+    page.wait_for_function('''()=>{const r=insightState.bubble.result;
+        return r?.dimension==="artist" && r.metric==="tracks" && r.summary.entries===127 &&
+            !document.querySelector('#library-bubbles').hasAttribute('aria-busy') &&
+            document.querySelectorAll(".bubble-node").length===21;}''')
     circles=page.locator('.bubble-node circle').evaluate_all('(els)=>els.map(el=>[el.getAttribute("r"),el.parentNode.getAttribute("transform")])')
     def verify():
         page.wait_for_function('''()=>{const svg=document.querySelector('#library-bubbles'),m=svg.getScreenCTM(),scale=Math.hypot(m.a,m.b);return [...svg.querySelectorAll('.bubble-label')].length>0 && [...svg.querySelectorAll('.bubble-label')].every(t=>Math.abs(Number(t.getAttribute('font-size'))*scale-12)<.1)}''')
@@ -239,6 +296,7 @@ def _check_bubble_labels_ui(page,base,sid,output,store):
         assert layout['page']<=width,layout
         if width==820:assert layout['legend']>=layout['panel']-2,layout
         if width==1920:
+            check_wide_label(page,output,labels[0],verify)
             assert page.locator('.bubble-label').count()>0
             # Bubble layout order is independent of the category insertion
             # order. Match every visible name to its own stable group index.

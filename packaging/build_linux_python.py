@@ -14,17 +14,21 @@ import urllib.request
 from runtime_versions import pinned_python
 
 # The version comes from python-runtimes.json (#216); add the official source checksum here when it changes.
-SOURCE_SHA256S={'3.13.18':'abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68'}
+SOURCE_SHA256S={'3.14.11':'700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335'}
 VERSION=pinned_python('linux-x86_64')
 SOURCE_URL='https://www.python.org/ftp/python/'+VERSION+'/Python-'+VERSION+'.tar.xz'
 if VERSION not in SOURCE_SHA256S:raise RuntimeError('No source checksum recorded for CPython '+VERSION)
 SOURCE_SHA256=SOURCE_SHA256S[VERSION]
 PREFIX=Path('/opt/workbench-python')
+OPENSSL_VERSION='3.5.10'
+OPENSSL_SHA256='809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03'
+OPENSSL_URL=f'https://github.com/openssl/openssl/releases/download/openssl-{OPENSSL_VERSION}/openssl-{OPENSSL_VERSION}.tar.gz'
 
 
 def runtime_context():
-    packages=('bzip2-devel','libffi-devel','xz-devel','openssl-devel','sqlite-devel','zlib-devel')
-    return {'source_sha256':SOURCE_SHA256,'builder_sha256':sha256(Path(__file__).read_bytes()).hexdigest(),
+    packages=('bzip2-devel','libffi-devel','xz-devel','perl','sqlite-devel','zlib-devel')
+    return {'source_sha256':SOURCE_SHA256,'openssl_sha256':OPENSSL_SHA256,
+            'builder_sha256':sha256(Path(__file__).read_bytes()).hexdigest(),
             'version':VERSION,'architecture':platform.machine(),
             'image':os.environ.get('LIBRARY_WORKBENCH_BUILD_IMAGE'),
             'compiler':subprocess.check_output(['gcc','--version'],text=True).splitlines()[0],
@@ -38,10 +42,31 @@ def cache_key(context):
 
 
 def validate_runtime():
-    subprocess.run([str(PREFIX/'bin/python3.13'),'-c',
+    subprocess.run([str(PREFIX/'bin'/('python'+VERSION.rsplit('.',1)[0])),'-c',
                     'import bz2,ctypes,hashlib,lzma,sqlite3,ssl,sys,sysconfig; '
                     'assert sys.version.split()[0]=="'+VERSION+'"; '
-                    'assert sysconfig.get_config_var("Py_ENABLE_SHARED"); print(ssl.OPENSSL_VERSION)'],check=True)
+                    'assert sysconfig.get_config_var("Py_ENABLE_SHARED"); '
+                    'assert ssl.OPENSSL_VERSION.split()[:2]==["OpenSSL","'+OPENSSL_VERSION+'"]; '
+                    'print(ssl.OPENSSL_VERSION)'],check=True)
+
+
+def build_openssl(build,env):
+    """Keep the glibc baseline and link CPython to a known LTS build, not the host's 1.1.1."""
+    archive=build/f'openssl-{OPENSSL_VERSION}.tar.gz'
+    with urllib.request.urlopen(OPENSSL_URL,timeout=120) as response,archive.open('wb') as output:
+        while block:=response.read(2*1024**2):output.write(block)
+    if sha256(archive.read_bytes()).hexdigest()!=OPENSSL_SHA256:
+        raise RuntimeError('Official OpenSSL source checksum mismatch')
+    with tarfile.open(archive) as package:package.extractall(build,filter='data')
+    source=build/f'openssl-{OPENSSL_VERSION}'
+    prefix=build/'openssl-runtime'
+    # PIC archives are linked into the Python extensions. Do not replace system libraries.
+    subprocess.run(['./Configure','linux-x86_64','no-shared','no-tests','-fPIC',
+                    '--prefix='+str(prefix),'--libdir=lib','--openssldir=/etc/pki/tls'],
+                   cwd=source,env=env,check=True)
+    subprocess.run(['make','-j2','build_sw'],cwd=source,env=env,check=True)
+    subprocess.run(['make','install_sw'],cwd=source,env=env,check=True)
+    return prefix
 
 
 def restore_runtime(cache,context):
@@ -93,7 +118,8 @@ def main():
     root=Path(__file__).resolve().parents[1]
     build=root/'.build/linux-python';build.mkdir(parents=True,exist_ok=True)
     cache=root/'.build/runtime-cache';context=runtime_context()
-    source_record={'version':VERSION,'url':SOURCE_URL,'sha256':SOURCE_SHA256,'shared_library':True}
+    source_record={'version':VERSION,'url':SOURCE_URL,'sha256':SOURCE_SHA256,'shared_library':True,
+                   'openssl':{'version':OPENSSL_VERSION,'url':OPENSSL_URL,'sha256':OPENSSL_SHA256}}
     source_manifest=root/'.build/linux-python-source.json'
     if restore_runtime(cache,context):
         source_manifest.write_text(json.dumps(source_record,indent=2),encoding='utf-8')
@@ -106,9 +132,11 @@ def main():
     with tarfile.open(archive) as package:package.extractall(build,filter='data')
     source=build/('Python-'+VERSION)
     env={**os.environ,'CC':'gcc','CXX':'g++'}
+    openssl=build_openssl(build,env)
     # No PGO/LTO cycle: this is a build tool/runtime, not a benchmark build.
     subprocess.run(['./configure','--prefix='+str(PREFIX),'--enable-shared','--without-static-libpython',
-                    '--with-ensurepip=install','LDFLAGS=-Wl,-rpath,'+str(PREFIX/'lib')],cwd=source,env=env,check=True)
+                    '--with-openssl='+str(openssl),'--with-ensurepip=install',
+                    'LDFLAGS=-Wl,-rpath,'+str(PREFIX/'lib')],cwd=source,env=env,check=True)
     subprocess.run(['make','-j2'],cwd=source,env=env,check=True)
     subprocess.run(['make','install'],cwd=source,env=env,check=True)
     validate_runtime()

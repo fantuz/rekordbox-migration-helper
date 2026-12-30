@@ -76,7 +76,10 @@
     for (const [key, label] of [['classic', 'Classic Device Library'], ['one_library', 'OneLibrary']]) {
       const row = compatibility[key];
       append(models, 'dt', I18n.t(label));
-      append(models, 'dd', I18n.t(catalogStatuses[row.status]) + ': ' + row.models.join(', '));
+      const state = key === 'one_library' && row.status === 'inspection_failed'
+        ? I18n.t('OneLibrary inspection failed')
+        : I18n.t(catalogStatuses[row.status]);
+      append(models, 'dd', state + ': ' + row.models.join(', '));
     }
     append(result, 'p', I18n.t('Only listed models are covered. Format matching does not verify playback, firmware or USB filesystem compatibility.'));
 
@@ -132,8 +135,10 @@
         : I18n.t('No errors were reported by the local check. The target deck still needs a playback test.'));
       outcome.id = 'usb-integrity-local-outcome';
     }
-    if (data.one_library_detected)
+    if (data.deck_compatibility.one_library.status === 'present_unchecked')
       append(result, 'p', I18n.t('OneLibrary detected by filename only; its contents were not inspected.'));
+    if (data.one_library_inspected && data.classic_inspected)
+      append(result, 'p', I18n.t('The check did not compare the two catalogs.'));
     renderCompatibility(data);
     if (data.analysis_validation_budget_exhausted)
       append(result, 'p', I18n.t('The ANLZ read budget was reached. Some file framing was not checked.'));
@@ -141,8 +146,21 @@
       append(result, 'p', I18n.t('For missing audio, compare the exact catalog path with the export, including case and Unicode spelling. Do not rename files based on a close match.'));
     append(result, 'p', I18n.t('On the target deck, browse, load, play and seek a known-good stereo PCM WAV (16-bit, 44.1 kHz), then test tracks from your set.'));
     const counts = append(result, 'dl', '');
+    function catalogCounts(name, tracks, playlists) {
+      const prefix = name ? I18n.t(name) + ' · ' : '';
+      append(counts, 'dt', prefix + I18n.t('Tracks'));
+      append(counts, 'dd', num(tracks));
+      append(counts, 'dt', prefix + I18n.t('Playlists'));
+      append(counts, 'dd', num(playlists));
+    }
+    if (data.one_library_inspected) {
+      if (data.classic_inspected) catalogCounts('Classic Device Library', data.tracks, data.playlists);
+      catalogCounts('OneLibrary', data.one_library_tracks, data.one_library_playlists);
+    } else {
+      catalogCounts('', data.tracks, data.playlists);
+    }
     for (const [label, value] of [
-      ['Tracks', data.tracks], ['Playlists', data.playlists], ['Errors', data.counts.errors],
+      ['Errors', data.counts.errors],
       ['Warnings', data.counts.warnings], ['Information', data.counts.information],
       ['Omitted findings', data.counts.omitted_findings],
     ]) {

@@ -21,9 +21,152 @@ from metadata_export import export_metadata,track
 from workbench_store import Store
 
 
+def check_report_messages(page,watch,store,sid):
+    """Open real, non-empty reports. A raw English note never reaches I18n.missing."""
+    import history_browser as history
+    import library_intelligence as intelligence
+    de=catalogues(ROOT/'static')['de']
+    sample=deepcopy(store.snapshot(sid))
+    sample['scope_key']='synthetic:translated-reports'
+    sample['capabilities'].update(playlist_order=True,history_details=True,history_order=True)
+    title='Track metadata unavailable'
+    sample['tracks'][1]['title']=title
+    sample['playlists']=[{'id':'a','name':'Set A','tracks':['t0','t1','t0','gone']},
+                         {'id':'b','name':'Set B','tracks':['t0','t1','gone']}]
+    sample['histories']=[{'id':'show','name':'Show','date':'2026-01-01',
+                          'entries':[{'track_id':key,'position':i} for i,key in enumerate(('t0','t1','gone'),1)]}]
+    saved=store.save_snapshot(sample,'Synthetic translated reports')['id']
+
+    def summary(container,expected):
+        cells=page.locator(container+' .lab-summary > div')
+        actual=cells.evaluate_all("els=>els.map(e=>[e.querySelector('span').textContent,e.querySelector('b').textContent])")
+        assert sorted(actual)==sorted([[de[key],str(value)] for key,value in expected.items()]),actual
+
+    page.evaluate('()=>Journeys.load()')
+    page.evaluate('(id)=>Journeys.selectContext("snapshot:"+id,true)',saved)
+    try:
+        page.locator('.nav[data-view="history"]').click()
+        page.wait_for_selector('#history-snapshot option[value="'+saved+'"]',state='attached')
+        select_collection(page,'#history-snapshot',saved)
+        page.wait_for_selector('[data-history-id="show"]')
+        assert page.locator('#history-status').inner_text()==de[history.list_history(sample)['note']]
+        summary('#history-summary',{'Saved sessions':1,'Saved entries':3,'Track order captured':de['Yes']})
+        page.locator('[data-history-id="show"]').click()
+        page.wait_for_selector('#history-tracks tbody tr')
+        assert de[history.history_session(sample,'show')['note']] in page.locator('#history-session-note').inner_text()
+        assert page.locator('#history-tracks tbody strong').all_text_contents()==['Unknown',title,de[title]]
+
+        page.locator('.nav[data-view="intelligence"]').click()
+        page.wait_for_selector('#intelligence-source option[value="'+saved+'"]',state='attached')
+        select_collection(page,'#intelligence-source',saved)
+        page.wait_for_selector('#intelligence-playlist option[value="a"]',state='attached')
+        page.select_option('#intelligence-playlist','a')
+        def check(kind,report):
+            page.locator('#intelligence-'+kind).click()
+            watch.settle(quiet=200,limit=10000)
+            assert page.locator('#intelligence-results .callout').inner_text()==de[report['basis']],kind
+            assert page.locator('#intelligence-results tbody tr').count(),kind
+        check('playlists',intelligence.playlist_overlap(sample,'a'))
+        check('contents',intelligence.playlist_contents(sample,'a'))
+        summary('#intelligence-results',{'Entries':4,'Distinct tracks':3,'Repeated entries':1,'Missing track metadata':1})
+        page.select_option('#intelligence-lens','all')
+        check('lenses',intelligence.collection_lenses(sample,'all'))
+        summary('#intelligence-results',{'Collection tracks':len(sample['tracks']),'Playlists':2,
+                                         'Captured sessions':1,'Tracks outside playlists':len(sample['tracks'])-2,
+                                         'History entries without track metadata':1})
+        page.select_option('#intelligence-history','show')
+        check('session',intelligence.session_progression(sample,'show'))
+        page.select_option('#intelligence-before',sid)
+        page.select_option('#intelligence-after',saved)
+        change=intelligence.evolution(store.snapshot(sid),sample)
+        check('evolution',change)
+        summary('#intelligence-results',{key.replace('_',' '):value for key,value in change.items() if type(value) in (int,float)})
+    finally:
+        page.evaluate('(id)=>Journeys.selectContext("snapshot:"+id,true)',sid)
+
+
+def check_navigation_messages(browser,base,store,sid):
+    """Check the real navigation list so newly added views also get exercised."""
+    context=browser.new_context(locale='de-DE',viewport={'width':1480,'height':980})
+    try:
+        context.add_init_script("Object.defineProperty(AbortSignal, 'timeout', {value: undefined, configurable: true})")
+        page=context.new_page()
+        errors=[]
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        watch=RequestWatch(page)
+        page.goto(base,wait_until='load')
+        page.wait_for_selector('.nav[aria-current="page"]')
+        assert page.evaluate("typeof AbortSignal.timeout")=='undefined'
+        assert page.locator('html').get_attribute('lang')=='de'
+        step='Independently verifying written {kind}'
+        progress=page.evaluate("""step=>pollMessage({message_prefix:'XML · ',message_key:step,
+            message_params:{kind:'XML'},message:'XML · Independently verifying written XML'})""",step)
+        assert progress=='XML · '+catalogues(ROOT/'static')['de'][step].replace('{kind}','XML'),progress
+        # A failed background task can still carry a plain, unkeyed ValueError.
+        # Exercise the real polling and notification path with a synthetic response.
+        key='Choose a keeper in this recording group'
+        job='a1'*16
+        task_url=base.rstrip('/')+'/api/tasks/'+job
+        page.route(task_url,lambda route:route.fulfill(json={'status':'error','message':key}))
+        try:
+            text=page.evaluate("""async job=>{
+                try { await poll(job); } catch(error) { return error.message; }
+                return null;
+            }""",job)
+            assert text==catalogues(ROOT/'static')['de'][key],text
+        finally:
+            page.unroute(task_url)
+        views=page.locator('.nav[data-view]').evaluate_all('els=>els.map(e=>e.dataset.view)')
+        assert views and len(views)==len(set(views)),views
+        for name in views:
+            page.locator('.nav[data-view="'+name+'"]').click()
+            watch.settle(quiet=200,limit=10000)
+            assert page.locator('#view-'+name).is_visible(),name
+            missing=page.evaluate('[...I18n.missing]')
+            assert not missing,(name,missing)
+            assert not errors,(name,errors)
+        check_report_messages(page,watch,store,sid)
+        watch.settle(quiet=200,limit=10000)
+        missing=page.evaluate('[...I18n.missing]')
+        assert not missing,('reports',missing)
+        assert not errors,('reports',errors)
+        return {'language':'de','views':views,'missing':[],'abort_signal_timeout':False,
+                'translated_reports':['history','history_session','playlists','contents','lenses','session','evolution']}
+    finally:
+        context.close()
+
+
+def check_media(browser,base,store,root,output,sid,report):
+    from check_audition_ui import check_audition_ui
+    from check_audition_formats_ui import check_audition_formats_ui
+    from check_audition_waveform_ui import check_audition_waveform_ui
+    from check_playback_hints_ui import check_playback_hints_ui
+    # Each suite owns its context. On a scarce Mac runner collect all failures in
+    # one pass, while keeping every check mandatory and its traceback visible.
+    checks=(
+        ('audition_ui',lambda:check_audition_ui(browser,base,store,root,output,sid)),
+        ('audition_formats_ui',lambda:check_audition_formats_ui(browser,base,store,root,output,sid)),
+        ('audition_waveform_ui',lambda:check_audition_waveform_ui(browser,base,store,root,output,sid)),
+        ('playback_hints_ui',lambda:check_playback_hints_ui(browser,base,store,root,output,sid)),
+    )
+    failures=[]
+    for name,run in checks:
+        try:
+            report[name]=run()
+        except Exception as error:
+            if not report.get('media_only'):
+                raise
+            error.add_note(name)
+            report.setdefault('failed_suites',{})[name]=str(error)
+            failures.append(error)
+    if failures:
+        raise ExceptionGroup('Playback checks failed', failures)
+
+
 def main():
     from playwright.sync_api import sync_playwright
     parser=argparse.ArgumentParser();parser.add_argument('--browser',choices=['chromium','firefox','webkit'],default='chromium');parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--media-only',action='store_true',help='Run just the four playback checks on the synthetic server')
     parser.add_argument('--headed',action='store_true',help='Use a desktop display to check native scrollbar appearance');args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     errors=[];requests=[];api_issues=[];report={'browser':args.browser,'headed':args.headed,'synthetic':True,'languages':[],'status':'running'}
@@ -53,6 +196,16 @@ def main():
                 # Headless Firefox injects a UA rule hiding every scrollbar;
                 # CI uses a virtual desktop to verify their actual appearance.
                 browser=getattr(p,args.browser).launch(headless=not args.headed);policy=PolicyWatch(browser)
+                if args.media_only:
+                    report.update(media_only=True,platform=sys.platform)
+                    try:
+                        check_media(browser,base,store,root,args.output,sid,report)
+                        policy.check()
+                        assert store.snapshot(sid)==before
+                        report.update(status='passed')
+                    finally:
+                        browser.close()
+                    return
                 context=browser.new_context(locale='en-US',viewport={'width':1440,'height':1000})
                 page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)));watch=RequestWatch(page)
                 page.on('request',lambda request:requests.append({'url':request.url,'method':request.method}))
@@ -84,16 +237,10 @@ def main():
                 report['startup_journeys_reads']={'workflow_map':initial_reads,'files_deep_link':len(deep_reads)}
                 from ui_requests import check_request_settling
                 report['request_settling']=check_request_settling(browser,base)
+                report['navigation_messages']=check_navigation_messages(browser,base,store,sid)
                 from check_display_workflows_ui import check_display_workflows_ui
                 report['display_workflows_ui']=check_display_workflows_ui(browser,base,store,root,args.output,opener_log,sid)
-                from check_audition_ui import check_audition_ui
-                report['audition_ui']=check_audition_ui(browser,base,store,root,args.output,sid)
-                from check_audition_formats_ui import check_audition_formats_ui
-                report['audition_formats_ui']=check_audition_formats_ui(browser,base,store,root,args.output,sid)
-                from check_audition_waveform_ui import check_audition_waveform_ui
-                report['audition_waveform_ui']=check_audition_waveform_ui(browser,base,store,root,args.output,sid)
-                from check_playback_hints_ui import check_playback_hints_ui
-                report['playback_hints_ui']=check_playback_hints_ui(browser,base,store,root,args.output,sid)
+                check_media(browser,base,store,root,args.output,sid,report)
                 from check_nearby_keys_ui import check_nearby_keys_ui
                 report['nearby_keys_ui']=check_nearby_keys_ui(browser,base,store,args.output,sid)
                 page.evaluate('()=>Journeys.load()')

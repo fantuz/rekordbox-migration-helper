@@ -15,7 +15,7 @@ window.SeratoDraft=(()=>{
       '<p><strong>'+esc(t('Target Serato path profile'))+':</strong> '+esc(t(report.target_profile.target==='windows'?'Windows paths':'macOS paths'))+(report.target_profile.simulated?' · '+esc(t('Simulated path profile')):' · '+esc(t('Native path convention')))+' · '+esc(report.target_profile.target_volume_root)+'</p>'+      '<p>'+esc(t('Preview shows up to 100 rows per section. The ZIP manifest contains every detail.'))+'</p>'+
       section('Target path examples',(report.sample_mapped_paths||[]).length,rows(['File paths'],(report.sample_mapped_paths||[]).map(path=>[path])))+
       section('Crates',report.crates_total,rows(['Name','Tracks'],report.crates.map(c=>[c.name,num(c.entries)+(c.folder?' · '+t('Folder'):'')])) )+
-      section('Omitted records',report.omitted_total,rows(['Library ID','Reason'],report.omitted.map(r=>[r.track_id,r.reason])))+
+      section('Omitted records',report.omitted_total,rows(['Library ID','Reason'],report.omitted.map(r=>[r.track_id,r.code==='invalid_windows_path'?t('A folder or filename cannot be used on Windows. Rename it before export.'):r.reason])))+
       section('Omitted playlist entries',report.omitted_playlist_entries_total,rows(['Name','Library ID','Reason'],report.omitted_playlist_entries.map(r=>[r.playlist,r.track_id,r.reason])))+
       section('Export notes',report.warnings_total,'<ul>'+report.warnings.map(r=>'<li>'+esc(r.reason)+'</li>').join('')+'</ul>')+
       section('Metadata coverage',Object.keys(report.metadata_fields).length,rows(['Field','Tracks'],Object.entries(report.metadata_fields).map(([field,count])=>[field,num(count)])))+

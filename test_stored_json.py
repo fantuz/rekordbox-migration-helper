@@ -52,6 +52,18 @@ class StoredDocumentTests(unittest.TestCase):
         self.assertEqual([p.name for p in self.root.iterdir()], ['metadata.json.gz'])
         self.assertEqual(len(stored_json.load(self.root / 'metadata.json.gz')['tracks']), 5)
 
+    def test_streamed_rows_are_deterministic_and_partial_writes_never_replace_the_capture(self):
+        value = {'tracks': [{'id': '1', 'title': '日本語 🎧', 'tags': ['a', 'b']}], 'playlists': [], 'version': None}
+        path = stored_json.save(self.root, 'metadata.json', value, stream_rows=True)
+        original = path.read_bytes()
+        self.assertEqual(stored_json.load(path), value)
+        stored_json.save(self.root, 'metadata.json', value, stream_rows=True)
+        self.assertEqual(path.read_bytes(), original)
+        with self.assertRaises(TypeError):
+            stored_json.save(self.root, 'metadata.json', {'tracks': [*value['tracks'], object()]}, stream_rows=True)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(list(self.root.iterdir()), [path])
+
     def test_a_plain_document_from_an_earlier_version_still_reads(self):
         value = library(3)
         (self.root / 'metadata.json').write_text(json.dumps(value), encoding='utf-8')

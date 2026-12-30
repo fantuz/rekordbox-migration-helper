@@ -4,6 +4,10 @@ The interface supports English, German, French, Italian, Spanish, Greek, Polish,
 
 Controls, short guidance, confirmations, accessibility labels and offline-explorer controls use the same bundled catalogue. So do the titles and progress texts of the progress dialog, including counts such as files checked so far, which the application sends as a catalogue key with its numbers. Routine pages use technical wording. Import/export and destructive-cleanup confirmations retain explicit scope and backup instructions. Longer procedures are in collapsed help or the Documentation page, which reads the project's bundled Markdown. Full documentation, legal text and raw diagnostics currently retain their source language, usually English. Native file-picker controls and operating-system dialogs follow the browser or operating-system language.
 
+The browser checks visit every sidebar destination in German, open populated History and Intelligence reports and verify a failed background task. They fail on missing message keys. A missing track title uses a translated placeholder. A saved title that happens to match the placeholder stays unchanged.
+
+The tests in `test_user_messages.py` check literal errors across server modules, including multiline calls, conflicts and cloud provider messages. New user instructions need a catalogue entry in every language. Container and packet probes and internal result codes have a separate, explicit diagnostic list. A diagnostic with no catalogue key can appear in its original language under a translated technical detail label. The spelling check includes server diagnostics.
+
 ## Preserve the source data
 
 Track titles, artists, albums, genres, playlists, comments, cue labels, file paths and user-defined colour meanings are data. They are never looked up in a translation dictionary. A song titled “Unknown” remains “Unknown” in every interface language. Format identifiers, database fields, API values, output filenames and JSON keys remain stable. Display formatting uses the selected locale; grouping identities and saved values remain independent of it.

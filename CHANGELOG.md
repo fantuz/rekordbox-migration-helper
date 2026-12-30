@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## 1.12.0 — 2026-12-30
+
+### Playlists and transfers
+
+- **Keep the right tracks in XML playlists.** Workbench resolves playlist entries by ID or location and preserves their order and repeats when tracks move or merge. Case-sensitive paths remain distinct. A missing or ambiguous location prevents an export from passing independent verification.
+- **Check Windows filenames before a Serato transfer.** Preview and the downloaded manifest identify tracks that a Windows destination cannot accept. The draft omits their crate entries and never renames audio. Import in Serato remains unverified.
+
+### Beat grids and USB checks
+
+- **Check the track before using a companion grid.** Workbench compares the embedded media paths before trusting sub-millisecond timing. A grid nudge now checks timestamps before and after the edit and refuses grids that start before zero.
+- **See what ProLink inspected.** When supported, OneLibrary track and playlist counts appear separately from classic counts. Detection, failed reads and successful inspections have distinct results. A warning about an unusable OneLibrary path keeps its diagnostic without exposing the rejected path. Physical playback still requires a device check.
+
+### OneTagger
+
+- **Review partial writes and deferred lookups.** Provider warnings and suggested retry delays survive the handoff. Staging still requires verified tags and explicit approval.
+- **Keep manual selections within 2 MiB.** Large metadata now stays in Workbench when a compact file is needed. If the selected identities and paths alone exceed the limit, Workbench asks for fewer tracks.
+- **Recover an interrupted write.** If a replacement cannot be verified, Workbench keeps the backup reference and identifies the file that needs review.
+
+### Large libraries and navigation
+
+- **Check the size before XML analysis.** Large declared track counts trigger a warning before processing. Loading another workspace releases the previous catalogue, and saving metadata now writes compressed data incrementally.
+- **Navigate with fewer keystrokes.** Collapse sidebar groups you rarely use. Within a group, move with the arrow keys, Home or End and press Enter to open a view. All 28 destinations remain available.
+- **Keep more bubble labels visible.** When a long name would cross the edge of a circle, Workbench tries shorter lines at the same text size.
+- **Read more guidance in your language.** History and Intelligence reports, import errors, cloud connections, failed background tasks and OneTagger instructions use the selected interface language. Saved track titles keep their original text.
+
+### Packaging
+
+- **Intel Mac users need macOS 10.15 Catalina or later** for the direct ZIP. The previous minimum was 10.13. The Apple Silicon ZIP and the Homebrew cask still require macOS 11 or later.
+- The four package builds now target CPython 3.14.11. The release checks compare each app’s measured version with the shared pin.
+- Native builds use the upstream sqlcipher3 package. Each app must report a supported OpenSSL 3.5 LTS version for both Python and SQLCipher. Source installations retain the dependencies declared by pyrekordbox.
+
 ## 1.11.0 — 2026-12-19
 
 ### Beat grids

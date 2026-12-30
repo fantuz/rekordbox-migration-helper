@@ -722,11 +722,14 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
 
     def open_audition(identity):
         button = play_button(identity)
+        # macOS WebKit can focus the list on a pointer click. Exercise focus
+        # retention with keyboard activation, keeping the pointer paths below.
         button.focus()
+        expect(button).to_be_focused()
         with page.expect_response(
             lambda response: response.url == grant_url and response.request.method == 'POST'
         ) as grant:
-            button.click()
+            button.press('Enter')
         response = grant.value
         assert response.ok, response.status
         assert response.request.post_data_json == {'snapshot': sid, 'track_id': identity}
@@ -935,8 +938,9 @@ def check_audition_ui(browser, base, store, root, output, original_sid):
         reopened = start_audition('first')
         close = dock.locator('#audition-close')
         close.focus()
+        expect(close).to_be_focused()
         with page.expect_response(lambda response: response.url == reopened + '/close') as closed:
-            close.click()
+            close.press('Enter')
         expect(dock).to_be_hidden()
         assert closed.value.status == 204
         expect(play_button('first')).to_be_focused()

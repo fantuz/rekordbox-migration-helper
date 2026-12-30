@@ -18,15 +18,15 @@ import check_macos_launch
 class IntelRuntimePolicyTests(unittest.TestCase):
     def setUp(self):
         self.runtime = {"architecture": "x86_64", "implementation": "CPython",
-                        "python": "3.13.17", "openssl": "OpenSSL 3.5.9 29 Sep 2026"}
+                        "python": "3.14.11", "openssl": "OpenSSL 3.5.9 29 Sep 2026"}
 
     def test_intel_bridge_rejects_wrong_interpreter_architecture_and_lts(self):
         build_macos.require_intel_runtime(self.runtime, "Build interpreter")
         for overrides, expected in (
-            ({"architecture": "arm64"}, "x86_64 CPython 3.13.17"),
-            ({"implementation": "PyPy"}, "x86_64 CPython 3.13.17"),
-            ({"python": "3.13.15"}, "x86_64 CPython 3.13.17"),
-            ({"python": "3.13.18"}, "x86_64 CPython 3.13.17"),
+            ({"architecture": "arm64"}, "x86_64 CPython 3.14.11"),
+            ({"implementation": "PyPy"}, "x86_64 CPython 3.14.11"),
+            ({"python": "3.13.15"}, "x86_64 CPython 3.14.11"),
+            ({"python": "3.13.18"}, "x86_64 CPython 3.14.11"),
             ({"openssl": "OpenSSL 3.0.21 1 Aug 2026"}, "OpenSSL 3.5.9"),
             ({"openssl": "OpenSSL 3.5.8 25 Aug 2026"}, "OpenSSL 3.5.9"),
             ({"openssl": "OpenSSL 3.5.9-dev 1 Sep 2026"}, "OpenSSL 3.5.9"),
@@ -110,7 +110,7 @@ class MacBundleTests(unittest.TestCase):
 
     def test_info_plist_declares_the_minimum_macos_of_each_architecture(self):
         # Finder refuses to open the app on an older macOS instead of letting it quit silently (#210).
-        for architecture, minimum in (("arm64", "11.0"), ("x86_64", "10.13")):
+        for architecture, minimum in (("arm64", "11.0"), ("x86_64", "10.15")):
             written = []
 
             def run(args, **kwargs):
@@ -125,9 +125,9 @@ class MacBundleTests(unittest.TestCase):
                 self.assertEqual(written[0]["LSMinimumSystemVersion"], minimum)
 
     def test_numpy_is_reinstalled_from_the_wheel_for_the_oldest_supported_macos(self):
-        # pip on a current runner picks wheels that need macOS 14; the build installs the 11.0/10.13 ones.
+        # pip on a current runner picks wheels that need macOS 14; the build installs the 11.0/10.15 ones.
         python = f"{sys.version_info.major}{sys.version_info.minor}"
-        for architecture, tag in (("arm64", "macosx_11_0_arm64"), ("x86_64", "macosx_10_13_x86_64")):
+        for architecture, tag in (("arm64", "macosx_11_0_arm64"), ("x86_64", "macosx_10_15_x86_64")):
             commands = []
             wheel_tag = tag
 
@@ -160,7 +160,7 @@ class MacBundleTests(unittest.TestCase):
                 self.assertIn("--no-index", install)
                 self.assertTrue(install[-1].endswith(f"-{tag}.whl"))
                 # A wheel for a newer macOS is refused rather than bundled.
-                wheel_tag = tag.replace("_11_0_", "_14_0_").replace("_10_13_", "_14_0_")
+                wheel_tag = tag.replace("_11_0_", "_14_0_").replace("_10_15_", "_14_0_")
                 commands.clear()
                 with self.assertRaisesRegex(RuntimeError, "Expected one NumPy 2.5.5 wheel"):
                     build_macos.install_portable_numpy(architecture)

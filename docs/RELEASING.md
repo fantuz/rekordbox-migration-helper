@@ -1,5 +1,13 @@
 # Builds and releases from GitHub
 
+## Native database provider
+
+Build the Mac and Linux apps in fresh environments with `python packaging/native_dependencies.py`. The Windows cross-build applies the same selection after resolving Windows-specific dependency markers. The resolver downloads the complete dependency graph. Only pyrekordbox 0.5.0 may request the older sqlcipher3-wheels distribution, and the builder fails if that contract changes. The final wheel set replaces it with the checksum-pinned upstream sqlcipher3 0.7.0 wheel. Both provide the same import name.
+
+The builder installs the selected wheel files together with dependency resolution disabled for this final local step. No upstream metadata is rewritten. As a result, a generic `pip check` in this build environment still reports the original pyrekordbox distribution requirement. The manifest records the override and actual package versions. Source installations keep their declared dependencies. To change the provider, review the imports, pinned hashes, notices and the native smoke results together.
+
+Check the encrypted write and read on each platform, then compare both OpenSSL measurements in the archive manifests with the current support policy. The Linux toolchain cache also checks the newly built interpreter on restore. Run the release validator on all five archives before publication.
+
 ## Automatic development builds
 
 Every pull request and push to `main` runs source tests and exercises the portable applications on Linux, Windows, Mac Intel and Mac Apple Silicon. Open the run under **Actions → Check and package** and scroll to **Artifacts**, or follow the download link in the final check summary.
@@ -23,7 +31,7 @@ The README download buttons always open the latest stable release's **Downloads*
 
 ## macOS bundle and Homebrew
 
-The native build installs the NumPy wheel for the oldest supported macOS, then fails if any bundled binary needs a newer macOS than the declared minimum (11.0 for Apple Silicon, 10.13 for Intel). It checks the app, writes the final bundle resources and the minimum in `Info.plist`, then seals the app with an ad-hoc signature. GitHub verifies the extracted bundle and opens the app through macOS Launch Services. It checks that Workbench serves its local page, stops it, then verifies the seal again. Each native job also installs its exact built ZIP through Homebrew in a temporary app directory. It starts the installed executable, checks its external workspace and local page, stops it cleanly, and checks the seal again. macOS applies its own first-launch policy when Finder opens a downloaded app. Each ZIP includes `MACOS-BUNDLE-IDENTITY.json` alongside the app. The release combines the CDHash and SHA-256 of each signed executable, the archive hash, and the macOS build version in `MACOS-CODE-SIGNATURES.json`.
+The native build installs the NumPy wheel for the oldest supported macOS, then fails if any bundled binary needs a newer macOS than the declared minimum (11.0 for Apple Silicon, 10.15 for Intel). It checks the app, writes the final bundle resources and the minimum in `Info.plist`, then seals the app with an ad-hoc signature. GitHub verifies the extracted bundle and opens the app through macOS Launch Services. It checks that Workbench serves its local page, stops it, then verifies the seal again. Each native job also installs its exact built ZIP through Homebrew in a temporary app directory. It starts the installed executable, checks its external workspace and local page, stops it cleanly, and checks the seal again. macOS applies its own first-launch policy when Finder opens a downloaded app. Each ZIP includes `MACOS-BUNDLE-IDENTITY.json` alongside the app. The release combines the CDHash and SHA-256 of each signed executable, the archive hash, and the macOS build version in `MACOS-CODE-SIGNATURES.json`.
 
 macOS may still ask users to approve the app after a browser download. For Finder installation, checksum verification and macOS alerts, see the [macOS first-launch guide](MACOS-FIRST-LAUNCH.md).
 

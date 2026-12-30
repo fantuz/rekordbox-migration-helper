@@ -654,6 +654,13 @@ function layoutBubbleLabels(){
     return width;
   };
   const font=bubbleLabelFont/scale,pending=[];
+  const writeLines=(text,plan)=>{
+    text.replaceChildren(...plan.lines.map((line,i)=>{
+      const span=svgNode('tspan',{x:0,y:plan.ys[i]/scale,'font-size':font,'font-weight':'400',class:'bubble-label'});
+      span.textContent=line;
+      return span;
+    }));
+  };
   for(const g of svg.querySelectorAll('.bubble-node')){
     const group=result.groups[Number(g.dataset.bubbleIndex)],radius=Number(g.querySelector('circle').getAttribute('r'))*scale-bubbleLabelPadding;
     const previous=g.querySelector('text');
@@ -662,17 +669,25 @@ function layoutBubbleLabels(){
     const best=planBubbleLabel(label,radius,measure);
     if(!best){previous?.remove();continue;}
     const text=svgNode('text',{'text-anchor':'middle','font-family':fontFamily,'font-size':font,fill:bubbleTextColor(group)});
-    best.lines.forEach((line,i)=>{const span=svgNode('tspan',{x:0,y:best.ys[i]/scale,'font-size':font,'font-weight':'400',class:'bubble-label'});span.textContent=line;text.append(span);});
+    writeLines(text,best);
     if(previous)previous.replaceWith(text);else g.append(text);
-    pending.push({text,radius:radius/scale});
+    pending.push({text,label,radius});
   }
-  // Read the browser's final glyph bounds as a batch, then remove the labels
-  // that overflow. No DOM writes interrupt measurement of another label.
-  const overflow=pending.filter(({text,radius})=>!Array.from(text.children).every(span=>{
+  // SVG glyphs can extend beyond their canvas advances. Batch all reads before
+  // writing, and retry only the rejected labels with more room at the edges.
+  const overflows=({text,radius})=>!Array.from(text.children).every(span=>{
     const b=span.getBBox();
-    return Math.hypot(Math.max(Math.abs(b.x),Math.abs(b.x+b.width)),Math.max(Math.abs(b.y),Math.abs(b.y+b.height)))<=radius;
-  }));
-  for(const {text} of overflow)text.remove();
+    return Math.hypot(Math.max(Math.abs(b.x),Math.abs(b.x+b.width)),Math.max(Math.abs(b.y),Math.abs(b.y+b.height)))<=radius/scale;
+  });
+  const retry=[];
+  for(const item of pending.filter(overflows)){
+    const shorter=planBubbleLabel(item.label,item.radius * 0.8,measure);
+    if(!shorter){item.text.remove();continue;}
+    writeLines(item.text,shorter);
+    retry.push(item);
+  }
+  // Keep the original padded circle and 12 px type as the final constraints.
+  for(const {text} of retry.filter(overflows))text.remove();
   bubbleLabelLayout={result,scale,fontFamily,direction};
 }
 const bubbleLabelObserver=new ResizeObserver(scheduleBubbleLabels);
@@ -852,7 +867,7 @@ $('#colour-meanings-form').onsubmit=wrap(async event=>{
   const state=insightState.bubble,snapshot=$('#bubble-snapshot').value,options=state.options;
   const r=await api('/api/insights/colour-meanings',{method:'POST',body:JSON.stringify({snapshot,meanings})});
   if($('#bubble-snapshot').value!==snapshot || options!==state.options)return;
-  options.colour_meanings=r.meanings;$('#colour-meanings-state').textContent=r.note;
+  options.colour_meanings=r.meanings;$('#colour-meanings-state').textContent=I18n.t(r.note);
   if(state.result){renderBubbleMap();renderBubbleBreadcrumbs(state.result.context.breadcrumbs);}
 });
 $('#bubble-colour-cloud').onclick=wrap(async()=>{const s=insightState.bubble;s.path=[];s.dimension='colour';s.offset=0;s.groupOffset=0;$('#bubble-color').value='saved';$('#bubble-metric').value='tracks';await loadBubbleData();});

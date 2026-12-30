@@ -14,7 +14,7 @@ from time import monotonic
 from flask import abort, jsonify, request
 
 from file_health import local_request
-from usb_export_evidence import classic_audio, cue_sidecars, deck_compatibility
+from usb_export_evidence import classic_audio, cue_sidecars, deck_compatibility, one_library_read_failed
 
 
 HELPER_SETTING = 'LIBRARY_WORKBENCH_PROLINK'
@@ -100,6 +100,19 @@ def _constant(_value):
     raise ValueError(INVALID_REPORT)
 
 
+def _one_library_fields(data, findings):
+    # Older schema 1 helpers only report detection. Never invent zero counts for them.
+    keys = ('one_library_inspected', 'one_library_tracks', 'one_library_playlists')
+    if not any(key in data for key in keys):
+        return {}
+    inspected, tracks, playlists = (data[key] for key in keys)
+    if (type(inspected) is not bool or not _number(tracks) or not _number(playlists)
+            or (inspected and (not data['one_library_detected'] or one_library_read_failed(findings)))
+            or (not inspected and (tracks or playlists))):
+        raise ValueError
+    return {key: data[key] for key in keys}
+
+
 def decode_report(raw, status, check_analysis):
     try:
         data = json.loads(raw.decode('utf-8'), object_pairs_hook=_pairs, parse_constant=_constant)
@@ -140,13 +153,20 @@ def decode_report(raw, status, check_analysis):
                     finding[key] = item[key]
             if 'relative_path' in item:
                 value = item['relative_path']
-                if not isinstance(value, str) or len(value) > 4096 or any(
-                    not part or part in ('.', '..') or any(c in part for c in ('\\', ':', '\0'))
-                    for part in value.split('/')
-                ):
+                if not isinstance(value, str) or len(value) > 4096:
                     raise ValueError
-                finding['relative_path'] = value
+                # Older helpers included the rejected path itself in this warning.
+                # Retain the diagnostic, never that path, even if it looks portable here.
+                if code == 'one_library_unsafe_path':
+                    if severity != 'warning' or not one:
+                        raise ValueError
+                else:
+                    if any(not part or part in ('.', '..') or any(c in part for c in ('\\', ':', '\0'))
+                           for part in value.split('/')):
+                        raise ValueError
+                    finding['relative_path'] = value
             findings.append(finding)
+        one_library = _one_library_fields(data, findings)
         omitted = output_counts['omitted_findings']
         if (any(output_counts[key] < count for key, count in reported_counts.items())
                 or sum(output_counts[key] - count for key, count in reported_counts.items()) != omitted
@@ -157,7 +177,7 @@ def decode_report(raw, status, check_analysis):
         raise ValueError(INVALID_REPORT) from None
     return dict(schema_version=1, format=fmt, classic_inspected=classic, one_library_detected=one,
                 analysis_validation_requested=check_analysis, analysis_validation_budget_exhausted=budget,
-                tracks=tracks, playlists=playlists, counts=output_counts, findings=findings)
+                tracks=tracks, playlists=playlists, counts=output_counts, findings=findings, **one_library)
 
 
 def _run(executable, root, check_analysis, progress):

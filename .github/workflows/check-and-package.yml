@@ -62,6 +62,10 @@ jobs:
       - name: Check English interface and documentation spelling
         if: runner.os == 'Linux'
         run: python packaging/check_english.py --output ci-output
+      - name: Check a 150,000-track XML session against the memory budget
+        if: runner.os == 'Linux'
+        timeout-minutes: 7
+        run: python packaging/benchmark_xml_session.py --output ci-output/xml-session-memory.json
       - name: Benchmark synthetic 33k and 100k libraries and saved-snapshot views
         if: runner.os == 'Linux'
         run: python packaging/benchmark_library.py --output ci-output/performance.json
@@ -83,12 +87,32 @@ jobs:
           if (-not $bin) { throw 'FFmpeg was not installed' }
           "WORKBENCH_FFMPEG=$($bin.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           & $bin.FullName -hide_banner -version | Select-Object -First 1
+      # Exercise the pinned readiness code with synthetic adapters. No Cargo build or Recordbox install.
+      - name: Get the Recordbox readiness sources pinned in the deck fixture
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: fantuz/recordbox
+          ref: abac788fe3c6c9f0ea1ff9fd2e21d500bd988e74
+          path: .ci-recordbox
+          sparse-checkout: |
+            app/src/export/usb_readiness.rs
+            app/src/export/anlz.rs
+            app/src/export/pdb.rs
+            app/src/export/usb.rs
+            app/src/export/usb_target.rs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # The runner prints every thread's stack and fails if one test runs for over two minutes. The step limits stay
       # below the job's, so the source-validation artifact still uploads after a hang.
       - name: Run the unit suite and measure its line coverage
         if: runner.os == 'Linux'
+        env:
+          LIBRARY_WORKBENCH_RECORDBOX_CHECKOUT: ${{ github.workspace }}/.ci-recordbox
+          LIBRARY_WORKBENCH_RECORDBOX_RUSTC: rustc
         timeout-minutes: 10
         run: |
+          rustc --version
           # #202: an unclosed file, socket or response fails the suite.
           python -W error::ResourceWarning -m coverage run --branch packaging/run_unit_suite.py -v
           # Publish the figures first, so a run below the floor still shows them.
@@ -258,13 +282,13 @@ jobs:
             retry_os: macos-26
             arch: arm64
             # Exact versions from packaging/python-runtimes.json (#216); test_runtime_versions.py keeps them equal.
-            python: '3.13.17'
+            python: '3.14.11'
           - os: macos-15-intel
             retry_os: macos-15-intel
             arch: x86_64
-            # Last binary 3.13 release; uses the maintained OpenSSL 3.5 line.
+            # Use the same binary release on both architectures.
             # build_macos.py independently checks the frozen runtime and OS floor.
-            python: '3.13.17'
+            python: '3.14.11'
     steps:
       - name: Report the native macOS build host
         run: |
@@ -281,8 +305,9 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-build.txt
+            packaging/requirements-native.txt
             requirements-test.txt
-      - run: python -m pip install -r requirements.txt -r requirements-build.txt
+      - run: python packaging/native_dependencies.py
       - run: python packaging/build_macos.py
         env:
           LIBRARY_WORKBENCH_EXPECTED_ARCH: ${{ matrix.arch }}
@@ -316,6 +341,14 @@ jobs:
         run: |
           brew install ffmpeg >/dev/null || brew install ffmpeg
           ffmpeg -hide_banner -version | head -n 1
+      # Reuse the existing Mac and its installed FFmpeg after packaging. No extra Mac job.
+      - name: Check playback with the macOS port of Playwright WebKit
+        if: matrix.arch == 'arm64'
+        timeout-minutes: 10
+        run: |
+          python -m pip install -r requirements-browser.txt
+          python -m playwright install webkit
+          python packaging/check_browser_languages.py --media-only --browser webkit --output ci-output/mac-webkit
       - name: Run the unit suite
         timeout-minutes: 15
         run: python packaging/run_unit_suite.py -v
@@ -324,7 +357,9 @@ jobs:
         if: always()
         with:
           name: source-validation-${{ github.run_attempt == 2 && matrix.retry_os || matrix.os }}-attempt-${{ github.run_attempt }}
-          path: ci-output/*.json
+          path: |
+            ci-output/*.json
+            ci-output/mac-webkit/report.json
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -359,7 +394,7 @@ jobs:
             --env GITHUB_SHA --env LIBRARY_WORKBENCH_VERSION --env LIBRARY_WORKBENCH_BUILD_IMAGE \
             --env "WORKBENCH_BUILD_UID=$(id -u)" --env "WORKBENCH_BUILD_GID=$(id -g)" \
             "$LIBRARY_WORKBENCH_BUILD_IMAGE" sleep infinity
-          docker exec workbench-linux-builder dnf install -y bzip2-devel libffi-devel xz-devel openssl-devel sqlite-devel zlib-devel
+          docker exec workbench-linux-builder dnf install -y bzip2-devel libffi-devel xz-devel perl sqlite-devel zlib-devel
           context=$(docker exec workbench-linux-builder /opt/python/cp313-cp313/bin/python packaging/build_linux_python.py --cache-key)
           echo "context=$context" >> "$GITHUB_OUTPUT"
       - name: Restore verified shared Python for this toolchain
@@ -375,8 +410,8 @@ jobs:
         run: |
           docker exec workbench-linux-builder /bin/bash -eu -c '
               /opt/python/cp313-cp313/bin/python packaging/build_linux_python.py --status-file .build/linux-runtime-status
-              /opt/workbench-python/bin/python3.13 -m pip install -r requirements.txt -r requirements-build.txt
-              /opt/workbench-python/bin/python3.13 packaging/build_linux.py
+              /opt/workbench-python/bin/python3.14 packaging/native_dependencies.py
+              /opt/workbench-python/bin/python3.14 packaging/build_linux.py
               chown -R "$WORKBENCH_BUILD_UID:$WORKBENCH_BUILD_GID" releases .build/runtime-cache
             '
           echo "runtime=$(cat .build/linux-runtime-status)" >> "$GITHUB_OUTPUT"
@@ -468,7 +503,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: fantuz/onetagger
-          ref: d3311427c9716d47ad0598ab89129557cb31a927
+          ref: 539e0f81e226e31990a867e8a0699e78fc8d8896
           path: .ci-onetagger
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0

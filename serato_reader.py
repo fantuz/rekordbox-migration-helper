@@ -3,10 +3,14 @@
 No encoder imports or shared field tables. This checks bytes, not Serato acceptance.
 It is deliberately not a general-purpose reader for arbitrary Serato libraries.
 """
+import ntpath
 import re
 import struct
+from user_message import UserMessage
+import resource_policy
 
-MAX_BYTES=64*1024**2
+MAX_BYTES=resource_policy.caps()['serato_bytes']
+MAX_TRACKS=resource_policy.caps()['serato_tracks']
 
 
 def chunks(data):
@@ -55,7 +59,7 @@ def read_database(data):
         path=relative_path(row['pfil'])
         if path in paths:raise ValueError('Duplicate Serato database path')
         paths.add(path);result.append(row)
-        if len(result)>100000:raise ValueError('Too many Serato records')
+        if len(result)>MAX_TRACKS:raise ValueError('Too many Serato records')
     return result
 
 
@@ -67,8 +71,10 @@ def read_crate(data):
     return result
 
 
-def validate_export(database,crates,expected_records,expected_crates):
+def validate_export(database,crates,expected_records,expected_crates,*,target=None):
     decoded=read_database(database)
+    if target=='windows' and any(ntpath.isreserved(row['pfil']) for row in decoded):
+        raise UserMessage('Invalid Serato relative path')
     if decoded!=expected_records:raise ValueError('Serato database readback differs from the export plan')
     paths={row['pfil'] for row in decoded}
     if set(crates)!=set(expected_crates):raise ValueError('Serato crate inventory differs from the export plan')

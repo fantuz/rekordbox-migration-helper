@@ -15,7 +15,7 @@ import sysconfig
 REQUIRED_PYTHON_NOTICES = frozenset({
     "bidict", "construct", "flask", "jinja2", "keyring", "lxml", "markdown-it-py",
     "numpy", "psutil", "pyinstaller", "pyrekordbox", "sqlalchemy",
-    "sqlcipher3-wheels", "tinytag",
+    "sqlcipher3", "tinytag",
 })
 NATIVE_LICENSES = Path(__file__).resolve().with_name("native-licenses")
 VENDORED_LICENSES = Path(__file__).resolve().with_name("vendored-licenses")

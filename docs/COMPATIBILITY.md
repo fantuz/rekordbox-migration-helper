@@ -23,15 +23,17 @@ The preparation workflow writes new copies. Native ZIP generation remains experi
 
 Native package CI currently exercises Ubuntu 22.04 (Linux portable), Windows x64, macOS 15 Intel and macOS 15 Apple Silicon (macOS 26 as the Apple Silicon retry runner). Source checks also run on Linux, Windows and both Mac architectures. The alternate Apple Silicon runner helps when the initial deployment cannot get a runner; all architecture and runtime gates remain required. Build manifests record the actual runner/runtime. These checks do not certify every older operating-system version.
 
-The Mac apps need macOS 11 Big Sur or later on Apple silicon (arm64) and macOS 10.13 High Sierra or later on Intel (x86_64). The Homebrew cask asks for macOS 11 Big Sur or later on both. The build installs the NumPy wheels made for those versions instead of the newer ones pip would choose on the build runner, which need macOS 14. It writes the minimum to the app's `Info.plist` (`LSMinimumSystemVersion`), so Finder refuses to open the app on an older macOS rather than letting it quit. The build also reads the minimum macOS version recorded in every bundled binary and fails if any of them needs a newer macOS than the declared minimum. `BUILD-MANIFEST.json` records the declared minimum and the highest binary minimum. CI runs the apps only on the newer macOS versions above, so the minimum comes from the binaries, not from a test on those versions.
+The Mac apps need macOS 11 Big Sur or later on Apple silicon (arm64) and macOS 10.15 Catalina or later on Intel (x86_64). The Homebrew cask asks for macOS 11 Big Sur or later on both. The build installs the NumPy wheels made for those versions instead of the newer ones pip would choose on the build runner, which need macOS 14. It writes the minimum to the app's `Info.plist` (`LSMinimumSystemVersion`), so Finder refuses to open the app on an older macOS rather than letting it quit. The build also reads the minimum macOS version recorded in every bundled binary and fails if any of them needs a newer macOS than the declared minimum. `BUILD-MANIFEST.json` records the declared minimum and the highest binary minimum. CI runs the apps only on the newer macOS versions above, so the minimum comes from the binaries, not from a test on those versions.
 
-`packaging/python-runtimes.json` pins the exact CPython of each package. Windows, Mac Apple Silicon and Mac Intel bundle [CPython 3.13.17](https://www.python.org/downloads/release/python-31317/), the last 3.13 release with a Windows embeddable zip and a macOS installer. Linux builds 3.13.18 from source. The build scripts and the macOS `setup-python` rows read or are tested against that file, and a release refuses a package whose app measured another CPython (#216). Python's later 3.13 security releases are source-only, so Windows and macOS cannot get them while the app stays on 3.13; one version on every platform needs a move to 3.14.
+The 1.12 build pins [CPython 3.14.11](https://www.python.org/downloads/release/python-31411/) for Windows, Mac Apple Silicon, Mac Intel and Linux. The four entries in `packaging/python-runtimes.json` must agree down to the patch release. The builders verify the Windows embeddable ZIP and Linux source archive against the published SHA-256 values. Tests check the Mac setup rows. A release is refused when any packaged app measures a different runtime (#216). Local source installations can still use Python 3.13. The interpreter and SQLCipher use separate libraries. Check their recorded versions independently.
 
 Each package's smoke test reports, from inside the package, the CPython, OpenSSL and SQLite it loaded and the SQLCipher, SQLite and OpenSSL built into sqlcipher3, and `BUILD-MANIFEST.json` keeps them under `runtime_versions` (#217). A release checks them:
 
-- Windows and both Mac packages must bundle OpenSSL 3.5.9 or a newer patch in the 3.5 LTS line. The Intel build also checks this before it bundles.
-- The Linux package carries the build image's vendor-patched OpenSSL 1.1.1k (AlmaLinux 8). It is recorded and not held to the 3.5 line.
-- SQLite may not fall below 3.50.4 and the SQLite inside SQLCipher below 3.51.1, the versions 1.9.0 shipped. These floors stop a regression; they do not mean those versions are free of known issues. SQLite 3.54.0 fixed ten CVEs, and sqlcipher3-wheels 0.5.7, the newest on PyPI, still bundles SQLite 3.51.1 and OpenSSL 3.6.0.
+- Both CPython and SQLCipher must report OpenSSL 3.5.9 or a later patch in the [3.5 LTS series](https://openssl-library.org/roadmap/) on every platform. Missing measurements and older series block release. The Linux builder links the Python extensions against [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) from verified source.
+- The four native builds use [sqlcipher3 0.7.0](https://pypi.org/project/sqlcipher3/0.7.0/) for the same DB-API imports. The SQLite minimum is 3.55.0 for the encrypted database and 3.50.4 for the separate CPython sqlite3 module. The version checks do not establish that a dependency is free of known issues.
+- Source installs still follow pyrekordbox 0.5.0’s declared dependency on sqlcipher3-wheels. That distribution includes OpenSSL 3.6.0. Use the native packages for the updated provider once their smoke tests pass. Never install both SQLCipher distributions in one Python environment.
+
+The weekly published-package audit also checks the [Python.org release feed](https://www.python.org/api/v2/downloads/release/?is_published=true) for a newer stable patch in the pinned series. It reports a missing Windows embeddable ZIP or Linux source archive. This check never changes the pin. A runtime update still needs the new digests and a build on each platform.
 
 ## Browser guidance
 
@@ -42,22 +44,12 @@ depend on features those browsers lack. The packaged macOS application's
 launch requirement above is not a guarantee about the browser available on
 that macOS version.
 
-**Minimum browser versions:** Chrome or Edge 105, Firefox 110 and Safari 16.0. The layout uses CSS container queries, which those versions introduced; the remaining script features (`AbortSignal.timeout`, ES2020 syntax) are older. Earlier versions are not supported, even if a page opens. (#215)
+**Minimum browser versions** are Chrome or Edge 105, Firefox 110 and Safari 16.0. The interface uses CSS container queries. Earlier versions are unsupported even if a page opens. OneTagger uses an AbortController and a timer for timeouts. Its browser check disables `AbortSignal.timeout` before the page loads.
 
 The browser matrix exercises Chromium, Firefox and Playwright WebKit on Linux.
-[Playwright WebKit is not branded Safari](https://playwright.dev/docs/browsers#webkit),
-and browser codec support depends on the operating system. This matrix
-does not certify Safari, AVFoundation, autoplay rules or every media codec. No
-macOS job runs a browser suite, so the player is not checked with Apple's media
-stack. Each engine runs the interface and language suite (which includes the
-audition, audition formats, waveform and playback hint checks), Dropbox, cloud
-connections, USB integrity, issue fixes, track editor exit and Library history.
-Only Chromium runs `packaging/check_workflow_integrity.py`, which launches
-Chromium itself: saved edits against a stale second tab, restarts, Quick export
-ZIP integrity, and the migration readiness, format insights, STEMS workflows
-and grid nudge checks, including the only blob ZIP download. Firefox and WebKit
-do not run those. (#215) See [Track playback](TRACK-PLAYBACK.md) for decoder
-fallbacks and when to use an external player.
+Each runs the language, playback, Dropbox, cloud connections, USB integrity, track editor exit and Library history checks. All three also run `packaging/check_workflow_integrity.py` for stale tabs, restarts, Quick export ZIP integrity, migration readiness, format insights, STEMS workflows, OneTagger results and grid nudges.
+
+After bundling, the existing Apple Silicon packaging job runs the audition, format, waveform and playback hint checks with Playwright WebKit on macOS. Its report is saved with the source-validation artifacts. This exercises the Mac port and does not certify Safari, every codec or every autoplay policy. See [Playwright’s WebKit guidance](https://playwright.dev/docs/browsers#webkit) and [Track playback](TRACK-PLAYBACK.md) for fallback options. (#215)
 
 ## Device-format roadmap
 

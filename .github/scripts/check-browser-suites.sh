@@ -45,10 +45,8 @@ run_suite interface env GTK_OVERLAY_SCROLLING=0 xvfb-run -a -n 99 python packagi
 interface_pid=$!
 
 failed=0
-if [[ $browser == chromium ]]; then
-  run_suite integrity python packaging/check_workflow_integrity.py \
-    --output "$output/workflow-integrity" || failed=1
-fi
+run_suite integrity python packaging/check_workflow_integrity.py --browser "$browser" \
+  --output "$output/workflow-integrity" || failed=1
 run_suite dropbox xvfb-run -a -n 199 python packaging/check_dropbox_connector_ui.py \
   --headed --browser "$browser" --output "$output/dropbox-connector" || failed=1
 run_suite cloud xvfb-run -a -n 199 python packaging/check_cloud_connections_ui.py \

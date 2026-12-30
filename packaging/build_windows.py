@@ -4,7 +4,6 @@ Can assemble on Linux using MinGW. Actual Windows execution is a separate gate.
 """
 import argparse
 import base64
-from email.parser import BytesParser
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -17,6 +16,7 @@ import zipfile
 from release_tools import build_version,archive_name
 from runtime_versions import pinned_python
 from license_inventory import write_native_inventory
+from native_dependencies import NATIVE_REQUIREMENTS, REPLACEMENT, native_wheels, wheel_metadata
 
 APP=Path(__file__).resolve().parents[1]
 VERSION=build_version()
@@ -31,7 +31,10 @@ def fetch(url,path):
 
 # SHA-256 of python.org's embeddable runtime per version, as recorded by a build whose publisher digest
 # matched (1.7.0's manifest for 3.13.17). A pinned digest keeps the build checked when the bundle is missing (#217).
-PINNED_RUNTIMES={"3.13.17":"9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"}
+PINNED_RUNTIMES={
+    "3.13.17":"9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
+    "3.14.11":"52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
+}
 
 
 def default_python_version():
@@ -92,7 +95,7 @@ def main():
     abi="cp"+"".join(version.split(".")[:2])
     command=[sys.executable,"-m","pip","download","--disable-pip-version-check","--only-binary=:all:",
              "--platform","win_amd64","--python-version",minor,"--implementation","cp","--abi",abi,
-             "--dest",str(wheels),"-r",str(APP/"requirements.txt"),"tzdata"]
+             "--dest",str(wheels),"-r",str(APP/"requirements.txt"),"-r",str(NATIVE_REQUIREMENTS),"tzdata"]
     subprocess.run(command,check=True)
     # pip's cross-platform download markers can reflect the build host. Resolve
     # Windows-only requirements explicitly rather than omitting e.g. colorama.
@@ -108,8 +111,7 @@ def main():
         requirement_rows=[]
         for wheel in wheels.glob("*.whl"):
             with zipfile.ZipFile(wheel) as z:
-                meta=next(n for n in z.namelist() if n.endswith(".dist-info/METADATA"))
-                values=BytesParser().parsebytes(z.read(meta))
+                values=wheel_metadata(z)
             installed[canonicalize_name(values["Name"])]=values["Version"]
             requirement_rows.extend(values.get_all("Requires-Dist",[]))
         missing=[]
@@ -125,6 +127,7 @@ def main():
         subprocess.run(command[:command.index("-r")]+sorted(set(missing)),check=True)
     else:raise ValueError("Windows dependency closure did not resolve")
     manifest["windows_dependency_markers_checked"]=True
+    manifest["sqlcipher_provider"]=REPLACEMENT
     folder=cache/"Library Workbench"
     if folder.exists():shutil.rmtree(folder)
     runtime=folder/"runtime"
@@ -134,10 +137,9 @@ def main():
     unpack(runtime_zip,runtime)
     site=runtime/"Lib"/"site-packages"
     site.mkdir(parents=True)
-    for wheel in sorted(wheels.glob("*.whl")):
+    for wheel in native_wheels(wheels,"win_amd64"):
         with zipfile.ZipFile(wheel) as z:
-            meta=next(n for n in z.namelist() if n.endswith(".dist-info/METADATA"))
-            metadata=BytesParser().parsebytes(z.read(meta))
+            metadata=wheel_metadata(z)
         info=json.load(urllib.request.urlopen("https://pypi.org/pypi/"+metadata["Name"]+"/"+metadata["Version"]+"/json"))
         release=next(f for f in info["urls"] if f["filename"]==wheel.name)
         digest=sha256(wheel.read_bytes()).hexdigest()

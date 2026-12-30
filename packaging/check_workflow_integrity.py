@@ -1,4 +1,4 @@
-"""Real-server Chromium workflows: persistence, stale tabs and export integrity.
+"""Real-server browser workflows covering persistence, stale tabs and export integrity.
 
 Uses disposable synthetic snapshots; no intercepted API responses or user data.
 """
@@ -26,11 +26,12 @@ from workbench_store import Store
 def main():
     from playwright.sync_api import sync_playwright, expect
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--browser', choices=('chromium', 'firefox', 'webkit'), default='chromium')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    report = {'status': 'running', 'synthetic': True, 'mocked_api_responses': False, 'checks': []}
+    report = {'status': 'running', 'browser': args.browser, 'synthetic': True, 'mocked_api_responses': False, 'checks': []}
     process = context = browser = playwright = None
     with tempfile.TemporaryDirectory(prefix='workbench-integrity-') as tmp:
         root = Path(tmp)
@@ -98,7 +99,7 @@ def main():
         try:
             base = start()
             playwright = sync_playwright().start()
-            browser = playwright.chromium.launch()
+            browser = getattr(playwright, args.browser).launch()
             policy = PolicyWatch(browser)
             context = browser.new_context(locale='en-US', viewport={'width':1440, 'height':1000})
             context.add_init_script("if (location.protocol === 'http:') localStorage.setItem('library-workbench.language.v1','en')")

@@ -56,7 +56,9 @@ Successful fallback writes take precedence over earlier failed attempts, whose e
 
 Snapshots describe stored scalar values, not proposed provider values. Vorbis uses the primary value; ID3/MP4 reconstruct their stored text separators. The Helper uses its own tag reader and blocks review eligibility when the readers disagree. Missing values never imply permission to erase library values. Final read-back happens before any configured post-command; a later change makes that report stale.
 
-Selection manifests are limited to 2 MiB. Workbench accepts uploads up to 8 MiB with at most 100 attempts per track. A larger report remains available on disk, but requires a smaller selection or a tag rescan for review.
+Selection manifests are limited to 2 MiB in UTF-8. If the annotated version exceeds this limit, Workbench downloads a compact version with the same selection identity, schema, results version, track IDs and local paths. Original references and tags remain in the saved selection. If even the compact version is too large, select fewer tracks. Workbench accepts uploads up to 8 MiB with at most 100 attempts per track. A larger report remains available on disk, but requires a smaller selection or a tag rescan for review.
+
+Newer OneTagger reports can describe a written result as partially written or a skipped one as deferred. Expand the report for each track to see provider warnings and any suggested retry delay. A later successful attempt can supersede an earlier deferral. Workbench retains the attempts when staging reviewed changes. It never retries a provider automatically. Deferred files have no proposed edits, and partially written files still require independent tag verification and explicit field approval.
 
 ### Workbench upload and verification
 

@@ -10,6 +10,23 @@
 .nav-group[data-nav-section=help]{--section-colour:var(--muted)}
 .nav-group-title{color:var(--section-colour);letter-spacing:.5px;overflow-wrap:anywhere}.sidebar .nav.active{border-left-color:var(--section-colour);color:var(--section-colour);background:color-mix(in srgb,var(--section-colour) 13%,var(--panel));font-weight:700}
 .sidebar .nav{padding-block:6px;min-block-size:34px;border-radius:5px;overflow-wrap:anywhere}
+/* Section headings are disclosure buttons. Keep their names and focus rings legible
+   at the narrowest rail width and in the stacked two-column layout. */
+.sidebar .nav-keyboard-note{font-size:12px;line-height:1.4;color:var(--muted);margin:0 8px 12px;overflow-wrap:anywhere}
+.sidebar .nav-group-title{margin:0;font-size:12px}
+.nav-group-title button{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-block-size:32px;
+  padding:5px 10px;background:transparent;color:inherit;border:0;border-radius:5px;
+  font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:start;overflow-wrap:anywhere
+}
+.nav-group-title button::after{
+  content:"";flex:none;width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:rotate(45deg)
+}
+.nav-group-title button[aria-expanded=false]::after{transform:rotate(-45deg)}
+[dir=rtl] .nav-group-title button[aria-expanded=false]::after{transform:rotate(135deg)}
+.nav-group-title button:hover{background:var(--panel2)}
+.sidebar .nav-group-title button:focus-visible,.sidebar .nav:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(max-width:760px){.nav-group-title button{min-block-size:40px}}
 .wide-card,.list-panel,.detail-panel,.tool-entry{border-radius:9px}.wide-card{margin-bottom:12px}.view>.wide-card{margin-top:9px}
 .metrics{gap:10px;margin:12px 0 18px}.metrics article{padding:10px 13px;border-radius:14px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:3px 12px}
 [data-theme] .metrics article>span{min-height:0;font-size:12px;line-height:1.4;align-self:center;letter-spacing:.15px}

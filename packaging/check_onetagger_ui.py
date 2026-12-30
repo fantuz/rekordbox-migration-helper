@@ -182,6 +182,8 @@ def check_onetagger_ui(browser,base,store,root,output):
         if name=='matched':
             capture_snapshot=store.save_snapshot(metadata,'OneTagger matching capture snapshot')['id']
     context=browser.new_context(locale='en-US',viewport={'width':1500,'height':1050})
+    # Reproduce the older Safari API surface before any Workbench script loads.
+    context.add_init_script("Object.defineProperty(AbortSignal, 'timeout', {value: undefined, configurable: true})")
     context.add_init_script("localStorage.setItem('library-workbench.language.v1','en')")
     page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));watch=RequestWatch(page)
 
@@ -192,6 +194,7 @@ def check_onetagger_ui(browser,base,store,root,output):
 
     try:
         page.goto(base,wait_until='networkidle')
+        assert page.evaluate("typeof AbortSignal.timeout")=='undefined'
         choose_context('snapshot:'+sid)
         page.locator('.nav[data-view="onetagger"]').click()
         assert page.locator('[data-nav-section="enrich"] .nav').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.view)')==['musicbrainz','onetagger']

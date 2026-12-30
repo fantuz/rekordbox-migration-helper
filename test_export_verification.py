@@ -11,7 +11,7 @@ import zipfile
 
 from lxml import etree
 
-from engine import Catalog,export_xml
+from engine import Catalog,export_xml,parse_xml
 from export_verification import StoredValues,input_marks
 from file_workflow import prepare_export,list_exports
 from native_export import mutable_copy,export_native,rewrite_archive
@@ -113,6 +113,178 @@ class ExportFixture(TestCase):
 
     def prepare(self,kind='pair',decisions=None,relocations=None,**kwargs):
         return prepare_export(self.catalog,decisions or {},relocations or {},{'id':'synthetic'},self.root/'exports','a'*32,kind,lambda *_:None,**kwargs)
+
+
+class LocationPlaylistTests(ExportFixture):
+    def setUp(self):
+        super().setUp()
+        self.a = self.catalog.tracks['a']['xml_location']
+        self.b = self.catalog.tracks['b']['xml_location']
+        tree = etree.parse(str(self.xml))
+        root = tree.find('PLAYLISTS/NODE')
+        root.set('Count', '2')
+        folder = etree.SubElement(root, 'NODE', Name='Nested', Type='0', Count='1')
+        by_location = etree.SubElement(folder, 'NODE', Name='By location', Type='1', KeyType='1', Entries='3')
+        for key in (self.b, self.a, self.b):
+            etree.SubElement(by_location, 'TRACK', Key=key)
+        tree.write(str(self.xml))
+        self.originals = self.backup.read_bytes(), self.xml.read_bytes()
+
+    def test_paired_export_updates_only_moved_references_and_preserves_spelling(self):
+        alternate = 'file:///d:/music/%62.wav'
+        tree = etree.parse(str(self.xml))
+        tree.find('.//NODE[@KeyType="1"]/TRACK').set('Key', alternate)
+        tree.write(str(self.xml))
+        original = self.xml.read_bytes()
+        moved = 'file://localhost/E:/Live/Mix%20%23%CE%94.wav'
+        result = self.prepare('pair', relocations={'a': moved})
+        output = Path(result['directory']) / 'edited-collection.xml'
+        for validation in result['validation'].values():
+            self.assertEqual(validation['independent_verification']['status'], 'passed')
+        self.assertEqual(parse_xml(output, lambda *_: None)[1], ['b', 'a', 'b'] * 2)
+        self.assertEqual(etree.parse(str(output)).xpath('//PLAYLISTS//TRACK/@Key'),
+                         ['b', 'a', 'b', alternate, moved, self.b])
+        self.assertEqual((self.backup.read_bytes(), self.xml.read_bytes()), (self.originals[0], original))
+
+    def test_merge_and_move_preserve_repeated_location_and_id_entries(self):
+        moved = 'file://localhost/E:/Keeper.wav'
+        result = self.prepare('xml', {'a~b': {'action': 'merge', 'keeper': 'a'}}, {'a': moved})
+        output = Path(result['directory']) / 'edited-collection.xml'
+        self.assertEqual(etree.parse(str(output)).xpath('//PLAYLISTS//TRACK/@Key'), ['a'] * 3 + [moved] * 3)
+        self.assertEqual(parse_xml(output, lambda *_: None)[1], ['a'] * 6)
+        self.assertEqual((self.backup.read_bytes(), self.xml.read_bytes()), self.originals)
+
+    def test_posix_case_distinct_locations_keep_their_own_ids_in_paired_export(self):
+        tree = etree.parse(str(self.xml))
+        for identity, name in [('a', 'Mix'), ('b', 'mix')]:
+            path = f'/Volumes/Music/{name}.wav'
+            uri = 'file://localhost' + path
+            tree.find(f"COLLECTION/TRACK[@TrackID='{identity}']").set('Location', uri)
+            for item in tree.findall('.//NODE[@KeyType="1"]/TRACK'):
+                if item.get('Key') == self.catalog.tracks[identity]['xml_location']:
+                    item.set('Key', uri)
+            self.catalog.tracks[identity].update(original_path=path, current_path=path, xml_location=uri)
+        with closing(mutable_copy(self.master)) as db:
+            db.executemany('UPDATE djmdContent SET FolderPath=?, OrgFolderPath=? WHERE ID=?',
+                           [(t['current_path'], t['original_path'], i) for i, t in self.catalog.tracks.items()])
+            db.commit()
+        self.write_backup()
+        self.catalog.metadata['export_target'] = 'macos'
+        tree.write(str(self.xml))
+        result = self.prepare('pair')
+        output = Path(result['directory']) / 'edited-collection.xml'
+        self.assertEqual(parse_xml(output, lambda *_: None)[1], ['b', 'a', 'b'] * 2)
+
+    def rebuild_native_keeper(self, path, target='windows'):
+        tree = etree.parse(str(self.xml))
+        collection = tree.find('COLLECTION')
+        collection.remove(collection.find("TRACK[@TrackID='b']"))
+        collection.set('Entries', '1')
+        for item in tree.findall('.//NODE[@KeyType="1"]/TRACK'):
+            item.set('Key', self.a)
+        tree.write(str(self.xml))
+        self.catalog.tracks['b'].update(october_xml=False, xml_location=None, original_path=path, current_path=path)
+        with closing(mutable_copy(self.master)) as db:
+            db.execute("UPDATE djmdContent SET FolderPath=?, OrgFolderPath=? WHERE ID='b'", (path, path))
+            db.commit()
+        self.write_backup()
+        self.catalog.metadata['export_target'] = target
+        originals = self.backup.read_bytes(), self.xml.read_bytes()
+        result = self.prepare('xml', {'a~b': {'action': 'merge', 'keeper': 'b'}})
+        self.assertEqual((self.backup.read_bytes(), self.xml.read_bytes()), originals)
+        output = Path(result['directory']) / 'edited-collection.xml'
+        tree = etree.parse(str(output))
+        return tree.xpath('//COLLECTION/TRACK/@Location'), tree.xpath('//PLAYLISTS//TRACK/@Key')
+
+    def test_location_donor_can_merge_into_rebuilt_native_only_keeper(self):
+        self.assertEqual(self.rebuild_native_keeper('D:/Music/b.wav'), ([self.b], ['b'] * 3 + [self.b] * 3))
+
+    def test_rebuilt_drive_letter_path_preserves_escaped_filename(self):
+        uri = 'file://localhost/D:/Music/A%20%23%25.wav'
+        self.assertEqual(self.rebuild_native_keeper(r'D:\Music\A #%.wav'), ([uri], ['b'] * 3 + [uri] * 3))
+
+    def test_rebuilt_unc_path_keeps_server_as_uri_authority(self):
+        uri = 'file://nas/share/mix.wav'
+        self.assertEqual(self.rebuild_native_keeper('//nas/share/mix.wav'), ([uri], ['b'] * 3 + [uri] * 3))
+
+    def test_rebuilt_backslash_unc_path_keeps_server_and_share(self):
+        uri = 'file://nas/DJ%20sets/Mix%20%231.wav'
+        self.assertEqual(self.rebuild_native_keeper(r'\\nas\DJ sets\Mix #1.wav'), ([uri], ['b'] * 3 + [uri] * 3))
+
+    def test_rebuilt_posix_backslash_remains_part_of_the_filename(self):
+        uri = 'file://localhost/Volumes/My%20Drive/A%5CB.wav'
+        self.assertEqual(self.rebuild_native_keeper(r'/Volumes/My Drive/A\B.wav', 'macos'),
+                         ([uri], ['b'] * 3 + [uri] * 3))
+
+    def test_unc_localhost_cannot_be_silently_rebuilt_as_a_local_path(self):
+        with self.assertRaisesRegex(ValueError, 'Independent XML verification.*playlist location'):
+            self.rebuild_native_keeper('//localhost/share/mix.wav')
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+
+    def test_reader_refuses_wrong_local_uri_in_both_collection_and_playlist(self):
+        # Even internally consistent output must retain the network authority in the input.
+        with mock.patch('engine.restored_playlist_uri', return_value='file://localhost/D:/nas/share/mix.wav'):
+            with self.assertRaisesRegex(ValueError, 'Independent XML verification failed'):
+                self.rebuild_native_keeper('//nas/share/mix.wav')
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+
+    def test_wrapped_location_reference_uses_nearest_playlist_node(self):
+        tree = etree.parse(str(self.xml))
+        node = tree.find('.//NODE[@KeyType="1"]')
+        wrapper = etree.Element('ITEMS')
+        node.insert(0, wrapper)
+        wrapper.append(node.find('TRACK'))
+        tree.write(str(self.xml))
+        moved = 'file://localhost/E:/Library/new.wav'
+        result = self.prepare('xml', relocations={'b': moved})
+        output = Path(result['directory']) / 'edited-collection.xml'
+        self.assertEqual(etree.parse(str(output)).xpath('//PLAYLISTS//TRACK/@Key'),
+                         ['b', 'a', 'b', moved, self.a, moved])
+
+    def test_location_playlist_before_collection_fails_at_import_and_export(self):
+        tree = etree.parse(str(self.xml))
+        tree.getroot().append(tree.find('COLLECTION'))
+        tree.write(str(self.xml))
+        with self.assertRaisesRegex(ValueError, 'playlist location'):
+            parse_xml(self.xml, lambda *_: None)
+        with self.assertRaisesRegex(ValueError, 'playlist location'):
+            export_xml(self.catalog, {}, {}, self.root / 'direct.xml', lambda *_: None)
+        with self.assertRaisesRegex(ValueError, 'Independent XML verification.*playlist location'):
+            self.prepare('xml')
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+
+    def test_missing_ambiguous_and_unsupported_keys_block_writer_and_reader(self):
+        for kind, key in [('1', 'b'), ('1', 'file:///missing.wav'), ('1', self.a), ('9', 'b')]:
+            with self.subTest(kind=kind, key=key):
+                tree = etree.fromstring(self.originals[1])
+                node = tree.find('.//NODE[@KeyType="1"]')
+                node.set('KeyType', kind)
+                node.find('TRACK').set('Key', key)
+                if key == self.a:
+                    tree.find("COLLECTION/TRACK[@TrackID='b']").set('Location', self.a)
+                self.xml.write_bytes(etree.tostring(tree))
+                with self.assertRaisesRegex(ValueError, 'playlist'):
+                    export_xml(self.catalog, {}, {}, self.root / 'direct.xml', lambda *_: None)
+                with self.assertRaisesRegex(ValueError, 'Independent XML verification.*playlist'):
+                    self.prepare('xml')
+                self.assertEqual(list_exports(self.root / 'exports'), [])
+
+    def test_ambiguous_destination_blocks_export(self):
+        with self.assertRaisesRegex(ValueError, 'playlist'):
+            self.prepare('xml', relocations={'a': self.b})
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+
+    def test_independent_reader_rejects_wrong_but_resolvable_location_after_write(self):
+        def wrong_item(catalog, decisions, relocations, destination, progress):
+            result = export_xml(catalog, decisions, relocations, destination, progress)
+            tree = etree.parse(str(destination))
+            tree.find('.//NODE[@KeyType="1"]/TRACK').set('Key', self.a)
+            tree.write(str(destination))
+            return result
+        with self.assertRaisesRegex(ValueError, 'Independent XML verification failed: playlist'):
+            self.prepare('xml', xml_writer=wrong_item)
+        self.assertEqual(list_exports(self.root / 'exports'), [])
+        self.assertEqual((self.backup.read_bytes(), self.xml.read_bytes()), self.originals)
 
 
 class IndependentExportTests(ExportFixture):

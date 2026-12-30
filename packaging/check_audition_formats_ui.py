@@ -5,6 +5,7 @@ when the page gives no waveform.
 """
 
 from copy import deepcopy
+import json
 import os
 from pathlib import Path
 import re
@@ -143,6 +144,22 @@ def encode_tone(tools, path, identity, duration=8):
                     '-ac', str(channels), '-c:a', encoder, str(path)], check=True, timeout=120)
 
 
+def check_wma_size(tools, path, size, rate, channels):
+    """Compare the served WAV with the encoded fixture, including ASF packet padding."""
+    # FFmpeg builds can assign slightly different durations to the same eight-second
+    # source. Probe the fixture independently of Workbench's stream and WAV metadata.
+    metadata = json.loads(subprocess.check_output([
+        tools.ffprobe, '-v', 'error', '-select_streams', 'a:0', '-show_entries',
+        'stream=duration:format=duration', '-of', 'json', str(path),
+    ], timeout=15))
+    seconds = float(metadata['streams'][0].get('duration') or metadata['format']['duration'])
+    assert abs(seconds - 8) < 0.1, metadata
+    frames, extra = divmod(size - 44, channels * 2)
+    # ffprobe prints decimal seconds. Allow one PCM frame for rounding.
+    assert not extra and abs(frames - round(seconds * rate)) <= 1, (size, rate, channels, metadata)
+    return {'encoded_seconds': seconds, 'wav_frames': frames, 'wav_bytes': size}
+
+
 def encode_mix(tools, path, minutes=6):
     """An invented 320 kbps MP3 larger than 12 MiB, which the page samples instead of decoding it whole.
 
@@ -209,7 +226,7 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
     grant_url = base + '/api/playback/preview'
     phase = 'load collection'
 
-    def open_audition(identity):
+    def open_audition(identity, *, keyboard=False):
         page.wait_for_function("""id => {
             const node=[...document.querySelectorAll('#dj-tracks:not(.insight-loading) [data-play-track]')]
               .find(row => row.dataset.playTrack===id);
@@ -219,7 +236,12 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         }""", arg=identity, timeout=12000)
         button = page.locator('#dj-tracks [data-play-track="' + identity + '"]')
         with page.expect_response(lambda response: response.url == grant_url and response.request.method == 'POST') as grant:
-            button.click()
+            if keyboard:
+                button.focus()
+                expect(button).to_be_focused()
+                button.press('Enter')
+            else:
+                button.click()
         assert grant.value.ok, grant.value.status
         expect(dock).to_be_visible()
         return grant.value.json()
@@ -324,7 +346,11 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         _, rate, channels = ENCODINGS[identity]
         head = context.request.head(stream + '/decoded')
         assert head.status == 200 and head.headers['content-type'] == 'audio/wav', head.headers
-        assert abs(int(head.headers['content-length']) - 44 - 8 * rate * channels * 2) <= 0.01 * rate * channels * 2
+        size = int(head.headers['content-length'])
+        if identity == 'wma':
+            decoded['wma_length'] = check_wma_size(tools, files[identity], size, rate, channels)
+        else:
+            assert abs(size - 44 - 8 * rate * channels * 2) <= 0.01 * rate * channels * 2, (identity, size)
         # The page asks for the decoded audio only: the original file is never streamed to this browser.
         assert not any(url == stream for _, url in requests[before:]), requests[before:]
         assert waveform.value.ok
@@ -392,7 +418,9 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         try:
             before = len(requests)
             started = time.monotonic()
-            preview = open_audition(identity)
+            # The failure dialog transfers focus only if it is still on the
+            # trigger or in the player. A pointer click can focus the list on macOS.
+            preview = open_audition(identity, keyboard=True)
             stream = grant_url + '/' + preview['id']
             # The bar waits for the file at first, as for any file.
             expect(status).to_have_text('Loading audio…')

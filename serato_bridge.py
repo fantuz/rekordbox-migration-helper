@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import PureWindowsPath,PurePosixPath
 from hashlib import sha256
 import json
+import ntpath
 import re
 import struct
 import zipfile
@@ -17,12 +18,16 @@ from library_intelligence import playlists
 from workbench_store import now
 from serato_reader import validate_export,relative_path
 from serato_paths import resolve_serato_profile,mapped_serato_path
+import resource_policy
+
+MAX_TRACKS=resource_policy.caps()['serato_tracks']
+MAX_BYTES=resource_policy.caps()['serato_bytes']
 
 
 def field(tag,value):
     try:payload=value.encode('utf-16-be') if isinstance(value,str) else value
     except UnicodeError as error:raise ValueError('Metadata contains invalid Unicode') from error
-    if len(payload)>64*1024**2:raise ValueError('Serato draft field exceeds the size limit')
+    if len(payload)>MAX_BYTES:raise ValueError('Serato draft field exceeds the size limit')
     return tag.encode('ascii')+struct.pack('>I',len(payload))+payload
 
 
@@ -57,7 +62,7 @@ def build_plan(snapshot,volume,target_profile='auto',target_volume_root=''):
     selected=resolve_serato_profile(volume,target_volume_root,target_profile)
     if re.match(r'^[A-Za-z]:',volume) and len(PureWindowsPath(volume).parts)!=1:
         raise ValueError('For Windows, select a drive root such as C:/')
-    if len(snapshot['tracks'])>100000:raise ValueError('This draft is limited to 100000 captured tracks')
+    if len(snapshot['tracks'])>MAX_TRACKS:raise ValueError('This draft is limited to 100000 captured tracks')
     records=[];paths={};canonical={};destination_paths=set();omitted=[];identities=set();field_counts=Counter()
     mapping={'tsng':'title','tart':'artist','talb':'album','tgen':'genre','tbpm':'bpm','tkey':'tonality','ttyr':'year','tlbl':'label','tcmp':'composer','tcom':'comment'}
     size=0
@@ -71,6 +76,12 @@ def build_plan(snapshot,volume,target_profile='auto',target_volume_root=''):
             # Keep diagnostics fixed: parser exceptions may contain internal details.
             omitted.append({'track_id':identity,'code':'unusable_path',
                             'reason':'Track path is invalid, unsupported, or outside the selected volume'});continue
+        # Check the destination, even when previewing a Windows drive on a Mac.
+        # Reject instead of renaming, since the bridge never moves the audio.
+        if selected['target']=='windows' and ntpath.isreserved(relative):
+            omitted.append({'track_id':identity,'code':'invalid_windows_path',
+                            'reason':'A folder or filename cannot be used on Windows. Rename it before export.'})
+            continue
         key=relative.casefold() if re.match(r'^[A-Za-z]:',volume) else relative
         if key in canonical:
             paths[identity]=canonical[key]
@@ -97,7 +108,7 @@ def build_plan(snapshot,volume,target_profile='auto',target_volume_root=''):
             omitted.append({'track_id':identity,'code':'invalid_metadata',
                             'reason':'Track metadata contains invalid Unicode or exceeds the Serato field size limit'});continue
         size+=len(encoded)
-        if size>64*1024**2:raise ValueError('Serato draft exceeds 64 MB')
+        if size>MAX_BYTES:raise ValueError('Serato draft exceeds 64 MB')
         paths[identity]=relative;canonical[key]=relative;destination_paths.add(destination_key);records.append(row)
         field_counts.update(name for tag,name in mapping.items() if tag in row)
         if 'tlen' in row:field_counts['duration']+=1
@@ -133,7 +144,7 @@ def build_plan(snapshot,volume,target_profile='auto',target_volume_root=''):
         warnings.extend({'playlist_id':identity,'reason':reason} for reason in notes)
         content=field('vrsn','1.0/Serato ScratchLive Crate')+b''.join(field('otrk',field('ptrk',path)) for path in members)
         size+=len(content)
-        if size>64*1024**2:raise ValueError('Serato draft exceeds 64 MB')
+        if size>MAX_BYTES:raise ValueError('Serato draft exceeds 64 MB')
         crates[filename]=members
         crate_rows.append({'id':identity,'name':playlist['name'],'file':filename,'entries':len(members),
                            'folder':bool(playlist.get('folder')),'omitted_entries':len(playlist.get('tracks',[]))-len(members),
@@ -152,8 +163,8 @@ def build_plan(snapshot,volume,target_profile='auto',target_volume_root=''):
 def encode_plan(records,crates,manifest):
     database=field('vrsn','2.0/Serato Scratch LIVE Database')+b''.join(field('otrk',b''.join(field(k,v) for k,v in row.items())) for row in records)
     encoded={name:field('vrsn','1.0/Serato ScratchLive Crate')+b''.join(field('otrk',field('ptrk',p)) for p in members) for name,members in crates.items()}
-    if len(database)+sum(map(len,encoded.values()))>64*1024**2:raise ValueError('Serato draft exceeds 64 MB')
-    manifest['validation']=validate_export(database,encoded,records,crates)
+    if len(database)+sum(map(len,encoded.values()))>MAX_BYTES:raise ValueError('Serato draft exceeds 64 MB')
+    manifest['validation']=validate_export(database,encoded,records,crates,target=manifest['target_profile']['target'])
     return database,encoded
 
 

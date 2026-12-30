@@ -7,6 +7,13 @@ window.OneTaggerBridge=(()=>{
   const selected=new Set();
   const post=(path,body)=>api('/api/onetagger'+path,{method:'POST',body:JSON.stringify(body)});
   const outcome=value=>t(({written:'Written',failed:'Failed',skipped:'Skipped',unprocessed:'Unprocessed',interrupted:'interrupted'})[value]||'Unknown');
+  function reportOutcome(report){
+    if(report.outcome==='partial')return t('Partially written');
+    if(report.outcome!=='deferred')return outcome(report.status);
+    const attempt=report.attempts.findLast(a=>a.outcome==='deferred');
+    return Number.isSafeInteger(attempt?.retry_after_seconds)
+      ?t('Deferred · retry in {seconds} s',{seconds:attempt.retry_after_seconds}):t('Deferred');
+  }
   function element(tag,text){
     const node=document.createElement(tag);
     if(text!==undefined)node.textContent=String(text);
@@ -77,13 +84,13 @@ window.OneTaggerBridge=(()=>{
       if(row.report || download){
         const node=element('tr'),cell=element('td');cell.colSpan=5;
         if(row.report){
-          const details=element('details'),summary=element('summary',t('OneTagger report')+' · '+outcome(row.report.status));
+          const details=element('details'),summary=element('summary',t('OneTagger report')+' · '+reportOutcome(row.report));
           details.append(summary,element('pre',JSON.stringify(row.report,null,2)));cell.append(details);
         }
         if(download){const actions=element('div');actions.className='lab-actions';actions.append(download);cell.append(actions);}
         node.append(cell);result.body.append(node);
       }
-      if(row.status==='reported'){message(row,t('No tag writes reported')+' · '+outcome(row.report.status));continue;}
+      if(row.status==='reported'){message(row,t('No tag writes reported')+' · '+reportOutcome(row.report));continue;}
       if(row.status==='unreadable'){message(row,row.error);continue;}
       if(row.warnings?.length)message(row,t('Tag warnings')+': '+row.warnings.map(w=>w.field+': '+w.reason).join(' · '));
       if(!row.changes.length){message(row,t('No tag changes'));continue;}
@@ -139,7 +146,8 @@ window.OneTaggerBridge=(()=>{
     report.append(element('h4',t('File write result')));
     const state=({running:'Working',complete:'Complete',cancelled:'cancelled',error:'Error',interrupted:'interrupted'})[writeback.status];
     if(state)report.append(element('p',t(state)));
-    if(writeback.status==='interrupted')report.append(element('p',t('Workbench stopped before this file write finished. Files marked interrupted may have been replaced; their backups are kept.')));
+    if(writeback.status==='interrupted' && !writeback.rows?.some(row=>row.verification_failed))
+      report.append(element('p',t('Workbench stopped before this file write finished. Files marked interrupted may have been replaced; their backups are kept.')));
     report.append(element('p',[t('Originals replaced')+' '+num(writeback.written||0),t('Write failures')+' '+num(writeback.failed||0)].join(' · ')));
     if(writeback.backup_directory){
       const info=element('p',t('Backups are kept by Workbench.')+' '),location=element('code',writeback.backup_directory);
@@ -149,7 +157,8 @@ window.OneTaggerBridge=(()=>{
       const detail=table(['Original file','Status']);
       for(const row of writeback.rows){
         const tr=element('tr'),status=element('td',outcome(row.status));
-        if(row.error)status.append(element('p',row.error));
+        if(row.verification_failed)status.append(element('p',t('The audio replacement could not be verified. The original backup was kept.')));
+        else if(row.error)status.append(element('p',row.error));
         tr.append(trackCell(row.title,row.catalog_ids),status);detail.body.append(tr);
       }
       const wrap=element('div');wrap.className='native-table';wrap.append(detail.node);report.append(wrap);

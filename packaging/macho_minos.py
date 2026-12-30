@@ -10,9 +10,9 @@ from pathlib import Path
 import struct
 
 # The oldest macOS each build supports. These are the targets of the Python runtime and of the
-# NumPy wheels the build installs on purpose (macosx_11_0_arm64 and macosx_10_13_x86_64).
-MINIMUM_MACOS = {"arm64": (11, 0), "x86_64": (10, 13)}
-NUMPY_PLATFORMS = {"arm64": "macosx_11_0_arm64", "x86_64": "macosx_10_13_x86_64"}
+# NumPy wheels the build installs on purpose (macosx_11_0_arm64 and macosx_10_15_x86_64).
+MINIMUM_MACOS = {"arm64": (11, 0), "x86_64": (10, 15)}
+NUMPY_PLATFORMS = {"arm64": "macosx_11_0_arm64", "x86_64": "macosx_10_15_x86_64"}
 
 CPU_TYPES = {"x86_64": 0x01000007, "arm64": 0x0100000C}
 THIN_MAGIC = {

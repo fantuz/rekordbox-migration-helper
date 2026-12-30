@@ -168,7 +168,8 @@ def prepare_export(catalog,decisions,relocations,snapshot,root,export_id,kind,pr
             check_inputs(metadata)
             destination=pending/("edited-collection.xml" if format_name=="xml" else "edited-library.zip")
             def update(amount,message,index=index,format_name=format_name):
-                progress((index*100+min(99,max(0,amount)))/len(requested),format_name.upper()+" · "+message)
+                progress((index*100+min(99,max(0,amount)))/len(requested),
+                         UserText.prefixed(format_name.upper()+" · ",message))
             writer=xml_writer if format_name=="xml" else native_writer
             validations[format_name]=writer(catalog,deepcopy(decisions),dict(relocations),destination,update)
             if not destination.is_file() or not destination.stat().st_size:

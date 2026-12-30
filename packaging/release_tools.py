@@ -229,6 +229,8 @@ def check_license_index(read, names, target, manifest):
     native = index.get('native_components') or []
     if not {'sqlcipher', 'openssl-3'} <= {row.get('component') for row in native}:
         raise ValueError('The licence index does not list SQLCipher and OpenSSL: ' + target)
+    if any(row.get('component') == 'openssl-1.1.1' for row in native):
+        raise ValueError('Unexpected legacy OpenSSL library in the ' + target + ' package')
     notices = [notice for row in native for notice in row.get('notices', [])]
     if target != 'windows-x64':
         # Windows unpacks whole wheels, so each dist-info carries its own licence files.

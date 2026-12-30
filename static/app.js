@@ -196,7 +196,7 @@ function pollMessage(state){
     return I18n.t('Waiting for: {job}',{job:title});
   }
   if(state.message_key && I18n.has(state.message_key))
-    return I18n.t(state.message_key,state.message_params ?? {});
+    return (state.message_prefix ?? '')+I18n.t(state.message_key,state.message_params ?? {});
   return I18n.has(state.message)?I18n.t(state.message):state.message;
 }
 function renderPoll(entry) {
@@ -244,7 +244,15 @@ async function poll(job,cloud=null,owner=Symbol(),{scoped=false,cancelButton=nul
       }
       lostSince=null;retries=0;entry.reconnecting=false;
       entry.state=state;
-      if (state.status==="error") throw Activity.failure(url,'GET','task',null,unexpectedError(state) || (state.message_key?I18n.error(state.message,state.message_key,state.message_params):state.message));
+      if(state.xml_memory_warning && !entry.memoryWarningShown && state.status==='running'){
+        entry.memoryWarningShown=true;
+        notify(I18n.t('This XML analysis may need {estimate} MiB of memory. The current budget is {budget} MiB. You can cancel and try a smaller export.',state.xml_memory_warning));
+      }
+      if (state.status==="error") {
+        const detail=unexpectedError(state) || (state.message_key || state.message
+          ? I18n.error(state.message,state.message_key,state.message_params) : '');
+        throw Activity.failure(url,'GET','task',null,detail);
+      }
       if (state.status==="cancelled") {const error=new Error(I18n.t('Operation cancelled. Completed reports and decisions are kept.'));error.name='OperationCancelled';throw error;}
       if (state.status==="complete") return state.result;
       onProgress?.(state);
@@ -771,6 +779,7 @@ function showView(view,{nearbyTrack,stalePaths,enrichmentSnapshot,metadataGap,re
     const current=n.dataset.view===view;n.classList.toggle("active",current);
     if(current)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');
   });
+  window.WorkspaceNavigation?.enter(view);
   if(view==='journeys')read(GuidedJourneys.load());
   if (view==="statistics") read(renderStatistics());
   if (view==="inventory") read(loadInventory());
@@ -1337,7 +1346,7 @@ function renderAnalysis(report) {
   const metric=(label,value,note="")=>'<article class="stat-card"><span>'+esc(label)+'</span><strong>'+(value===null || value===undefined?I18n.t("Unavailable"):num(value))+'</strong><small>'+esc(note)+'</small></article>';
   const counters=db?.counters || report.xml?.counters || {};
   const health=db?.health || {};
-  target.innerHTML=("<article class=\"wide-card analysis-report\"><div class=\"section-heading\"><div><span class=\"eyebrow\">"+esc(I18n.t("READ-ONLY REPORT ·"))+" ")+esc(status)+'</span><h2>'+esc(report.format)+'</h2><p>'+esc(new Date(report.created).toLocaleString(I18n.language))+' · '+(report.version_hint?(report.xml?I18n.t("XML product version")+" ":I18n.t("User-supplied version")+" ")+esc(report.version_hint):I18n.t("Exact application version not inferred"))+'</p></div><a class="button secondary" href="/api/analyzer/'+esc(report.id)+("/report\">"+esc(I18n.t("Download JSON report ↓"))+"</a></div><code class=\"report-source\">")+esc(report.name||report.source)+'</code><p class="read-only-confirmation">'+(report.xml?I18n.t("The XML was read without changing it. No native database conversion was performed."):I18n.t("No changes were written to the source folder. Database queries ran on a temporary private snapshot."))+'</p><div class="analyzer-messages">'+report.messages.map(message=>'<p class="analysis-message '+esc(message.level)+'">'+esc(message.text)+'</p>').join("")+'</div>'+
+  target.innerHTML=("<article class=\"wide-card analysis-report\"><div class=\"section-heading\"><div><span class=\"eyebrow\">"+esc(I18n.t("READ-ONLY REPORT ·"))+" ")+esc(status)+'</span><h2>'+esc(report.format)+'</h2><p>'+esc(new Date(report.created).toLocaleString(I18n.language))+' · '+(report.version_hint?(report.xml?I18n.t("XML product version")+" ":I18n.t("User-supplied version")+" ")+esc(report.version_hint):I18n.t("Exact application version not inferred"))+'</p></div><a class="button secondary" href="/api/analyzer/'+esc(report.id)+("/report\">"+esc(I18n.t("Download JSON report ↓"))+"</a></div><code class=\"report-source\">")+esc(report.name||report.source)+'</code><p class="read-only-confirmation">'+(report.xml?I18n.t("The XML was read without changing it. No native database conversion was performed."):I18n.t("No changes were written to the source folder. Database queries ran on a temporary private snapshot."))+'</p><div class="analyzer-messages">'+report.messages.map(message=>'<p class="analysis-message '+esc(message.level)+'">'+esc(message.message_key && I18n.has(message.message_key)?I18n.t(message.message_key,message.message_params):message.text)+'</p>').join("")+'</div>'+
     (db?("<div class=\"database-status\"><span>"+esc(I18n.t("Database integrity"))+" "+"<b>")+esc(db.integrity_ok?I18n.t("Passed"):db.integrity.join('; '))+("</b></span><span>"+esc(I18n.t("Storage"))+" "+"<b>")+esc(db.encryption)+("</b></span><span>"+esc(I18n.t("Schema"))+" "+"<b>")+num(db.table_count)+' tables</b></span></div><div class="stats-cards">'+[[I18n.t("Tracks"),"tracks"],[I18n.t("Analyzed tracks"),'analysed'],[I18n.t("Starred tracks"),'rated'],[I18n.t("Playlists"),'playlists'],[I18n.t("Albums"),'albums'],[I18n.t("Artists"),'artists'],[I18n.t("Native cue rows"),'cue_rows'],[I18n.t("Only auto cues"),'only_auto'],[I18n.t("Full manual cues"),'full_manual'],[I18n.t("Half-automated cues"),'mixed'],[I18n.t("No cues"),'no_cues'],[I18n.t("No cues · zero plays"),'no_cues_no_plays']].map(([label,key])=>metric(label,counters[key])).join("")+("</div><h3>"+esc(I18n.t("References and candidate issues"))+"</h3><div class=\"stats-cards\">")+[[I18n.t("Broken track links"),'broken_track_links'],[I18n.t("Repeated recorded-path groups"),'duplicate_recorded_path_groups'],[I18n.t("Tracks in repeated paths"),'tracks_in_duplicate_paths'],[I18n.t("Analysis folders found"),'analysis_folders_found'],[I18n.t("Analysis folders without active links"),'unlinked_analysis_folders'],[I18n.t("Referenced analysis folders absent here"),'analysis_folders_not_found_here']].map(([label,key])=>metric(label,health[key])).join("")+'</div><ul class="analysis-notes">'+db.notes.map(note=>'<li>'+esc(note)+'</li>').join("")+'</ul>':"")+
     (report.xml?("<h3>"+esc(I18n.t("Exported XML metadata"))+"</h3><div class=\"stats-cards\">")+[[I18n.t("Tracks"),"tracks"],[I18n.t("Artists"),'artists'],[I18n.t("Albums"),'albums'],[I18n.t("Genres"),'genres'],[I18n.t("Playlists"),'playlists'],[I18n.t("Tracks with BPM"),'bpm_known'],[I18n.t("Tracks with duration"),'duration_known']].map(([label,key])=>metric(label,counters[key])).join('')+("</div><p class=\"subtle\">"+esc(I18n.t("Title, artist, BPM, duration and other available tags can be browsed in Quick export. These counts describe this XML, rather than native .edb records. Unexported fields remain unknown."))+"</p>"):'')+
     ("<h3>"+esc(I18n.t("Selected-source footprint"))+"</h3><div class=\"footprint-summary\"><strong>")+esc(bytes(inventory.bytes))+'</strong><span>'+num(inventory.files)+" "+I18n.t("files · logical file sizes ·")+" "+num(inventory.cloud_placeholders)+(" "+esc(I18n.t("cloud placeholders"))+"</span></div><div class=\"footprint-table\"><div class=\"footprint-row footprint-header\"><span>"+esc(I18n.t("File type"))+"</span><span>"+esc(I18n.t("Files"))+"</span><span>"+esc(I18n.t("Size"))+"</span><span>"+esc(I18n.t("Share of footprint"))+"</span></div>")+inventory.extensions.map(row=>'<div class="footprint-row"><code>'+esc(row.extension)+'</code><span>'+num(row.files)+'</span><span>'+esc(bytes(row.bytes))+'</span><div class="hist-bar"><i style="width:'+Math.max(0,Math.min(100,100*row.bytes/Math.max(1,inventory.bytes)))+'%"></i></div></div>').join("")+'</div>'+(report.track_paths_available?("<button class=\"button secondary\" id=\"audit-report-storage\">"+esc(I18n.t("Compare music locations for this report →"))+"</button>"):'')+'</article>';

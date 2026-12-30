@@ -29,6 +29,15 @@ class UserText(str):
         text.params = values
         return text
 
+    @classmethod
+    def prefixed(cls, prefix, message):
+        """Keep a format label such as XML separate from the translated progress text."""
+        text = str.__new__(cls, prefix + str(message))
+        text.prefix = prefix
+        text.key = getattr(message, 'key', str(message))
+        text.params = getattr(message, 'params', {})
+        return text
+
 
 def _checked(key, params):
     names = {name for _, name, _, _ in Formatter().parse(key) if name}
@@ -45,4 +54,7 @@ def fields(error, prefix):
     """The catalogue key and parameters of ``error`` under ``prefix``; empty for any other error or text."""
     if not isinstance(error, (UserMessage, UserText)):
         return {}
-    return {prefix + '_key': error.key, prefix + '_params': dict(error.params)}
+    values = {prefix + '_key': error.key, prefix + '_params': dict(error.params)}
+    if getattr(error, 'prefix', None):
+        values[prefix + '_prefix'] = error.prefix
+    return values

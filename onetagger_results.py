@@ -5,6 +5,7 @@ from math import isfinite
 import re
 
 from metadata_overrides import xml_text
+from user_message import UserMessage
 
 FIELDS=('title','artist','album','genre','year')
 EXTENDED_FIELDS=FIELDS+('label','composer')
@@ -12,6 +13,48 @@ IDENTITY=('id','snapshot','snapshot_digest','scope_key','mapping_revision')
 MAX_BYTES=8*1024*1024
 STATES={'written','failed','skipped','unprocessed'}
 SCHEMA='onetagger.tagging-results'
+SELECTION_BYTES=2*1024*1024
+
+
+def selection_download(manifest,*,minimal=False):
+    """Prefer the existing annotated handoff. Only the saved local selection authorizes later reads."""
+    selection={k:manifest[k] for k in IDENTITY}
+    selection.update(schema=manifest['schema'],results_version=manifest.get('results_version',1))
+    if not minimal:
+        public={**selection,**{k:manifest[k] for k in ('created','tracks','audio_files_modified','note') if k in manifest}}
+        # Avoid materializing a large second copy of the selection's library tags.
+        data=bytearray()
+        for part in json.JSONEncoder(ensure_ascii=False,indent=2).iterencode(public):
+            data.extend(part.encode('utf-8'))
+            if len(data)>SELECTION_BYTES:break
+        else:return bytes(data)
+    selection['tracks']=[{k:row[k] for k in ('track_id','local_path')} for row in manifest['tracks']]
+    payload=json.dumps(selection,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+    if len(payload)>SELECTION_BYTES:
+        raise UserMessage('The OneTagger selection exceeds 2 MiB. Select fewer tracks.')
+    return payload
+
+
+def report_details(item,*,attempt=False):
+    """Keep v1/v2 statuses as the decision signal, with optional OneTagger detail for review."""
+    result={}
+    detail=item.get('outcome')
+    if detail is not None:
+        if (detail,item['status']) not in (('partial','written'),('deferred','skipped')):
+            raise UserMessage('Invalid OneTagger report details')
+        result['outcome']=detail
+    if attempt:
+        warning=item.get('warning_code')
+        if warning is not None:
+            if warning not in ('backend.providerRateLimited','backend.providerDetailsUnavailable'):
+                raise UserMessage('Invalid OneTagger report details')
+            result['warning_code']=warning
+        seconds=item.get('retry_after_seconds')
+        if seconds is not None:
+            if type(seconds) is not int or not 0<=seconds<2**64:
+                raise UserMessage('Invalid OneTagger report details')
+            result['retry_after_seconds']=seconds
+    return result
 
 
 def decode_report(data):
@@ -102,11 +145,11 @@ def validate_report(value,manifest):
             if type(attempt.get('used_shazam')) is not bool:raise ValueError('Invalid match evidence')
             clean.append({'provider':text(attempt.get('provider')),'track_id':text(attempt.get('track_id'),optional=True),
                           'release_id':text(attempt.get('release_id'),optional=True),'status':outcome,'reason':reason,
-                          'score':score,'used_shazam':attempt['used_shazam']})
+                          'score':score,'used_shazam':attempt['used_shazam'],**report_details(attempt,attempt=True)})
         if status=='written' and not any(a['status']=='written' for a in clean):raise ValueError('Written result has no successful write attempt')
         checked[track_id]={'track_id':track_id,'status':status,'before':before,'after':after,'file_state':state,
                            'before_error':text(row.get('before_error'),optional=True),'after_error':text(row.get('after_error'),optional=True),
-                           'attempts':clean}
+                           'attempts':clean,**report_details(row)}
     return {'schema':SCHEMA,'version':version,'run_id':run_id,**header,'selection':dict(identity),
             'cancelled':value['cancelled'],'rows':checked}
 

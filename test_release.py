@@ -51,9 +51,9 @@ class ReleaseTests(unittest.TestCase):
         # #216, #217: what the packaged smoke test measured inside each package.
         pins=json.loads((Path(__file__).parent/'packaging/python-runtimes.json').read_text(encoding='utf-8'))['platforms']
         return {'python':pins[platform],'implementation':'CPython','architecture':'x86_64',
-                'openssl':'OpenSSL 1.1.1k  FIPS 25 Mar 2021' if platform=='linux-x86_64' else 'OpenSSL 3.5.9 29 Sep 2026',
-                'sqlite':'3.50.4','sqlcipher':'4.12.0 community','sqlcipher_sqlite':'3.51.1',
-                'sqlcipher_openssl':'OpenSSL 3.6.0 1 Oct 2025',**changes}
+                'openssl':'OpenSSL 3.5.10 1 Dec 2026',
+                'sqlite':'3.50.4','sqlcipher':'4.22.0 community','sqlcipher_sqlite':'3.55.0',
+                'sqlcipher_openssl':'OpenSSL 3.5.10 1 Dec 2026',**changes}
 
     def licence_files(self,platform,manifest,drop=None):
         # #218: the licence index and the texts it lists, as license_inventory.py writes them.
@@ -82,7 +82,7 @@ class ReleaseTests(unittest.TestCase):
             measured={'runtime_versions':self.runtime_versions(platform,**runtime_changes.get(platform,{}))}
             if platform.startswith('windows'):
                 manifest.update(windows_runtime_test='passed',windows_validation={'commit':'b'*40 if wrong_commit else self.commit,**measured},
-                                python={'version':'3.13.17','publisher_digest_checked':not unchecked_runtime,'pinned_digest_checked':False})
+                                python={'version':measured['runtime_versions']['python'],'publisher_digest_checked':not unchecked_runtime,'pinned_digest_checked':False})
                 path='Library Workbench/BUILD-MANIFEST.json'
             else:
                 manifest.update(macos_runtime_test='passed',commit=self.commit,platform=platform,macos_build='15.7',
@@ -139,6 +139,9 @@ class ReleaseTests(unittest.TestCase):
         for platform,changes,message in (('linux-x86_64',{'sqlite':None},'did not record sqlite'),
                                          ('macos-arm64',{'python':'3.13.15'},'CPython 3.13.15'),
                                          ('windows-x64',{'openssl':'OpenSSL 3.0.21 1 Aug 2026'},'3.5 LTS'),
+                                         ('linux-x86_64',{'openssl':'OpenSSL 1.1.1k'},'3.5 LTS'),
+                                         ('macos-arm64',{'sqlcipher_openssl':'OpenSSL 3.6.0 1 Oct 2025'},'SQLCipher'),
+                                         ('windows-x64',{'sqlcipher_openssl':None},'did not record sqlcipher_openssl'),
                                          ('macos-x86_64',{'sqlcipher_sqlite':'3.50.0'},'below the minimum')):
             with self.subTest(platform=platform):
                 for file in self.root.iterdir():file.unlink()
@@ -265,6 +268,9 @@ class ReleaseTests(unittest.TestCase):
         (source/'.gitattributes').write_text('static/vendor.js -text\n',encoding='utf-8')
         (source/'CHANGELOG.md').write_text('# Public release notes\n',encoding='utf-8')
         (source/'.data').mkdir();(source/'.data'/'private.db').write_bytes(b'private input')
+        fixtures=source/'test_fixtures';fixtures.mkdir()
+        for item in ('usb-deck-compatibility.json','recordbox_readiness.rs','unpublished.json'):
+            (fixtures/item).write_bytes(item.encode('ascii'))
         docs=Path(__file__).resolve().parent/'docs'
         guides='\n'.join(guide.read_text(encoding='utf-8') for guide in [docs.parent/'README.md',*docs.glob('*.md')])
         documented={image.name for image in (docs/'screenshots').iterdir()
@@ -278,6 +284,9 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn('library-workbench/.gitattributes',packed.getnames())
             self.assertIn('library-workbench/CHANGELOG.md',packed.getnames())
             self.assertNotIn('library-workbench/.data/private.db',packed.getnames())
+            self.assertEqual({Path(name).name for name in packed.getnames()
+                              if name.startswith('library-workbench/test_fixtures/')},
+                             {'usb-deck-compatibility.json','recordbox_readiness.rs'})
             self.assertEqual({Path(name).name for name in packed.getnames()
                               if name.startswith('library-workbench/docs/screenshots/')},documented)
         for output in (source/'releases').iterdir():

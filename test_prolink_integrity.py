@@ -37,11 +37,58 @@ class ReportContractTests(unittest.TestCase):
 
     def test_valid_both_and_one_library_without_inspecting_it(self):
         report = self.decode(example())
+        self.assertEqual(report, example())
         self.assertTrue(report['one_library_detected'])
         self.assertEqual(report['findings'][0]['relative_path'], 'Contents/café 日本.mp3')
         only = self.decode(example(kind='one_library', classic=False, severity='error'), 1)
         self.assertFalse(only['classic_inspected'])
         self.assertTrue(only['one_library_detected'])
+
+    def test_optional_one_library_inspection_keeps_counts_and_classic_exit_rule(self):
+        for kind, inspected in (('classic', False), ('both', False), ('both', True), ('one_library', True)):
+            classic = kind != 'one_library'
+            report = example(kind=kind, classic=classic, severity='warning' if classic else 'error')
+            report.update(one_library_inspected=inspected, one_library_tracks=7 if inspected else 0,
+                          one_library_playlists=3 if inspected else 0)
+            with self.subTest(kind=kind, inspected=inspected):
+                self.assertEqual(self.decode(report, 0 if classic else 1), report)
+                with self.assertRaises(ValueError):
+                    self.decode(report, 1 if classic else 0)
+
+    def test_reject_partial_or_inconsistent_one_library_counts(self):
+        fields = dict(one_library_inspected=True, one_library_tracks=0, one_library_playlists=0)
+        self.assertEqual(self.decode({**example(), **fields})['one_library_tracks'], 0)
+        for missing in fields:
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                self.decode({**example(), **{key: value for key, value in fields.items() if key != missing}})
+        for invalid in ({'one_library_inspected': 1}, {'one_library_tracks': -1}, {'one_library_tracks': True},
+                        {'one_library_playlists': 2**53}, {'one_library_tracks': 1.5},
+                        {'one_library_inspected': False, 'one_library_playlists': 1},
+                        {'format': 'classic', 'one_library_detected': False}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.decode({**example(), **fields, **invalid})
+        for code in ('one_library_unreadable', 'one_library_not_accessible'):
+            failed = {**example(), **fields}
+            failed['findings'][0]['code'] = code
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                self.decode(failed)
+
+    def test_rejected_one_library_path_is_omitted_without_losing_the_warning(self):
+        report = example()
+        report.update(one_library_inspected=True, one_library_tracks=2, one_library_playlists=1)
+        report['findings'][0]['code'] = 'one_library_track_missing'
+        report['findings'].append(dict(severity='warning', code='one_library_unsafe_path', message='Rejected'))
+        report['counts']['warnings'] += 1
+        self.assertEqual(self.decode(report), report)
+        legacy = copy.deepcopy(report)
+        for path in ('../outside.mp3', '/abs', 'C:/abs', 'a\\b', 'Contents/CON.mp3'):
+            with self.subTest(path=path):
+                legacy['findings'][1]['relative_path'] = path
+                self.assertEqual(self.decode(legacy), report)
+        legacy['findings'][1]['code'] = 'one_library_track_missing'
+        legacy['findings'][1]['relative_path'] = '../outside.mp3'
+        with self.assertRaises(ValueError):
+            self.decode(legacy)
 
     def test_reject_incompatible_status_and_schema(self):
         report = example()

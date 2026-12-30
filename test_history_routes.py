@@ -37,6 +37,13 @@ class HistoryRouteTests(unittest.TestCase):
         self.client = workspace_client(application)
         self.token = {'X-Workbench-Token': application.TOKEN}
 
+    def test_unknown_filters_are_parameters_not_message_keys(self):
+        response = self.client.get('/api/history?source=capture:' + REPORT + '&kinds=wrong,other')
+        self.assertEqual(response.status_code, 400, response.json)
+        self.assertEqual(response.json['error_key'], 'Unknown filter: {filters}')
+        self.assertEqual(response.json['error_params'], {'filters': 'wrong, other'})
+        self.assertEqual(response.json['error'], 'Unknown filter: wrong, other')
+
     def test_history_summary_for_fixture_capture(self):
         response = self.client.get('/api/history?source=capture:' + REPORT + '&range=all')
         self.assertEqual(response.status_code, 200, response.json)

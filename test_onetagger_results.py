@@ -9,7 +9,7 @@ from unittest.mock import patch
 import app
 from metadata_export import payload
 from onetagger_bridge import stamp
-from onetagger_results import FIELDS,decode_report,validate_report
+from onetagger_results import FIELDS,SELECTION_BYTES,decode_report,validate_report,selection_download
 from task_control import OperationCancelled
 import test_onetagger_bridge as bridge_fixtures
 from workbench_store import Store
@@ -46,6 +46,82 @@ class ResultsTests(TestCase):
     results_report=bridge_fixtures.OneTaggerBridgeTests.results_report
     import_report=bridge_fixtures.OneTaggerBridgeTests.import_report
     stage=bridge_fixtures.OneTaggerBridgeTests.stage
+
+    def test_deferred_then_partial_evidence_survives_review_and_staging(self):
+        identity=self.export()
+        report=self.results_report(identity)
+        row=report['tracks'][0]
+        attempt=row['attempts'][0]
+        deferred=dict(attempt,status='skipped',outcome='deferred',
+                      warning_code='backend.providerRateLimited',retry_after_seconds=60)
+        row.update(status='skipped',outcome='deferred',attempts=[deferred])
+        self.assertEqual(self.import_report(identity,report).status_code,200)
+        review='/api/onetagger/'+identity+'/review'
+        skipped=self.client.get(review).json['scan']['rows'][0]
+        self.assertEqual((skipped['verification'],skipped['changes']),('not_written',[]))
+        self.assertEqual(skipped['report']['outcome'],'deferred')
+        self.assertEqual(skipped['report']['attempts'][0]['retry_after_seconds'],60)
+        report['version']=2
+        row.update(status='written',outcome='partial',
+                   attempts=[deferred,dict(attempt,outcome='partial',warning_code='backend.providerDetailsUnavailable')])
+        self.assertEqual(self.import_report(identity,report).status_code,200)
+        scan=self.client.get(review).json['scan']
+        self.assertEqual(scan['rows'][0]['report']['outcome'],'partial')
+        self.assertEqual(self.store.overrides(self.before['scope_key']),{})
+        self.assertEqual(self.stage(identity,scan).status_code,200)
+        origin=json.loads(self.store.overrides(self.before['scope_key'])['one']['genre']['origin'])
+        self.assertEqual(origin['outcome'],'partial')
+        self.assertEqual(origin['attempts'][0]['warning_code'],'backend.providerRateLimited')
+        self.assertEqual(origin['attempts'][1]['warning_code'],'backend.providerDetailsUnavailable')
+        self.assertEqual(self.audio.read_bytes(),self.bytes)
+
+    def test_optional_attempt_detail_is_bounded_and_consistent_with_legacy_status(self):
+        identity=self.export()
+        manifest=self.store.setting('onetagger:'+identity)
+        report=self.results_report(identity)
+        for extra in [dict(outcome='deferred'),dict(outcome=[]),dict(warning_code='arbitrary'),
+                      dict(retry_after_seconds=True),dict(retry_after_seconds=-1),dict(retry_after_seconds=2**64)]:
+            bad=deepcopy(report)
+            bad['tracks'][0]['attempts'][0].update(extra)
+            with self.subTest(extra=extra),self.assertRaises(ValueError):
+                validate_report(bad,manifest)
+        row=report['tracks'][0]
+        row['attempts'].insert(0,dict(row['attempts'][0],status='skipped',outcome='deferred',retry_after_seconds=0))
+        parsed=validate_report(report,manifest)['rows']['one']
+        self.assertEqual(parsed['status'],'written')
+        self.assertNotIn('outcome',parsed)
+        self.assertEqual(parsed['attempts'][0]['retry_after_seconds'],0)
+        row['outcome']='deferred'
+        with self.assertRaises(ValueError):validate_report(report,manifest)
+
+    def test_manual_selection_compacts_long_tags_without_altering_the_local_record(self):
+        identity=self.export()
+        key='onetagger:'+identity
+        manifest=self.store.setting(key)
+        track=manifest['tracks'][0]
+        track['library_tags']['title']='音'*(SELECTION_BYTES//3+1)
+        manifest['writeback']={'private':'local-only'}
+        self.store.set_setting(key,manifest)
+        response=self.client.get('/api/onetagger/'+identity+'/manifest')
+        self.assertEqual(response.status_code,200)
+        self.assertLessEqual(len(response.data),SELECTION_BYTES)
+        downloaded=json.loads(response.data)
+        self.assertEqual(downloaded['tracks'],[{'track_id':'one','local_path':str(self.audio.resolve())}])
+        self.assertEqual(downloaded['results_version'],2)
+        self.assertNotIn('writeback',downloaded)
+        self.assertEqual(self.store.setting(key),manifest)
+        self.assertEqual(validate_report(self.results_report(identity),downloaded)['rows']['one']['status'],'written')
+
+    def test_manual_selection_limit_is_measured_in_utf8_bytes(self):
+        identity=self.export()
+        manifest=self.store.setting('onetagger:'+identity)
+        row=manifest['tracks'][0]
+        row['local_path']='音'
+        row['local_path']+='a'*(SELECTION_BYTES-len(selection_download(manifest,minimal=True)))
+        self.assertEqual(len(selection_download(manifest)),SELECTION_BYTES)
+        row['local_path']+='a'
+        with self.assertRaisesRegex(ValueError,'2 MiB'):selection_download(manifest)
+        self.assertEqual(self.audio.read_bytes(),self.bytes)
 
     def raw_import(self,identity,data,**options):
         def launch(work,*_,**kwargs):work(lambda *_:None);return 'job'

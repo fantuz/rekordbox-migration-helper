@@ -12,6 +12,7 @@ import history_cloud
 import history_plan
 import history_store
 from library_history import parse_time
+from user_message import UserMessage
 from workbench_store import Store
 
 RANGES = {
@@ -124,7 +125,7 @@ def register(owner):
         chosen = [item for item in str(value or '').split(',') if item]
         unknown = [item for item in chosen if item not in allowed]
         if unknown:
-            raise ValueError('Unknown filter: ' + ', '.join(unknown))
+            raise UserMessage('Unknown filter: {filters}', filters=', '.join(unknown))
         return set(chosen) or set(allowed)
 
     def batch_of(value, batch_id):

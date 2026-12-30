@@ -138,7 +138,7 @@ class LicenseInventoryTests(unittest.TestCase):
         intel_runtime = {
             "architecture": "x86_64",
             "implementation": "CPython",
-            "python": "3.13.17",
+            "python": build_macos.INTEL_PYTHON,
             "openssl": "OpenSSL 3.5.9 29 Sep 2026",
         }
 
@@ -165,7 +165,7 @@ class LicenseInventoryTests(unittest.TestCase):
             self.assertEqual(sha256(index).hexdigest(), inventory["sha256"])
             self.assertEqual(manifest["openssl_build"], intel_runtime["openssl"])
             self.assertEqual(manifest["runtime_validation"]["macos_frozen_runtime"], intel_runtime)
-            self.assertEqual(manifest["macos_minimum"], "10.13")
+            self.assertEqual(manifest["macos_minimum"], "10.15")
             self.assertEqual(json.loads((resources / "BUILD-MANIFEST.json").read_bytes()), manifest)
             return {"fixture": "sealed"}
 
@@ -222,6 +222,18 @@ class NativeNoticeTests(unittest.TestCase):
     def test_an_uncatalogued_shared_library_stops_the_build(self):
         with self.assertRaisesRegex(RuntimeError, "libunknown.so.2"):
             license_inventory.native_components([*self.LINUX_190, "_internal/libunknown.so.2"])
+
+    def test_mac_zstd_framework_and_resource_share_one_verbatim_notice(self):
+        paths = ["Contents/Frameworks/libzstd.1.dylib", "Contents/Resources/libzstd.1.dylib"]
+        entries = license_inventory.write_native_inventory(self.destination, [*self.MACOS_190, *paths])
+        record, = [row for row in entries if row["component"] == "zstd"]
+        self.assertEqual(record["libraries"], paths)
+        self.assertEqual(record["license"], "BSD-3-Clause")
+        notice, = record["notices"]
+        data = (self.destination / notice["path"]).read_bytes()
+        self.assertEqual(sha256(data).hexdigest(), "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8")
+        with self.assertRaisesRegex(RuntimeError, "libzstd.2.dylib"):
+            license_inventory.native_components(["Contents/Frameworks/libzstd.2.dylib"])
 
     def test_the_texts_are_copied_verbatim_and_indexed(self):
         entries = license_inventory.write_native_inventory(self.destination, self.LINUX_190)

@@ -21,17 +21,21 @@
 <aside class="sidebar">
 <a class="brand" href="/"><span class="brand-mark">◉</span><span>Library<br/><strong>Workbench</strong></span></a>
 <label class="sidebar-size"><span data-i18n="Sidebar width">Sidebar width</span><select id="sidebar-size" aria-label="Sidebar width" data-i18n-aria="Sidebar width"><option value="compact" data-i18n="Compact">Compact</option><option value="standard" data-i18n="Standard" selected>Standard</option><option value="wide" data-i18n="Wide">Wide</option></select></label>
+<p class="nav-keyboard-note" id="workspace-nav-hint" data-i18n="Use the up and down arrow keys to move within a group.">Use the up and down arrow keys to move within a group.</p>
 <nav aria-label="Workspace navigation" data-i18n-aria="Workspace navigation">
 <section class="nav-group" data-nav-section="sources" role="group" aria-labelledby="nav-title-sources">
-<h2 class="nav-group-title" id="nav-title-sources" data-i18n="Sources">Sources</h2>
+<h2 class="nav-group-title"><button id="nav-title-sources" type="button" aria-expanded="true" aria-controls="nav-links-sources" data-i18n="Sources">Sources</button></h2>
+<div id="nav-links-sources" role="toolbar" aria-orientation="vertical" aria-labelledby="nav-title-sources" aria-describedby="workspace-nav-hint">
 <button class="nav active" aria-current="page" data-view="start" data-i18n="Workflow map">Workflow map</button>
 <button class="nav" data-view="investigations" data-i18n="Saved investigations">Saved investigations</button>
 <button class="nav" data-view="files"><span data-i18n="Files &amp; workflow"> Files &amp; workflow</span></button>
 <button class="nav" data-view="journeys" data-i18n="Library journeys">Library journeys</button>
 <button class="nav" data-view="analyzer"><span data-i18n="Source analyzer"> Source analyzer</span></button>
+</div>
 </section>
 <section class="nav-group" data-nav-section="files" role="group" aria-labelledby="nav-title-files">
-<h2 class="nav-group-title" id="nav-title-files" data-i18n="Files">Files</h2>
+<h2 class="nav-group-title"><button id="nav-title-files" type="button" aria-expanded="true" aria-controls="nav-links-files" data-i18n="Files">Files</button></h2>
+<div id="nav-links-files" role="toolbar" aria-orientation="vertical" aria-labelledby="nav-title-files" aria-describedby="workspace-nav-hint">
 <button class="nav" data-view="inventory"><span data-i18n="Media inventory"> Media inventory</span></button>
 <button class="nav" data-view="file-health"><span data-i18n="File health">File health</span></button>
 <button class="nav" data-view="reference"><span data-i18n="File references"> File references</span></button>
@@ -39,9 +43,11 @@
 <button class="nav" data-view="cloud-connect" data-i18n="Cloud connections">Cloud connections</button>
 <button class="nav nav-sub" data-view="google-drive" data-i18n="Google Drive connector">Google Drive connector</button>
 <button class="nav nav-sub" data-view="dropbox" data-i18n="Dropbox connector">Dropbox connector</button>
+</div>
 </section>
 <section class="nav-group" data-nav-section="insights" role="group" aria-labelledby="nav-title-insights">
-<h2 class="nav-group-title" id="nav-title-insights" data-i18n="Insights">Insights</h2>
+<h2 class="nav-group-title"><button id="nav-title-insights" type="button" aria-expanded="true" aria-controls="nav-links-insights" data-i18n="Insights">Insights</button></h2>
+<div id="nav-links-insights" role="toolbar" aria-orientation="vertical" aria-labelledby="nav-title-insights" aria-describedby="workspace-nav-hint">
 <button class="nav" data-view="statistics"><span data-i18n="Collection statistics"> Collection statistics</span></button>
 <button class="nav" data-view="history"><span data-i18n="Play history"> Play history</span></button>
 <button class="nav" data-view="library-history"><span data-i18n="Library history">Library history</span></button>
@@ -49,27 +55,36 @@
 <button class="nav" data-view="bubbles"><span data-i18n="Library bubbles"> Library bubbles</span></button>
 <button class="nav" data-view="intelligence"><span data-i18n="Library intelligence">Library intelligence</span></button>
 <button class="nav" data-view="tonality"><span data-i18n="Tonality &amp; tempo"> Tonality &amp; tempo</span></button>
+</div>
 </section>
 <section class="nav-group" data-nav-section="enrich" role="group" aria-labelledby="nav-title-enrich">
-<h2 class="nav-group-title" id="nav-title-enrich" data-i18n="Enrich">Enrich</h2>
+<h2 class="nav-group-title"><button id="nav-title-enrich" type="button" aria-expanded="true" aria-controls="nav-links-enrich" data-i18n="Enrich">Enrich</button></h2>
+<div id="nav-links-enrich" role="toolbar" aria-orientation="vertical" aria-labelledby="nav-title-enrich" aria-describedby="workspace-nav-hint">
 <button class="nav" data-view="musicbrainz" data-i18n="MusicBrainz">MusicBrainz</button>
 <button class="nav" data-view="onetagger" data-i18n="OneTagger">OneTagger</button>
+</div>
 </section>
 <section class="nav-group" data-nav-section="cleanup" role="group" aria-labelledby="nav-title-cleanup">
-<h2 class="nav-group-title" id="nav-title-cleanup" data-i18n="Cleanup">Cleanup</h2>
+<h2 class="nav-group-title"><button id="nav-title-cleanup" type="button" aria-expanded="true" aria-controls="nav-links-cleanup" data-i18n="Cleanup">Cleanup</button></h2>
+<div id="nav-links-cleanup" role="toolbar" aria-orientation="vertical" aria-labelledby="nav-title-cleanup" aria-describedby="workspace-nav-hint">
 <button class="nav" data-view="review"><span data-i18n="Duplicate review"> Duplicate review</span></button>
 <button class="nav" data-view="collection-cleanup" data-i18n="Collection cleanup">Collection cleanup</button>
 <button class="nav" data-view="lab"><span data-i18n="Library lab"> Library lab</span></button>
+</div>
 </section>
 <section class="nav-group" data-nav-section="migration" role="group" aria-labelledby="nav-title-migration">
-<h2 class="nav-group-title" id="nav-title-migration" data-i18n="Migration">Migration</h2>
+<h2 class="nav-group-title"><button id="nav-title-migration" type="button" aria-expanded="true" aria-controls="nav-links-migration" data-i18n="Migration">Migration</button></h2>
+<div id="nav-links-migration" role="toolbar" aria-orientation="vertical" aria-labelledby="nav-title-migration" aria-describedby="workspace-nav-hint">
 <button class="nav" data-view="exports"><span data-i18n="Prepare export"> Prepare export </span><b id="nav-staged">0</b></button>
 <button class="nav" data-view="quick"><span data-i18n="Share &amp; offline summary">Share &amp; offline summary</span></button>
+</div>
 </section>
 <section class="nav-group" data-nav-section="help" role="group" aria-labelledby="nav-title-help">
-<h2 class="nav-group-title" id="nav-title-help" data-i18n="Help">Help</h2>
+<h2 class="nav-group-title"><button id="nav-title-help" type="button" aria-expanded="true" aria-controls="nav-links-help" data-i18n="Help">Help</button></h2>
+<div id="nav-links-help" role="toolbar" aria-orientation="vertical" aria-labelledby="nav-title-help" aria-describedby="workspace-nav-hint">
 <button class="nav" data-view="activity"><span data-i18n="Activity &amp; reports"> Activity &amp; reports</span></button>
 <button class="nav" data-view="docs"><span data-i18n="Documentation"> Documentation</span></button>
+</div>
 </section>
 </nav>
 <div class="sidebar-bottom" data-i18n="{slot0} Running on this computer {slot1} {slot2}"><span class="live-dot"></span> Running on this computer<p data-i18n="Your review files stay in this local workspace.">Your review files stay in this local workspace.</p><div class="version"><span data-i18n="Version">Version</span></div></div>

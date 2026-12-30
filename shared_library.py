@@ -136,6 +136,9 @@ def estimate_bytes(value):
     tracks = value.get('tracks') if isinstance(value, dict) else None
     if not tracks:
         return 0
+    if value.get('scope') == 'xml':
+        # Includes raw tags, grid evidence, playback cues and track attributes.
+        return len(tracks) * resource_policy.XML_BYTES_PER_TRACK
     total = resource_policy.library_bytes(len(tracks))
     for track in tracks:
         for field in ('cues', 'tempo_markers'):
@@ -190,6 +193,12 @@ class Recent:
             if self._entries.pop(key, None) is None:
                 while len(self._entries) >= self.limit:
                     self._entries.popitem(last=False)
+            if self._budget is not None:
+                # A capture and a snapshot saved from it have different metadata. Avoid
+                # decoding a second large copy while the cache still owns the first.
+                half = self._budget() // 2
+                for name in [name for name, entry in self._entries.items() if entry.size > half]:
+                    del self._entries[name]
 
     def fetch(self, key, mark, load, current=None, *, derive=None):
         """Return the value kept for ``key`` under ``mark``, loading it first when it is absent.

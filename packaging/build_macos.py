@@ -14,6 +14,7 @@ import tempfile
 from release_tools import build_version,archive_name
 from license_inventory import write_license_inventory
 from runtime_versions import pinned_python
+from native_dependencies import REPLACEMENT
 from macho_minos import MINIMUM_MACOS, NUMPY_PLATFORMS, check_bundle, version_text
 from check_macos_launch import (
     APP_NAME, BUNDLE_IDENTIFIER, BUNDLE_NAME, EXECUTABLE, IDENTITY_NAME, check_launch, digest, verify_bundle,
@@ -165,7 +166,7 @@ def main():
              "--runtime-hook",str(ROOT/"packaging/macos_runtime_hook.py"),
              "--add-data",str(ROOT/"static")+":static","--add-data",str(ROOT/'docs')+':docs',
              "--add-data",str(version_path)+":.","--collect-all","markdown_it","--collect-all","pyrekordbox",
-             "--collect-all","sqlcipher3","--copy-metadata","sqlcipher3-wheels",
+             "--collect-all","sqlcipher3","--copy-metadata","sqlcipher3",
              "--hidden-import","sqlcipher3.dbapi2","--collect-all","tinytag","--collect-all","keyring",str(ROOT/"desktop_launcher.py")]
     # Insert data arguments before the entry point; Python's -m invocation stays intact.
     for name in ("LICENSE","THIRD-PARTY-NOTICES.txt","README.md","CHANGELOG.md","SECURITY.md","CONTRIBUTING.md"):
@@ -192,6 +193,7 @@ def main():
               "macos_minimum":minimum,"macos_binary_minimum":version_text(highest),
               "signing":"ad-hoc; not Apple Developer ID signed or notarized","rekordbox_restore":"not exercised",
               "commit":os.environ.get("GITHUB_SHA"),"runtime_validation":runtime_validation,
+              "sqlcipher_provider":REPLACEMENT,
               "dependencies":[{"name":d.metadata["Name"],"version":d.version} for d in importlib.metadata.distributions()],
               "application_sources":{str(path.relative_to(ROOT)):sha256(path.read_bytes()).hexdigest() for path in [*ROOT.glob("*.py"),*list((ROOT/"static").glob("*")),*list((ROOT/'docs').glob('*')),*[ROOT/name for name in ('README.md','CHANGELOG.md','SECURITY.md','CONTRIBUTING.md')]] if path.is_file() and not path.name.startswith("test_")}}
     (resources/"BUILD-MANIFEST.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
