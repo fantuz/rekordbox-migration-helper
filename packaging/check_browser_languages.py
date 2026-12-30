@@ -141,10 +141,26 @@ def check_media(browser,base,store,root,output,sid,report):
     from check_audition_formats_ui import check_audition_formats_ui
     from check_audition_waveform_ui import check_audition_waveform_ui
     from check_playback_hints_ui import check_playback_hints_ui
-    report['audition_ui']=check_audition_ui(browser,base,store,root,output,sid)
-    report['audition_formats_ui']=check_audition_formats_ui(browser,base,store,root,output,sid)
-    report['audition_waveform_ui']=check_audition_waveform_ui(browser,base,store,root,output,sid)
-    report['playback_hints_ui']=check_playback_hints_ui(browser,base,store,root,output,sid)
+    # Each suite owns its context. On a scarce Mac runner collect all failures in
+    # one pass, while keeping every check mandatory and its traceback visible.
+    checks=(
+        ('audition_ui',lambda:check_audition_ui(browser,base,store,root,output,sid)),
+        ('audition_formats_ui',lambda:check_audition_formats_ui(browser,base,store,root,output,sid)),
+        ('audition_waveform_ui',lambda:check_audition_waveform_ui(browser,base,store,root,output,sid)),
+        ('playback_hints_ui',lambda:check_playback_hints_ui(browser,base,store,root,output,sid)),
+    )
+    failures=[]
+    for name,run in checks:
+        try:
+            report[name]=run()
+        except Exception as error:
+            if not report.get('media_only'):
+                raise
+            error.add_note(name)
+            report.setdefault('failed_suites',{})[name]=str(error)
+            failures.append(error)
+    if failures:
+        raise ExceptionGroup('Playback checks failed', failures)
 
 
 def main():

@@ -5,6 +5,7 @@ when the page gives no waveform.
 """
 
 from copy import deepcopy
+import json
 import os
 from pathlib import Path
 import re
@@ -141,6 +142,22 @@ def encode_tone(tools, path, identity, duration=8):
     tone = f'aevalsrc=(0.05+0.55*gte(t\\,{half}))*sin(2*PI*220*t):s={rate}:d={duration}'
     subprocess.run([tools.ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', tone,
                     '-ac', str(channels), '-c:a', encoder, str(path)], check=True, timeout=120)
+
+
+def check_wma_size(tools, path, size, rate, channels):
+    """Compare the served WAV with the encoded fixture, including ASF packet padding."""
+    # FFmpeg builds can assign slightly different durations to the same eight-second
+    # source. Probe the fixture independently of Workbench's stream and WAV metadata.
+    metadata = json.loads(subprocess.check_output([
+        tools.ffprobe, '-v', 'error', '-select_streams', 'a:0', '-show_entries',
+        'stream=duration:format=duration', '-of', 'json', str(path),
+    ], timeout=15))
+    seconds = float(metadata['streams'][0].get('duration') or metadata['format']['duration'])
+    assert abs(seconds - 8) < 0.1, metadata
+    frames, extra = divmod(size - 44, channels * 2)
+    # ffprobe prints decimal seconds. Allow one PCM frame for rounding.
+    assert not extra and abs(frames - round(seconds * rate)) <= 1, (size, rate, channels, metadata)
+    return {'encoded_seconds': seconds, 'wav_frames': frames, 'wav_bytes': size}
 
 
 def encode_mix(tools, path, minutes=6):
@@ -329,7 +346,11 @@ def check_audition_formats_ui(browser, base, store, root, output, original_sid):
         _, rate, channels = ENCODINGS[identity]
         head = context.request.head(stream + '/decoded')
         assert head.status == 200 and head.headers['content-type'] == 'audio/wav', head.headers
-        assert abs(int(head.headers['content-length']) - 44 - 8 * rate * channels * 2) <= 0.01 * rate * channels * 2
+        size = int(head.headers['content-length'])
+        if identity == 'wma':
+            decoded['wma_length'] = check_wma_size(tools, files[identity], size, rate, channels)
+        else:
+            assert abs(size - 44 - 8 * rate * channels * 2) <= 0.01 * rate * channels * 2, (identity, size)
         # The page asks for the decoded audio only: the original file is never streamed to this browser.
         assert not any(url == stream for _, url in requests[before:]), requests[before:]
         assert waveform.value.ok

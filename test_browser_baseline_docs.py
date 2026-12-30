@@ -1,8 +1,12 @@
 """The documented browser floor matches the features the interface relies on (#215)."""
 
+import json
 from pathlib import Path
 import re
+import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 
@@ -55,6 +59,25 @@ class BrowserBaselineDocsTests(unittest.TestCase):
         self.assertEqual(content.count('check_media(browser,base,store,root,args.output,sid,report)'), 2)
         bridge = path.with_name('check_onetagger_ui.py').read_text(encoding='utf-8')
         self.assertIn('typeof AbortSignal.timeout', bridge)
+
+    def test_wma_length_uses_the_encoded_duration_and_requires_complete_frames(self):
+        if not (ROOT / 'packaging' / 'check_audition_formats_ui.py').exists():
+            self.skipTest('source archive excludes browser tooling')
+        with patch.object(sys, 'path', [str(ROOT / 'packaging'), *sys.path]):
+            from check_audition_formats_ui import check_wma_size
+
+        tools = SimpleNamespace(ffprobe='synthetic-probe')
+        for report in (
+            {'streams': [{'duration': '8.034'}], 'format': {'duration': '8.0'}},
+            {'streams': [{}], 'format': {'duration': '8.034'}},
+        ):
+            with self.subTest(report=report), patch('subprocess.check_output', return_value=json.dumps(report)):
+                size = 44 + round(8.034 * 44100) * 4
+                measured = check_wma_size(tools, 'tone.wma', size, 44100, 2)
+                self.assertEqual(measured['wav_bytes'], size)
+                for wrong in (size - 1, size + 8, 44 + 8 * 44100 * 4):
+                    with self.assertRaises(AssertionError):
+                        check_wma_size(tools, 'tone.wma', wrong, 44100, 2)
 
     def test_no_script_relies_on_abortsignal_timeout(self):
         # Safari 15 lacks AbortSignal.timeout; the OneTagger view once failed there (#215).
