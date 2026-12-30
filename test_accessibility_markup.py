@@ -9,6 +9,28 @@ INDEX = (ROOT / 'static' / 'index.html').read_text(encoding='utf-8')
 
 
 class AccessibilityMarkupTests(unittest.TestCase):
+    def test_sidebar_has_named_collapsible_toolbars_and_keyboard_guidance(self):
+        from lxml import html
+
+        document = html.fromstring(INDEX)
+        groups = document.xpath('//nav/section[@data-nav-section]')
+        self.assertEqual(len(groups), 7)
+        for group in groups:
+            with self.subTest(group=group.get('data-nav-section')):
+                (title,) = group.xpath('./h2/button')
+                (toolbar,) = group.xpath('./div[@role="toolbar"]')
+                self.assertEqual(title.get('aria-expanded'), 'true')
+                self.assertEqual(title.get('aria-controls'), toolbar.get('id'))
+                self.assertEqual(group.get('aria-labelledby'), title.get('id'))
+                self.assertEqual(toolbar.get('aria-labelledby'), title.get('id'))
+                self.assertEqual(toolbar.get('aria-orientation'), 'vertical')
+                hint = document.get_element_by_id(toolbar.get('aria-describedby'))
+                self.assertIn('arrow keys', hint.get('data-i18n'))
+                self.assertTrue(toolbar.xpath('./button[@data-view]'))
+        search = document.get_element_by_id('inventory-search')
+        self.assertEqual(search.get('aria-label'), 'Search the media inventory')
+        self.assertEqual(search.get('data-i18n-aria'), search.get('aria-label'))
+
     def test_only_the_sidebar_is_a_complementary_landmark(self):
         asides = re.findall(r'<aside\b[^>]*>', INDEX)
         self.assertEqual(len(asides), 1, asides)

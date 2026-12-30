@@ -31,6 +31,66 @@ def check_workspace_contrast(button):
     }''')
 
 
+def check_sidebar_keyboard(page):
+    """Exercise the same buttons people use. The arrow keys only move focus."""
+    navigation=page.get_by_role('navigation',name='Workspace navigation')
+    groups={
+        'Sources':['start','investigations','files','journeys','analyzer'],
+        'Files':['inventory','file-health','reference','storage','cloud-connect','google-drive','dropbox'],
+        'Insights':['statistics','history','library-history','insights','bubbles','intelligence','tonality'],
+        'Enrich':['musicbrainz','onetagger'],
+        'Cleanup':['review','collection-cleanup','lab'],
+        'Migration':['exports','quick'],
+        'Help':['activity','docs'],
+    }
+    assert navigation.get_by_role('group').count()==len(groups)
+    assert navigation.locator('.nav[data-view]').count()==sum(map(len,groups.values()))
+    assert navigation.locator('button').evaluate_all(
+        'buttons=>buttons.filter(b=>b.tabIndex===0 && b.getClientRects().length).length'
+    )==2*len(groups)
+    current=navigation.locator('[aria-current="page"]').get_attribute('data-view')
+    for name,views in groups.items():
+        group=navigation.get_by_role('group',name=name,exact=True)
+        title=group.get_by_role('button',name=name,exact=True)
+        toolbar=group.get_by_role('toolbar',name=name,exact=True)
+        assert title.get_attribute('aria-expanded')=='true'
+        assert title.get_attribute('aria-controls')==toolbar.get_attribute('id')
+        assert toolbar.get_attribute('aria-orientation')=='vertical'
+        buttons=toolbar.get_by_role('button')
+        assert buttons.evaluate_all('nodes=>nodes.map(node=>node.dataset.view)')==views
+        assert toolbar.locator('[tabindex="0"]').count()==1
+        assert group.locator('button').evaluate_all('nodes=>nodes.every(n=>parseFloat(getComputedStyle(n).fontSize)>=12)')
+    title=page.locator('#nav-title-sources')
+    title.focus()
+    page.keyboard.press('Tab')
+    page.keyboard.press('Home')
+    for key,view in [('ArrowUp','analyzer'),('ArrowDown','start'),('End','analyzer'),('Home','start'),
+                     ('ArrowDown','investigations'),('ArrowDown','files')]:
+        page.keyboard.press(key)
+        assert navigation.locator('.nav:focus').get_attribute('data-view')==view
+    assert navigation.locator('[aria-current="page"]').get_attribute('data-view')==current
+    page.keyboard.press('Tab')
+    files=page.locator('#nav-title-files')
+    assert files.evaluate('button=>button===document.activeElement')
+    page.keyboard.press('Space')
+    assert files.get_attribute('aria-expanded')=='false'
+    assert page.locator('#nav-links-files').is_hidden()
+    page.keyboard.press('Tab')
+    assert page.locator('#nav-title-insights').evaluate('button=>button===document.activeElement')
+    page.keyboard.press('Shift+Tab')
+    page.keyboard.press('Enter')
+    assert files.get_attribute('aria-expanded')=='true'
+    page.keyboard.press('Tab')
+    page.keyboard.press('End')
+    assert navigation.locator('.nav:focus').get_attribute('data-view')=='dropbox'
+    page.keyboard.press('Home')
+    page.keyboard.press('Enter')
+    page.wait_for_selector('#view-inventory')
+    assert page.locator('#page-title').evaluate('el=>el===document.activeElement')
+    assert page.locator('#inventory-search').get_attribute('aria-label')=='Search the media inventory'
+    page.locator('.nav[data-view="exports"]').click()
+
+
 def check_workspace_ui(browser,page,base,sid,output,offline,watch):
     with urllib.request.urlopen(base+'/api/lab') as response:lab=json.load(response)
     page.select_option('#language','en');page.wait_for_function('document.documentElement.dataset.languageBusy!=="true"')
@@ -67,26 +127,24 @@ def check_workspace_ui(browser,page,base,sid,output,offline,watch):
     assert 'File → Library → Restore Library' in restore.inner_text()
     assert 'Do not import it after restoring the ZIP.' in restore.inner_text()
     page.screenshot(path=str(output/'restore-file-guide.png'))
-    navigation=page.get_by_role('navigation',name='Workspace navigation')
-    groups={
-        'Sources':['start','investigations','files','journeys','analyzer'],
-        'Files':['inventory','file-health','reference','storage','cloud-connect','google-drive','dropbox'],
-        'Insights':['statistics','history','library-history','insights','bubbles','intelligence','tonality'],
-        'Enrich':['musicbrainz','onetagger'],
-        'Cleanup':['review','collection-cleanup','lab'],
-        'Migration':['exports','quick'],
-        'Help':['activity','docs'],
-    }
-    assert navigation.get_by_role('group').count()==len(groups)
-    assert navigation.locator('.nav[data-view]').count()==sum(map(len,groups.values()))
-    for name,views in groups.items():
-        buttons=navigation.get_by_role('group',name=name,exact=True).get_by_role('button')
-        assert buttons.evaluate_all('nodes=>nodes.map(node=>node.dataset.view)')==views
+    check_sidebar_keyboard(page)
     for size in ('compact','standard','wide'):
         page.select_option('#sidebar-size',size)
         bounds=page.locator('.sidebar').bounding_box()
         assert round(bounds['width'])=={'compact':200,'standard':240,'wide':300}[size]
+    page.locator('#nav-title-sources').click()
+    page.locator('#nav-title-help').click()
     watch.reload(wait_until='networkidle');assert page.locator('#sidebar-size').input_value()=='wide'
+    assert page.locator('#nav-links-sources').is_hidden()
+    page.locator('#nav-title-sources').click()
+    assert page.locator('#nav-links-help').is_hidden()
+    page.evaluate("location.hash='#docs'")
+    page.wait_for_selector('#view-docs')
+    assert page.locator('#nav-title-help').get_attribute('aria-expanded')=='true'
+    assert page.locator('#nav-links-help .nav[aria-current="page"][tabindex="0"]').get_attribute('data-view')=='docs'
+    # Restore the expanded preference for subsequent interactions in this same context.
+    page.locator('#nav-title-help').click()
+    page.locator('#nav-title-help').click()
     page.select_option('#sidebar-size','standard')
     # Saved investigations must not retain a selection-like edge after navigation.
     for theme in ('light','dark'):
@@ -101,7 +159,7 @@ def check_workspace_ui(browser,page,base,sid,output,offline,watch):
             })''')
             if view=='bubbles':page.screenshot(path=str(output/('sidebar-selection-'+theme+'.png')))
     page.select_option('#theme','light')
-    page.locator('.nav[data-view="investigations"]').focus();page.keyboard.press('Tab')
+    page.locator('.nav[data-view="investigations"]').focus();page.keyboard.press('ArrowDown')
     assert page.locator('.nav[data-view="files"]').evaluate('e=>e.matches(":focus-visible") && parseFloat(getComputedStyle(e).outlineWidth)>=2')
     page.locator('.nav[data-view="exports"]').click();page.wait_for_selector('#collection-metrics',state='visible')
     assert page.locator('#collection-metrics small').evaluate_all('(els)=>els.every(el=>parseFloat(getComputedStyle(el).fontSize)>=13)')
