@@ -5,6 +5,8 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import secrets
+import shlex
 import ssl
 import subprocess
 import sys
@@ -28,6 +30,29 @@ INPUTS = {
     "APPLE_API_KEY_ID": "EXAMPLE123",
     "APPLE_API_KEY_P8": PEM,
 }
+
+
+@unittest.skipUnless(sys.platform == "darwin" and os.getenv("GITHUB_ACTIONS") == "true", "macOS CI only")
+class NativeNotaryTests(unittest.TestCase):
+    def test_xcode_reads_ephemeral_key_over_stdin_without_contacting_apple(self):
+        # This is an independent, throwaway key with no Apple privileges.
+        key = signing.run("/usr/bin/openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:prime256v1")
+        original = shlex.split(signing.run(signing.SECURITY, "list-keychains", "-d", "user"))
+        with tempfile.TemporaryDirectory() as folder:
+            chain = Path(folder) / "offline.keychain-db"
+            password = secrets.token_hex(32)
+            try:
+                signing.run(signing.SECURITY, "create-keychain", "-p", password, chain)
+                signing.run(signing.SECURITY, "unlock-keychain", "-p", password, chain)
+                signing.store_credentials(
+                    chain, key.encode("ascii"), INPUTS["APPLE_API_KEY_ID"], INPUTS["APPLE_API_ISSUER"], offline=True
+                )
+            finally:
+                try:
+                    signing.run(signing.SECURITY, "list-keychains", "-d", "user", "-s", *original)
+                finally:
+                    if chain.exists():
+                        signing.run(signing.SECURITY, "delete-keychain", chain)
 
 
 class SigningTests(unittest.TestCase):
@@ -69,6 +94,8 @@ class SigningTests(unittest.TestCase):
     def tool(self, command, **kwargs):
         self.assertFalse(any(key.startswith("APPLE_") for key in kwargs["env"]))
         tool, action, *args = command
+        if "store-credentials" not in command:
+            self.assertIsNone(kwargs.get("input"))
         if action == self.failure or (args and args[0] == self.failure):
             raise subprocess.CalledProcessError(1, command, stderr="synthetic password")
         output = ""
@@ -85,7 +112,10 @@ class SigningTests(unittest.TestCase):
         elif action == "find-certificate":
             output = ssl.DER_cert_to_PEM_cert(b"leaf")
         elif action == "notarytool" and args[0] == "store-credentials":
-            self.assertEqual(args[args.index("--key") + 1].read_bytes(), PEM.encode())
+            self.assertEqual(args[args.index("--key") + 1], "/dev/stdin")
+            self.assertEqual(kwargs["input"], PEM)
+            self.assertNotIn("--no-validate", command)
+            self.assertFalse(list(self.private.glob("*.p8")))
         elif action == "notarytool" and args[0] == "submit":
             output = json.dumps(self.verdict)
         elif action == "stapler":

@@ -28,14 +28,15 @@ CODESIGN = "/usr/bin/codesign"
 XCRUN = "/usr/bin/xcrun"
 
 
-def run(tool, action, *args, timeout=120, combined=False):
+def run(tool, action, *args, timeout=120, combined=False, input_text=None):
     # Some Apple tools require private arguments. Keep commands, output and exception text out of CI logs.
     env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "USER", "DEVELOPER_DIR") if key in os.environ}
     try:
         result = subprocess.run(
             [tool, action, *args],
             env=env,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL if input_text is None else None,
+            input=input_text,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT if combined else subprocess.DEVNULL,
             timeout=timeout,
@@ -115,6 +116,26 @@ def cleanup(private):
         shutil.rmtree(private)
 
 
+def store_credentials(chain, p8, key_id, issuer, *, offline=False):
+    # notarytool accepts a path. Point it at an anonymous pipe, never a plaintext file.
+    run(
+        XCRUN,
+        "notarytool",
+        "store-credentials",
+        PROFILE,
+        "--keychain",
+        chain,
+        "--key",
+        "/dev/stdin",
+        "--key-id",
+        key_id,
+        "--issuer",
+        issuer,
+        *(["--no-validate"] if offline else []),
+        input_text=p8.decode("ascii"),
+    )
+
+
 @contextmanager
 def temporary_identity(private):
     p12, password, p8, key_id, issuer = credentials()
@@ -153,23 +174,7 @@ def temporary_identity(private):
             sha256(ssl.PEM_cert_to_DER_cert(c)).hexdigest() == CERT_SHA256 for c in pem
         ):
             raise RuntimeError("Imported identity does not match the pinned Developer ID Application and team")
-        api = private / "notary.p8"
-        api.write_bytes(p8)
-        run(
-            XCRUN,
-            "notarytool",
-            "store-credentials",
-            PROFILE,
-            "--keychain",
-            chain,
-            "--key",
-            api,
-            "--key-id",
-            key_id,
-            "--issuer",
-            issuer,
-        )
-        api.unlink()
+        store_credentials(chain, p8, key_id, issuer)
         yield chain
     finally:
         try:
