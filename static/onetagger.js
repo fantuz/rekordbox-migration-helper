@@ -7,6 +7,13 @@ window.OneTaggerBridge=(()=>{
   const selected=new Set();
   const post=(path,body)=>api('/api/onetagger'+path,{method:'POST',body:JSON.stringify(body)});
   const outcome=value=>t(({written:'Written',failed:'Failed',skipped:'Skipped',unprocessed:'Unprocessed',interrupted:'interrupted'})[value]||'Unknown');
+  function reportOutcome(report){
+    if(report.outcome==='partial')return t('Partially written');
+    if(report.outcome!=='deferred')return outcome(report.status);
+    const attempt=report.attempts.findLast(a=>a.outcome==='deferred');
+    return Number.isSafeInteger(attempt?.retry_after_seconds)
+      ?t('Deferred · retry in {seconds} s',{seconds:attempt.retry_after_seconds}):t('Deferred');
+  }
   function element(tag,text){
     const node=document.createElement(tag);
     if(text!==undefined)node.textContent=String(text);
@@ -77,13 +84,13 @@ window.OneTaggerBridge=(()=>{
       if(row.report || download){
         const node=element('tr'),cell=element('td');cell.colSpan=5;
         if(row.report){
-          const details=element('details'),summary=element('summary',t('OneTagger report')+' · '+outcome(row.report.status));
+          const details=element('details'),summary=element('summary',t('OneTagger report')+' · '+reportOutcome(row.report));
           details.append(summary,element('pre',JSON.stringify(row.report,null,2)));cell.append(details);
         }
         if(download){const actions=element('div');actions.className='lab-actions';actions.append(download);cell.append(actions);}
         node.append(cell);result.body.append(node);
       }
-      if(row.status==='reported'){message(row,t('No tag writes reported')+' · '+outcome(row.report.status));continue;}
+      if(row.status==='reported'){message(row,t('No tag writes reported')+' · '+reportOutcome(row.report));continue;}
       if(row.status==='unreadable'){message(row,row.error);continue;}
       if(row.warnings?.length)message(row,t('Tag warnings')+': '+row.warnings.map(w=>w.field+': '+w.reason).join(' · '));
       if(!row.changes.length){message(row,t('No tag changes'));continue;}

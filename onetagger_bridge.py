@@ -24,7 +24,7 @@ import onetagger_cli
 import onetagger_picker
 from onetagger_catalog_ids import catalog_ids_for_tracks
 from track_identity import beatport_id_query,library_id_query
-from onetagger_results import IDENTITY,MAX_BYTES,decode_report,validate_report,FIELDS as V1_FIELDS,EXTENDED_FIELDS
+from onetagger_results import IDENTITY,MAX_BYTES,decode_report,validate_report,selection_download,FIELDS as V1_FIELDS,EXTENDED_FIELDS
 from track_playback import available_audio
 from stored_json import unpack
 from workbench_store import Store,encoded,now
@@ -336,6 +336,7 @@ def register(owner,unlocked):
                   'mapping_revision':signature(mappings),'tracks':selected,'scan':None,'scan_generation':None,
                   'audio_files_modified':False,'note':'Local paths are access aliases. Recorded references and track IDs are preserved. OneTagger edits the selected audio files separately.'}
         if signature(mappings_for(saved,snapshot))!=manifest['mapping_revision']:raise Conflict('Audio folders changed. Create the selection again.')
+        selection_download(manifest,minimal=True)  # Refuse an unusable selection before saving or offering it.
         saved.set_setting('onetagger:'+manifest['id'],manifest)
         return jsonify(**summary(manifest),playlist='/api/onetagger/'+manifest['id']+'/playlist',manifest='/api/onetagger/'+manifest['id']+'/manifest')
 
@@ -350,7 +351,7 @@ def register(owner,unlocked):
             content=playlist(manifest,legacy_percent=legacy);mime='audio/x-mpegurl'
             filename='onetagger-selection-legacy-percent.m3u' if legacy else 'onetagger-selection.m3u'
         elif kind=='manifest':
-            content=json.dumps({k:v for k,v in manifest.items() if k not in ('scan','scan_generation')},ensure_ascii=False,indent=2)
+            content=selection_download(manifest)
             mime='application/json';filename='onetagger-selection.json'
         elif kind=='review':
             scan=manifest.get('scan')
@@ -639,7 +640,9 @@ def register(owner,unlocked):
                 if old and comparable(field,json.loads(old['baseline']))!=comparable(field,baseline):raise Conflict('The library baseline changed. Capture and review again.')
                 report_origin={}
                 if scan.get('report'):
-                    report_origin={'report':scan['report'],'attempts':checked[track_id]['report']['attempts']}
+                    evidence=checked[track_id]['report']
+                    report_origin={'report':scan['report'],'attempts':evidence['attempts']}
+                    if 'outcome' in evidence:report_origin['outcome']=evidence['outcome']
                 source='OneTagger CLI' if scan.get('mode')=='cli' else 'OneTagger bridge'
                 origin=encoded({**report_origin,'provider':source,'selection_id':identity,'review_revision':scan['review_revision'],'scanned_at':scan['created'],'reviewed_at':now()})
                 db.execute('INSERT INTO override_history(id,scope_key,track_id,field,previous,current,created) VALUES (?,?,?,?,?,?,?)',(uuid4().hex,snapshot['scope_key'],track_id,field,old['value'] if old else None,encoded(value),now()))
