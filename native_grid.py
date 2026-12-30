@@ -96,7 +96,8 @@ def grid_timing_digest(data, sections):
     return digest.hexdigest()
 
 
-def _media_path(data, section):
+def _media_path(data, sections):
+    section = _unique(sections, 'PPTH', required=True)
     start, size = section['offset'], section['bytes']
     if (section['header_bytes'] != 16 or size < 20 or size % 2 or size > 65552
             or struct.unpack_from('>I', data, start + 12)[0] != size - 16):
@@ -137,7 +138,8 @@ def pair_mirror(dat, ext):
     """Check an EXT's PQT2 table against the raw beat records of its DAT, without raising.
 
     state is absent, cleared, populated, mismatch, unsupported (unknown revision) or
-    unreadable. A populated table that matches gives its per-beat microseconds.
+    unreadable. Only companions with matching media paths can supply fractions
+    or an explicit bar origin, even if the raw beat records agree.
     """
     result = dict(state='unreadable', fractions=None, bar_origin_beat=None)
     try:
@@ -155,6 +157,8 @@ def pair_mirror(dat, ext):
     if table['header_bytes'] != 56 or struct.unpack_from('>I', ext, table['offset'] + 16)[0] not in PQT2_REVISIONS:
         return dict(result, state='unsupported')
     try:
+        if _media_path(dat, dat_sections) != _media_path(ext, ext_sections):
+            return dict(result, state='mismatch')
         state, origin = _check_mirror(ext, table, body, checksum)
     except ValueError:
         return dict(result, state='mismatch')
@@ -206,7 +210,7 @@ def plan_grid_nudge(files, offset_ms, *, track_id, registered_embedding_sha256=N
                 raise ValueError(f'Unsupported or misplaced {tag} section in {ext}')
         if grid_tag:
             grids[ext] = _unique(sections, grid_tag, required=(ext == 'DAT'))
-        media_paths.add(_media_path(data, _unique(sections, 'PPTH', required=True)))
+        media_paths.add(_media_path(data, sections))
     if len(media_paths) != 1:
         raise ValueError('Analysis companions refer to different media paths')
 
@@ -219,9 +223,10 @@ def plan_grid_nudge(files, offset_ms, *, track_id, registered_embedding_sha256=N
     checksum = 0
     for index, (beat, bpm100, ms) in enumerate(_records(body, header_shift)):
         shifted = ms + offset_ms
-        # A grid with beats before the start of the audio is not shifted: rekordbox's own handling
-        # of such a grid after a shift has not been captured (#278).
-        if not 0 <= shifted <= 0xffffffff or shifted + header_shift < 0:
+        # Keep signed preroll for inspection only (#278). Recordbox also requires
+        # effective times to fit unsigned milliseconds before and after an edit.
+        if (not 0 <= ms + header_shift <= 0xffffffff or not 0 <= shifted <= 0xffffffff
+                or not 0 <= shifted + header_shift <= 0xffffffff):
             raise ValueError('Shift exceeds the native timestamp range')
         checksum += beat + bpm100 + ms
         struct.pack_into('>I', changed, section['offset'] + 28 + BEAT.size * index, shifted)

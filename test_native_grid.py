@@ -139,8 +139,34 @@ class GridNudgeTests(unittest.TestCase):
             self.plan(files, registered_embedding_sha256='0' * 64)
         self.assertIn('DAT', self.plan(files, registered_embedding_sha256=hashlib.sha256(sentinel).hexdigest())[0])
 
+    def test_effective_upper_bound_before_and_after_nudge(self):
+        # Raw values fit uint32 in every case. A header shift can put the last beat outside it.
+        def dat(last_ms):
+            return anlz_file(media(), pqtz_section([(1, 12000, 100), (2, 12000, last_ms)], shift=1))
+
+        changed, _ = self.plan({'DAT': dat(0xfffffffd)})
+        self.assertEqual(list(xml_grid_beats(changed['DAT']))[-1][-1], 0xffffffff)
+        for last, delta in ((0xfffffffe, 1), (0xffffffff, -1)):
+            with self.subTest(last=last), self.assertRaisesRegex(ValueError, 'native timestamp range'):
+                self.plan({'DAT': dat(last)}, ms=delta)
+
 
 class PairMirrorTests(unittest.TestCase):
+    def test_foreign_or_unproven_media_cannot_supply_fractions_or_bar_origin(self):
+        raw = pqtz_section(RECORDS, shift=5)
+        dat = anlz_file(media(), raw)
+        ext = anlz_file(media(), MIRROR)
+        cleared = bytearray(CLEARED)
+        struct.pack_into('>I', cleared, 48, 3)
+        for paths in ((), (media('/Contents/else.wav'),), (media(), media()), (media(''),)):
+            for first, second in ((anlz_file(*paths, raw), ext), (dat, anlz_file(*paths, MIRROR)),
+                                  (dat, anlz_file(*paths, bytes(cleared)))):
+                with self.subTest(paths=paths, dat_size=len(first), ext_size=len(second)):
+                    self.assertEqual(pair_mirror(first, second),
+                                     dict(state='mismatch', fractions=None, bar_origin_beat=None))
+                    times, _ = grid_beats(first, second, min_beats=4)
+                    self.assertEqual(list(times), [226, 716, 1196, 1686])
+
     def test_states_fractions_and_bar_start_of_a_dat_and_ext_pair(self):
         dat = anlz_file(media(), pqtz_section(RECORDS, shift=5))
         for table, expected in ((MIRROR, ('populated', [2, 125, 540, 999], None)),
@@ -203,7 +229,11 @@ class OneRecordTimesTests(unittest.TestCase):
                 sections, _state, _detail = anlz_sections(dat, len(dat))
                 self.assertIsNotNone(grid_timing_digest(dat, sections))
 
-    def test_a_beat_before_the_audio_start_is_kept_but_never_nudged_further(self):
-        dat, ext = self.files(-166)
-        with self.assertRaisesRegex(ValueError, 'native timestamp range'):
-            plan_grid_nudge({'DAT': dat, 'EXT': ext}, 1, track_id='22')
+    def test_a_beat_before_the_audio_start_is_kept_but_never_nudged(self):
+        for shift in (-166, -101):
+            dat, ext = self.files(shift)
+            with self.subTest(shift=shift), self.assertRaisesRegex(ValueError, 'native timestamp range'):
+                plan_grid_nudge({'DAT': dat, 'EXT': ext}, 1, track_id='22')
+        dat, ext = self.files(-100)
+        changed, _ = plan_grid_nudge({'DAT': dat, 'EXT': ext}, 1, track_id='22')
+        self.assertEqual(next(xml_grid_beats(changed['DAT']))[2], 1)

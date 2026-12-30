@@ -180,7 +180,7 @@ class DuplicateReviewTests(unittest.TestCase):
         header = (
             struct.pack('>III', 0, 0x02000002, 0) + body + struct.pack('>II', len(grid), sum(map(sum, grid))) + bytes(8)
         )
-        ext = anlz_file(media(), section('PQT2', header, struct.pack('>H', 600) * len(grid)))
+        ext = anlz_file(media('D:/Music/b.wav'), section('PQT2', header, struct.pack('>H', 600) * len(grid)))
         with TemporaryDirectory() as tmp:
             song = {'title': 'Invented Song', 'artist': 'Fixture', 'size': 9000, 'length': 300}
             other = dict(song, title='Other Song', size=9100)
@@ -191,6 +191,8 @@ class DuplicateReviewTests(unittest.TestCase):
                 dict(other, id='d', grid=shifted(grid, 51), path='D:/Music/d.mp3'),
                 dict(song, title='Third', size=9200, id='e', grid=grid),
                 dict(song, title='Third', size=9200, id='f', grid=shifted(grid, -51), path='D:/Music/f.mp3'),
+                dict(song, title='Fourth', size=9300, id='g', grid=grid),
+                dict(song, title='Fourth', size=9300, id='h', grid=grid, ext=ext),
             ]
             backup, xml = build_backup(tmp, tracks)
             result = run_import(self, backup, xml, Path(tmp) / 'saved')
@@ -198,6 +200,9 @@ class DuplicateReviewTests(unittest.TestCase):
         self.assertTrue(result.descriptions['a~b']['evidence']['grid_close'])
         self.assertEqual(result.grid_relations['c~d'], {'kind': 'offset', 'ms': 51, 'percent': 11, 'mp3_delay': True})
         self.assertEqual(result.grid_relations['e~f'], {'kind': 'offset', 'ms': -51, 'percent': -11})
+        # h's EXT belongs to b. Its fractions must not turn identical DAT grids into a disagreement.
+        self.assertNotIn('g~h', result.grid_relations)
+        self.assertTrue(result.descriptions['g~h']['evidence']['grid_agrees'])
 
     def test_import_records_how_paired_grids_differ(self):
         with TemporaryDirectory() as tmp:

@@ -14,6 +14,7 @@ import zipfile
 from engine import Catalog, analyze
 from research_capture import capture_private_database
 from test_asset_formats import anlz_file, pqtz_section, section
+from test_native_grid import media
 
 
 def waveform(heights, tag='PWAV'):
@@ -21,9 +22,13 @@ def waveform(heights, tag='PWAV'):
     return section(tag, struct.pack('>II', len(heights), 0x10000), bytes(heights))
 
 
-def analysis(heights, grid=()):
+def analysis(heights, grid=(), path=None):
     # PWV2 is the 100-column variant; the exact fingerprint hashes both previews.
-    return anlz_file(waveform(heights), waveform(heights[::4], 'PWV2'), *([pqtz_section(grid)] if grid else []))
+    sections = [media(path)] if path else []
+    sections.extend([waveform(heights), waveform(heights[::4], 'PWV2')])
+    if grid:
+        sections.append(pqtz_section(grid))
+    return anlz_file(*sections)
 
 
 def default_heights(seed=0):
@@ -87,7 +92,10 @@ def build_backup(root, tracks, sampler=()):
         for t in tracks:
             heights = t.get('heights', default_heights())
             if heights is not None:
-                archive.writestr('PIONEER/USBANLZ/P001/' + t['id'] + '/ANLZ0000.DAT', analysis(heights, t.get('grid')))
+                path = t.get('path', 'D:/Music/' + t['id'] + '.wav')
+                archive.writestr(
+                    'PIONEER/USBANLZ/P001/' + t['id'] + '/ANLZ0000.DAT', analysis(heights, t.get('grid'), path)
+                )
                 if t.get('ext'):
                     archive.writestr('PIONEER/USBANLZ/P001/' + t['id'] + '/ANLZ0000.EXT', t['ext'])
     xml.write_text(
