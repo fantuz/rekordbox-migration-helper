@@ -13,6 +13,7 @@ def main():
     destination=ROOT/"releases"/archive_name(VERSION,'linux-source')
     destination.parent.mkdir(exist_ok=True)
     files=list(ROOT.glob("*.py"))
+    files+=[ROOT/"test_fixtures"/name for name in ("usb-deck-compatibility.json","recordbox_readiness.rs")]
     files+=[ROOT/name for name in (".gitattributes","start.sh","requirements.txt","requirements-build.txt","requirements-test.txt","requirements-browser.txt","README.md","CHANGELOG.md","CONTRIBUTING.md","LICENSE","SECURITY.md","THIRD-PARTY-NOTICES.txt")]
     files+=list((ROOT/"static").glob("*"))
     files+=list((ROOT/"packaging").glob("*.txt"))+list((ROOT/"packaging").glob("*.json"))

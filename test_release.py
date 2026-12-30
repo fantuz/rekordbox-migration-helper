@@ -268,6 +268,9 @@ class ReleaseTests(unittest.TestCase):
         (source/'.gitattributes').write_text('static/vendor.js -text\n',encoding='utf-8')
         (source/'CHANGELOG.md').write_text('# Public release notes\n',encoding='utf-8')
         (source/'.data').mkdir();(source/'.data'/'private.db').write_bytes(b'private input')
+        fixtures=source/'test_fixtures';fixtures.mkdir()
+        for item in ('usb-deck-compatibility.json','recordbox_readiness.rs','unpublished.json'):
+            (fixtures/item).write_bytes(item.encode('ascii'))
         docs=Path(__file__).resolve().parent/'docs'
         guides='\n'.join(guide.read_text(encoding='utf-8') for guide in [docs.parent/'README.md',*docs.glob('*.md')])
         documented={image.name for image in (docs/'screenshots').iterdir()
@@ -281,6 +284,9 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn('library-workbench/.gitattributes',packed.getnames())
             self.assertIn('library-workbench/CHANGELOG.md',packed.getnames())
             self.assertNotIn('library-workbench/.data/private.db',packed.getnames())
+            self.assertEqual({Path(name).name for name in packed.getnames()
+                              if name.startswith('library-workbench/test_fixtures/')},
+                             {'usb-deck-compatibility.json','recordbox_readiness.rs'})
             self.assertEqual({Path(name).name for name in packed.getnames()
                               if name.startswith('library-workbench/docs/screenshots/')},documented)
         for output in (source/'releases').iterdir():
