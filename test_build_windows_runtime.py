@@ -19,7 +19,9 @@ def unavailable(*args, **kwargs):
 class RuntimeDigestTests(unittest.TestCase):
     def test_a_pinned_digest_is_enough_when_the_publisher_bundle_is_missing(self):
         with patch('build_windows.urllib.request.urlopen', side_effect=unavailable):
-            record = build_windows.runtime_record(build_windows.default_python_version(), 'https://example/python.zip', PINNED)
+            record = build_windows.runtime_record(
+                build_windows.default_python_version(), 'https://example/python.zip', PINNED
+            )
         self.assertEqual((record['publisher_digest_checked'], record['pinned_digest_checked']), (False, True))
 
     def test_a_digest_that_differs_from_the_pinned_one_stops_the_build(self):

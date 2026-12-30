@@ -165,7 +165,7 @@ class LicenseInventoryTests(unittest.TestCase):
             self.assertEqual(sha256(index).hexdigest(), inventory["sha256"])
             self.assertEqual(manifest["openssl_build"], intel_runtime["openssl"])
             self.assertEqual(manifest["runtime_validation"]["macos_frozen_runtime"], intel_runtime)
-            self.assertEqual(manifest["macos_minimum"], "10.13")
+            self.assertEqual(manifest["macos_minimum"], "10.15")
             self.assertEqual(json.loads((resources / "BUILD-MANIFEST.json").read_bytes()), manifest)
             return {"fixture": "sealed"}
 

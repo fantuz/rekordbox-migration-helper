@@ -128,6 +128,13 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(macho_minos.check_bundle(self.app, "arm64"), ((11, 0), 2))
         self.assertEqual(macho_minos.check_bundle(self.app, "x86_64"), ((10, 13), 1))
 
+    def test_intel_accepts_catalina_wheels_but_rejects_newer_targets(self):
+        self.write("Contents/Frameworks/numpy/linalg.so", thin(X86_64, build_version(packed(10, 15))))
+        self.assertEqual(macho_minos.check_bundle(self.app, "x86_64"), ((10, 15), 2))
+        self.write("Contents/Frameworks/sqlcipher3.so", thin(X86_64, build_version(packed(11, 0))))
+        with self.assertRaisesRegex(RuntimeError, "newer macOS than the declared minimum 10.15"):
+            macho_minos.check_bundle(self.app, "x86_64")
+
     def test_a_binary_for_a_newer_macos_fails_the_build_and_is_named(self):
         # The 1.3.22 NumPy wheels: extensions linked for macOS 14, inside an otherwise 11.0 bundle.
         self.write("Contents/Frameworks/numpy/_multiarray_umath.so", thin(ARM64, build_version(packed(14, 0))))
@@ -149,9 +156,16 @@ class BundleTests(unittest.TestCase):
         self.write("Contents/Frameworks/numpy/linalg.so", thin(X86_64, build_version(packed(10, 13))))
         self.assertEqual(macho_minos.check_bundle(self.app, "x86_64"), ((10, 13), 3))
 
-    def test_links_are_not_followed_and_an_empty_scan_fails(self):
-        os.symlink(self.app / "Contents/Frameworks", self.app / "Contents/Linked")
+    def test_links_are_not_followed(self):
+        try:
+            os.symlink(self.app / "Contents/Frameworks", self.app / "Contents/Linked", target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows did not grant this account permission to create symlinks")
+            raise
         self.assertEqual(len(macho_minos.scan_bundle(self.app, "arm64")), 2)
+
+    def test_an_empty_scan_fails(self):
         with self.assertRaisesRegex(RuntimeError, "No x86_64 Mach-O binaries"):
             macho_minos.check_bundle(self.app / "Contents/MacOS", "x86_64")
 

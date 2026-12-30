@@ -22,6 +22,7 @@ with patch.object(sys, 'path', [str(ROOT / 'packaging'), *sys.path]):
     import build_linux_python
     import build_macos
     import build_windows
+    import check_python_release
     import runtime_versions
 import desktop_launcher
 
@@ -156,6 +157,40 @@ class PinnedPythonTests(unittest.TestCase):
             rows,
             {'arm64': self.pins['platforms']['macos-arm64'], 'x86_64': self.pins['platforms']['macos-x86_64']},
         )
+
+
+class WeeklyReleaseTests(unittest.TestCase):
+    pins = {"series": "3.14", "platforms": {"windows-x64": "3.14.11"}}
+    stable = {"name": "Python 3.14.11", "is_published": True, "pre_release": False}
+
+    def test_only_stable_releases_in_the_pinned_series_count(self):
+        feed = [
+            self.stable,
+            dict(self.stable, name="Python 3.14.9"),
+            dict(self.stable, name="Python 3.15.0"),
+            dict(self.stable, name="Python 3.14.12rc1", pre_release=True),
+            dict(self.stable, name="Python 3.14.12", is_published=False),
+        ]
+        urls = []
+        self.assertEqual(check_python_release.check_release(self.pins, feed, urls.append), "3.14.11")
+        self.assertEqual(
+            urls,
+            [
+                "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
+                "https://www.python.org/ftp/python/3.14.11/Python-3.14.11.tar.xz",
+            ],
+        )
+
+    def test_new_patch_unknown_pin_and_missing_windows_zip_fail(self):
+        with self.assertRaisesRegex(RuntimeError, "3.14.12 is available"):
+            feed = [self.stable, dict(self.stable, name="Python 3.14.12")]
+            check_python_release.check_release(self.pins, feed, self.fail)
+        with self.assertRaisesRegex(RuntimeError, "Cannot confirm"):
+            check_python_release.check_release(self.pins, [], self.fail)
+        with patch.object(check_python_release, "urlopen", side_effect=OSError("missing ZIP")) as request:
+            with self.assertRaisesRegex(OSError, "missing ZIP"):
+                check_python_release.check_release(self.pins, [self.stable], check_python_release.require_artifact)
+        self.assertTrue(request.call_args.args[0].full_url.endswith("embed-amd64.zip"))
 
 
 class ReleaseCheckTests(unittest.TestCase):

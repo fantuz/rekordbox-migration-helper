@@ -79,6 +79,9 @@ jobs:
         with:
           no-deps: true
           inputs: ci-output/released/linux-x86_64.txt
+      - name: Check the packaged CPython patch and Windows runtime availability
+        if: ${{ !cancelled() }}
+        run: python packaging/check_python_release.py
 
   dependency-review:
     name: Review dependency changes

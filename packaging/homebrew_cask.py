@@ -11,7 +11,7 @@ CASK_NAME = "library-workbench.rb"
 RELEASE_URL = f"{REPOSITORY}/releases/download/v#{{version}}/Library-Workbench-#{{version}}-macos-#{{arch}}.zip"
 ARCHES = ("arm64", "x86_64")
 # One floor covers both downloads: the newer of the per-architecture minimums in macho_minos.py
-# (Apple Silicon 11.0, Intel 10.13). test_homebrew_cask.py keeps the two in step.
+# (Apple Silicon 11.0, Intel 10.15). test_homebrew_cask.py keeps the two in step.
 MACOS_REQUIREMENT = ">= :big_sur"
 CHECKSUM_LINE = re.compile(r"([0-9a-f]{64})  ([^/\\\s]+)")
 
