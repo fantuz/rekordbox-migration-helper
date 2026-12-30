@@ -31,6 +31,12 @@ also discover `onetagger-cli` on its `PATH` or use the
 3. Workbench checks the written tags against the OneTagger report and shows the changed fields. Select and confirm the files you want to replace with their complete tagged copies. Workbench rechecks the originals, backs them up, and replaces each file in place. The result lists the backup location and any files that could not be replaced. If Workbench stops during a file write, for example when it is closed or the computer loses power, the next start removes the hidden partial copy (`.workbench-onetagger-….tmp`) that it left beside the original and shows the write as interrupted. Files marked interrupted may have been replaced, and their backups are kept. Originals that are not listed were not replaced. Run OneTagger again to write the remaining files.
 4. You can also download tagged copies or stage individual fields in the working library. Tagged copies are temporary. Download them before another successful run or before closing Workbench. Backups have an `original-paths.json` file that maps each backup to its original path.
 
+If Workbench cannot verify an audio file immediately after replacement,
+it marks that file **interrupted** and keeps its original backup. This can
+happen even while Workbench stays open. Use the backup map to find the
+original, compare it with the current file and review the tags before
+deciding whether to restore it or run OneTagger again.
+
 The CLI run targets album, genre, label and release year. The review remains
 available as metadata evidence after a temporary copy expires. Staging library
 fields uses its own edit revision, including when audio files have been written.

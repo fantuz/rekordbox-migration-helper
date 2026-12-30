@@ -15,7 +15,7 @@ from werkzeug.exceptions import Conflict, HTTPException
 
 from data_folder import SIDECAR
 from onetagger_cli import MAX_TRACKS
-from onetagger_writeback import discard_staged, replace_audio
+from onetagger_writeback import UnconfirmedReplacement, discard_staged, replace_audio
 from platform_paths import linked_directory
 from task_control import OperationCancelled
 from workbench_store import encoded
@@ -52,10 +52,11 @@ def _unconfirmed(report, operation, scan):
     if not isinstance(planned, list):
         return []
     reviewed = {row.get('track_id'): row for row in (scan or {}).get('rows', []) if isinstance(row, dict)}
-    written = {row.get('track_id') for row in report.get('rows', []) if row.get('status') == 'written'}
+    recorded = {row.get('track_id') for row in report.get('rows', [])
+                if row.get('status') in ('written', 'interrupted')}
     rows = []
     for entry in planned:
-        if not isinstance(entry, dict) or entry.get('track_id') in written:
+        if not isinstance(entry, dict) or entry.get('track_id') in recorded:
             continue
         name, original = entry.get('backup'), entry.get('original_path')
         if not isinstance(name, str) or not isinstance(original, str) or Path(name).name != name:
@@ -230,13 +231,20 @@ def register_writeback(owner, store, record, context, path_for, body, copy_path,
                                       checkpoint=checkpoint, publish=publish)
                     except OperationCancelled:
                         raise
+                    except UnconfirmedReplacement as err:
+                        report['rows'].append({'track_id': track_id, 'title': row.get('title'),
+                                               'status': 'interrupted', 'backup': backup_name,
+                                               'verification_failed': True, 'error': err.description})
+                        report['failed'] += 1
+                        remember()
                     except (OSError, ValueError, Conflict) as err:
                         message = 'Could not replace this local audio file' if isinstance(err, OSError) else str(err)
                         report['rows'].append({'track_id': track_id, 'title': row.get('title'),
                                                'status': 'failed', 'error': message})
                         report['failed'] += 1
                         remember()
-                remember('complete')
+                uncertain = any(item['status'] == 'interrupted' for item in report['rows'])
+                remember('interrupted' if uncertain else 'complete')
                 return {'id': identity, 'written': report['written'], 'failed': report['failed']}
 
             job = owner.launch(work, 'Writing reviewed OneTagger files', on_finished=finish, local_only=True)

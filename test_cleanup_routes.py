@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import app as application
+from test_cleanup_review import Inspector, collection, track
 from workbench_store import Store
 
 
@@ -100,6 +101,91 @@ class CleanupRouteRefusalTests(CleanupRouteTests):
 
     def scan(self, body):
         return self.client.post('/api/collection-cleanup/scan', headers=self.token, json=body)
+
+    def job(self, response):
+        self.assertEqual(response.status_code, 200, response.json)
+        return self.client.get('/api/tasks/' + response.json['job']).json
+
+    def test_damaged_snapshot_and_oversized_collection_leave_no_saved_report(self):
+        query = {'source': self.source}
+        with patch('cleanup_routes.MAX_TRACKS', 2):
+            job = self.job(self.scan(query))
+            self.assertEqual(job['status'], 'error')
+            self.assertIn('cleanup review limit', job['message'])
+        with self.store.connection() as db:
+            db.execute('UPDATE snapshots SET payload=? WHERE id=?', ('z1:damaged', self.source[9:]))
+        job = self.job(self.scan(query))
+        self.assertEqual(job['status'], 'error')
+        self.assertIn('unavailable or has changed', job['message'])
+        self.assertEqual(self.client.get('/api/collection-cleanup', query_string=query).json['reports'], [])
+
+    def test_workspace_and_capture_reports_stay_separate_and_review_only(self):
+        base = '/api/collection-cleanup'
+        session = {'id': 'first'}
+        application.active = session['id']
+        application.sessions[application.active] = session
+        capture = 'capture:' + 'c' * 32
+        snapshot = self.store.snapshot(self.source[9:])
+        with patch.object(application, 'current', return_value=session), patch('cleanup_routes.resolve', return_value=snapshot):
+            for source in ('workspace', capture):
+                query = {'source': source}
+                self.assertEqual(self.client.get(base, query_string=query).json['reports'], [])
+                job = self.job(self.scan(query))
+                self.assertEqual(job['status'], 'complete', job)
+                url = base + '/' + job['result']['id']
+                page = self.client.get(url, query_string=query).json
+                self.assertIn('save_snapshot', page['summary']['gates'])
+                self.assertFalse(page['summary']['can_apply'])
+                self.assertEqual(self.client.get(url, query_string={'source': self.source}).status_code, 404)
+                refused = self.client.post(base + '/preview', headers=self.token, json=query)
+                self.assertEqual(refused.status_code, 400)
+            self.assertEqual(self.client.get(base).json['reports'], [])
+            # The work was queued for the old session, but a new one is active by the time the job runs.
+            application.sessions[application.active] = dict(session)
+            stale = self.job(self.scan({'source': 'workspace'}))
+            self.assertEqual(stale['status'], 'error')
+            self.assertIn('Workspace changed', stale['message'])
+
+    def test_a_reconnected_file_stops_publication_then_a_fresh_review_can_copy(self):
+        # Replay Windows observations on every CI host. The native workflow also
+        # probes generated files on Windows and macOS.
+        missing, keeper = track('one'), track('two')
+        captured = collection(missing, keeper)
+        captured.update(scope_key='fixture:local', playlists=[], histories=[])
+        parent = self.store.save_snapshot(captured, 'Always local')['id']
+        original = self.store.snapshot(parent)
+        inspector = Inspector()
+        inspector.facts[keeper['current_path']] = ('present', 2, 1024)
+        inspector.facts[missing['current_path']] = ('missing', None, None)
+        self.enterContext(patch('cleanup_operation.sys', SimpleNamespace(platform='win32')))
+        self.enterContext(patch('cleanup_routes.PathInspector.current', return_value=inspector))
+
+        def run(operation, **fields):
+            body = {'source': 'snapshot:' + parent, **fields}
+            return self.job(self.client.post('/api/collection-cleanup/' + operation, headers=self.token, json=body))
+
+        def review():
+            report = run('scan', compare_bytes=True, local_only=True)
+            self.assertEqual(report['status'], 'complete', report)
+            selection = dict(report_id=report['result']['id'], selected_ids=['one'])
+            preview = run('preview', **selection)
+            self.assertEqual(preview['status'], 'complete', preview)
+            self.assertEqual(preview['result']['confirmation'], 'COPY 1')
+            return dict(**selection, token=preview['result']['token'], confirmation='COPY 1',
+                        original_computer=True, local_only=True)
+
+        approved = review()
+        before = self.store.snapshots()
+        inspector.facts[missing['current_path']] = ('present', 1, 1024)
+        self.assertEqual(run('apply', **approved)['status'], 'error')
+        self.assertEqual(self.store.snapshots(), before)
+        inspector.facts[missing['current_path']] = ('missing', None, None)
+        result = run('apply', **review())
+        self.assertEqual(result['status'], 'complete', result)
+        self.assertFalse(result['result']['source_writes'])
+        child = self.store.snapshot(result['result']['snapshot_id'])
+        self.assertEqual([row['id'] for row in child['tracks']], ['two'])
+        self.assertEqual(self.store.snapshot(parent), original)
 
     def test_a_request_without_a_body_or_a_valid_report_is_refused(self):
         self.assertEqual(

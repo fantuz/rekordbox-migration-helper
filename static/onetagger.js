@@ -146,7 +146,8 @@ window.OneTaggerBridge=(()=>{
     report.append(element('h4',t('File write result')));
     const state=({running:'Working',complete:'Complete',cancelled:'cancelled',error:'Error',interrupted:'interrupted'})[writeback.status];
     if(state)report.append(element('p',t(state)));
-    if(writeback.status==='interrupted')report.append(element('p',t('Workbench stopped before this file write finished. Files marked interrupted may have been replaced; their backups are kept.')));
+    if(writeback.status==='interrupted' && !writeback.rows?.some(row=>row.verification_failed))
+      report.append(element('p',t('Workbench stopped before this file write finished. Files marked interrupted may have been replaced; their backups are kept.')));
     report.append(element('p',[t('Originals replaced')+' '+num(writeback.written||0),t('Write failures')+' '+num(writeback.failed||0)].join(' · ')));
     if(writeback.backup_directory){
       const info=element('p',t('Backups are kept by Workbench.')+' '),location=element('code',writeback.backup_directory);
@@ -156,7 +157,8 @@ window.OneTaggerBridge=(()=>{
       const detail=table(['Original file','Status']);
       for(const row of writeback.rows){
         const tr=element('tr'),status=element('td',outcome(row.status));
-        if(row.error)status.append(element('p',row.error));
+        if(row.verification_failed)status.append(element('p',t('The audio replacement could not be verified. The original backup was kept.')));
+        else if(row.error)status.append(element('p',row.error));
         tr.append(trackCell(row.title,row.catalog_ids),status);detail.body.append(tr);
       }
       const wrap=element('div');wrap.className='native-table';wrap.append(detail.node);report.append(wrap);

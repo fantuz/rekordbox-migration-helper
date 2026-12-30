@@ -24,6 +24,11 @@ STAGED_RECORD = '.staged.json'
 _STAGED_NAME = re.compile(r'\.workbench-onetagger-[0-9a-f]{32}\.tmp')
 
 
+class UnconfirmedReplacement(Conflict):
+    """The rename may have completed. The caller must report the retained backup."""
+    description = 'The audio replacement could not be verified. The original backup was kept.'
+
+
 def _identity(info):
     return info.st_dev, info.st_ino
 
@@ -304,7 +309,7 @@ def replace_audio(original, tagged_copy, source_stamp, copy_stamp, backup, check
                         source.fd, source.parents)
         journal = _Entry(backup.with_name(backup.name + STAGED_RECORD), saved.fd, saved.parents)
         saved_id = staged_id = journal_id = None
-        replaced = False
+        replaced = retain_backup = False
         try:
             check()
             saved_id = _transfer(source, saved, source_stamp, check)
@@ -321,7 +326,7 @@ def replace_audio(original, tagged_copy, source_stamp, copy_stamp, backup, check
             check()
 
             def commit():
-                nonlocal replaced
+                nonlocal replaced, retain_backup
                 if replaced:
                     raise RuntimeError('OneTagger write-back was already published')
                 check()
@@ -332,10 +337,23 @@ def replace_audio(original, tagged_copy, source_stamp, copy_stamp, backup, check
                 _validate(staged, staged_stamp)
                 _validate(copy, copy_stamp)
                 _validate(source, source_stamp)
-                if source.fd is None:
-                    os.replace(staged.path, original)
-                else:
-                    os.replace(staged.path.name, original.name, src_dir_fd=source.fd, dst_dir_fd=source.fd)
+                # An interruption can arrive after the rename but before Python
+                # records success. From here on, discard a backup only if the
+                # original is confirmed unchanged after a failed rename.
+                retain_backup = True
+                try:
+                    if source.fd is None:
+                        os.replace(staged.path, original)
+                    else:
+                        os.replace(staged.path.name, original.name, src_dir_fd=source.fd, dst_dir_fd=source.fd)
+                except OSError as error:
+                    try:
+                        source.recheck_folders()
+                        _validate(source, source_stamp)
+                    except (OSError, Conflict, ValueError):
+                        raise UnconfirmedReplacement() from error
+                    retain_backup = False
+                    raise
                 replaced = True
                 try:
                     info = source.stat()
@@ -343,7 +361,7 @@ def replace_audio(original, tagged_copy, source_stamp, copy_stamp, backup, check
                         raise Conflict(_CHANGED)
                     return _stamp(info)
                 except (OSError, Conflict) as error:
-                    raise Conflict('Audio was replaced and its backup retained, but the result could not be verified') from error
+                    raise UnconfirmedReplacement() from error
 
             output = publish(commit) if publish is not None else commit()
             if not replaced:
@@ -354,5 +372,5 @@ def replace_audio(original, tagged_copy, source_stamp, copy_stamp, backup, check
                 staged.discard(staged_id)
             if journal_id is not None and not _exists(staged):
                 journal.discard(journal_id)
-            if saved_id is not None and not replaced:
+            if saved_id is not None and not retain_backup:
                 saved.discard(saved_id)
