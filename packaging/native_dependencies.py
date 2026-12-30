@@ -29,14 +29,21 @@ WHEEL_DIGESTS = {
 }
 
 
+def wheel_metadata(archive):
+    """Read the wheel's own record, ignoring metadata inside vendored libraries."""
+    records = [name for name in archive.namelist() if name.count("/") == 1 and name.endswith(".dist-info/METADATA")]
+    if len(records) != 1:
+        raise ValueError(f"Expected one top-level metadata record in {archive.filename}, found {len(records)}")
+    return BytesParser().parsebytes(archive.read(records[0]))
+
+
 def native_wheels(folder, platform):
     """Reject unknown overrides, wrong targets, stale wheels and duplicate distributions."""
     wheels = {}
     consumers = []
     for path in sorted(Path(folder).glob("*.whl")):
         with zipfile.ZipFile(path) as archive:
-            (record,) = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
-            info = BytesParser().parsebytes(archive.read(record))
+            info = wheel_metadata(archive)
             name = re.sub(r"[-_.]+", "-", info["Name"].lower())
             if name in wheels:
                 raise ValueError(f"Duplicate native dependency {name}")

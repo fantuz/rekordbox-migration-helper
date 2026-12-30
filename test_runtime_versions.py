@@ -187,6 +187,26 @@ class NativeProviderTests(unittest.TestCase):
             self.assertEqual({p.name.split('-')[0] for p in selected}, {'sqlcipher3', 'pyrekordbox'})
             self.assertEqual(len(selected), 2)
 
+    def test_use_the_distribution_metadata_not_vendored_wheel_records(self):
+        # setuptools 84.2.1 ships 12 nested METADATA files alongside its own.
+        wheel = self.wheel('setuptools', '84.2.1')
+        with zipfile.ZipFile(wheel, 'a') as archive:
+            for index in range(12):
+                archive.writestr(
+                    f'setuptools/_vendor/tool{index}.dist-info/METADATA',
+                    'Name: nested\nVersion: 1\nRequires-Dist: sqlcipher3-wheels\n',
+                )
+        with patch.dict(native_dependencies.WHEEL_DIGESTS, {'win_amd64': self.digest}):
+            self.assertIn(wheel, native_dependencies.native_wheels(self.folder, 'win_amd64'))
+            with zipfile.ZipFile(wheel, 'a') as archive:
+                archive.writestr('other.dist-info/METADATA', 'Name: other\nVersion: 1\n')
+            with self.assertRaisesRegex(ValueError, 'top-level'):
+                native_dependencies.native_wheels(self.folder, 'win_amd64')
+            with zipfile.ZipFile(wheel, 'w') as archive:
+                archive.writestr('lib/vendor.dist-info/METADATA', 'Name: nested\nVersion: 1\n')
+            with self.assertRaisesRegex(ValueError, 'top-level'):
+                native_dependencies.native_wheels(self.folder, 'win_amd64')
+
     def test_wrong_hash_target_and_unreviewed_consumer_fail_closed(self):
         for target in ('win_amd64', 'macosx_11_0_arm64'):
             with self.assertRaisesRegex(ValueError, 'Unverified'):
