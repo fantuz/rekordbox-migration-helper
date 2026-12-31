@@ -115,7 +115,7 @@ def seal_bundle(app, architecture, manifest):
     }
 
 
-def package_bundle(app, destination, identity):
+def package_bundle(app, destination, identity, *, developer_id=False):
     # Reuse the built app without duplicating it or changing its sealed contents.
     with tempfile.TemporaryDirectory(prefix=".macos-archive-", dir=app.parent) as temporary:
         staging = Path(temporary)
@@ -137,7 +137,7 @@ def package_bundle(app, destination, identity):
         packaged_identity = json.loads((extracted / IDENTITY_NAME).read_text(encoding="utf-8"))
         if packaged_identity != identity:
             raise RuntimeError("Extracted macOS bundle does not match its signed identity")
-        check_launch(unpacked_app, staging / "launch", identity["version"], identity=identity)
+        check_launch(unpacked_app, staging / "launch", identity["version"], identity=identity, developer_id=developer_id)
         checksum = digest(archive)
         archive.replace(destination)
     destination.with_suffix(".sha256").write_text(checksum + "  " + destination.name + "\n", encoding="utf-8")

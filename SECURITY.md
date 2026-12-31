@@ -38,6 +38,8 @@ Ordinary feature requests and non-sensitive bugs can use public issues. If you a
 
 Project GitHub Actions are pinned by commit. Dependency audits, GitHub's existing default CodeQL setup and review checks supplement the regression and native package tests; they do not establish that software has no vulnerabilities. Build jobs use read permissions; only the final release job receives repository content write access. There is no `pull_request_target` workflow or automatic merge.
 
-Manual releases validate the default-branch commit and every package before creating a release. Existing version tags and assets are never intentionally overwritten. SHA256SUMS helps detect download corruption; it is not a code-signing identity. Windows releases are not Authenticode signed; Mac releases are ad-hoc signed and not notarized.
+Manual releases validate the default-branch commit and every package before creating a release. Existing version tags and assets are never intentionally overwritten. `SHA256SUMS` helps detect download corruption. Windows releases lack an Authenticode signature.
+
+Mac packages for 1.12.0 and ordinary development builds use ad-hoc signatures. For [Developer ID releases](docs/APPLE-SIGNING.md), only the approved signing jobs use Apple credentials in the protected `apple-signing` environment. When signing is enabled, publication requires both architectures to pass signing, Apple notarization, ticket validation and Gatekeeper assessment. [Check the signature](docs/MACOS-FIRST-LAUNCH.md) for your version before opening it. If an advertised notarized app fails verification, stop and report it privately.
 
 See [repository protection guidance](docs/REPOSITORY-SECURITY.md) for recommended rulesets and settings.

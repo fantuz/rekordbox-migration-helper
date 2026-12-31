@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.12.1 — 2026-12-31
+
+- **Signed and notarized Mac downloads.** The Apple Silicon and Intel apps now carry a Developer ID Application signature and a stapled Apple notarization ticket. Gatekeeper can check the ticket even when your Mac is offline. macOS may still ask you to confirm the first launch.
+- **Verify your download.** The [macOS first-launch guide](https://github.com/fantuz/rekordbox-migration-helper/blob/v1.12.1/docs/MACOS-FIRST-LAUNCH.md) shows how to check the signature and ticket. The release includes the ZIP checksums and a separate signature record for each processor.
+
+This update changes how the Mac app is distributed. Existing workspaces stay in place. No library migration is required.
+
 ## 1.12.0 — 2026-12-30
 
 ### Playlists and transfers

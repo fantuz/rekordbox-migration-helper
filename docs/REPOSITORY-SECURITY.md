@@ -30,7 +30,7 @@ The tag template prevents deletion and force updates of `v*` tags but allows new
 | Actions approval | Require approval for first-time external contributors; never run untrusted PR code with release credentials |
 | Action SHA pinning | All project actions are pinned; repository-wide SHA pinning enforcement can also be enabled after checking all workflows |
 | Secret scanning / push protection | Enable if available for the repository; do not upload personal libraries as test fixtures |
-| Releases | Prefer prereleases until native restore validation; add signing/notarization later, with protected signing credentials |
+| Releases | Prefer prereleases until native restore validation. Keep [Apple signing credentials](APPLE-SIGNING.md) in a protected environment and review the exact commit before approving a deployment. |
 | Bundled native runtimes | Review CPython, SQLCipher/SQLite and libxml2 advisories when updating packages; a Python dependency audit is not a complete audit of embedded native code. Each package's `BUILD-MANIFEST.json` records the CPython, OpenSSL and SQLite it loaded and the SQLCipher, SQLite and OpenSSL built into sqlcipher3, and a release refuses a package below the floors in `packaging/runtime_versions.py` (#217) |
 | Published release audit | The weekly **Security checks** run downloads the latest release, checks it against `SHA256SUMS`, writes the distributions each package recorded as one list per platform and runs `pip-audit --no-deps` on each, so Windows-only packages and build-day transitive versions are audited too. It also checks the native versions the packages measured (#217) |
 | Owner access | MFA/passkeys, minimal collaborators and periodic token/app review |

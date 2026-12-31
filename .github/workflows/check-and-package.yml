@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      macos_developer_id:
+        description: Run a protected Developer ID pilot after all package checks (no publication)
+        type: boolean
+        default: false
       release_version:
         description: Package version (blank uses VERSION; does not publish)
         required: false
@@ -307,6 +311,10 @@ jobs:
             requirements-build.txt
             packaging/requirements-native.txt
             requirements-test.txt
+      - name: Check offline Xcode import using a throwaway key
+        env:
+          WORKBENCH_TEST_NOTARY_IMPORT: '1'
+        run: python -m unittest -v test_sign_macos.NativeNotaryTests
       - run: python packaging/native_dependencies.py
       - run: python packaging/build_macos.py
         env:
@@ -331,6 +339,11 @@ jobs:
           python packaging/check_homebrew_cask.py --cask "$cask"
       - name: Install the just-built ZIP through Homebrew
         run: python packaging/check_homebrew_cask.py
+      - name: Test signing preparation without Apple credentials
+        if: github.event_name == 'pull_request'
+        env:
+          LIBRARY_WORKBENCH_EXPECTED_ARCH: ${{ matrix.arch }}
+        run: python -B packaging/notarized_macos.py prepare --source-dir releases
       # Install test-only tools after bundling to keep them out of the app's build manifest.
       - run: python -m pip install -r requirements-test.txt
       - name: Install FFmpeg for the decoded player tests
@@ -606,4 +619,24 @@ jobs:
             .release-assets/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+  signed-pilot:
+    name: Notarization pilot
+    needs: pr-checks
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_developer_id == true
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/apple-signing.yml
+    secrets:
+      APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGN_ID: ${{ secrets.APPLE_SIGN_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+    with:
+      package_run_id: ${{ format('{0}', github.run_id) }}
+      release_version: ${{ inputs.release_version }}
 

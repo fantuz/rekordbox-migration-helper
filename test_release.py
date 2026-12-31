@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import urllib.error
+import warnings
 import zipfile
 
 
@@ -21,6 +22,7 @@ spec=importlib.util.spec_from_file_location('workbench_release_tools',Path(__fil
 release=importlib.util.module_from_spec(spec)
 with patch.object(sys,'path',[str(Path(__file__).parent/'packaging'),*sys.path]):
     spec.loader.exec_module(release)
+    import prepare_release
     from prepare_release import validate_release_target
 RUNNER=Path(__file__).parent/'packaging/run_unit_suite.py'
 
@@ -75,7 +77,7 @@ class ReleaseTests(unittest.TestCase):
         return files
 
     def packages(self,wrong_commit=False,private_source=False,invalid_mac_identity=False,unchecked_runtime=False,runtime_changes=None,
-                 licence_drop=None,dependencies=()):
+                 licence_drop=None,dependencies=(),developer_id=False,identity_changes=None,signing='Developer ID Application'):
         runtime_changes=runtime_changes or {}
         for platform in ('windows-x64','macos-arm64','macos-x86_64'):
             manifest={'version':self.version,'application_sources':{'app.py':sha256(self.source).hexdigest()}}
@@ -87,6 +89,8 @@ class ReleaseTests(unittest.TestCase):
             else:
                 manifest.update(macos_runtime_test='passed',commit=self.commit,platform=platform,macos_build='15.7',
                                 runtime_validation=measured)
+                if developer_id:
+                    manifest['signing'] = signing
                 path='Library Workbench.app/Contents/Resources/BUILD-MANIFEST.json'
             manifest['dependencies']=list(dependencies)
             file=self.root/('Library-Workbench-'+self.version+'-'+platform+'.zip')
@@ -104,6 +108,17 @@ class ReleaseTests(unittest.TestCase):
                         'version': self.version, 'commit': self.commit,
                         'signature': 'ad-hoc', 'macos_version': '15.7',
                     }
+                    if developer_id:
+                        archive.writestr('Library Workbench.app/Contents/CodeResources', b'stapled ticket')
+                        archive.writestr('Library Workbench.app/Contents/_CodeSignature/CodeResources', b'code seal')
+                        identity.update(
+                            schema=2, signature='developer-id', team_id='Z5RR42UDV5',
+                            certificate_sha256='63416fcdcf2fa177aa346a85ddf8e0ca7b1090569eee332d472c4ec0e5dfd633',
+                            notarization_id='57ebcc34-c917-4bfb-aa23-d1dea8703e0' + ('1' if platform.endswith('arm64') else '2'),
+                            notarization_status='Accepted', stapled=True, gatekeeper=True,
+                        )
+                    if identity_changes and platform == 'macos-arm64':
+                        identity.update(identity_changes)
                     archive.writestr(release.MACOS_EXECUTABLE_MEMBER, executable)
                     archive.writestr(release.MACOS_IDENTITY_MEMBER, json.dumps(identity))
         file=self.root/('Library-Workbench-'+self.version+'-linux-x86_64.tar.gz')
@@ -176,6 +191,112 @@ class ReleaseTests(unittest.TestCase):
         self.packages(invalid_mac_identity=True)
         with self.assertRaisesRegex(ValueError, 'signed executable checksum mismatch'):
             release.verify_assets(self.root, self.version, self.commit)
+
+    def test_developer_id_checks_both_architectures_and_refuses_downgrades(self):
+        self.packages()
+        with self.assertRaisesRegex(ValueError, 'macOS'):
+            release.verify_assets(self.root, self.version, self.commit, developer_id=True)
+        self.packages(developer_id=True)
+        with self.assertRaisesRegex(ValueError, 'macOS'):
+            release.verify_assets(self.root, self.version, self.commit)
+        release.verify_assets(self.root, self.version, self.commit, developer_id=True)
+        result = json.loads((self.root / release.MACOS_SIGNATURES_FILE).read_text(encoding='utf-8'))
+        self.assertEqual(result['schema'], 2)
+        self.assertEqual({row['architecture'] for row in result['bundles']}, {'arm64', 'x86_64'})
+        for row in result['bundles']:
+            self.assertEqual(row['signature'], 'developer-id')
+            self.assertEqual(row['team_id'], release.DEVELOPER_TEAM_ID)
+            self.assertEqual(row['certificate_sha256'], release.CERTIFICATE_SHA256)
+            self.assertEqual(row['notarization_status'], 'Accepted')
+            self.assertIs(row['stapled'], True)
+            self.assertIs(row['gatekeeper'], True)
+            self.assertEqual(row['archive_sha256'], sha256((self.root / row['archive']).read_bytes()).hexdigest())
+
+    def test_developer_id_rejects_inconsistent_evidence_even_with_matching_zip_checksums(self):
+        for change in (
+            {'schema': 1, 'signature': 'ad-hoc'}, {'schema': 2.0}, {'team_id': 'ABCDEFGHIJ'},
+            {'certificate_sha256': 'a' * 64}, {'notarization_status': 'Invalid'},
+            {'notarization_id': None}, {'notarization_id': '57EBCC34-C917-4BFB-AA23-D1DEA8703E01'},
+            {'notarization_id': '00000000-0000-0000-0000-000000000000'},
+            {'notarization_id': '57ebcc34-c917-4bfb-aa23-d1dea8703e02'},
+            {'stapled': 1}, {'stapled': False}, {'gatekeeper': 'true'}, {'gatekeeper': False},
+            {'architecture': 'x86_64'}, {'commit': 'b' * 40}, {'executable_sha256': 'c' * 64},
+        ):
+            with self.subTest(change=change):
+                self.packages(developer_id=True, identity_changes=change)
+                with self.assertRaisesRegex(ValueError, 'macOS'):
+                    release.verify_assets(self.root, self.version, self.commit, developer_id=True)
+        self.packages(developer_id=True, signing='ad-hoc')
+        with self.assertRaisesRegex(ValueError, 'macOS'):
+            release.verify_assets(self.root, self.version, self.commit, developer_id=True)
+
+    def test_signed_archives_require_one_nonempty_stapled_ticket_and_resource_seal(self):
+        self.packages(developer_id=True)
+        path = self.root / release.archive_name(self.version, 'macos-arm64')
+        with zipfile.ZipFile(path) as archive:
+            original = {name: archive.read(name) for name in archive.namelist()}
+        for member in ('Library Workbench.app/Contents/CodeResources',
+                       'Library Workbench.app/Contents/_CodeSignature/CodeResources'):
+            for fault in ('missing', 'empty', 'duplicate', 'symlink'):
+                with self.subTest(member=member, fault=fault):
+                    with zipfile.ZipFile(path, 'w') as archive:
+                        for name, data in original.items():
+                            if name != member:
+                                archive.writestr(name, data)
+                        if fault == 'empty':
+                            archive.writestr(member, b'')
+                        elif fault == 'duplicate':
+                            with warnings.catch_warnings():
+                                warnings.filterwarnings('ignore', 'Duplicate name:', UserWarning)
+                                archive.writestr(member, original[member])
+                                archive.writestr(member, original[member])
+                        elif fault == 'symlink':
+                            link = zipfile.ZipInfo(member)
+                            link.create_system = 3
+                            link.external_attr = 0o120777 << 16
+                            archive.writestr(link, b'Info.plist')
+                    checksum = sha256(path.read_bytes()).hexdigest()
+                    path.with_suffix('.sha256').write_text(checksum + '  ' + path.name + '\n', encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'CodeResources'):
+                        release.verify_assets(self.root, self.version, self.commit, developer_id=True)
+
+    def test_publication_requires_the_requested_mode_and_describes_verified_archives(self):
+        (self.root / 'CHANGELOG.md').write_text('## 0.4.0 — 2026-11-01\n\n- Example.\n', encoding='utf-8')
+        env = {'GITHUB_REPOSITORY': 'example/workbench', 'GITHUB_SHA': self.commit,
+               'GITHUB_REF': 'refs/heads/main', 'REQUESTED_RELEASE_VERSION': self.version}
+        with (
+            patch.object(prepare_release, 'os', SimpleNamespace(environ=env)),
+            patch.object(sys, 'argv', ['prepare_release.py', '--assets', str(self.root)]),
+            patch.object(sys, 'path', [str(Path(__file__).parent / 'packaging'), *sys.path]),
+            patch.object(prepare_release, 'ROOT', self.root),
+            patch.object(prepare_release, 'github_reader', return_value=lambda path: {'tag_name': 'v0.3.0'}),
+            patch.object(prepare_release, 'validate_release_target', return_value=False),
+            patch.object(prepare_release, 'commit_history', return_value=[]),
+        ):
+            self.packages()
+            for bad in ('true', 'typo'):
+                env['WORKBENCH_MACOS_DEVELOPER_ID'] = bad
+                with self.assertRaises(ValueError):
+                    prepare_release.main()
+                self.assertFalse((self.root / 'RELEASE-NOTES.md').exists())
+            for setting in (None, 'false', 'true'):
+                with self.subTest(setting=setting):
+                    if setting is None:
+                        env.pop('WORKBENCH_MACOS_DEVELOPER_ID')
+                    else:
+                        env['WORKBENCH_MACOS_DEVELOPER_ID'] = setting
+                    signed = setting == 'true'
+                    self.packages(developer_id=signed)
+                    prepare_release.main()
+                    notes = (self.root / 'RELEASE-NOTES.md').read_text(encoding='utf-8')
+                    cask = (self.root / 'library-workbench.rb').read_text(encoding='utf-8')
+                    self.assertEqual('Developer ID' in notes, signed)
+                    self.assertEqual('ad-hoc' in notes, not signed)
+                    self.assertEqual('# Notarized Developer ID' in cask, signed)
+                    self.assertEqual('ad-hoc' in cask, not signed)
+                    sums = (self.root / 'SHA256SUMS').read_text(encoding='utf-8').splitlines()
+                    for name in (release.MACOS_SIGNATURES_FILE, 'library-workbench.rb'):
+                        self.assertIn(sha256((self.root / name).read_bytes()).hexdigest() + '  ' + name, sums)
 
     def test_release_versions_are_validated_without_shell_interpretation(self):
         self.assertEqual(release.release_plan('v0.4.1-rc.1','refs/heads/main'),{'version':'0.4.1-rc.1','tag':'v0.4.1-rc.1'})

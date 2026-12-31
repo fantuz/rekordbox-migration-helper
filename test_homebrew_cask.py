@@ -1,4 +1,5 @@
 """Verify the Homebrew cask generator without Homebrew or binary downloads."""
+from hashlib import sha256
 from pathlib import Path
 import re
 import sys
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 with patch.object(sys, "path", [str(ROOT / "packaging"), *sys.path]):
-    from homebrew_cask import macos_checksums, render_cask, write_cask
+    from homebrew_cask import DEVELOPER_ID_MARKER, macos_checksums, render_cask, write_cask
     from macho_minos import MINIMUM_MACOS
 
 
@@ -69,12 +70,28 @@ class HomebrewCaskTests(unittest.TestCase):
             write_cask(version, manifest, target)
             self.assertEqual(target.read_bytes(), render_cask(version, checksums(version)).encode())
 
+    def test_promoting_an_existing_release_reproduces_its_pinned_signing_mode(self):
+        version = "1.4.5"
+        manifest = checksums(version)
+        for signed in (False, True):
+            with self.subTest(signed=signed):
+                cask = render_cask(version, manifest, developer_id=signed)
+                self.assertEqual(DEVELOPER_ID_MARKER in cask.splitlines(), signed)
+                self.assertEqual("ad-hoc" in cask, not signed)
+                published = manifest + sha256(cask.encode()).hexdigest() + "  library-workbench.rb\n"
+                self.assertEqual(render_cask(version, published), cask)
+                with self.assertRaisesRegex(ValueError, "published SHA256SUMS"):
+                    render_cask(version, published, developer_id=not signed)
+                with self.assertRaisesRegex(ValueError, "published SHA256SUMS"):
+                    render_cask(version, published.replace(ARM, OTHER))
+
     def test_committed_tap_pin_is_generated_for_a_stable_version(self):
         cask = (ROOT / "Casks/library-workbench.rb").read_text(encoding="utf-8")
         version = re.search(r'^  version "([0-9]+\.[0-9]+\.[0-9]+)"$', cask, re.M).group(1)
         arm = re.search(r'^  sha256 arm:   "([0-9a-f]{64})",$', cask, re.M).group(1)
         intel = re.search(r'^         intel: "([0-9a-f]{64})"$', cask, re.M).group(1)
-        self.assertEqual(cask, render_cask(version, checksums(version, arm, intel)))
+        self.assertEqual(cask, render_cask(version, checksums(version, arm, intel),
+                                           developer_id=DEVELOPER_ID_MARKER in cask.splitlines()))
 
 
 if __name__ == "__main__":
