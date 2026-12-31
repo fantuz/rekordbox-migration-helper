@@ -115,3 +115,5 @@ packaging/notarized_macos.py
 packaging/verify_notarized.py
 test_sign_macos.py
 test_notarized_macos.py
+packaging/check_homebrew_upgrade.py
+packaging/upgrade_session.py

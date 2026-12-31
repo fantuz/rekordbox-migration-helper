@@ -337,6 +337,20 @@ jobs:
             exit 0
           fi
           python packaging/check_homebrew_cask.py --cask "$cask"
+      - name: Verify the in-place Homebrew signing transition when its test changes
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 9
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          LIBRARY_WORKBENCH_EXPECTED_ARCH: ${{ matrix.arch }}
+          WORKBENCH_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          changed="$(git diff --name-only "$PR_BASE_SHA" HEAD -- packaging/check_homebrew_upgrade.py packaging/upgrade_session.py)"
+          if [[ -n "$changed" ]]; then
+            python -u -B packaging/check_homebrew_upgrade.py
+          fi
       - name: Install the just-built ZIP through Homebrew
         run: python packaging/check_homebrew_cask.py
       - name: Test signing preparation without Apple credentials
